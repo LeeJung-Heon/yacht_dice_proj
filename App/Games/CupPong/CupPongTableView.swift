@@ -8,6 +8,8 @@ struct CupPongTableView: View {
     let vanishing: Int?
     var customization: CupPongCustomizationStore = .shared
     var focusedCup: Int?
+    /// 참이면 카메라가 컵으로 부드럽게 다가간다(아까운 슛). 꾸미기 미리보기는 바로 옮긴다.
+    var animatesFocus = false
     @State private var scene: CupPongScene?
 
     var body: some View {
@@ -20,7 +22,7 @@ struct CupPongTableView: View {
             stage.update(cups: cups, ball: ball, vanishing: vanishing, customization: customization)
             scene = stage
         } update: { _ in
-            scene?.focus(on: focusedCup)
+            scene?.focus(on: focusedCup, animated: animatesFocus)
             scene?.update(cups: cups, ball: ball, vanishing: vanishing, customization: customization)
         }
         .contentShape(Rectangle())

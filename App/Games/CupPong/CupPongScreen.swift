@@ -11,6 +11,10 @@ struct CupPongScreen: View {
     var onReturn: () -> Void = {}
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 아까운 슛의 슬로모션 동안 카메라가 다가가 있는 컵과 "아깝다!" 표시.
+    @State private var slowFocus: Int?
+    @State private var showNearMiss = false
     /// 직전에 받은 끌기 표본. 속도는 이 표본과 새 표본 사이에서만 재므로 손을 멈춘 채 끌면 세기가 붙지 않는다.
     @State private var lastSample: (location: CGPoint, time: Date)?
     /// 마지막 구간에서 잰 초당 이동 거리. 놓을 때 던지는 힘에 반영한다.
@@ -79,8 +83,20 @@ struct CupPongScreen: View {
                             .font(.caption).foregroundStyle(theme.brass).accessibilityIdentifier("cuppong.owner")
                     }
                     CupPongTableView(cups: targetCups, owner: targetOwner, ball: displayedBall, vanishing: vanishing,
-                                     customization: match.mode.isOnline && 1 - shooter != mySeat ? opponentDesign : .shared)
+                                     customization: match.mode.isOnline && 1 - shooter != mySeat ? opponentDesign : .shared,
+                                     focusedCup: slowFocus, animatesFocus: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay {
+                            if showNearMiss {
+                                Text("아깝다!")
+                                    .font(.system(size: 44, weight: .heavy, design: .rounded))
+                                    .foregroundStyle(theme.brass)
+                                    .shadow(color: .black.opacity(0.6), radius: 8, y: 3)
+                                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                                    .allowsHitTesting(false)
+                                    .accessibilityIdentifier("cuppong.nearMiss")
+                            }
+                        }
                         .gesture(dragGesture(height: screen.size.height))
                         .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
                         .clipShape(RoundedRectangle(cornerRadius: 22))
@@ -109,12 +125,13 @@ struct CupPongScreen: View {
                 }
             }
             // 훅이 match를 강하게 담으면 match → onRemoteMove → match 고리가 되어, 판을 떠나도 세션이 살아남는다.
-            .task { [weak match, ball = $ball, vanishing = $vanishing] in
+            .task { [weak match, ball = $ball, vanishing = $vanishing, focus = $slowFocus, nearMiss = $showNearMiss, reduceMotion] in
                 guard let match else { return }
                 match.onRemoteMove = { [weak match] shot, _ in
                     guard let match else { return }
                     _ = await Self.animate(shot: shot, against: match.state.cups[1 - (CupPong.currentSeat(match.state) ?? 0)],
-                                           ball: ball, vanishing: vanishing)
+                                           ball: ball, vanishing: vanishing, focus: focus, nearMiss: nearMiss,
+                                           reduceMotion: reduceMotion)
                     // 훅이 돌아오자마자 로그에 수가 붙어 컵이 지워지므로, 옅어진 컵은 여기서 거둔다.
                     vanishing.wrappedValue = nil
                 }
@@ -123,7 +140,7 @@ struct CupPongScreen: View {
             .onDisappear {
                 match.onRemoteMove = nil; match.publishLive(Live?.none)
                 disconnectTask?.cancel(); throwTask?.cancel(); throwTask = nil
-                ball = nil; vanishing = nil; frozen = nil; isThrowing = false
+                ball = nil; vanishing = nil; frozen = nil; isThrowing = false; slowFocus = nil; showNearMiss = false
             }
             .onChange(of: match.log.moves.count, initial: true) { _, _ in
                 // 내 던지기는 놓는 순간 판에 들어간다 — 배너는 공이 닿은 뒤에 던지기 Task가 띄운다.
@@ -286,7 +303,10 @@ struct CupPongScreen: View {
                     defer { isThrowing = false; throwTask = nil }
                     await CupPongThrow.run(
                         play: { await match.play(shot) },
-                        animate: { _ = await Self.animate(shot: shot, against: cups, ball: $ball, vanishing: $vanishing) },
+                        animate: {
+                            _ = await Self.animate(shot: shot, against: cups, ball: $ball, vanishing: $vanishing,
+                                                   focus: $slowFocus, nearMiss: $showNearMiss, reduceMotion: reduceMotion)
+                        },
                         landed: {
                             // 옅어진 컵과 묶음을 함께 거둔다. 따로 거두면 한 프레임 동안 컵이 되살아난다.
                             vanishing = nil
@@ -305,21 +325,37 @@ struct CupPongScreen: View {
     }
 
     /// 판정과 같은 경로를 실제 시간으로 재생한다. 기기 프레임률이 달라도 충돌 순간과 종료 시각이 같다.
+    /// 아깝게 빗나가는 슛이면 그 구간을 1/4로 늦추고 카메라를 그 컵으로 다가가게 하며 "아깝다!"를 띄운다.
+    /// 소리와 진동은 늦춘 시간에 맞춰 난다. 동작 줄이기면 늦추거나 다가가지 않고 "아깝다!"만 띄운다.
     @MainActor
     private static func animate(shot: CupPong.Shot, against cups: [Bool],
-                                ball: Binding<(x: Int, y: Int, height: CGFloat)?>, vanishing: Binding<Int?>) async -> CupPong.Landing {
+                                ball: Binding<(x: Int, y: Int, height: CGFloat)?>, vanishing: Binding<Int?>,
+                                focus: Binding<Int?>, nearMiss shown: Binding<Bool>, reduceMotion: Bool) async -> CupPong.Landing {
         let simulation = CupPong.simulate(shot, against: cups)
-        let duration = Double(simulation.steps) / Double(CupPong.stepsPerSecond)
+        let nearMiss = CupPongNearMiss.detect(simulation, cups: cups)
+        let slow = reduceMotion ? nil : nearMiss
+        let duration = slow?.wallDuration(totalSteps: simulation.steps) ?? Double(simulation.steps) / Double(CupPong.stepsPerSecond)
         let clock = ContinuousClock()
         let start = clock.now
         var eventIndex = 0
         var lastContactStep = -100
-        defer { ball.wrappedValue = nil }
+        defer {
+            ball.wrappedValue = nil
+            focus.wrappedValue = nil
+            if shown.wrappedValue { withAnimation(.easeOut(duration: 0.25)) { shown.wrappedValue = false } }
+        }
         while !Task.isCancelled {
             let elapsed = start.duration(to: clock.now).components
-            let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+            let wall = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+            let seconds = slow?.simulationSeconds(atWall: wall) ?? wall
             ball.wrappedValue = CupPongGeometry.ballFrame(in: simulation.frames, at: seconds)
             let step = Int(seconds * Double(CupPong.stepsPerSecond))
+            if let nearMiss {
+                let inside = step >= nearMiss.startStep && step <= nearMiss.endStep
+                if shown.wrappedValue != inside { withAnimation(.spring(duration: 0.3)) { shown.wrappedValue = inside } }
+                let target = inside && slow != nil ? nearMiss.cup : nil
+                if focus.wrappedValue != target { focus.wrappedValue = target }
+            }
             while eventIndex < simulation.events.count && simulation.events[eventIndex].step <= step {
                 let event = simulation.events[eventIndex]
                 switch event.kind {
@@ -337,7 +373,7 @@ struct CupPongScreen: View {
                 }
                 eventIndex += 1
             }
-            if seconds >= duration { break }
+            if wall >= duration { break }
             do { try await Task.sleep(for: .milliseconds(8)) } catch { return simulation.landing }
         }
         guard !Task.isCancelled else { return simulation.landing }
