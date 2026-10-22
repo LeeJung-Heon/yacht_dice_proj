@@ -6,6 +6,8 @@ public enum Alkkagi: Game {
     public static let id = "alkkagi"
     public static let displayName = "알까기"
     public static let seatCount = 2
+    /// 규칙 3: 중앙 범퍼가 들어온 법선 속도의 1.5배로 튕겨 낸다. 같은 수도 규칙 2와 결과가 달라 서로 이어 두지 않는다.
+    public static let rulesVersion = 3
     public static let lines = 17
     public static let spacing = 1000
     public static let boardMax = 16000
@@ -64,7 +66,7 @@ public enum Alkkagi: Game {
             switch self {
             case .classic: "넓은 정사각형 판"
             case .cutCorners: "네 모서리가 비어 있어 돌이 떨어집니다"
-            case .centerBumper: "가운데 범퍼에 닿으면 돌이 튕깁니다"
+            case .centerBumper: "가운데 범퍼에 닿으면 돌이 더 세게 튕겨 나갑니다"
             }
         }
     }
@@ -354,7 +356,7 @@ public enum Alkkagi: Game {
                     bodies[b.seat][b.stone] = bb
                 }
             }
-            // 고정 범퍼와 충돌. 돌끼리의 충돌과 같은 정수 법선, 반발 9/10을 쓴다.
+            // 고정 범퍼와 충돌. 돌끼리의 충돌과 같은 정수 법선을 쓰고, 핀볼 범퍼처럼 들어온 것보다 세게 튕겨 낸다.
             if state.map == .centerBumper {
                 let reach = bumperRadius + stoneRadius
                 for s in 0..<seatCount { for i in 0..<stonesPerSeat {
@@ -364,10 +366,8 @@ public enum Alkkagi: Game {
                     guard distance < reach else { continue }
                     let nx = distance == 0 ? 1000 : dx * 1000 / distance
                     let ny = distance == 0 ? 0 : dy * 1000 / distance
-                    let normalSpeed = (b.vx * nx + b.vy * ny) / 1000
-                    if normalSpeed < 0 {
-                        b.vx -= nx * normalSpeed * 19 / 10000
-                        b.vy -= ny * normalSpeed * 19 / 10000
+                    if (b.vx * nx + b.vy * ny) / 1000 < 0 {
+                        (b.vx, b.vy) = bumperBounce(vx: b.vx, vy: b.vy, nx: nx, ny: ny)
                         events.append(Event(step: step, kind: .bumper(.init(seat: s, stone: i))))
                     }
                     b.pos.x = boardMax / 2 + nx * (reach + 2) / 1000
@@ -390,6 +390,14 @@ public enum Alkkagi: Game {
         }
         let final = snapshot(bodies)
         return Simulation(frames: frames, events: events, final: final, steps: step)
+    }
+
+    /// 범퍼에 들어오는 돌의 속도를 법선 방향으로 1.5배 되돌린다. 접선 속도는 그대로다.
+    /// 법선 `(nx, ny)`는 범퍼 중심에서 돌로 향하는 1000배 단위 벡터이며, 들어오는 돌이면 법선 속도가 음수다.
+    static func bumperBounce(vx: Int, vy: Int, nx: Int, ny: Int) -> (vx: Int, vy: Int) {
+        let normalSpeed = (vx * nx + vy * ny) / 1000
+        // 법선 성분을 -v에서 +1.5v로 바꾸려면 2.5v를 뺀다.
+        return (vx - nx * normalSpeed * 25 / 10000, vy - ny * normalSpeed * 25 / 10000)
     }
 
     private static func snapshot(_ bodies: [[Body?]]) -> [[Point?]] {

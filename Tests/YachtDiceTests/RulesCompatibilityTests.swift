@@ -22,7 +22,7 @@ struct RulesCompatibilityTests {
     }
 
     @Test("입장 요청은 선택한 게임과 호환 규칙을 서버로 보낸다",
-          arguments: [("yacht", 1), ("omok", 2), ("cuppong", 2), ("alkkagi", 2)])
+          arguments: [("yacht", 1), ("omok", 2), ("cuppong", 2), ("alkkagi", 3)])
     func 입장_요청(game: String, version: Int) throws {
         let params = try SupabaseService.JoinRoomParameters(code: "123456", name: "손님", game: game, player: "player")
         let data = try JSONEncoder().encode(params)

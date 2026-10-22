@@ -83,6 +83,18 @@ struct AlkkagiSeriesTests {
         #expect(corners.events.contains { $0.kind == .dropped(.init(seat: 0, stone: 0)) })
     }
 
+    @Test("범퍼는 들어온 법선 속도의 1.5배로 튕겨 내고 접선 속도는 그대로 둔다")
+    func bumperKicks() {
+        // 범퍼 중심에서 돌로 향하는 법선이 (0, -1)이고 돌은 접선 200, 법선 1000으로 범퍼에 들어온다.
+        let out = Alkkagi.bumperBounce(vx: 200, vy: 1000, nx: 0, ny: -1000)
+        #expect(out.vx == 200 && out.vy == -1500)
+        let diagonal = Alkkagi.bumperBounce(vx: 600, vy: 0, nx: -600, ny: -800)
+        // 법선 성분 -360(들어옴) → +540(나감), 접선 성분 480은 그대로다.
+        let normal = (diagonal.vx * -600 + diagonal.vy * -800) / 1000
+        let tangent = (diagonal.vx * 800 + diagonal.vy * -600) / 1000
+        #expect(normal == 540 && tangent == 480)
+    }
+
     @Test("중앙 범퍼는 돌을 반사하고 범퍼와 겹치는 배치는 거부한다")
     func centerBumperBounces() {
         let nearBumper = [P(x: 8000, y: 7000)] + Alkkagi.defaultPlacement(seat: 0).dropFirst()

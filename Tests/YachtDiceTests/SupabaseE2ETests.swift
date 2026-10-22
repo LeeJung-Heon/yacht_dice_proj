@@ -50,7 +50,7 @@ struct SupabaseE2ETests {
             for game in ["omok", "cuppong", "alkkagi"] {
                 let room = try await host.createRoom(name: "규칙 호스트", game: game)
                 ownedRooms.append(room.id)
-                #expect(try rulesVersion(in: room) == 2)
+                #expect(try rulesVersion(in: room) == ["omok": Omok.rulesVersion, "cuppong": CupPong.rulesVersion, "alkkagi": Alkkagi.rulesVersion][game])
                 // 구형 앱은 p_rules_version과 p_game을 보내지 않는다.
                 do {
                     let _: MatchRow = try await guest.client.rpc("join_match", params: [
@@ -517,7 +517,7 @@ struct SupabaseE2ETests {
         let hostUid = try #require(host.uid), guestUid = try #require(guest.uid)
         let room = try await host.createRoom(name: "A", game: "alkkagi", player: nil)
         do {
-            #expect(try rulesVersion(in: room) == 2)
+            #expect(try rulesVersion(in: room) == Alkkagi.rulesVersion)
             let joined = try await guest.joinRoom(code: room.code, name: "B", game: "alkkagi", player: nil)
             let refreshed = try await host.fetchMatch(id: room.id)
             let ta = SupabaseTurnTransport(client: host.client, matchID: room.id)
