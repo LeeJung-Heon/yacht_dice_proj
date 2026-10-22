@@ -50,7 +50,8 @@ struct SupabaseE2ETests {
             for game in ["omok", "cuppong", "alkkagi"] {
                 let room = try await host.createRoom(name: "규칙 호스트", game: game)
                 ownedRooms.append(room.id)
-                #expect(try rulesVersion(in: room) == ["omok": Omok.rulesVersion, "cuppong": CupPong.rulesVersion, "alkkagi": Alkkagi.rulesVersion][game])
+                let expected = ["omok": Omok.rulesVersion, "cuppong": CupPong.rulesVersion, "alkkagi": Alkkagi.rulesVersion][game]
+                #expect(try rulesVersion(in: room) == expected)
                 // 구형 앱은 p_rules_version과 p_game을 보내지 않는다.
                 do {
                     let _: MatchRow = try await guest.client.rpc("join_match", params: [
@@ -72,7 +73,7 @@ struct SupabaseE2ETests {
                 } catch let error as PostgrestError {
                     #expect(error.message == "rules version is fixed", "다른 오류로 거부됐다: \(error)")
                 }
-                #expect(try rulesVersion(in: await host.fetchMatch(id: room.id)) == 2)
+                #expect(try rulesVersion(in: await host.fetchMatch(id: room.id)) == expected)
                 try await host.deleteMatch(id: room.id)
                 ownedRooms.removeLast()
 
