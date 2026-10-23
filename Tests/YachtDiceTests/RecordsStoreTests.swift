@@ -71,17 +71,48 @@ struct RecordsStoreTests {
         ])
     }
 
-    @Test("같은 승수는 리더보드에 다시 올리지 않는다")
+    /// 처음 몇 번은 망이 끊긴 것처럼 실패하는 Game Center.
+    final class FlakySubmitter: GameCenterAuthenticating, @unchecked Sendable {
+        private let lock = NSLock()
+        private var failuresLeft: Int
+        private(set) var attempts: [String] = []
+        private(set) var succeeded: [Int] = []
+        init(failures: Int) { failuresLeft = failures }
+        func authenticate() async throws -> (playerID: String, name: String) { ("G:9", "나") }
+        func submitScore(_ score: Int, leaderboardID: String) async throws {
+            let fail = lock.withLock { () -> Bool in
+                attempts.append(leaderboardID)
+                if failuresLeft > 0 { failuresLeft -= 1; return true }
+                succeeded.append(score)
+                return false
+            }
+            if fail { throw URLError(.notConnectedToInternet) }
+        }
+    }
+
+    @Test("리더보드 제출이 실패하면 다음에 다시 올리고, 올라간 같은 승수는 다시 올리지 않는다")
     @MainActor
-    func 중복_제출() {
-        let store = RecordsStore(service: SupabaseService(), gameCenter: GameCenterService())
-        let 처음 = store.shouldSubmit(wins: 3, for: "omok")
-        let 같은_값 = store.shouldSubmit(wins: 3, for: "omok")
-        let 늘어난_값 = store.shouldSubmit(wins: 4, for: "omok")
-        let 다른_게임 = store.shouldSubmit(wins: 3, for: "yacht")
-        #expect(처음)
-        #expect(!같은_값)
-        #expect(늘어난_값)
-        #expect(다른_게임)
+    func 실패_재시도() async {
+        let fake = FlakySubmitter(failures: 1)
+        let gameCenter = GameCenterService(authenticator: fake)
+        await gameCenter.authenticate()
+        let store = RecordsStore(service: SupabaseService(), gameCenter: gameCenter)
+        let rows = [RecordRow(player: "G:9", game: "omok", wins: 3, losses: 0, draws: 0)]
+        await store.submitWins(rows)
+        await store.submitWins(rows)
+        await store.submitWins(rows)
+        #expect(fake.attempts == ["wins.omok", "wins.omok"], "실패한 승수를 다시 올리지 않았거나 올라간 승수를 또 올렸다")
+        #expect(fake.succeeded == [3])
+        await store.submitWins([RecordRow(player: "G:9", game: "omok", wins: 4, losses: 0, draws: 0)])
+        #expect(fake.succeeded == [3, 4])
+    }
+
+    @Test("로그인하지 않았으면 리더보드에 올리지 않는다")
+    @MainActor
+    func 미로그인() async {
+        let fake = FlakySubmitter(failures: 0)
+        let store = RecordsStore(service: SupabaseService(), gameCenter: GameCenterService(authenticator: fake))
+        await store.submitWins([RecordRow(player: "uid", game: "omok", wins: 3, losses: 0, draws: 0)])
+        #expect(fake.attempts.isEmpty)
     }
 }
