@@ -28,6 +28,24 @@ final class OnlineMatch<G: Game> {
     private(set) var lastRemoteMove: RemoteMove?
     /// 이모지 반응. 온라인이고 원격 좌석이 있을 때만 있다.
     let reactions: ReactionBoard?
+
+    /// 컴퓨터 상대. 앉은 좌석, 생각하는 척하는 시간(초), 지금 상태에서 수를 고르는 함수를 든다.
+    /// 수 고르기는 메인 액터 밖에서 돌므로 상태만 받아 수를 돌려주는 순수 함수여야 한다.
+    struct Computer: Sendable {
+        let seat: Int
+        let thinking: ClosedRange<Double>
+        let choose: @Sendable (G.State) -> G.Move
+    }
+    private let computer: Computer?
+    /// 컴퓨터가 생각하는 중이면 참. 화면은 "컴퓨터가 생각 중"을 보인다.
+    private(set) var isComputerThinking = false
+    /// 참이면 화면이 사람의 수를 연출한 뒤 `didFinishPresenting()`을 부르고, 컴퓨터는 그때부터 생각한다.
+    /// 컵퐁 던지기와 알까기 튕김은 수가 먼저 기록되고 연출이 뒤따르기 때문이다.
+    var presentsLocalMoves = false
+    /// 연출 알림을 기다리는 가장 긴 시간. 화면이 알리지 못해도 컴퓨터가 멈춰 있지 않게 한다.
+    var presentationTimeout: Duration = .seconds(8)
+    private var awaitingPresentation = false
+    private var computerTask: Task<Void, Never>?
     /// 상대가 지금 하고 있는 것(확정 전의 손놀림). 게임별 JSON이며, 내 로그와 같은 수 위의 것이고 재생 중이 아닐 때만 있다.
     /// 상대 수가 오면 그 전의 손놀림은 수가 맞지 않아 저절로 사라지고, 같은 좌석이 이어 두며 먼저 보낸 다음 수의 손놀림은
     /// 재생이 끝나 로그가 따라잡으면 그때 보인다.
@@ -71,12 +89,14 @@ final class OnlineMatch<G: Game> {
     /// 보내기 사슬의 끝. 앞의 보내기가 끝난 뒤 이어 보내야 손을 뗀 nil이 앞선 당김보다 먼저 닿지 않는다.
     private var liveSendChain: Task<Void, Never>?
 
-    init(game: G.Type, mode: GameMode, participants: [Participant], log: MoveLog<G>, transport: (any TurnTransport)?) {
+    init(game: G.Type, mode: GameMode, participants: [Participant], log: MoveLog<G>, transport: (any TurnTransport)?,
+         computer: Computer? = nil) {
         precondition(participants.count == G.seatCount)
         self.mode = mode
         self.participants = participants
         self.log = log
         self.transport = transport
+        self.computer = computer
         if let transport, let mine = participants.firstIndex(where: \.isHuman),
            let theirs = participants.firstIndex(where: { if case .remote = $0 { true } else { false } }) {
             reactions = ReactionBoard(localSeat: mine, remoteSeat: theirs, remoteName: participants[theirs].displayName,
@@ -100,6 +120,7 @@ final class OnlineMatch<G: Game> {
 
     /// 온라인이면 내 좌석, 로컬이면 지금 둘 좌석.
     var localSeat: Int? {
+        if computer != nil { return participants.firstIndex(where: \.isHuman) }
         if transport == nil { return G.currentSeat(state) }
         return participants.firstIndex(where: \.isHuman)
     }
@@ -121,7 +142,58 @@ final class OnlineMatch<G: Game> {
         notifyLogChanged()
         await publish()
         notifyFinishedIfNeeded()
+        if computer != nil {
+            if presentsLocalMoves { awaitingPresentation = true }
+            scheduleComputer()
+        }
         return true
+    }
+
+    // MARK: 컴퓨터
+
+    /// 판을 열거나 이어할 때 부른다. 컴퓨터 차례면 바로 생각을 시작한다.
+    func startComputer() { scheduleComputer() }
+
+    /// 화면이 사람의 수 연출을 마쳤다. 컴퓨터는 이때부터 생각한다.
+    func didFinishPresenting() { awaitingPresentation = false }
+
+    private func scheduleComputer() {
+        guard let computer, computerTask == nil, outcome == nil, G.currentSeat(state) == computer.seat else { return }
+        isComputerThinking = true
+        computerTask = Task { [weak self] in await self?.runComputer(computer) }
+    }
+
+    /// 컴퓨터 차례가 이어지는 동안(컵퐁 명중, 알까기 라운드 진행) 생각하고 둔다. 접히면 고른 수를 버린다.
+    private func runComputer(_ computer: Computer) async {
+        defer { computerTask = nil; isComputerThinking = false }
+        while !Task.isCancelled, outcome == nil, G.currentSeat(state) == computer.seat {
+            isComputerThinking = true
+            let deadline = ContinuousClock.now + presentationTimeout
+            while awaitingPresentation, ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            awaitingPresentation = false
+            let snapshot = state
+            let choosing = Task.detached(priority: .userInitiated) { computer.choose(snapshot) }
+            try? await Task.sleep(for: .seconds(Double.random(in: computer.thinking)))
+            let move = await choosing.value
+            guard !Task.isCancelled, G.currentSeat(state) == computer.seat, G.canApply(move, to: state) else { return }
+            isComputerThinking = false
+            await playComputer(move, seat: computer.seat)
+        }
+    }
+
+    /// 컴퓨터의 수를 원격 수와 같은 길로 그린 뒤 판에 넣는다. 그리는 동안은 입력을 잠근다.
+    private func playComputer(_ move: G.Move, seat: Int) async {
+        isReplaying = true
+        await onRemoteMove?(move, nil)
+        log.append(move)
+        noteTurn()
+        lastRemoteMove = RemoteMove(seat: seat, move: move)
+        // 재생 중 상태로 저장을 보도록 isReplaying을 내리기 전에 알린다.
+        notifyLogChanged()
+        isReplaying = false
+        notifyFinishedIfNeeded()
     }
 
     /// 판이 끝났다고 한 번만 알린다. 서버에 결과를 올린 뒤에 부른다.
@@ -270,6 +342,8 @@ final class OnlineMatch<G: Game> {
         // 끌던 손놀림이 상대 화면에 멈춰 남지 않게 먼저 거둔다. 보내기 사슬은 끊지 않는다.
         withdrawLive()
         reactions?.stop()
+        computerTask?.cancel(); computerTask = nil
+        isComputerThinking = false
         listenTask?.cancel(); listenTask = nil
         presenceTask?.cancel(); presenceTask = nil
         connectionTask?.cancel(); connectionTask = nil
