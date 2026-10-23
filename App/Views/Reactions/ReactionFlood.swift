@@ -24,6 +24,14 @@ enum ReactionFlood {
         let opacity: Double
     }
 
+    /// 코어 애니메이션에 넘길 한 입자의 키프레임. `times`는 오르는 동안을 0…1로 나눈 시각이고, `scales`는 입자 글자 크기에 곱한다.
+    struct Keyframes: Equatable {
+        let times: [Double]
+        let points: [CGPoint]
+        let opacities: [Double]
+        let scales: [Double]
+    }
+
     static let count = 28
     /// 마지막 입자가 화면 위로 사라지기까지. 늦춤의 최댓값과 오르는 시간의 최댓값을 더한 것이다.
     static let totalDuration: Double = 3.2
@@ -54,7 +62,21 @@ enum ReactionFlood {
     /// 화면 아래 가장자리 바로 밑에서 출발해 위 가장자리 너머로 사라지고, 처음과 끝에서 흐려진다.
     static func placement(of particle: Particle, at time: Double, in size: CGSize) -> Placement? {
         let t = (time - particle.delay) / particle.duration
-        guard t >= 0, t <= 1 else { return nil }
+        // 끝 시각을 늦춤과 오르는 시간의 합으로 다시 나누면 1을 아주 조금 넘을 수 있어 그만큼은 끝으로 본다.
+        guard t >= 0, t <= 1 + 1e-9 else { return nil }
+        return place(particle, at: min(t, 1), in: size)
+    }
+
+    /// 오르는 동안을 `steps`칸으로 고르게 나눈 키프레임. 칸 사이는 코어 애니메이션이 이어 그린다.
+    static func keyframes(of particle: Particle, in size: CGSize, steps: Int) -> Keyframes {
+        let times = (0...steps).map { Double($0) / Double(steps) }
+        let places = times.map { place(particle, at: $0, in: size) }
+        return Keyframes(times: times, points: places.map(\.point), opacities: places.map(\.opacity),
+                         scales: places.map { $0.size / particle.size })
+    }
+
+    /// 오르는 동안의 비율 `t`(0…1)에서의 자리.
+    private static func place(_ particle: Particle, at t: Double, in size: CGSize) -> Placement {
         let travel = Double(size.height) + 2 * particle.size
         let y = Double(size.height) + particle.size - t * travel
         let x = particle.x * Double(size.width) + sin(particle.phase + t * 3 * .pi) * particle.sway

@@ -27,6 +27,24 @@ struct ReactionFloodTests {
         }
     }
 
+    @Test("코어 애니메이션 키프레임은 입자의 오르는 동안을 고르게 나눈 자리와 같다")
+    func 키프레임() {
+        for particle in ReactionFlood.particles(seed: 5) {
+            let frames = ReactionFlood.keyframes(of: particle, in: screen, steps: 24)
+            #expect(frames.times.count == 25 && frames.points.count == 25 && frames.opacities.count == 25 && frames.scales.count == 25)
+            #expect(frames.times.first == 0 && frames.times.last == 1)
+            #expect(zip(frames.times, frames.times.dropFirst()).allSatisfy { $0 < $1 })
+            // 시작과 끝은 보이지 않아 나타나고 사라지는 자리에서 툭 튀지 않는다.
+            #expect(frames.opacities.first == 0 && frames.opacities.last == 0)
+            for (index, time) in frames.times.enumerated() {
+                let place = ReactionFlood.placement(of: particle, at: particle.delay + time * particle.duration, in: screen)!
+                #expect(abs(frames.points[index].x - place.point.x) < 0.001 && abs(frames.points[index].y - place.point.y) < 0.001)
+                #expect(abs(frames.opacities[index] - place.opacity) < 0.001)
+                #expect(abs(frames.scales[index] * particle.size - place.size) < 0.001)
+            }
+        }
+    }
+
     @Test("물결은 화면 폭 전체에 퍼진다")
     func 퍼짐() {
         let xs = ReactionFlood.particles(seed: 11).map(\.x)
