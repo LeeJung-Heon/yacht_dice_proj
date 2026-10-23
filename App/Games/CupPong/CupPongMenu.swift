@@ -29,6 +29,7 @@ struct CupPongMenu: View {
                         ModeCard(icon: "person.2", title: "로컬 2인", subtitle: "한 기기에서 번갈아 던진다", identifier: "menu.cuppong.local") {
                             showingLocalSetup = true
                         }
+                        ComputerModeCard(game: .cuppong) { container.startCupPongBot($0) }
                         ModeCard(icon: "network", title: "온라인 대전", subtitle: "방 코드로 친구와 겨룬다", identifier: "menu.cuppong.online") {
                             showingOnline = true
                         }

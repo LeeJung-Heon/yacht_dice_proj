@@ -50,4 +50,25 @@ final class OmokUITests: XCTestCase {
         app.buttons["omok.back"].tap()
         XCTAssertTrue(app.buttons["menu.omok.local"].waitForExistence(timeout: 5))
     }
+
+    @MainActor
+    func test_컴퓨터_쉬움과_한_수씩_둔다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer"]
+        app.launch()
+        app.buttons["hub.omok"].tap()
+        let card = app.buttons["menu.omok.bot"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let easy = app.buttons["menu.omok.bot.easy"]
+        XCTAssertTrue(easy.waitForExistence(timeout: 3))
+        easy.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["omok.board"].waitForExistence(timeout: 10))
+        tap(app, x: 9, y: 9)
+        let status = app.staticTexts["header.status"]
+        let replied = NSPredicate { _, _ in status.label == "2수" }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: replied, object: nil)], timeout: 5), .completed,
+                       "컴퓨터가 응수하지 않았다: \(status.label)")
+        XCTAssertFalse(app.buttons["reaction.button"].exists, "컴퓨터 대전에 이모지 단추가 보인다")
+    }
 }

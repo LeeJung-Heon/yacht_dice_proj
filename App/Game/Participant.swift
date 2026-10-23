@@ -44,6 +44,12 @@ enum GameMode: Codable, Equatable, Sendable {
         if case .online = self { true } else { false }
     }
 
+    /// 이 기기의 사람 하나가 다른 쪽(온라인 상대나 컴퓨터)과 겨루는가. 결과 문구·차례 배너·시점을 가른다.
+    var facesOpponent: Bool {
+        if case .versusBot = self { return true }
+        return isOnline
+    }
+
     var title: String {
         switch self {
         case .solo: "혼자 연습"

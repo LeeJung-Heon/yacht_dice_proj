@@ -115,7 +115,7 @@ struct AlkkagiScreen: View {
     private func displayedRemaining(seat: Int) -> Int { displayedStones[seat].compactMap { $0 }.count }
     /// 판이 끝나면 차례가 없어 좌석을 잃는다. 로컬은 보이는 좌석을, 끝난 뒤에는 이긴 좌석을 시점으로 삼아 "내 돌"이 뒤바뀌지 않게 한다.
     private var mySeat: Int {
-        if match.mode.isOnline { return match.localSeat ?? 0 }
+        if match.mode.facesOpponent { return match.localSeat ?? 0 }
         if let seat = displayedSeat { return seat }
         if case .win(let seat)? = match.outcome { return seat }
         return 0
@@ -196,6 +196,7 @@ struct AlkkagiScreen: View {
             }
         }
         // 훅이 match를 강하게 담으면 match → onRemoteMove → match 고리가 되어, 판을 떠나도 세션이 살아남는다.
+        .onAppear { match.presentsLocalMoves = true }
         .task { [weak match, replay = $replay, playing = $playing, isPlaying = $isPlaying, replayingSeat = $replayingSeat] in
             guard let match else { return }
             match.onRemoteMove = { [weak match] move, _ in
@@ -240,7 +241,7 @@ struct AlkkagiScreen: View {
             // 내가 놓을 차례가 되면 기본 배치에서 시작한다 — 로컬 2인은 좌석이 넘어갈 때마다 다시 채운다.
             if let seat, seat == mySeat { draft = (seat, Alkkagi.defaultPlacement(seat: seat)) }
             // 한 기기에서 좌석이 바뀐 순간에는 배너가 뜨는 동안 단추를 잠근다. 온라인은 손이 하나라 잠글 것이 없다.
-            guard old != seat, seat != nil, !match.mode.isOnline else { return }
+            guard old != seat, seat != nil, !match.mode.facesOpponent else { return }
             placeLockTask?.cancel()
             placeLocked = true
             placeLockTask = Task {
@@ -378,7 +379,8 @@ struct AlkkagiScreen: View {
             }
             .padding(.horizontal, 16).padding(.bottom, 8)
         } else {
-            Text(displayedSeat == mySeat ? "내 돌을 당겨 놓는다" : "\(seatNames[displayedSeat ?? 0])의 차례를 기다린다")
+            Text(match.isComputerThinking ? "컴퓨터가 생각 중"
+                 : displayedSeat == mySeat ? "내 돌을 당겨 놓는다" : "\(seatNames[displayedSeat ?? 0])의 차례를 기다린다")
                 .font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
         }
     }
@@ -395,6 +397,7 @@ struct AlkkagiScreen: View {
         turnBanner = nil; toast = nil
         Task {
             if await match.play(.nextRound) == false { showToast("다음 라운드를 시작할 수 없어요") }
+            match.didFinishPresenting()
             advancingRound = false
         }
     }
@@ -402,7 +405,10 @@ struct AlkkagiScreen: View {
     private func placeDraft() {
         let points = myDraft
         // 좌석이 넘어간 뒤에 눌린 늦은 탭은 규칙이 거절한다 — 화면은 그 사실만 알린다.
-        Task { if await match.play(.setup(points)) == false { showToast("지금은 놓을 수 없다") } }
+        Task {
+            if await match.play(.setup(points)) == false { showToast("지금은 놓을 수 없다") }
+            match.didFinishPresenting()
+        }
     }
 
     /// 손끝이 하는 일은 단계가 가른다 — 배치에서는 초안의 돌을 옮기고, 튕길 때는 새총을 당긴다.
@@ -447,6 +453,8 @@ struct AlkkagiScreen: View {
                     await animation
                     // 돌이 멎은 뒤에 다음 차례를 알린다 — 로그가 붙던 때는 재생 중이라 배너를 미뤘다.
                     announceTurn()
+                    // 컴퓨터는 내 돌이 멎은 뒤에 생각한다.
+                    match.didFinishPresenting()
                 }
             }
     }
@@ -481,7 +489,7 @@ struct AlkkagiScreen: View {
 
     private func resultText(_ outcome: Outcome) -> String {
         guard case .win(let seat) = outcome else { return "무승부" }
-        if match.mode.isOnline { return match.localSeat == seat ? "승리!" : "패배" }
+        if match.mode.facesOpponent { return match.localSeat == seat ? "승리!" : "패배" }
         return "\(seatNames[seat]) 승리"
     }
 
@@ -569,7 +577,7 @@ struct AlkkagiScreen: View {
         // 배치는 누가 놓을 차례인지가 전부라 온라인에서도 이름을 부른다.
         guard match.state.phase == .play else { return showBanner("\(seatNames[seat]) 배치") }
         // 로컬 2인은 두 좌석 다 내 것이라 "내 차례"가 아무것도 알려주지 않는다. 이름을 부른다.
-        showBanner(match.mode.isOnline && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
+        showBanner(match.mode.facesOpponent && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
     }
 
     private func showBanner(_ text: String) {

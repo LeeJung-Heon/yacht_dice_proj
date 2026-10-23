@@ -1,7 +1,9 @@
 import Foundation
 import GameCore
+import GameBots
 import Observation
 import YachtCore
+import YachtBot
 
 /// 앱 조립을 한 곳에 모은다. 씬(DiceStage)은 무겁고 게임마다 같으므로 한 번만 만든다.
 @MainActor
@@ -28,6 +30,8 @@ final class AppContainer {
     let records: RecordsStore
     /// UI 테스트는 GameKit 로그인 창이 뜨면 진행하지 못한다. `-noGameCenter`면 인증을 건너뛴다.
     private let skipGameCenter: Bool
+    /// UI 테스트는 컴퓨터의 생각 시간을 기다리지 않는다. `-instantComputer`면 바로 둔다.
+    private let instantComputer: Bool
     /// 로그인·신원 잇기를 이미 마쳤는가. 허브는 돌아올 때마다 `bootstrap()`을 부른다.
     private var bootstrapped = false
     /// 온라인 매치를 열지 못한 이유. 온라인 메뉴가 보여준다.
@@ -44,6 +48,7 @@ final class AppContainer {
         self.supabase = supabase
         self.records = RecordsStore(service: supabase, gameCenter: gameCenter)
         self.skipGameCenter = arguments.contains("-noGameCenter")
+        self.instantComputer = arguments.contains("-instantComputer")
         // UI 테스트가 깨끗한 상태에서 시작할 수 있게 한다
         if arguments.contains("-resetMatch") {
             try? store.clear()
@@ -169,6 +174,28 @@ final class AppContainer {
         if !launchOmok(record, transport: nil) { discardSavedGame() }
     }
 
+    /// 컴퓨터와 겨루는 오목. 내가 흑으로 먼저 둔다.
+    func startOmokBot(_ difficulty: BotDifficulty) {
+        startComputerGame(Omok.self, difficulty: difficulty) { launchOmok($0, transport: nil) }
+    }
+
+    /// 컴퓨터 대전 새 판. 저장된 판은 새 판에 밀린다. 사람이 좌석 0, 컴퓨터가 좌석 1이다.
+    private func startComputerGame<G: Game>(_ game: G.Type, difficulty: BotDifficulty, launch: (MatchRecord) -> Bool) {
+        try? store.clear()
+        savedRecord = nil
+        let record = MatchRecord(game: G.id, mode: .versusBot(difficulty), participants: [.human(name: "나"), .bot(difficulty)],
+                                 moveLog: (try? MoveLog<G>().encoded()) ?? Data())
+        if !launch(record) { discardSavedGame() }
+    }
+
+    /// 참가자에 컴퓨터가 있으면 그 좌석과 단계로 판 세션의 컴퓨터를 만든다.
+    private func computer<G: Game>(for participants: [Participant],
+                                   choose: @escaping @Sendable (G.State, BotLevel) -> G.Move) -> OnlineMatch<G>.Computer? {
+        guard let seat = participants.firstIndex(where: { if case .bot = $0 { true } else { false } }),
+              case .bot(let difficulty) = participants[seat], let level = BotLevel(rawValue: difficulty.rawValue) else { return nil }
+        return .init(seat: seat, thinking: instantComputer ? 0...0 : 0.6...1.2) { state in choose(state, level) }
+    }
+
     /// 기록을 읽어 오목 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
     @discardableResult
     private func launchOmok(_ record: MatchRecord, transport: (any TurnTransport)?) -> Bool {
@@ -178,7 +205,11 @@ final class AppContainer {
             onlineError = "오목 기록의 자리 수가 맞지 않다"
             return false
         }
-        let match = OnlineMatch(game: Omok.self, mode: record.mode, participants: record.participants, log: log, transport: transport)
+        let match = OnlineMatch(game: Omok.self, mode: record.mode, participants: record.participants, log: log, transport: transport,
+                                computer: computer(for: record.participants) { state, level in
+                                    var random = SystemRandomNumberGenerator()
+                                    return OmokBot.move(for: state, level: level, using: &random)
+                                })
         match.onFinished = { [weak self] in Task { await self?.records.reload() } }
         if transport == nil {
             let store = store
@@ -191,6 +222,7 @@ final class AppContainer {
         }
         stopCurrentGame()
         status = .playingOmok(match)
+        match.startComputer()
         return true
     }
 
@@ -204,6 +236,11 @@ final class AppContainer {
         if !launchCupPong(record, transport: nil) { discardSavedGame() }
     }
 
+    /// 컴퓨터와 겨루는 컵퐁. 내가 먼저 던진다.
+    func startCupPongBot(_ difficulty: BotDifficulty) {
+        startComputerGame(CupPong.self, difficulty: difficulty) { launchCupPong($0, transport: nil) }
+    }
+
     /// 기록을 읽어 컵퐁 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
     @discardableResult
     private func launchCupPong(_ record: MatchRecord, transport: (any TurnTransport)?) -> Bool {
@@ -213,7 +250,11 @@ final class AppContainer {
             onlineError = "컵퐁 기록의 자리 수가 맞지 않다"
             return false
         }
-        let match = OnlineMatch(game: CupPong.self, mode: record.mode, participants: record.participants, log: log, transport: transport)
+        let match = OnlineMatch(game: CupPong.self, mode: record.mode, participants: record.participants, log: log, transport: transport,
+                                computer: computer(for: record.participants) { state, level in
+                                    var random = SystemRandomNumberGenerator()
+                                    return CupPongBot.shot(for: state, level: level, using: &random)
+                                })
         match.onFinished = { [weak self] in Task { await self?.records.reload() } }
         if transport == nil {
             let store = store
@@ -226,6 +267,7 @@ final class AppContainer {
         }
         stopCurrentGame()
         status = .playingCupPong(match)
+        match.startComputer()
         return true
     }
 
@@ -239,6 +281,11 @@ final class AppContainer {
         if !launchAlkkagi(record, transport: nil) { discardSavedGame() }
     }
 
+    /// 컴퓨터와 겨루는 알까기. 1라운드는 내가 먼저 놓는다.
+    func startAlkkagiBot(_ difficulty: BotDifficulty) {
+        startComputerGame(Alkkagi.self, difficulty: difficulty) { launchAlkkagi($0, transport: nil) }
+    }
+
     /// 기록을 읽어 알까기 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
     @discardableResult
     private func launchAlkkagi(_ record: MatchRecord, transport: (any TurnTransport)?) -> Bool {
@@ -248,7 +295,11 @@ final class AppContainer {
             onlineError = "알까기 기록의 자리 수가 맞지 않다"
             return false
         }
-        let match = OnlineMatch(game: Alkkagi.self, mode: record.mode, participants: record.participants, log: log, transport: transport)
+        let match = OnlineMatch(game: Alkkagi.self, mode: record.mode, participants: record.participants, log: log, transport: transport,
+                                computer: computer(for: record.participants) { state, level in
+                                    var random = SystemRandomNumberGenerator()
+                                    return AlkkagiBot.move(for: state, level: level, using: &random)
+                                })
         match.onFinished = { [weak self] in Task { await self?.records.reload() } }
         if transport == nil {
             let store = store
@@ -261,6 +312,7 @@ final class AppContainer {
         }
         stopCurrentGame()
         status = .playingAlkkagi(match)
+        match.startComputer()
         return true
     }
 

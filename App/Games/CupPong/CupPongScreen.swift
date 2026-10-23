@@ -57,7 +57,7 @@ struct CupPongScreen: View {
     private var remoteAiming: Bool {
         match.mode.isOnline && !match.isLocalTurn && frozen == nil && match.remoteLive(as: Live.self)?.aiming == true
     }
-    private var mySeat: Int { match.mode.isOnline ? (match.localSeat ?? 0) : shooter }
+    private var mySeat: Int { match.mode.facesOpponent ? (match.localSeat ?? 0) : shooter }
     /// 먼 쪽 삼각형의 주인. 온라인에서 상대가 던지는 동안에는 저 컵이 내 것이다.
     private var targetOwner: String { 1 - shooter == mySeat ? "내 컵" : "상대 컵" }
     /// 날아가는 공이 없고 내 차례면 던지는 자리에 공을 얹어 둔다 — 끌라고 한 그 공이 보여야 한다.
@@ -81,7 +81,7 @@ struct CupPongScreen: View {
                 VStack(spacing: 10) {
                     header
                     seats
-                    if match.mode.isOnline, !match.isLocalTurn, match.outcome == nil, frozen == nil {
+                    if match.mode.facesOpponent, !match.isLocalTurn, match.outcome == nil, frozen == nil {
                         // 상대 차례에는 먼 쪽 삼각형이 내 컵이라, 무엇을 보고 있는지 한 줄로 알린다.
                         Text("상대가 내 컵 \(remaining(mySeat))개를 노린다")
                             .font(.caption).foregroundStyle(theme.brass).accessibilityIdentifier("cuppong.owner")
@@ -140,6 +140,7 @@ struct CupPongScreen: View {
                 }
             }
             .task { await syncPhotos() }
+            .onAppear { match.presentsLocalMoves = true }
             .onDisappear {
                 match.onRemoteMove = nil; match.publishLive(Live?.none)
                 disconnectTask?.cancel(); throwTask?.cancel(); throwTask = nil
@@ -172,10 +173,10 @@ struct CupPongScreen: View {
         guard match.outcome == nil, let seat = CupPong.currentSeat(match.state) else { return }
         if let last = match.state.lastShot, last.cup != nil {
             // 넣은 사람이 한 번 더 던진다. 온라인에서 상대가 넣었으면 내가 "한 번 더!"를 들을 일이 아니다.
-            showBanner(!match.mode.isOnline || match.isLocalTurn ? "한 번 더!" : "\(seatNames[seat]) 한 번 더")
+            showBanner(!match.mode.facesOpponent || match.isLocalTurn ? "한 번 더!" : "\(seatNames[seat]) 한 번 더")
         } else {
             // 로컬 2인은 두 좌석 다 내 것이라 "내 차례"가 아무것도 알려주지 않는다. 이름을 부른다.
-            showBanner(match.mode.isOnline && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
+            showBanner(match.mode.facesOpponent && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
         }
     }
 
@@ -266,6 +267,9 @@ struct CupPongScreen: View {
                     .buttonStyle(.plain).accessibilityIdentifier("cuppong.back")
             }
             .paperCard(padding: 14).padding(.horizontal, 16)
+        } else if match.isComputerThinking {
+            Text("컴퓨터가 생각 중").font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
+                .accessibilityIdentifier("computer.thinking")
         } else if remoteAiming {
             Text("상대가 조준 중").font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
                 .accessibilityIdentifier("cuppong.remoteAiming")
@@ -315,6 +319,8 @@ struct CupPongScreen: View {
                             vanishing = nil
                             frozen = nil
                             announceTurn()
+                            // 컴퓨터는 내 공이 닿은 뒤에 생각한다.
+                            match.didFinishPresenting()
                         },
                         rejected: { showToast("지금은 던질 수 없다") })
                 }
@@ -323,7 +329,7 @@ struct CupPongScreen: View {
 
     private func resultText(_ outcome: Outcome) -> String {
         guard case .win(let seat) = outcome else { return "무승부" }
-        if match.mode.isOnline { return match.localSeat == seat ? "승리!" : "패배" }
+        if match.mode.facesOpponent { return match.localSeat == seat ? "승리!" : "패배" }
         return "\(seatNames[seat]) 승리"
     }
 

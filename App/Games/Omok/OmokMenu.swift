@@ -25,6 +25,7 @@ struct OmokMenu: View {
                         ModeCard(icon: "person.2", title: "로컬 2인", subtitle: "한 기기에서 번갈아 둔다", identifier: "menu.omok.local") {
                             showingLocalSetup = true
                         }
+                        ComputerModeCard(game: .omok) { container.startOmokBot($0) }
                         ModeCard(icon: "network", title: "온라인 대전", subtitle: "방 코드로 친구와 겨룬다", identifier: "menu.omok.online") {
                             showingOnline = true
                         }

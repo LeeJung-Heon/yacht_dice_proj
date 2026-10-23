@@ -77,7 +77,7 @@ struct OmokScreen: View {
             preview = nil
             if match.outcome == nil, let seat = Omok.currentSeat(match.state) {
                 // 로컬 2인은 두 좌석 다 내 것이라 "내 차례"가 아무것도 알려주지 않는다. 이름을 부른다.
-                showBanner(match.mode.isOnline && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
+                showBanner(match.mode.facesOpponent && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
             }
         }
         .onChange(of: match.lastRemoteMove?.id) { _, _ in
@@ -152,6 +152,9 @@ struct OmokScreen: View {
                     .buttonStyle(.plain).accessibilityIdentifier("omok.back")
             }
             .paperCard(padding: 14).padding(.horizontal, 16)
+        } else if match.isComputerThinking {
+            Text("컴퓨터가 생각 중").font(.callout).foregroundStyle(theme.ivory)
+                .frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("computer.thinking")
         } else {
             Button {
                 guard let move = preview else { return }
@@ -176,7 +179,7 @@ struct OmokScreen: View {
         switch outcome {
         case .draw: "무승부"
         case .win(let seat):
-            if match.mode.isOnline { match.localSeat == seat ? "승리!" : "패배" } else { "\(seatNames[seat]) 승리" }
+            if match.mode.facesOpponent { match.localSeat == seat ? "승리!" : "패배" } else { "\(seatNames[seat]) 승리" }
         }
     }
 

@@ -21,6 +21,8 @@ packages:
     path: Packages/DiceTrajectory
   YachtBot:
     path: Packages/YachtBot
+  GameBots:
+    path: Packages/GameBots
   Supabase:
     url: https://github.com/supabase/supabase-swift.git
     exactVersion: 2.55.1
@@ -67,6 +69,7 @@ targets:
       - package: GameCore
       - package: DiceTrajectory
       - package: YachtBot
+      - package: GameBots
       - package: Supabase
         product: Supabase
 
