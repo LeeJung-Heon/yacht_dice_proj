@@ -6,15 +6,18 @@ public enum Alkkagi: Game {
     public static let id = "alkkagi"
     public static let displayName = "알까기"
     public static let seatCount = 2
-    /// 규칙 3: 중앙 범퍼가 들어온 법선 속도의 1.5배로 튕겨 낸다. 같은 수도 규칙 2와 결과가 달라 서로 이어 두지 않는다.
-    public static let rulesVersion = 3
+    /// 규칙 4: 중앙 범퍼가 핀볼의 점퍼처럼 튕겨 낸다(`bumperBounce`). 같은 수도 이전 규칙과 결과가 달라 서로 이어 두지 않는다.
+    public static let rulesVersion = 4
+    /// 범퍼에 닿은 돌이 적어도 이 속도(세기 400으로 튕긴 돌과 같다)로 밀려난다.
+    public static let bumperKick = 12_000
     public static let lines = 17
     public static let spacing = 1000
     public static let boardMax = 16000
     public static let stoneRadius = 400
     public static let stonesPerSeat = 5
     public static let stepsPerSecond = 120
-    /// 스텝 상한. 최대 속력 30000이 마찰 100/스텝에 300스텝 안에 멎고 반발 9/10은 속력을 키우지 못해, 실제로는 닿지 않는 여유다.
+    /// 스텝 상한. 최대 속력 30000이 마찰 100/스텝에 300스텝 안에 멎는다. 범퍼는 속력을 두 배까지 키우지만 범퍼로 돌아오기 전에
+    /// 판 밖으로 떨어지거나 마찰에 크게 줄어, 실제로는 닿지 않는 여유다.
     public static let maxSteps = 600
     public static let frameEvery = 4
     /// 낙하 경계. 중심이 이 밖이면 떨어진 것이다.
@@ -356,7 +359,7 @@ public enum Alkkagi: Game {
                     bodies[b.seat][b.stone] = bb
                 }
             }
-            // 고정 범퍼와 충돌. 돌끼리의 충돌과 같은 정수 법선을 쓰고, 핀볼 범퍼처럼 들어온 것보다 세게 튕겨 낸다.
+            // 고정 범퍼와 충돌. 돌끼리의 충돌과 같은 정수 법선을 쓰고, 핀볼의 점퍼처럼 들어온 것보다 세게 튕겨 낸다.
             if state.map == .centerBumper {
                 let reach = bumperRadius + stoneRadius
                 for s in 0..<seatCount { for i in 0..<stonesPerSeat {
@@ -392,12 +395,14 @@ public enum Alkkagi: Game {
         return Simulation(frames: frames, events: events, final: final, steps: step)
     }
 
-    /// 범퍼에 들어오는 돌의 속도를 법선 방향으로 1.5배 되돌린다. 접선 속도는 그대로다.
+    /// 범퍼에 들어오는 돌을 핀볼의 점퍼처럼 튕겨 낸다. 나가는 법선 속도는 들어온 속도의 두 배와 `bumperKick` 가운데
+    /// 큰 쪽이라, 살짝 닿은 돌도 세게 밀려나고 세게 들어온 돌은 더 세게 나간다. 접선 속도는 그대로다.
     /// 법선 `(nx, ny)`는 범퍼 중심에서 돌로 향하는 1000배 단위 벡터이며, 들어오는 돌이면 법선 속도가 음수다.
     static func bumperBounce(vx: Int, vy: Int, nx: Int, ny: Int) -> (vx: Int, vy: Int) {
         let normalSpeed = (vx * nx + vy * ny) / 1000
-        // 법선 성분을 -v에서 +1.5v로 바꾸려면 2.5v를 뺀다.
-        return (vx - nx * normalSpeed * 25 / 10000, vy - ny * normalSpeed * 25 / 10000)
+        let outgoing = max(-2 * normalSpeed, bumperKick)
+        let change = outgoing - normalSpeed
+        return (vx + nx * change / 1000, vy + ny * change / 1000)
     }
 
     private static func snapshot(_ bodies: [[Body?]]) -> [[Point?]] {

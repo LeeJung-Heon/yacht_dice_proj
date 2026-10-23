@@ -20,16 +20,16 @@ struct RulesVersionTests {
         #expect(throws: (any Error).self) { try MoveLog<Omok>.decoded(from: Data(json.utf8)) }
     }
 
-    @Test("범퍼를 바꾼 알까기만 규칙 3이고 오목·컵퐁은 규칙 2다")
+    @Test("범퍼를 바꾼 알까기만 규칙 4이고 오목·컵퐁은 규칙 2다")
     func 게임별_버전() {
-        #expect(Alkkagi.rulesVersion == 3)
+        #expect(Alkkagi.rulesVersion == 4)
         #expect(Omok.rulesVersion == 2 && CupPong.rulesVersion == 2)
     }
 
-    @Test("범퍼가 바뀌기 전 규칙 2로 시작한 알까기 판은 재해석하지 않는다")
-    func 알까기_규칙2_거부() {
-        let data = Data(#"{"rulesVersion":2,"moves":[]}"#.utf8)
-        #expect(throws: RulesVersionError(expected: 3, actual: 2)) { try MoveLog<Alkkagi>.decoded(from: data) }
+    @Test("범퍼가 바뀌기 전 규칙 2·3으로 시작한 알까기 판은 재해석하지 않는다", arguments: [2, 3])
+    func 알까기_이전_규칙_거부(version: Int) {
+        let data = Data(#"{"rulesVersion":\#(version),"moves":[]}"#.utf8)
+        #expect(throws: RulesVersionError(expected: 4, actual: version)) { try MoveLog<Alkkagi>.decoded(from: data) }
     }
 
     @Test("새 로그는 규칙 2를 전달하고 확장한 가장자리의 돌을 복원한다")
