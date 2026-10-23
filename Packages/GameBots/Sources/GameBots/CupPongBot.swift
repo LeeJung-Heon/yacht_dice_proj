@@ -30,16 +30,22 @@ public enum CupPongBot {
 
     /// 앞쪽 컵(인덱스가 큰 쪽)부터 들어가는 던지기가 있는 컵을 골라 그 컵에 가장 넉넉히 들어가는 던지기를 준다.
     /// 다른 컵이 있고 없음에 따라 튕김이 달라지므로 컵 구성마다 한 번 찾아 기억한다.
+    /// 세기 줄마다 따로 굴려 보므로 여러 코어에 나누어 굴린다. 결과는 나누지 않을 때와 같다.
     static func aim(at cups: [Bool]) -> (dx: Int, power: Int)? {
         if let cached = cache.value(for: cups) { return cached }
-        var sinking: [Int: Set<Grid>] = [:]
-        for power in powerRange {
+        let powers = Array(powerRange)
+        let rows = RowCollector(count: powers.count)
+        DispatchQueue.concurrentPerform(iterations: powers.count) { row in
+            var hits: [(cup: Int, grid: Grid)] = []
             for dx in dxRange {
-                if let cup = CupPong.simulate(CupPong.Shot(dx: dx, power: power), against: cups).landing.cup {
-                    sinking[cup, default: []].insert(Grid(dx: dx, power: power))
+                if let cup = CupPong.simulate(CupPong.Shot(dx: dx, power: powers[row]), against: cups).landing.cup {
+                    hits.append((cup, Grid(dx: dx, power: powers[row])))
                 }
             }
+            rows.store(hits, at: row)
         }
+        var sinking: [Int: Set<Grid>] = [:]
+        for hit in rows.all { sinking[hit.cup, default: []].insert(hit.grid) }
         let target = cups.indices.reversed().first { cups[$0] && !(sinking[$0] ?? []).isEmpty }
         let result = target.flatMap { sinking[$0] }.map(widest).map { (dx: $0.dx, power: $0.power) }
         cache.store(result, for: cups)
@@ -59,6 +65,15 @@ public enum CupPongBot {
             for dp in -2...2 where shots.contains(Grid(dx: shot.dx + ddx * 20, power: shot.power + dp * 10)) { count += 1 }
         }
         return count
+    }
+
+    /// 여러 코어가 세기 줄별 결과를 넣는 자리. 줄마다 한 번만 넣으므로 잠금이 짧다.
+    private final class RowCollector: @unchecked Sendable {
+        private let lock = NSLock()
+        private var rows: [[(cup: Int, grid: Grid)]]
+        init(count: Int) { rows = Array(repeating: [], count: count) }
+        func store(_ hits: [(cup: Int, grid: Grid)], at row: Int) { lock.withLock { rows[row] = hits } }
+        var all: [(cup: Int, grid: Grid)] { lock.withLock { rows.flatMap { $0 } } }
     }
 
     private static let cache = AimCache()

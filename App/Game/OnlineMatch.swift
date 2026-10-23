@@ -34,6 +34,8 @@ final class OnlineMatch<G: Game> {
     struct Computer: Sendable {
         let seat: Int
         let thinking: ClosedRange<Double>
+        /// 그 판에서 생각하기 전에 더 쉬는 초. 알까기 라운드 결과처럼 사람이 읽을 시간이 필요한 판에 쓴다.
+        var pause: @Sendable (G.State) -> Double = { _ in 0 }
         let choose: @Sendable (G.State) -> G.Move
     }
     private let computer: Computer?
@@ -159,7 +161,8 @@ final class OnlineMatch<G: Game> {
 
     private func scheduleComputer() {
         guard let computer, computerTask == nil, outcome == nil, G.currentSeat(state) == computer.seat else { return }
-        isComputerThinking = true
+        // 사람의 수를 그리는 동안은 아직 생각하지 않으므로, 연출을 기다릴 때는 그 뒤에 표시한다.
+        isComputerThinking = !awaitingPresentation
         computerTask = Task { [weak self] in await self?.runComputer(computer) }
     }
 
@@ -167,15 +170,15 @@ final class OnlineMatch<G: Game> {
     private func runComputer(_ computer: Computer) async {
         defer { computerTask = nil; isComputerThinking = false }
         while !Task.isCancelled, outcome == nil, G.currentSeat(state) == computer.seat {
-            isComputerThinking = true
             let deadline = ContinuousClock.now + presentationTimeout
             while awaitingPresentation, ContinuousClock.now < deadline, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             awaitingPresentation = false
+            isComputerThinking = true
             let snapshot = state
             let choosing = Task.detached(priority: .userInitiated) { computer.choose(snapshot) }
-            try? await Task.sleep(for: .seconds(Double.random(in: computer.thinking)))
+            try? await Task.sleep(for: .seconds(computer.pause(snapshot) + Double.random(in: computer.thinking)))
             let move = await choosing.value
             guard !Task.isCancelled, G.currentSeat(state) == computer.seat, G.canApply(move, to: state) else { return }
             isComputerThinking = false
@@ -184,9 +187,11 @@ final class OnlineMatch<G: Game> {
     }
 
     /// 컴퓨터의 수를 원격 수와 같은 길로 그린 뒤 판에 넣는다. 그리는 동안은 입력을 잠근다.
+    /// 그리는 중에 접히면(화면을 떠나면) 수를 버린다 — 메뉴가 이미 읽어 간 저장본과 판이 어긋나지 않게 한다.
     private func playComputer(_ move: G.Move, seat: Int) async {
         isReplaying = true
         await onRemoteMove?(move, nil)
+        guard !Task.isCancelled else { isReplaying = false; return }
         log.append(move)
         noteTurn()
         lastRemoteMove = RemoteMove(seat: seat, move: move)

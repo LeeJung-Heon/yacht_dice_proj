@@ -85,6 +85,49 @@ struct OnlineMatchComputerTests {
         #expect(match.log.moves.count == 1 && !match.isComputerThinking)
     }
 
+    @Test("컴퓨터의 수를 그리는 중에 접히면 그 수를 넣지도 저장하지도 않는다")
+    func 그리는_중_접기() async throws {
+        let match = makeMatch()
+        var saves = 0
+        match.onLogChanged = { _ in saves += 1 }
+        var drawing = false
+        match.onRemoteMove = { _, _ in
+            drawing = true
+            try? await Task.sleep(for: .seconds(1))
+        }
+        await match.play(Omok.Move(x: 9, y: 9))
+        await waitUntil { drawing }
+        let savesBefore = saves
+        match.stop()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(match.log.moves.count == 1, "접힌 뒤에 컴퓨터의 수가 들어갔다")
+        #expect(saves == savesBefore && !match.isLocalTurn)
+    }
+
+    @Test("연출을 기다리는 동안은 생각 중이라고 하지 않는다")
+    func 연출_중_표시() async throws {
+        let match = makeMatch(thinking: 0.3...0.3)
+        match.presentsLocalMoves = true
+        await match.play(Omok.Move(x: 9, y: 9))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!match.isComputerThinking, "사람의 연출 중에 생각 중이 떴다")
+        match.didFinishPresenting()
+        await waitUntil { match.isComputerThinking }
+        #expect(match.isComputerThinking)
+    }
+
+    @Test("판에 따라 더 쉬었다가 둔다")
+    func 쉬기() async throws {
+        let match = OnlineMatch(game: Omok.self, mode: .versusBot(.easy), participants: [.human(name: "나"), .bot(.easy)],
+                                log: MoveLog<Omok>(), transport: nil,
+                                computer: .init(seat: 1, thinking: 0...0, pause: { _ in 0.4 }, choose: Self.firstEmpty))
+        await match.play(Omok.Move(x: 9, y: 9))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(match.log.moves.count == 1, "쉬지 않고 두었다")
+        await waitUntil { match.log.moves.count == 2 }
+        #expect(match.log.moves.count == 2)
+    }
+
     @Test("컴퓨터의 수도 저장된다")
     func 저장() async throws {
         let match = makeMatch()

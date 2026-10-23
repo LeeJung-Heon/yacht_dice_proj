@@ -188,12 +188,14 @@ final class AppContainer {
         if !launch(record) { discardSavedGame() }
     }
 
-    /// 참가자에 컴퓨터가 있으면 그 좌석과 단계로 판 세션의 컴퓨터를 만든다.
+    /// 참가자에 컴퓨터가 있으면 그 좌석과 단계로 판 세션의 컴퓨터를 만든다. `pause`는 판에 따라 더 쉬는 초다.
     private func computer<G: Game>(for participants: [Participant],
+                                   pause: @escaping @Sendable (G.State) -> Double = { _ in 0 },
                                    choose: @escaping @Sendable (G.State, BotLevel) -> G.Move) -> OnlineMatch<G>.Computer? {
         guard let seat = participants.firstIndex(where: { if case .bot = $0 { true } else { false } }),
               case .bot(let difficulty) = participants[seat], let level = BotLevel(rawValue: difficulty.rawValue) else { return nil }
-        return .init(seat: seat, thinking: instantComputer ? 0...0 : 0.6...1.2) { state in choose(state, level) }
+        let instant = instantComputer
+        return .init(seat: seat, thinking: instant ? 0...0 : 0.6...1.2, pause: { instant ? 0 : pause($0) }) { state in choose(state, level) }
     }
 
     /// 기록을 읽어 오목 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
@@ -296,7 +298,8 @@ final class AppContainer {
             return false
         }
         let match = OnlineMatch(game: Alkkagi.self, mode: record.mode, participants: record.participants, log: log, transport: transport,
-                                computer: computer(for: record.participants) { state, level in
+                                // 라운드 결과 카드를 읽을 틈을 두고 다음 라운드를 연다.
+                                computer: computer(for: record.participants, pause: { $0.phase == .roundOver ? 2.5 : 0 }) { state, level in
                                     var random = SystemRandomNumberGenerator()
                                     return AlkkagiBot.move(for: state, level: level, using: &random)
                                 })

@@ -382,6 +382,7 @@ struct AlkkagiScreen: View {
             Text(match.isComputerThinking ? "컴퓨터가 생각 중"
                  : displayedSeat == mySeat ? "내 돌을 당겨 놓는다" : "\(seatNames[displayedSeat ?? 0])의 차례를 기다린다")
                 .font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
+                .accessibilityIdentifier(match.isComputerThinking ? "computer.thinking" : "alkkagi.hint")
         }
     }
 
