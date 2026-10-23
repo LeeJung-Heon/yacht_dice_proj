@@ -35,6 +35,25 @@ struct ReactionBoardTests {
         #expect(!ReactionBoard.isSingleEmoji(text))
     }
 
+    @Test("기본 간격은 3초이고 떠오름은 화면을 덮는 물결이 끝날 때까지 남는다")
+    func 기본값() {
+        #expect(ReactionBoard.defaultCooldown == .seconds(3))
+        #expect(ReactionBoard.defaultBurstDuration >= .milliseconds(Int(ReactionFlood.totalDuration * 1000)))
+    }
+
+    @Test("받는 쪽은 간격의 2/3 안에 온 같은 사람의 둘째만 버린다")
+    func 받는_간격() async throws {
+        let (_, b, ta, _) = makePair()   // 간격 200ms → 받는 쪽은 133ms
+        await ta.sendReaction(Reaction(emoji: "🔥", eventCount: 0))
+        try await Task.sleep(for: .milliseconds(60))
+        await ta.sendReaction(Reaction(emoji: "😭", eventCount: 0))
+        try await Task.sleep(for: .milliseconds(120))
+        await ta.sendReaction(Reaction(emoji: "👏", eventCount: 0))
+        try await Task.sleep(for: .milliseconds(50))
+        // 망이 흔들려 3초 남짓 간격으로 보낸 둘이 3초보다 조금 가깝게 닿아도 버리지 않는다.
+        #expect(b.bursts.map(\.emoji) == ["🔥", "👏"])
+    }
+
     @Test("보내면 상대에게 가고 내 좌석으로 떠오르며 내 명패에 배지가 붙는다")
     func 보내기() {
         let (a, _, _, _) = makePair()

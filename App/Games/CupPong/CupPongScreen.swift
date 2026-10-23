@@ -67,7 +67,11 @@ struct CupPongScreen: View {
     }
 
     // 이모지 키보드가 열려도 판이 줄어들지 않는다 — 판 크기는 던지는 힘(컵퐁)과 터치 좌표가 기대는 값이다.
-    var body: some View { layout.ignoresSafeArea(.keyboard) }
+    var body: some View {
+        layout.ignoresSafeArea(.keyboard)
+            // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
+            .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+    }
 
     private var layout: some View {
         // 세기는 화면 높이로 잰다(테이블 칸 높이가 아니다). 손을 멈춘 채 200~280pt쯤 끌면 컵 자리에 떨어진다.
@@ -98,7 +102,6 @@ struct CupPongScreen: View {
                             }
                         }
                         .gesture(dragGesture(height: screen.size.height))
-                        .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
                         .clipShape(RoundedRectangle(cornerRadius: 22))
                         .padding(.horizontal, 8)
                     if let photoSyncMessage {

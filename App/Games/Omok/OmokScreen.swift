@@ -18,7 +18,11 @@ struct OmokScreen: View {
     private var seatNames: [String] { match.participants.map(\.displayName) }
 
     // 이모지 키보드가 열려도 판이 줄어들지 않는다 — 판 크기는 던지는 힘(컵퐁)과 터치 좌표가 기대는 값이다.
-    var body: some View { layout.ignoresSafeArea(.keyboard) }
+    var body: some View {
+        layout.ignoresSafeArea(.keyboard)
+            // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
+            .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+    }
 
     private var layout: some View {
         ZStack {
@@ -32,7 +36,6 @@ struct OmokScreen: View {
                     match.publishLive(move)
                     Haptics.shared.play(.selection)
                 }
-                .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
                 .padding(.horizontal, 4)
                 HStack {
                     Text("19 × 19 · 다섯을 먼저 이으면 승리")

@@ -24,7 +24,11 @@ struct GameScreen: View {
     @State private var toastTask: Task<Void, Never>?
 
     // 이모지 키보드가 열려도 판이 줄어들지 않는다 — 판 크기는 던지는 힘(컵퐁)과 터치 좌표가 기대는 값이다.
-    var body: some View { layout.ignoresSafeArea(.keyboard) }
+    var body: some View {
+        layout.ignoresSafeArea(.keyboard)
+            // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
+            .overlay { if let reactions = session.reactions { ReactionOverlay(board: reactions) } }
+    }
 
     private var layout: some View {
         GeometryReader { geometry in
@@ -44,7 +48,6 @@ struct GameScreen: View {
                     .frame(height: geometry.size.height * (session.participants.count > 1 ? 0.37 : 0.41))
                     .contentShape(Rectangle())
                     .gesture(throwGesture)
-                    .overlay { if let reactions = session.reactions { ReactionOverlay(board: reactions) } }
                     .overlay(alignment: .top) { edgeShadow(.top) }
                     .overlay(alignment: .bottom) { edgeShadow(.bottom) }
                     Group {
