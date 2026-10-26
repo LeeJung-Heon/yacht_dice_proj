@@ -107,7 +107,7 @@ final class ArcheryUITests: XCTestCase {
         let app = start(reduceMotion: true)
         shoot(app)
         XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 2))
-        XCTAssertFalse(app.staticTexts["archery.flight"].exists)
+        XCTAssertNotEqual(app.staticTexts["header.turn"].label, "비행 중")
         capture(app, "task6-impact")
     }
 
@@ -150,8 +150,10 @@ final class ArcheryUITests: XCTestCase {
     func test_비행_연출과_점수_반영() {
         let app = start(bot: true)
         shoot(app)
-        XCTAssertTrue(app.staticTexts["archery.flight"].waitForExistence(timeout: 2))
-        capture(app, "task6-flight")
+        let flying = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "비행 중"), object: app.staticTexts["header.turn"])
+        XCTAssertEqual(XCTWaiter.wait(for: [flying], timeout: 2), .completed)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "비행 중")).count, 1)
+        capture(app, "fix-flight")
         XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.descendants(matching: .any)["players.seat.0"].label.contains("남은 2발"))
         XCTAssertFalse(app.staticTexts["archery.hint"].exists)

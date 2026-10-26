@@ -188,10 +188,6 @@ struct ArcheryScreen: View {
                         Text("연결 중").font(.caption).foregroundStyle(theme.ink)
                     }
                     Spacer()
-                    if phase == .flight {
-                        Text("비행 중").font(.caption.weight(.heavy)).foregroundStyle(theme.ink)
-                            .accessibilityIdentifier("archery.flight")
-                    }
                     if firstShot {
                         Text("당겨서 쏘기").font((typeSize.isAccessibilitySize ? Font.caption : Font.callout).weight(.heavy)).foregroundStyle(theme.ink)
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
