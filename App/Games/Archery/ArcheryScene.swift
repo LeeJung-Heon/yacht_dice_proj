@@ -9,7 +9,7 @@ final class ArcheryScene {
     let camera = Entity()
     private let target = Entity()
     private let arrow = Entity()
-    private let marker = Entity()
+    private var prediction: Archery.Impact?
     private var meters: Float = 20
 
     init() {
@@ -18,12 +18,6 @@ final class ArcheryScene {
         buildLandscape()
         buildTarget()
         buildArrow()
-        marker.name = "aim.marker"
-        let outline = ModelEntity(mesh: .generateSphere(radius: 0.045), materials: [Self.ink(0xF79F79)])
-        outline.scale.z = 0.2
-        marker.addChild(outline)
-        marker.isEnabled = false
-        root.addChild(marker)
         setRound(1)
         showAim()
     }
@@ -37,17 +31,35 @@ final class ArcheryScene {
     func showAim() {
         setCamera(fieldOfView: 35, eye: [0, 1.65, 0], at: [0, 1.5, -meters])
         arrow.isEnabled = false
-        marker.isEnabled = false
+        prediction = nil
     }
 
-    func showPrediction(_ impact: Archery.Impact?) {
-        guard let impact else { marker.isEnabled = false; return }
-        marker.position = [Float(impact.x) / 1000, 1.5 + Float(impact.y) / 1000, -meters + 0.045]
-        marker.isEnabled = true
+    func showPrediction(_ impact: Archery.Impact?) { prediction = impact }
+
+    /// 카메라의 실제 위치·회전·화각으로 SwiftUI의 점 좌표에 투영한다.
+    private func project(_ position: SIMD3<Float>, in size: CGSize) -> CGPoint? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let local = camera.transformMatrix(relativeTo: nil).inverse * SIMD4<Float>(position, 1)
+        guard local.z < -0.02 else { return nil }
+        let fov = camera.components[PerspectiveCameraComponent.self]?.fieldOfViewInDegrees ?? 35
+        let focal = size.height / (2 * tan(CGFloat(fov) * .pi / 360))
+        return CGPoint(x: size.width / 2 + CGFloat(local.x / -local.z) * focal,
+                       y: size.height / 2 - CGFloat(local.y / -local.z) * focal)
+    }
+
+    func predictionPoint(in size: CGSize) -> CGPoint? {
+        guard let prediction else { return nil }
+        return project([Float(prediction.x) / 1000, 1.5 + Float(prediction.y) / 1000, -meters], in: size)
+    }
+
+    func targetRect(in size: CGSize) -> CGRect {
+        guard let upperLeft = project([-0.64, 2.14, -meters], in: size),
+              let lowerRight = project([0.64, 0.86, -meters], in: size) else { return .zero }
+        return CGRect(x: upperLeft.x, y: upperLeft.y, width: lowerRight.x - upperLeft.x, height: lowerRight.y - upperLeft.y)
     }
 
     func follow(_ frame: Archery.Frame) {
-        marker.isEnabled = false
+        prediction = nil
         arrow.isEnabled = true
         let p = SIMD3<Float>(Float(frame.x) / 1000, Float(frame.y) / 1000, -Float(frame.z) / 1000)
         let velocity = SIMD3<Float>(Float(frame.dx), Float(frame.dy), -Float(frame.dz))
@@ -58,7 +70,7 @@ final class ArcheryScene {
     }
 
     func showImpact(_ impact: Archery.Impact?) {
-        marker.isEnabled = false
+        prediction = nil
         setCamera(fieldOfView: 40, eye: [0, 1.5, -meters + 3.1], at: [0, 1.5, -meters])
         arrow.isEnabled = Archery.score(impact: impact).points > 0
         if let impact {

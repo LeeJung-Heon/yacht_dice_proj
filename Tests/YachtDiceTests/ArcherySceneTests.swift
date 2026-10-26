@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 import RealityKit
 import GameCore
 @testable import YachtDice
@@ -6,15 +7,23 @@ import GameCore
 @Suite("활쏘기 들판")
 @MainActor
 struct ArcherySceneTests {
-    @Test("예상점은 과녁 밖에서도 보이며 숨기면 사라진다")
+    @Test("예상점은 화면에 투영되고 과녁 밖에서도 같은 위치를 가리킨다")
     func outsidePrediction() throws {
         let scene = ArcheryScene()
-        scene.showPrediction(.init(x: 700, y: 100))
-        let marker = try #require(scene.root.findEntity(named: "aim.marker"))
-        #expect(marker.isEnabled)
-        #expect(abs(marker.position.x - 0.7) < 0.001)
+        let size = CGSize(width: 402, height: 520)
+        for round in [1, 2, 3] {
+            scene.setRound(round); scene.showAim()
+            scene.showPrediction(.init(x: 0, y: 0))
+            let center = try #require(scene.predictionPoint(in: size))
+            #expect(abs(center.x - 201) < 0.1 && abs(center.y - 260) < 0.1)
+            scene.showPrediction(.init(x: 700, y: 100))
+            let outside = try #require(scene.predictionPoint(in: size))
+            #expect(outside.x > center.x && outside.y < center.y)
+            #expect(outside.x > scene.targetRect(in: size).maxX)
+        }
         scene.showPrediction(nil)
-        #expect(!marker.isEnabled)
+        #expect(scene.predictionPoint(in: size) == nil)
+        #expect(scene.predictionPoint(in: .zero) == nil)
     }
 
     @Test("과녁은 실제 반경과 라운드 거리에 놓인다")

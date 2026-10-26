@@ -154,6 +154,17 @@ struct ArcheryScreen: View {
             let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height * (typeSize.isAccessibilitySize ? 0.46 : 0.62))
             ZStack(alignment: .top) {
                 ArcheryFieldView(scene: scene)
+                if ready, aim.markerVisible, let point = scene.predictionPoint(in: geometry.size) {
+                    ZStack {
+                        Circle().stroke(Color.black.opacity(0.7), lineWidth: 6)
+                        Circle().stroke(theme.ivory, lineWidth: 3)
+                        Circle().fill(theme.brass).frame(width: 4, height: 4)
+                    }
+                    .frame(width: 14, height: 14).position(point)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore).accessibilityLabel("예상 탄착점")
+                    .accessibilityIdentifier("archery.prediction")
+                }
                 LinearGradient(colors: [theme.table, theme.table.opacity(0)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 25).allowsHitTesting(false)
                 VStack {
