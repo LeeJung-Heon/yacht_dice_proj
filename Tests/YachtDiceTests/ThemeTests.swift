@@ -3,6 +3,13 @@ import Testing
 
 @Suite("테마 대비")
 struct ThemeTests {
+    @Test("활쏘기는 승인된 살구색 강조색을 쓴다")
+    func 활쏘기_색() {
+        #expect(GameAccent.of(.archery).fill == RGB(hex: 0xF79F79))
+        #expect(GameAccent.of(.archery).ink == RGB(hex: 0x402016))
+        #expect(GameAccent.of(.archery).deep == RGB(hex: 0xA9543C))
+    }
+
     @Test("펠트 팔레트의 글자 조합이 모두 4.5:1 이상이다")
     func 펠트_대비() {
         let palette = ThemePalette.felt

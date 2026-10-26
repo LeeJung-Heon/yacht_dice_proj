@@ -95,6 +95,10 @@ final class SupabaseService {
         case Omok.id: data = try MoveLog<Omok>().encoded()
         case CupPong.id: data = try MoveLog<CupPong>().encoded()
         case Alkkagi.id: data = try MoveLog<Alkkagi>().encoded()
+        case Archery.id:
+            var log = MoveLog<Archery>()
+            log.append(.start(seed: UInt32.random(in: .min ... .max), firstSeat: 0))
+            data = try log.encoded()
         default: throw ServiceError.unsupportedGame
         }
         return try JSONDecoder().decode(JSONValue.self, from: data)
@@ -114,6 +118,7 @@ final class SupabaseService {
             case Omok.id: rulesVersion = Omok.rulesVersion
             case CupPong.id: rulesVersion = CupPong.rulesVersion
             case Alkkagi.id: rulesVersion = Alkkagi.rulesVersion
+            case Archery.id: rulesVersion = Archery.rulesVersion
             default: throw ServiceError.unsupportedGame
             }
         }

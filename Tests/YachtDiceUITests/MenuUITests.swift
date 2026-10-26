@@ -2,6 +2,26 @@ import XCTest
 
 final class MenuUITests: XCTestCase {
 
+    @MainActor
+    func test_활쏘기는_넓은_다섯째_카드로_메뉴를_연다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launch()
+        let tile = app.buttons["hub.archery"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(tile.frame.width, app.buttons["hub.yacht"].frame.width * 1.8)
+        if !tile.isHittable { app.swipeUp() }
+        tile.tap()
+        XCTAssertTrue(app.buttons["menu.archery.local"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["menu.archery.online"].exists)
+        app.buttons["menu.back"].tap()
+        XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "task4-hub"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     override func setUp() { continueAfterFailure = false }
 
     @MainActor

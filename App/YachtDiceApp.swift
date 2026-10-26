@@ -29,6 +29,11 @@ struct AppRootContent: View {
                 CupPongMenu(container: container)
             case .menu(.alkkagi):
                 AlkkagiMenu(container: container)
+            case .menu(.archery):
+                ArcheryMenu(container: container)
+            case .playingArchery(let match):
+                ArcheryPlaceholder(onReturn: { container.returnToMenu() })
+                    .id(ObjectIdentifier(match))
             case .playingOmok(let match):
                 OmokScreen(match: match, onReturn: { container.returnToMenu() })
                     .id(ObjectIdentifier(match))

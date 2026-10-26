@@ -64,6 +64,8 @@ struct GameAccent: Sendable {
             GameAccent(fill: RGB(hex: 0x82A4ED), ink: RGB(hex: 0x152643), deep: RGB(hex: 0x4F6FAF))
         case .cuppong:
             GameAccent(fill: RGB(hex: 0x65C49A), ink: RGB(hex: 0x12392A), deep: RGB(hex: 0x3B8666))
+        case .archery:
+            GameAccent(fill: RGB(hex: 0xF79F79), ink: RGB(hex: 0x402016), deep: RGB(hex: 0xA9543C))
         case .alkkagi:
             GameAccent(fill: RGB(hex: 0xBD91DF), ink: RGB(hex: 0x34203F), deep: RGB(hex: 0x805FA3))
         }

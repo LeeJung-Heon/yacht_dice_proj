@@ -10,6 +10,41 @@ import YachtBot
 @Suite("앱 컨테이너")
 @MainActor
 struct AppContainerTests {
+    @Test("활쏘기 컴퓨터 판은 씨앗을 저장하고 첫 발 전에도 이어할 수 있다")
+    func 활쏘기_컴퓨터() throws {
+        let (container, dir) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: dir) }
+        container.startArcheryBot(.easy)
+        guard case .playingArchery(let match) = container.status else { Issue.record("활쏘기가 아니다"); return }
+        #expect(container.currentGame == .archery)
+        #expect(match.state.seed != nil)
+        #expect(match.state.firstSeat == 0)
+        #expect(match.participants == [.human(name: "나"), .bot(.easy)])
+        let saved = try #require(MatchStore(directory: dir).load())
+        #expect(saved.game == "archery")
+        container.returnToMenu()
+        container.resumeSavedGame()
+        guard case .playingArchery(let resumed) = container.status else { Issue.record("이어하기 실패"); return }
+        #expect(resumed.state == match.state)
+        #expect(resumed !== match)
+    }
+
+    @Test("활쏘기 로컬 판은 한 발 뒤 점수와 차례를 복원한다")
+    func 활쏘기_로컬() async throws {
+        let (container, dir) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: dir) }
+        container.startArcheryLocal(names: ["갑", "을"])
+        guard case .playingArchery(let match) = container.status else { Issue.record("활쏘기가 아니다"); return }
+        let ok = await match.play(.shoot(.init(yaw: 0, pitch: 800, power: 450, holdMillis: 1000)))
+        #expect(ok)
+        container.returnToMenu()
+        container.resumeSavedGame()
+        guard case .playingArchery(let resumed) = container.status else { Issue.record("이어하기 실패"); return }
+        #expect(resumed.state == match.state)
+        #expect(resumed.state.turnIndex == 1)
+        #expect(resumed.state.shotsTaken(by: 0) == 1)
+    }
+
 
     private func makeStore() throws -> (MatchStore, URL) {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())

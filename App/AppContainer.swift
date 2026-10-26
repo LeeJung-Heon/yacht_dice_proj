@@ -16,6 +16,7 @@ final class AppContainer {
         case playingOmok(OnlineMatch<Omok>)
         case playingCupPong(OnlineMatch<CupPong>)
         case playingAlkkagi(OnlineMatch<Alkkagi>)
+        case playingArchery(OnlineMatch<Archery>)
         case failed(String)
     }
 
@@ -69,6 +70,7 @@ final class AppContainer {
             case .playingOmok(let match): mode = match.mode
             case .playingCupPong(let match): mode = match.mode
             case .playingAlkkagi(let match): mode = match.mode
+            case .playingArchery(let match): mode = match.mode
             default: return nil
             }
             guard case .online(let id) = mode else { return nil }
@@ -102,6 +104,7 @@ final class AppContainer {
         case .playingOmok: .omok
         case .playingCupPong: .cuppong
         case .playingAlkkagi: .alkkagi
+        case .playingArchery: .archery
         default: nil
         }
     }
@@ -124,6 +127,7 @@ final class AppContainer {
         if case .playingOmok(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingCupPong(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingAlkkagi(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
+        if case .playingArchery(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         await supabase.signIn()
         guard let row = try? await supabase.fetchMatch(id: id) else {
             onlineError = "매치를 읽지 못했다"
@@ -146,6 +150,7 @@ final class AppContainer {
         case .omok: if !launchOmok(record, transport: nil) { discardSavedGame() }
         case .cuppong: if !launchCupPong(record, transport: nil) { discardSavedGame() }
         case .alkkagi: if !launchAlkkagi(record, transport: nil) { discardSavedGame() }
+        case .archery: if !launchArchery(record, transport: nil) { discardSavedGame() }
         default: return
         }
     }
@@ -273,6 +278,62 @@ final class AppContainer {
         return true
     }
 
+    /// 첫 수에 씨앗과 선공을 담아 첫 발 전에도 같은 판을 복원한다.
+    private func newArcheryLog() -> MoveLog<Archery> {
+        var log = MoveLog<Archery>()
+        log.append(.start(seed: UInt32.random(in: .min ... .max), firstSeat: 0))
+        return log
+    }
+
+    func startArcheryLocal(names: [String]) {
+        try? store.clear()
+        savedRecord = nil
+        let record = MatchRecord(game: Archery.id, mode: .passAndPlay(names: names),
+                                 participants: names.map { .human(name: $0) },
+                                 moveLog: (try? newArcheryLog().encoded()) ?? Data())
+        if !launchArchery(record, transport: nil) { discardSavedGame() }
+    }
+
+    func startArcheryBot(_ difficulty: BotDifficulty) {
+        try? store.clear()
+        savedRecord = nil
+        let record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
+                                 participants: [.human(name: "나"), .bot(difficulty)],
+                                 moveLog: (try? newArcheryLog().encoded()) ?? Data())
+        if !launchArchery(record, transport: nil) { discardSavedGame() }
+    }
+
+    /// 기록을 읽어 활쏘기 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
+    @discardableResult
+    private func launchArchery(_ record: MatchRecord, transport: (any TurnTransport)?) -> Bool {
+        guard let log = readMoveLog(record, game: Archery.self), log.state.seed != nil else { return false }
+        // 좌석 수가 어긋난 기록은 `OnlineMatch`의 precondition에 걸려 앱이 죽는다. 여기서 돌려보낸다.
+        guard record.participants.count == Archery.seatCount else {
+            onlineError = "활쏘기 기록의 자리 수가 맞지 않다"
+            return false
+        }
+        let match = OnlineMatch(game: Archery.self, mode: record.mode, participants: record.participants, log: log, transport: transport,
+                                computer: computer(for: record.participants) { state, level in
+                                    var random = SystemRandomNumberGenerator()
+                                    return ArcheryBot.move(for: state, level: level, using: &random)
+                                })
+        match.onFinished = { [weak self] in Task { await self?.records.reload() } }
+        if transport == nil {
+            if !log.isFinished { try? store.save(record) }
+            let store = store
+            var saved = record
+            match.onLogChanged = { data in
+                if let data { saved.moveLog = data; try? store.save(saved) } else { try? store.clear() }
+            }
+        } else {
+            match.startListening()
+        }
+        stopCurrentGame()
+        status = .playingArchery(match)
+        match.startComputer()
+        return true
+    }
+
     /// 한 기기에서 번갈아 튕기는 알까기. 저장된 판은 새 판에 밀린다.
     func startAlkkagiLocal(names: [String]) {
         try? store.clear()
@@ -352,6 +413,14 @@ final class AppContainer {
             guard participants.contains(where: \.isHuman) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
             onlineError = nil
             return launchCupPong(MatchRecord(game: CupPong.id, mode: .online(matchID: row.id.uuidString),
+                                             participants: participants, moveLog: row.log),
+                                 transport: transport)
+        case .archery:
+            if case .playingArchery(let match) = status, match.mode == .online(matchID: row.id.uuidString) { return true }
+            let participants = seatParticipants(localID: localUid.uuidString, players: row.seats(localUid: localUid))
+            guard participants.contains(where: \.isHuman) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
+            onlineError = nil
+            return launchArchery(MatchRecord(game: Archery.id, mode: .online(matchID: row.id.uuidString),
                                              participants: participants, moveLog: row.log),
                                  transport: transport)
         case .alkkagi:
@@ -451,6 +520,7 @@ final class AppContainer {
         case .playingOmok(let match): match.stop()
         case .playingCupPong(let match): match.stop()
         case .playingAlkkagi(let match): match.stop()
+        case .playingArchery(let match): match.stop()
         default: break
         }
     }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 시작 화면. 게임 타일 넷과 진행 중인 판·전적 카드.
+/// 시작 화면. 게임 타일 다섯과 진행 중인 판·전적 카드.
 struct HubScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
@@ -24,7 +24,7 @@ struct HubScreen: View {
 
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
                                                  count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-                            ForEach(GameID.allCases, id: \.self) { game in
+                            ForEach(GameID.allCases.filter { $0 != .archery }, id: \.self) { game in
                                 Button { container.showMenu(game) } label: {
                                     VStack(alignment: .leading, spacing: 10) {
                                         HStack(alignment: .top) {
@@ -61,6 +61,12 @@ struct HubScreen: View {
                                 .accessibilityLabel("\(game.title)\(game.isAvailable ? "" : ", 준비 중")")
                             }
                         }
+
+                        ModeCard(icon: GameID.archery.filledIcon, title: GameID.archery.title,
+                                 subtitle: GameID.archery.subtitle, identifier: "hub.archery", prominent: true) {
+                            container.showMenu(.archery)
+                        }
+                        .environment(\.theme, theme.accented(for: .archery))
 
                         RecordsCard(container: container)
                     }
