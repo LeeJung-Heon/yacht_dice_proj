@@ -3,6 +3,10 @@ import GameCore
 
 /// 한 발의 당김과 보조 표시 사용 여부를 함께 보관한다.
 struct ArcheryAimSession {
+    /// 상대에게는 조준 여부만 공유하고 예상점·각도·세기는 보내지 않는다.
+    struct Live: Codable, Equatable { let aiming: Bool }
+    var live: Live? { isDragging ? Live(aiming: true) : nil }
+
     let round: Int
     private(set) var markerShownThisShot: Bool
     private(set) var canceled = false

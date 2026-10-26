@@ -39,6 +39,8 @@ struct ArcheryScreen: View {
         if phase == .impact { return "과녁 결과" }
         if match.outcome != nil { return "판 종료" }
         if match.isComputerThinking { return "컴퓨터 조준 중" }
+        if match.mode.isOnline && !match.isLocalTurn,
+           match.remoteLive(as: ArcheryAimSession.Live.self)?.aiming == true { return "상대 조준 중" }
         return "\(names[display.nextSeat]) 차례"
     }
 
@@ -71,6 +73,7 @@ struct ArcheryScreen: View {
         }
         .onDisappear {
             aimClock?.cancel(); shotTask?.cancel()
+            match.publishLive(ArcheryAimSession.Live?.none)
             match.onRemoteMove = nil
             match.presentsLocalMoves = false
             match.didFinishPresenting()
@@ -84,6 +87,7 @@ struct ArcheryScreen: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active {
                 aimClock?.cancel(); aim.cancel(); scene.showPrediction(nil)
+                match.publishLive(aim.live)
             } else { Task { await match.resync() } }
         }
     }
@@ -263,6 +267,7 @@ struct ArcheryScreen: View {
                 if !aim.isDragging {
                     guard hypot(value.startLocation.x - center.x, value.startLocation.y - center.y) <= 65 * scale else { return }
                     aim.begin(at: value.startLocation)
+                    match.publishLive(aim.live)
                     if match.state.round == 2, let seed = match.state.seed {
                         aimMemory.markShown(seed: seed, turn: match.state.turnIndex, seat: match.state.nextSeat)
                     }
@@ -287,6 +292,7 @@ struct ArcheryScreen: View {
                 aim.drag(to: CGPoint(x: value.startLocation.x + value.translation.width / scale,
                                      y: value.startLocation.y + value.translation.height / scale))
                 let shot = aim.end()
+                match.publishLive(aim.live)
                 scene.showPrediction(nil)
                 guard let shot else { return }
                 let before = match.state
