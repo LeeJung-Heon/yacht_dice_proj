@@ -216,7 +216,6 @@ struct GameScreen: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .leatherPanel()
     }
 
     /// 위로 쓸어올리면 던진다. 좌우 성분으로 궤적 그룹을 고른다.

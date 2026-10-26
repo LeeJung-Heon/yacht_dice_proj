@@ -90,7 +90,7 @@ struct MenuScreen: View {
                 DieFaceView(value: 2, size: 34).rotationEffect(.degrees(8))
             }
             Text("요트 다이스")
-                .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 .foregroundStyle(theme.ivory)
             Text("YACHT DICE")
                 .font(.caption.weight(.semibold))
@@ -109,7 +109,7 @@ struct MenuScreen: View {
                 Spacer()
                 Text("Turn \(turn)/\(YachtCore.turnCount)").font(.caption).foregroundStyle(theme.inkSecondary).monospacedDigit()
             }
-            Text(saved.mode.title).font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text(saved.mode.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             ProgressView(value: Double(turn - 1), total: Double(YachtCore.turnCount)).tint(theme.brass)
             Button {
                 container.resumeSavedGame()

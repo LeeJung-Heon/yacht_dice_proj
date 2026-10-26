@@ -43,7 +43,7 @@ struct RecordsScreen: View {
     private func gameCard(_ row: RecordRow) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(GameID(rawValue: row.game)?.title ?? row.game)
-                .font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+                .font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             HStack(spacing: 0) {
                 tally("승", "\(row.wins)")
                 tally("패", "\(row.losses)")
@@ -73,7 +73,7 @@ struct RecordsScreen: View {
 
     private var recentCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("최근 매치").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text("최근 매치").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             if recent.isEmpty {
                 Text("없음").foregroundStyle(theme.inkSecondary)
             }

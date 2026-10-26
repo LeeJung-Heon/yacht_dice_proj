@@ -218,7 +218,7 @@ struct CupPongScreen: View {
                 .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
             Spacer()
             VStack(spacing: 2) {
-                Text("컵퐁").font(.system(.title3, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
+                Text("컵퐁").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                 Text("내 컵 \(remaining(mySeat)) · 상대 컵 \(remaining(1 - mySeat))")
                     .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
             }
@@ -261,7 +261,7 @@ struct CupPongScreen: View {
         // 결과 카드는 마지막 공이 닿은 뒤에 올린다.
         if let outcome = match.outcome, frozen == nil {
             VStack(spacing: 10) {
-                Text(resultText(outcome)).font(.system(.title2, design: .serif, weight: .semibold)).foregroundStyle(theme.ink)
+                Text(resultText(outcome)).font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("cuppong.result")
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("cuppong.back")

@@ -13,7 +13,7 @@ struct HandoffOverlay: View {
                 Image(systemName: "arrow.left.arrow.right").font(.largeTitle).foregroundStyle(theme.brass)
                 Text("다음 차례").font(.headline).foregroundStyle(theme.ivory.opacity(0.7))
                 Text(playerName)
-                    .font(.system(.largeTitle, design: .serif, weight: .bold))
+                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                     .foregroundStyle(theme.ivory)
                 Button(action: onStart) {
                     Text("시작").brassButton(prominent: true)

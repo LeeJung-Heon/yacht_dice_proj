@@ -25,7 +25,7 @@ struct CupPongCustomizationView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     VStack(spacing: 5) {
-                        Text("나만의 컵").font(.system(.largeTitle, design: .serif, weight: .bold))
+                        Text("나만의 컵").font(.system(.largeTitle, design: .rounded, weight: .heavy))
                         Text("사진 한 장으로, 우리만의 게임").font(.subheadline).foregroundStyle(cream.opacity(0.75))
                     }.padding(.top, 10)
                     CupPongTableView(cups: (0..<10).map { $0 == selectedCup }, owner: "컵 \(selectedCup + 1)",

@@ -18,9 +18,9 @@ struct GameOverBar: View {
         VStack(spacing: 12) {
             if session.participants.count == 1 {
                 VStack(spacing: 2) {
-                    Text("최종 점수").font(.caption).foregroundStyle(theme.inkSecondary)
+                    Text("최종 점수").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                     Text("\(ranking[0].total)점")
-                        .font(.system(.title, design: .serif).weight(.semibold))
+                        .font(.system(.title, design: .rounded, weight: .heavy))
                         .foregroundStyle(theme.ink)
                         .monospacedDigit()
                 }
@@ -39,14 +39,14 @@ struct GameOverBar: View {
                             Text(session.participants[entry.index].displayName).foregroundStyle(theme.ink)
                             Spacer()
                             Text("\(entry.total)점").monospacedDigit().foregroundStyle(theme.ink)
-                                .fontWeight(place == 0 ? .bold : .regular)
+                                .fontWeight(.heavy)
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("result.rank.\(place)")
                         .accessibilityLabel("\(place + 1)위 \(session.participants[entry.index].displayName) \(entry.total)점")
                     }
                 }
-                .font(.system(.subheadline, design: .rounded))
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
             }
 
             HStack(spacing: 12) {

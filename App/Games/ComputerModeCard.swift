@@ -32,8 +32,8 @@ struct ComputerModeCard: View {
 
     private static func icon(_ difficulty: BotDifficulty) -> String {
         switch difficulty {
-        case .easy: "tortoise"
-        case .normal: "hare"
+        case .easy: "tortoise.fill"
+        case .normal: "hare.fill"
         case .hard: "brain"
         }
     }

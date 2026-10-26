@@ -17,16 +17,17 @@ struct ModeCard<Accessory: View>: View {
             Button(action: action) {
                 HStack(spacing: 14) {
                     Image(systemName: icon)
-                        .font(.title2)
+                        .font(.title2.weight(.heavy))
+                        .symbolVariant(.fill)
                         .foregroundStyle(theme.brass)
                         .frame(width: 36)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
-                        Text(subtitle).font(.caption).foregroundStyle(theme.inkSecondary)
+                        Text(title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                        Text(subtitle).font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.heavy))
                         .foregroundStyle(theme.inkSecondary)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
@@ -37,7 +38,7 @@ struct ModeCard<Accessory: View>: View {
             .accessibilityValue(expanded ? "펼침" : "")
             accessory()
         }
-        .paperCard(padding: 14)
+        .paperCard(padding: 14, cornerRadius: 22)
     }
 }
 

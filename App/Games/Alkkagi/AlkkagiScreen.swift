@@ -316,7 +316,7 @@ struct AlkkagiScreen: View {
         HStack(spacing: 10) {
             Button(action: onReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
                 .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
-            Text("알까기").font(.system(.headline, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
+            Text("알까기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
             Spacer(minLength: 4)
             Text(statusText)
                 .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
@@ -372,7 +372,7 @@ struct AlkkagiScreen: View {
         if let outcome = match.outcome, playing == nil {
             VStack(spacing: 10) {
                 Text("\(resultText(outcome)) · \(match.state.roundWins[0]):\(match.state.roundWins[1])")
-                    .font(.system(.title2, design: .serif, weight: .semibold)).foregroundStyle(theme.ink)
+                    .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("alkkagi.result")
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("alkkagi.back")

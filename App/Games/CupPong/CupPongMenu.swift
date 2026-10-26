@@ -15,7 +15,7 @@ struct CupPongMenu: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         VStack(spacing: 6) {
-                            Text("컵퐁").font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
+                            Text("컵퐁").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                             Text("컵 열 개 · 넣으면 한 번 더").font(.caption.weight(.semibold)).tracking(2).foregroundStyle(theme.brass)
                         }.padding(.top, 8).padding(.bottom, 10)
                         ModeCard(icon: "photo.on.rectangle.angled", title: "나만의 컵", subtitle: "컵마다 사진을 넣고 친구와 공유한다", identifier: "menu.cuppong.customize") {

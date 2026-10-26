@@ -132,7 +132,7 @@ struct ScoreboardView: View {
 
     private var totalRow: some View {
         HStack {
-            Text("Total").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text("Total").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             Spacer()
             Text("\(card.total)")
                 .font(.system(.title3, design: .rounded).weight(.bold))

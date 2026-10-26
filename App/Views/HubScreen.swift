@@ -13,7 +13,7 @@ struct HubScreen: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         VStack(spacing: 6) {
-                            Text("게임 테이블").font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
+                            Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                             Text("GAME TABLE").font(.caption.weight(.semibold)).tracking(4).foregroundStyle(theme.brass)
                         }
                         .padding(.top, 8).padding(.bottom, 6)
@@ -29,7 +29,7 @@ struct HubScreen: View {
                                 Button { container.showMenu(game) } label: {
                                     VStack(spacing: 8) {
                                         Image(systemName: game.icon).font(.system(size: 30)).foregroundStyle(theme.brass)
-                                        Text(game.title).font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+                                        Text(game.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                                         Text(game.isAvailable ? game.subtitle : "준비 중").font(.caption).foregroundStyle(theme.inkSecondary)
                                     }
                                     .frame(maxWidth: .infinity).padding(.vertical, 18)
@@ -76,7 +76,7 @@ struct RecordsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("전적").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+                Text("전적").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                 Spacer()
                 NavigationLink(value: RecordsRoute()) {
                     Text("전체 보기").font(.caption.weight(.semibold)).foregroundStyle(theme.brass)

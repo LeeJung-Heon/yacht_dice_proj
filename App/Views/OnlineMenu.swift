@@ -103,7 +103,7 @@ struct OnlineMenu: View {
 
     private var createCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("방 만들기").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text("방 만들기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             Text("코드를 상대에게 알려주면 상대가 들어오는 순간 게임이 시작된다.").font(.caption).foregroundStyle(theme.inkSecondary)
             Button {
                 Task { await createRoom() }
@@ -119,7 +119,7 @@ struct OnlineMenu: View {
 
     private var joinCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("코드로 들어가기").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text("코드로 들어가기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             HStack(spacing: 10) {
                 TextField("6자리 코드", text: $codeInput)
                     .keyboardType(.numberPad)
@@ -168,7 +168,7 @@ struct OnlineMenu: View {
         // 대기 방은 위 카드가 보여주므로 목록에는 진행 중인 판만 둔다
         let playing = service.myMatches.filter { !$0.isWaiting && $0.game == game.rawValue }
         return VStack(alignment: .leading, spacing: 10) {
-            Text("진행 중인 매치").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text("진행 중인 매치").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             if playing.isEmpty {
                 Text("없음").foregroundStyle(theme.inkSecondary)
             }
@@ -210,7 +210,7 @@ struct OnlineMenu: View {
             VStack(spacing: 14) {
                 ProgressView().tint(theme.brass).scaleEffect(1.3)
                 Text(text)
-                    .font(.system(.title3, design: .serif, weight: .semibold))
+                    .font(.system(.title3, design: .rounded, weight: .heavy))
                     .foregroundStyle(theme.ink)
                     .multilineTextAlignment(.center)
             }

@@ -109,7 +109,7 @@ struct OmokScreen: View {
             }
                 .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
             Spacer()
-            Text("오목").font(.system(.title3, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
+            Text("오목").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
             Spacer()
             Text("\(match.log.moves.count)수").font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
             if let reactions = match.reactions {
@@ -146,7 +146,7 @@ struct OmokScreen: View {
     @ViewBuilder private var actionBar: some View {
         if let outcome = match.outcome {
             VStack(spacing: 10) {
-                Text(resultText(outcome)).font(.system(.title2, design: .serif, weight: .semibold)).foregroundStyle(theme.ink)
+                Text(resultText(outcome)).font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("omok.result")
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("omok.back")
