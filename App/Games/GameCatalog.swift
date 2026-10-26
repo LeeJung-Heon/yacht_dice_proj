@@ -18,6 +18,14 @@ enum GameID: String, CaseIterable, Sendable {
     var icon: String {
         switch self { case .yacht: "dice"; case .omok: "circle.grid.3x3"; case .cuppong: "cup.and.saucer"; case .alkkagi: "circle.circle" }
     }
+    var filledIcon: String {
+        switch self {
+        case .yacht: "dice.fill"
+        case .omok: "circle.grid.3x3.fill"
+        case .cuppong: "cup.and.saucer.fill"
+        case .alkkagi: "circle.circle.fill"
+        }
+    }
     /// 네 게임 모두 만들어졌으므로 타일은 항상 눌린다.
     var isAvailable: Bool { true }
 }

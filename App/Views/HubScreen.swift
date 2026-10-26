@@ -3,7 +3,7 @@ import SwiftUI
 /// 시작 화면. 게임 타일 넷과 진행 중인 판·전적 카드.
 struct HubScreen: View {
     let container: AppContainer
-    @Environment(\.theme) private var theme
+    private let theme = Theme.felt
     @State private var showingSettings = false
 
     var body: some View {
@@ -12,28 +12,49 @@ struct HubScreen: View {
                 FeltBackground()
                 ScrollView {
                     VStack(spacing: 14) {
-                        VStack(spacing: 6) {
-                            Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-                            Text("GAME TABLE").font(.caption.weight(.semibold)).tracking(4).foregroundStyle(theme.brass)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("게임 테이블").font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundStyle(theme.ink)
+                            Text("함께 즐기는 네 가지 게임").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 8).padding(.bottom, 6)
                         .accessibilityElement(children: .combine)
 
                         if let saved = container.savedRecord, let game = GameID(rawValue: saved.game) {
                             ModeCard(icon: "bookmark.fill", title: "이어하기 · \(game.title)", subtitle: saved.mode.title,
-                                     identifier: "hub.resume") { container.resumeSavedGame() }
+                                     identifier: "hub.resume", prominent: true) { container.resumeSavedGame() }
                         }
 
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                             ForEach(GameID.allCases, id: \.self) { game in
                                 Button { container.showMenu(game) } label: {
-                                    VStack(spacing: 8) {
-                                        Image(systemName: game.icon).font(.system(size: 30)).foregroundStyle(theme.brass)
-                                        Text(game.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
-                                        Text(game.isAvailable ? game.subtitle : "준비 중").font(.caption).foregroundStyle(theme.inkSecondary)
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        HStack(alignment: .top) {
+                                            Image(systemName: game.filledIcon)
+                                                .font(.system(size: 28, weight: .heavy))
+                                                .foregroundStyle(GameAccent.of(game).ink.color)
+                                                .frame(width: 48, height: 48)
+                                                .background {
+                                                    RoundedRectangle(cornerRadius: 15)
+                                                        .fill(GameAccent.of(game).deep.color).offset(y: 3)
+                                                    RoundedRectangle(cornerRadius: 15)
+                                                        .fill(GameAccent.of(game).fill.color)
+                                                    RoundedRectangle(cornerRadius: 15)
+                                                        .strokeBorder(theme.ink.opacity(0.2), lineWidth: 2.5)
+                                                        .mask(alignment: .top) { Rectangle().frame(height: 12) }
+                                                }
+                                            Spacer()
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 16, weight: .heavy))
+                                                .foregroundStyle(theme.inkSecondary)
+                                                .padding(.top, 10)
+                                                .accessibilityHidden(true)
+                                        }
+                                        Text(game.title).font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(theme.ink)
+                                        Text(game.isAvailable ? game.subtitle : "준비 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                                     }
-                                    .frame(maxWidth: .infinity).padding(.vertical, 18)
-                                    .paperCard(padding: 12)
+                                    .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
+                                    .paperCard(padding: 16, cornerRadius: 22)
                                     .opacity(game.isAvailable ? 1 : 0.55)
                                 }
                                 .buttonStyle(.plain)
@@ -52,13 +73,15 @@ struct HubScreen: View {
             .navigationDestination(for: RecordsRoute.self) { _ in RecordsScreen(container: container) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingSettings = true } label: { Image(systemName: "gearshape").foregroundStyle(theme.ivory) }
+                    Button { showingSettings = true } label: { Image(systemName: "gearshape.fill").foregroundStyle(theme.ivory) }
                         .accessibilityIdentifier("menu.settings").accessibilityLabel("설정")
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingSettings) { SettingsSheet() }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
     }
 }
 
@@ -68,7 +91,7 @@ struct RecordsRoute: Hashable {}
 /// 게임별 승·패·무와 최근 세 판. 전체는 `RecordsScreen`이 보여준다.
 struct RecordsCard: View {
     let container: AppContainer
-    @Environment(\.theme) private var theme
+    private let theme = Theme.felt
 
     private var records: [RecordRow] { container.records.records }
     private var recent: [RecentMatch] { container.records.recent }
@@ -86,14 +109,14 @@ struct RecordsCard: View {
             }
 
             if records.isEmpty {
-                Text("아직 전적이 없다").font(.callout).foregroundStyle(theme.inkSecondary)
+                Label("아직 전적이 없다", systemImage: "trophy.fill").font(.callout.weight(.medium)).foregroundStyle(theme.inkSecondary)
             } else {
                 ForEach(records, id: \.game) { row in
                     HStack {
-                        Text(GameID(rawValue: row.game)?.title ?? row.game).foregroundStyle(theme.ink)
+                        Text(GameID(rawValue: row.game)?.title ?? row.game).font(.body.weight(.medium)).foregroundStyle(theme.ink)
                         Spacer()
                         Text("승 \(row.wins) · 패 \(row.losses) · 무 \(row.draws)")
-                            .font(.callout.monospacedDigit()).foregroundStyle(theme.inkSecondary)
+                            .font(.callout.weight(.medium).monospacedDigit()).foregroundStyle(theme.inkSecondary)
                     }
                 }
             }
@@ -108,7 +131,8 @@ struct RecordsCard: View {
             gameCenterLine
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard(padding: 14)
+        .paperCard(padding: 14, fill: theme.plate)
+        .environment(\.theme, theme)
         .accessibilityIdentifier("hub.records")
     }
 
@@ -116,11 +140,11 @@ struct RecordsCard: View {
     private var gameCenterLine: some View {
         switch container.gameCenter.authState {
         case .authenticated(_, let name):
-            Label("Game Center · \(name)", systemImage: "person.crop.circle")
-                .font(.caption).foregroundStyle(theme.inkSecondary)
+            Label("Game Center · \(name)", systemImage: "person.crop.circle.fill")
+                .font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
         case .unavailable:
             Text("Game Center 미로그인 — 전적은 이 기기에만 남는다")
-                .font(.caption).foregroundStyle(theme.inkSecondary)
+                .font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
         case .unknown:
             EmptyView()
         }
@@ -131,16 +155,16 @@ struct RecordsCard: View {
 struct RecentRow: View {
     let match: RecentMatch
     var showsDate = false
-    @Environment(\.theme) private var theme
+    private let theme = Theme.felt
 
     var body: some View {
         HStack(spacing: 8) {
             Text(GameID(rawValue: match.game)?.title ?? match.game)
-                .font(.caption).foregroundStyle(theme.inkSecondary)
-            Text(match.opponent).foregroundStyle(theme.ink).lineLimit(1)
+                .font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+            Text(match.opponent).font(.body.weight(.medium)).foregroundStyle(theme.ink).lineLimit(1)
             if showsDate, let finishedAt = match.finishedAt {
                 Text(finishedAt.formatted(.dateTime.month().day()))
-                    .font(.caption2).foregroundStyle(theme.inkSecondary)
+                    .font(.caption2.weight(.medium)).foregroundStyle(theme.inkSecondary)
             }
             Spacer()
             Text(match.result)

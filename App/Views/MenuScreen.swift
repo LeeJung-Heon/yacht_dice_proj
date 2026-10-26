@@ -5,7 +5,8 @@ import YachtCore
 struct MenuScreen: View {
     let container: AppContainer
 
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .yacht) }
     @State private var localPlayerCount = 2
     @State private var localNames = ["플레이어 1", "플레이어 2", "플레이어 3", "플레이어 4"]
     @State private var showingBotPicker = false
@@ -81,6 +82,9 @@ struct MenuScreen: View {
             .navigationDestination(isPresented: $showingOnline) { OnlineMenu(container: container, game: .yacht) }
             .sheet(isPresented: $showingLocalSetup) { localSetup }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
     }
 
     private var titleLockup: some View {
@@ -94,7 +98,6 @@ struct MenuScreen: View {
                 .foregroundStyle(theme.ivory)
             Text("YACHT DICE")
                 .font(.caption.weight(.semibold))
-                .tracking(4)
                 .foregroundStyle(theme.brass)
         }
         .accessibilityElement(children: .combine)
@@ -105,9 +108,9 @@ struct MenuScreen: View {
         let turn = saved.log.state.turnIndex
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("진행 중인 판", systemImage: "bookmark.fill").font(.caption).foregroundStyle(theme.brass)
+                Label("진행 중인 판", systemImage: "bookmark.fill").font(.caption.weight(.medium)).foregroundStyle(theme.brass)
                 Spacer()
-                Text("Turn \(turn)/\(YachtCore.turnCount)").font(.caption).foregroundStyle(theme.inkSecondary).monospacedDigit()
+                Text("Turn \(turn)/\(YachtCore.turnCount)").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary).monospacedDigit()
             }
             Text(saved.mode.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             ProgressView(value: Double(turn - 1), total: Double(YachtCore.turnCount)).tint(theme.brass)
@@ -144,6 +147,8 @@ struct MenuScreen: View {
                         .accessibilityIdentifier("menu.local.name.\(index)")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { FeltBackground() }
             .navigationTitle("로컬 대전")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

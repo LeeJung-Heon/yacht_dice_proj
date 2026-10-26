@@ -5,16 +5,19 @@ struct PaperCard: ViewModifier {
     @Environment(\.theme) private var theme
     let padding: CGFloat
     var cornerRadius: CGFloat = 20
+    var fill: Color? = nil
+    var bottom: Color? = nil
+    var highlight: Color? = nil
 
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .background {
                 ZStack {
-                    RoundedRectangle(cornerRadius: cornerRadius).fill(theme.cardBottom).offset(y: 4)
-                    RoundedRectangle(cornerRadius: cornerRadius).fill(theme.paper)
+                    RoundedRectangle(cornerRadius: cornerRadius).fill(bottom ?? theme.cardBottom).offset(y: 4)
+                    RoundedRectangle(cornerRadius: cornerRadius).fill(fill ?? theme.paper)
                     RoundedRectangle(cornerRadius: cornerRadius)
-                        .strokeBorder(theme.ink.opacity(0.08), lineWidth: 2.5)
+                        .strokeBorder(highlight ?? theme.ink.opacity(0.08), lineWidth: 2.5)
                         .mask(alignment: .top) { Rectangle().frame(height: 16) }
                 }
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 5)
@@ -53,8 +56,10 @@ struct BrassButton: ViewModifier {
 }
 
 extension View {
-    func paperCard(padding: CGFloat = 16, cornerRadius: CGFloat = 20) -> some View {
-        modifier(PaperCard(padding: padding, cornerRadius: cornerRadius))
+    func paperCard(padding: CGFloat = 16, cornerRadius: CGFloat = 20,
+                   fill: Color? = nil, bottom: Color? = nil, highlight: Color? = nil) -> some View {
+        modifier(PaperCard(padding: padding, cornerRadius: cornerRadius,
+                           fill: fill, bottom: bottom, highlight: highlight))
     }
     func brassButton(prominent: Bool = true, compact: Bool = false) -> some View {
         modifier(BrassButton(prominent: prominent, compact: compact))

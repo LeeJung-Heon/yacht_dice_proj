@@ -8,7 +8,7 @@ struct OnlineMenu: View {
     /// 이 화면이 만들고 여는 게임. 방을 만들 때 서버 `matches.game`에 그대로 간다.
     let game: GameID
 
-    @Environment(\.theme) private var theme
+    private let theme = Theme.felt
     @State private var nickname = ""
     @State private var codeInput = ""
     @State private var waitingRoom: MatchRow?
@@ -40,7 +40,7 @@ struct OnlineMenu: View {
                     }
 
                     if let message = message ?? container.onlineError {
-                        Text(message).foregroundStyle(.red).font(.footnote).paperCard(padding: 12)
+                        Text(message).foregroundStyle(.red).font(.footnote.weight(.medium)).paperCard(padding: 12)
                             .accessibilityIdentifier("online.message")
                     }
                 }
@@ -50,6 +50,9 @@ struct OnlineMenu: View {
                 entryOverlay(entryStatus)
             }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
         .navigationTitle("온라인 대전 · \(game.title)")
         .toolbarBackground(.hidden, for: .navigationBar)
         .task {
@@ -71,17 +74,17 @@ struct OnlineMenu: View {
     private var statusRow: some View {
         switch service.authState {
         case .unknown:
-            Label("서버에 연결하는 중…", systemImage: "hourglass")
+            Label("서버에 연결하는 중…", systemImage: "hourglass").font(.body.weight(.medium))
                 .foregroundStyle(theme.inkSecondary)
                 .accessibilityIdentifier("online.status")
         case .signedIn:
-            Label("연결됨", systemImage: "checkmark.circle")
+            Label("연결됨", systemImage: "checkmark.circle.fill").font(.body.weight(.medium))
                 .foregroundStyle(theme.ink)
                 .accessibilityIdentifier("online.status")
         case .unavailable(let reason):
             VStack(alignment: .leading, spacing: 4) {
-                Label("서버에 연결할 수 없다", systemImage: "exclamationmark.triangle").foregroundStyle(theme.ink)
-                Text(reason).font(.caption).foregroundStyle(theme.inkSecondary)
+                Label("서버에 연결할 수 없다", systemImage: "exclamationmark.triangle.fill").font(.body.weight(.medium)).foregroundStyle(theme.ink)
+                Text(reason).font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             }
             .accessibilityIdentifier("online.status")
         }
@@ -89,8 +92,9 @@ struct OnlineMenu: View {
 
     private var nicknameCard: some View {
         HStack {
-            Text("닉네임").foregroundStyle(theme.inkSecondary)
+            Text("닉네임").font(.body.weight(.medium)).foregroundStyle(theme.inkSecondary)
             TextField("이름", text: $nickname)
+                .font(.body.weight(.medium))
                 .textFieldStyle(.plain)
                 .foregroundStyle(theme.ink)
                 .multilineTextAlignment(.trailing)
@@ -104,11 +108,11 @@ struct OnlineMenu: View {
     private var createCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("방 만들기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
-            Text("코드를 상대에게 알려주면 상대가 들어오는 순간 게임이 시작된다.").font(.caption).foregroundStyle(theme.inkSecondary)
+            Text("코드를 상대에게 알려주면 상대가 들어오는 순간 게임이 시작된다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             Button {
                 Task { await createRoom() }
             } label: {
-                Label("새 방", systemImage: "plus.circle").frame(maxWidth: .infinity).brassButton(prominent: true)
+                Label("새 방", systemImage: "plus.circle.fill").frame(maxWidth: .infinity).brassButton(prominent: true)
             }
             .buttonStyle(.plain)
             .disabled(busy || trimmedName.isEmpty)
@@ -143,15 +147,14 @@ struct OnlineMenu: View {
 
     private func waitingCard(_ room: MatchRow) -> some View {
         VStack(spacing: 10) {
-            Text("상대를 기다리는 중").font(.caption).foregroundStyle(theme.inkSecondary)
+            Text("상대를 기다리는 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             Text(room.code)
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-                .tracking(8)
+                .font(.system(size: 40, weight: .heavy, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(theme.ink)
                 .accessibilityIdentifier("online.roomCode")
                 .accessibilityLabel("방 코드 \(room.code.map(String.init).joined(separator: " "))")
-            Text("이 코드를 상대에게 알려준다. 상대가 들어오면 바로 시작된다.").font(.caption).foregroundStyle(theme.inkSecondary)
+            Text("이 코드를 상대에게 알려준다. 상대가 들어오면 바로 시작된다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             ProgressView().tint(theme.brass)
             Button("방 닫기") {
                 Task { await cancelRoom(room) }
@@ -170,7 +173,7 @@ struct OnlineMenu: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text("진행 중인 매치").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             if playing.isEmpty {
-                Text("없음").foregroundStyle(theme.inkSecondary)
+                Text("없음").font(.body.weight(.medium)).foregroundStyle(theme.inkSecondary)
             }
             ForEach(playing, id: \.id) { row in
                 HStack(spacing: 8) {
@@ -179,8 +182,8 @@ struct OnlineMenu: View {
                     } label: {
                         HStack {
                             Text(GameID(rawValue: row.game)?.title ?? row.game)
-                                .font(.caption).foregroundStyle(theme.inkSecondary)
-                            Text(opponentName(of: row)).foregroundStyle(theme.ink)
+                                .font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+                            Text(opponentName(of: row)).font(.body.weight(.medium)).foregroundStyle(theme.ink)
                             Spacer()
                             Text(row.isAbandoned ? "상대가 떠남" : isMyTurn(row) ? "내 차례" : "상대 차례")
                                 .font(.caption.weight(.semibold))
@@ -194,7 +197,7 @@ struct OnlineMenu: View {
                     Button {
                         Task { try? await service.deleteMatch(id: row.id) }
                     } label: {
-                        Image(systemName: "trash").foregroundStyle(theme.inkSecondary)
+                        Image(systemName: "trash.fill").foregroundStyle(theme.inkSecondary)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("이 매치 삭제")

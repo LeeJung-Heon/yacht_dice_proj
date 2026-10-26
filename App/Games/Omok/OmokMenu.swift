@@ -2,7 +2,8 @@ import SwiftUI
 
 struct OmokMenu: View {
     let container: AppContainer
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .omok) }
     @State private var names = ["흑", "백"]
     @State private var showingLocalSetup = false
     @State private var showingOnline = false
@@ -15,7 +16,7 @@ struct OmokMenu: View {
                     VStack(spacing: 14) {
                         VStack(spacing: 6) {
                             Text("오목").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-                            Text("19×19 · 다섯을 먼저 잇는다").font(.caption.weight(.semibold)).tracking(2).foregroundStyle(theme.brass)
+                            Text("19×19 · 다섯을 먼저 잇는다").font(.caption.weight(.semibold)).foregroundStyle(theme.brass)
                         }.padding(.top, 8).padding(.bottom, 10)
                         if let saved = container.savedRecord, saved.game == "omok" {
                             ModeCard(icon: "bookmark.fill", title: "이어하기", subtitle: saved.mode.title, identifier: "menu.resume") {
@@ -46,6 +47,8 @@ struct OmokMenu: View {
                         TextField("흑", text: $names[0]).accessibilityIdentifier("menu.omok.name.0")
                         TextField("백", text: $names[1]).accessibilityIdentifier("menu.omok.name.1")
                     }
+                    .scrollContentBackground(.hidden)
+                    .background { FeltBackground() }
                     .navigationTitle("로컬 2인")
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -59,5 +62,8 @@ struct OmokMenu: View {
                 }
             }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
     }
 }

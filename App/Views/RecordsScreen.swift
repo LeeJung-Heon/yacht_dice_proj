@@ -3,7 +3,7 @@ import SwiftUI
 /// 전적 전체. 게임별 승·패·무·승률과 최근 열 판, 그리고 Game Center 리더보드로 가는 문.
 struct RecordsScreen: View {
     let container: AppContainer
-    @Environment(\.theme) private var theme
+    private let theme = Theme.felt
 
     private var records: [RecordRow] { container.records.records }
     private var recent: [RecentMatch] { container.records.recent }
@@ -15,7 +15,7 @@ struct RecordsScreen: View {
                 VStack(spacing: 14) {
                     if records.isEmpty {
                         Text("아직 전적이 없다")
-                            .font(.callout).foregroundStyle(theme.inkSecondary)
+                            .font(.callout.weight(.medium)).foregroundStyle(theme.inkSecondary)
                             .frame(maxWidth: .infinity).paperCard(padding: 20)
                     } else {
                         ForEach(records, id: \.game) { row in
@@ -27,6 +27,9 @@ struct RecordsScreen: View {
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
         .navigationTitle("전적")
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
@@ -57,9 +60,9 @@ struct RecordsScreen: View {
 
     private func tally(_ label: String, _ value: String) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.system(.title3, design: .rounded, weight: .semibold).monospacedDigit())
+            Text(value).font(.system(.title3, design: .rounded, weight: .heavy).monospacedDigit())
                 .foregroundStyle(theme.ink)
-            Text(label).font(.caption).foregroundStyle(theme.inkSecondary)
+            Text(label).font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
         }
         .frame(maxWidth: .infinity)
     }
@@ -75,7 +78,7 @@ struct RecordsScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("최근 매치").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             if recent.isEmpty {
-                Text("없음").foregroundStyle(theme.inkSecondary)
+                Text("없음").font(.body.weight(.medium)).foregroundStyle(theme.inkSecondary)
             }
             ForEach(recent.prefix(10), id: \.id) { match in
                 RecentRow(match: match, showsDate: true)

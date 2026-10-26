@@ -2,7 +2,8 @@ import SwiftUI
 
 struct AlkkagiMenu: View {
     let container: AppContainer
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .alkkagi) }
     @State private var names = ["흑", "백"]
     @State private var showingLocalSetup = false
     @State private var showingOnline = false
@@ -15,7 +16,7 @@ struct AlkkagiMenu: View {
                     VStack(spacing: 14) {
                         VStack(spacing: 6) {
                             Text("알까기").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-                            Text("세 가지 맵 · 3판 2선승").font(.caption.weight(.semibold)).tracking(2).foregroundStyle(theme.brass)
+                            Text("세 가지 맵 · 3판 2선승").font(.caption.weight(.semibold)).foregroundStyle(theme.brass)
                         }.padding(.top, 8).padding(.bottom, 10)
                         if let saved = container.savedRecord, saved.game == "alkkagi" {
                             ModeCard(icon: "bookmark.fill", title: "이어하기", subtitle: saved.mode.title, identifier: "menu.resume") {
@@ -46,6 +47,8 @@ struct AlkkagiMenu: View {
                         TextField("흑", text: $names[0]).accessibilityIdentifier("menu.alkkagi.name.0")
                         TextField("백", text: $names[1]).accessibilityIdentifier("menu.alkkagi.name.1")
                     }
+                    .scrollContentBackground(.hidden)
+                    .background { FeltBackground() }
                     .navigationTitle("로컬 2인")
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -59,5 +62,8 @@ struct AlkkagiMenu: View {
                 }
             }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
     }
 }
