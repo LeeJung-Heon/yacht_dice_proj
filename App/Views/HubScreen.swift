@@ -13,13 +13,9 @@ struct HubScreen: View {
                 FeltBackground()
                 ScrollView {
                     VStack(spacing: 14) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
-                            Text("함께 즐기는 네 가지 게임").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 8).padding(.bottom, 6)
-                        .accessibilityElement(children: .combine)
+                        Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 8)
 
                         if let saved = container.savedRecord, let game = GameID(rawValue: saved.game) {
                             ModeCard(icon: "bookmark.fill", title: "이어하기 · \(game.title)", subtitle: saved.mode.title,
