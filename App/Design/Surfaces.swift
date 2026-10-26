@@ -31,13 +31,15 @@ struct BrassButton: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
     let prominent: Bool
     var compact = false
+    var foreground: Color? = nil
+    var disabledOpacity: Double = 0.45
 
     func body(content: Content) -> some View {
         content
             .font(.system(compact ? .subheadline : .headline, design: .rounded, weight: .heavy))
             .lineLimit(1)
             .minimumScaleFactor(0.85)
-            .foregroundStyle(prominent ? theme.brassInk : theme.ink)
+            .foregroundStyle(foreground ?? (prominent ? theme.brassInk : theme.ink))
             .padding(.horizontal, compact ? 10 : 20)
             .padding(.vertical, compact ? 9 : 12)
             .background {
@@ -51,7 +53,7 @@ struct BrassButton: ViewModifier {
                         .mask(alignment: .top) { Rectangle().frame(height: 14) }
                 }
             }
-            .opacity(isEnabled ? 1 : 0.45)
+            .opacity(isEnabled ? 1 : disabledOpacity)
     }
 }
 
@@ -61,7 +63,9 @@ extension View {
         modifier(PaperCard(padding: padding, cornerRadius: cornerRadius,
                            fill: fill, bottom: bottom, highlight: highlight))
     }
-    func brassButton(prominent: Bool = true, compact: Bool = false) -> some View {
-        modifier(BrassButton(prominent: prominent, compact: compact))
+    func brassButton(prominent: Bool = true, compact: Bool = false,
+                     foreground: Color? = nil, disabledOpacity: Double = 0.45) -> some View {
+        modifier(BrassButton(prominent: prominent, compact: compact,
+                             foreground: foreground, disabledOpacity: disabledOpacity))
     }
 }

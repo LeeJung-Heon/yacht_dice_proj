@@ -9,7 +9,8 @@ import GameCore
 struct AlkkagiScreen: View {
     let match: OnlineMatch<Alkkagi>
     var onReturn: () -> Void = {}
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .alkkagi) }
     @Environment(\.scenePhase) private var scenePhase
     /// 잡은 돌과 손가락의 격자 위치. 배치 중에는 초안의 돌을, 튕길 때는 판 위의 돌을 가리킨다.
     @State private var grabbed: Int?
@@ -156,6 +157,7 @@ struct AlkkagiScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .environment(\.theme, theme)
     }
 
     private var layout: some View {
@@ -205,7 +207,7 @@ struct AlkkagiScreen: View {
             }
             .overlay(alignment: .top) {
                 if let error = match.lastTransportError {
-                    Text(error).font(.caption).padding(8).background(.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
+                    Text(error).font(.caption.weight(.medium)).padding(8).background(.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
                         .foregroundStyle(.white).padding(.top, 48).accessibilityIdentifier("online.error")
                 }
             }
@@ -319,9 +321,9 @@ struct AlkkagiScreen: View {
             Text("알까기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
             Spacer(minLength: 4)
             Text(statusText)
-                .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
             Text(turnText)
-                .font(.caption).foregroundStyle(theme.ivory).minimumScaleFactor(0.8).accessibilityIdentifier("header.turn")
+                .font(.caption.weight(.medium)).foregroundStyle(theme.ivory).minimumScaleFactor(0.8).accessibilityIdentifier("header.turn")
             if let reactions = match.reactions {
                 ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
             }
@@ -340,7 +342,7 @@ struct AlkkagiScreen: View {
         return match.state.phase == .setup ? "\(seatNames[seat]) 배치" : "\(seatNames[seat]) 차례"
     }
 
-    /// 명패 둘. 한 줄 높이 28pt이고 현재 차례는 황동, 원격 상대는 접속 점. 숫자는 그 좌석에 남은 돌이다.
+    /// 명패 둘은 한 줄 높이 28pt이다. 현재 차례는 게임 강조색이며 원격 상대는 접속 점을 표시한다. 숫자는 그 좌석에 남은 돌이다.
     private var seats: some View {
         HStack(spacing: 8) {
             ForEach(0..<2, id: \.self) { seat in
@@ -350,14 +352,16 @@ struct AlkkagiScreen: View {
                         Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
                             .accessibilityIdentifier("players.presence.\(seat)")
                     }
-                    Text(seatNames[seat]).font(.caption).lineLimit(1)
-                    Text("\(match.state.roundWins[seat])승").font(.caption.weight(.semibold)).monospacedDigit()
+                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text("\(match.state.roundWins[seat])승").font(.caption.weight(.heavy)).monospacedDigit()
                         .accessibilityIdentifier("alkkagi.score.\(seat)")
-                    Text("· 돌 \(displayedRemaining(seat: seat))").font(.caption2).monospacedDigit()
+                    Text("· 돌 \(displayedRemaining(seat: seat))").font(.caption2.weight(.heavy)).monospacedDigit()
                 }
                 .foregroundStyle(current ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 8).fill(current ? theme.brass : theme.paper))
+                .paperCard(padding: 0, cornerRadius: 18,
+                           fill: current ? theme.brass : theme.leather,
+                           bottom: current ? theme.brassDeep : theme.cardBottom)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat]), \(match.state.roundWins[seat])승, 돌 \(displayedRemaining(seat: seat))개\(current ? ", 현재 차례" : "")")
@@ -383,7 +387,7 @@ struct AlkkagiScreen: View {
                 Text(result == .draw ? "무승부 · 같은 맵에서 다시 시작" : "\(match.state.roundNumber)라운드 \(resultText(result))")
                     .font(.headline).foregroundStyle(theme.ink).accessibilityIdentifier("alkkagi.roundResult")
                 Text("3판 2선승 · 먼저 2승을 얻으면 승리")
-                    .font(.caption).foregroundStyle(theme.inkSecondary)
+                    .font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                 Button(action: advanceRound) {
                     Text(match.isLocalTurn ? (result == .draw ? "라운드 다시 시작" : "다음 라운드") : "상대가 다음 라운드를 준비하는 중")
                         .frame(maxWidth: .infinity).brassButton(prominent: true)
@@ -394,9 +398,9 @@ struct AlkkagiScreen: View {
             .paperCard(padding: 12).padding(.horizontal, 12)
         } else if let placingSeat {
             VStack(spacing: 8) {
-                Text(match.state.map.guide).font(.caption2).foregroundStyle(theme.brass)
+                Text(match.state.map.guide).font(.caption2.weight(.medium)).foregroundStyle(theme.brass)
                 Text(isMyPlacement ? "내 돌을 진영 안에 놓으세요 · 먼저 2승하면 승리" : "\(seatNames[placingSeat])이(가) 돌을 놓는 중")
-                    .font(.caption).foregroundStyle(theme.ivory)
+                    .font(.caption.weight(.medium)).foregroundStyle(theme.ivory)
                 Button(action: placeDraft) { Text("배치 완료").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).disabled(!canPlace).accessibilityIdentifier("alkkagi.placeDone")
             }
@@ -404,7 +408,7 @@ struct AlkkagiScreen: View {
         } else {
             Text(match.isComputerThinking ? "컴퓨터가 생각 중"
                  : displayedSeat == mySeat ? "내 돌을 당겨 놓는다" : "\(seatNames[displayedSeat ?? 0])의 차례를 기다린다")
-                .font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
+                .font(.caption.weight(.medium)).foregroundStyle(theme.ivory).padding(.bottom, 8)
                 .accessibilityIdentifier(match.isComputerThinking ? "computer.thinking" : "alkkagi.hint")
         }
     }

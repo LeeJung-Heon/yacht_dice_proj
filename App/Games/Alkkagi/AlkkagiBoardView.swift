@@ -130,6 +130,7 @@ struct AlkkagiBoardView: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
+        .shadow(color: .black.opacity(0.45), radius: 8, y: 5)
         .accessibilityElement()
         .accessibilityIdentifier("alkkagi.board")
         .accessibilityLabel("17줄 \(map.title) 판, 흑 \(stones[0].compactMap { $0 }.count) · 백 \(stones[1].compactMap { $0 }.count)")

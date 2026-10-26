@@ -80,7 +80,7 @@ struct OmokBoardView: View {
                 RoundedRectangle(cornerRadius: 5).strokeBorder(.brown.opacity(0.65), lineWidth: 2)
                     .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(0.24), radius: 5, y: 4)
+            .shadow(color: .black.opacity(0.45), radius: 8, y: 5)
             .contentShape(Rectangle())
             .onTapGesture { location in
                 if let move = OmokGeometry.move(at: location, in: size) { onTap(move) }
