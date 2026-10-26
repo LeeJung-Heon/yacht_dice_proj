@@ -72,6 +72,7 @@ struct ArcheryMenu: View {
 struct ArcheryPlaceholder: View {
     let onReturn: () -> Void
     private let theme = Theme.felt.accented(for: .archery)
+    @State private var scene = ArcheryScene()
     var body: some View {
         ZStack {
             FeltBackground()
@@ -82,7 +83,7 @@ struct ArcheryPlaceholder: View {
                     Text("활쏘기").font(.title2.bold())
                     Spacer()
                 }.padding()
-                Spacer()
+                ArcheryFieldView(scene: scene)
             }
         }.foregroundStyle(theme.ink).environment(\.theme, theme)
     }
