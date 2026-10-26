@@ -151,9 +151,18 @@ struct ArcheryScreen: View {
 
     private var field: some View {
         GeometryReader { geometry in
-            let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height * (typeSize.isAccessibilitySize ? 0.46 : 0.62))
+            let scale: CGFloat = typeSize.isAccessibilitySize ? 0.5 : 1
+            let target = scene.targetRect(in: geometry.size)
+            let center = CGPoint(x: geometry.size.width / 2, y: target.maxY + 66 * scale + 14)
             ZStack(alignment: .top) {
                 ArcheryFieldView(scene: scene)
+                if ready {
+                    Color.clear.frame(width: target.width, height: target.height)
+                        .position(x: target.midX, y: target.midY)
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore).accessibilityLabel("과녁")
+                        .accessibilityIdentifier("archery.target")
+                }
                 if ready, aim.markerVisible, let point = scene.predictionPoint(in: geometry.size) {
                     ZStack {
                         Circle().stroke(Color.black.opacity(0.7), lineWidth: 6)
@@ -181,13 +190,14 @@ struct ArcheryScreen: View {
                     }
                     if firstShot {
                         Text("당겨서 쏘기").font((typeSize.isAccessibilitySize ? Font.caption : Font.callout).weight(.heavy)).foregroundStyle(theme.ink)
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .accessibilityIdentifier("archery.hint")
                     }
-                }.padding(.bottom, 18).allowsHitTesting(false)
+                }.padding(.bottom, typeSize.isAccessibilitySize ? 4 : 18).allowsHitTesting(false)
                 if ready {
-                    bow(center: center, fieldHeight: geometry.size.height)
+                    bow(center: center, fieldHeight: geometry.size.height, scale: scale)
                     Color.clear.contentShape(Rectangle())
-                        .gesture(drag(center: center))
+                        .gesture(drag(center: center, scale: scale))
                         .accessibilityHidden(true)
                 }
                 if phase == .impact {
@@ -215,21 +225,21 @@ struct ArcheryScreen: View {
         .accessibilityElement(children: .combine).accessibilityIdentifier("archery.wind")
     }
 
-    private func bow(center: CGPoint, fieldHeight: CGFloat) -> some View {
-        let pull = aim.translation
+    private func bow(center: CGPoint, fieldHeight: CGFloat, scale: CGFloat) -> some View {
+        let pull = CGSize(width: aim.translation.width * scale, height: aim.translation.height * scale)
         let drift = Archery.sway(seed: match.state.seed ?? 0, turn: match.state.turnIndex, holdMillis: aim.shot.holdMillis)
         let projection = fieldHeight / (2 * tan(35 * .pi / 360)) / CGFloat(Archery.distance(round: match.state.round))
         let sway = CGSize(width: CGFloat(drift.x) * projection, height: -CGFloat(drift.y) * projection)
         return ZStack {
             Canvas { context, _ in
                 let handle = CGPoint(x: center.x + sway.width, y: center.y + sway.height)
-                let upper = CGPoint(x: handle.x + 17, y: handle.y - 66)
-                let lower = CGPoint(x: handle.x - 17, y: handle.y + 66)
+                let upper = CGPoint(x: handle.x + 17 * scale, y: handle.y - 66 * scale)
+                let lower = CGPoint(x: handle.x - 17 * scale, y: handle.y + 66 * scale)
                 var wood = Path(); wood.move(to: upper)
-                wood.addCurve(to: lower, control1: CGPoint(x: handle.x - 70,y: handle.y - 65),
-                              control2: CGPoint(x: handle.x - 70,y: handle.y + 55))
-                context.stroke(wood, with: .color(theme.brassDeep), style: StrokeStyle(lineWidth: 11, lineCap: .round))
-                context.stroke(wood, with: .color(theme.brass), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                wood.addCurve(to: lower, control1: CGPoint(x: handle.x - 70 * scale,y: handle.y - 65 * scale),
+                              control2: CGPoint(x: handle.x - 70 * scale,y: handle.y + 55 * scale))
+                context.stroke(wood, with: .color(theme.brassDeep), style: StrokeStyle(lineWidth: 11 * scale, lineCap: .round))
+                context.stroke(wood, with: .color(theme.brass), style: StrokeStyle(lineWidth: 6 * scale, lineCap: .round))
                 let finger = CGPoint(x: handle.x + pull.width, y: handle.y + pull.height)
                 var string = Path(); string.move(to: upper); string.addLine(to: finger); string.addLine(to: lower)
                 context.stroke(string, with: .color(theme.ivory.opacity(0.85)), lineWidth: 1.7)
@@ -240,18 +250,18 @@ struct ArcheryScreen: View {
                 }
                 context.fill(Path(ellipseIn: CGRect(x: handle.x - 7,y: handle.y - 7,width:14,height:14)), with: .color(theme.ivory))
             }.allowsHitTesting(false).accessibilityHidden(true)
-            Color.clear.frame(width: 100, height: 100).position(center)
+            Color.clear.frame(width: 144 * scale, height: 144 * scale).position(center)
                 .accessibilityElement(children: .ignore).accessibilityLabel("활, 당겨서 쏘기")
                 .accessibilityIdentifier("archery.bow")
         }
     }
 
-    private func drag(center: CGPoint) -> some Gesture {
+    private func drag(center: CGPoint, scale: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 guard ready else { return }
                 if !aim.isDragging {
-                    guard hypot(value.startLocation.x - center.x, value.startLocation.y - center.y) <= 65 else { return }
+                    guard hypot(value.startLocation.x - center.x, value.startLocation.y - center.y) <= 65 * scale else { return }
                     aim.begin(at: value.startLocation)
                     if match.state.round == 2, let seed = match.state.seed {
                         aimMemory.markShown(seed: seed, turn: match.state.turnIndex, seat: match.state.nextSeat)
@@ -267,13 +277,15 @@ struct ArcheryScreen: View {
                         }
                     }
                 }
-                aim.drag(to: value.location)
+                aim.drag(to: CGPoint(x: value.startLocation.x + value.translation.width / scale,
+                                     y: value.startLocation.y + value.translation.height / scale))
                 updatePrediction()
             }
             .onEnded { value in
                 guard ready, aim.isDragging else { return }
                 aimClock?.cancel()
-                aim.drag(to: value.location)
+                aim.drag(to: CGPoint(x: value.startLocation.x + value.translation.width / scale,
+                                     y: value.startLocation.y + value.translation.height / scale))
                 let shot = aim.end()
                 scene.showPrediction(nil)
                 guard let shot else { return }
@@ -302,7 +314,7 @@ struct ArcheryScreen: View {
         aim = ArcheryAimSession(round: state.round, markerShownThisShot: used)
         if match.outcome != nil, let seed = state.seed { aimMemory.clear(seed: seed) }
         scene.setRound(match.state.round)
-        scene.showAim()
+        scene.showAim(elevatedTarget: typeSize.isAccessibilitySize)
     }
 
     private static func present(_ shot: Archery.Shot, before: Archery.State, scene: ArcheryScene,

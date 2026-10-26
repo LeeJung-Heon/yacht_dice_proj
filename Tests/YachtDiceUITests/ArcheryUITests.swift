@@ -40,6 +40,20 @@ final class ArcheryUITests: XCTestCase {
     }
 
     @MainActor
+    func test_조준_과녁과_활은_기본과_큰_글자에서_겹치지_않는다() {
+        for largest in [false, true] {
+            let app = start(largest: largest)
+            let target = app.descendants(matching: .any)["archery.target"]
+            let bow = app.descendants(matching: .any)["archery.bow"]
+            XCTAssertTrue(target.waitForExistence(timeout: 5))
+            capture(app, largest ? "fix-ax5" : "fix-bow")
+            XCTAssertFalse(target.frame.intersects(bow.frame), "과녁 \(target.frame), 활 \(bow.frame)")
+            XCTAssertFalse(app.staticTexts["archery.hint"].frame.intersects(bow.frame))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_검토_라운드별_조준을_캡처한다() {
         let app = start(reduceMotion: true)
         for turn in 0..<13 {
@@ -50,7 +64,7 @@ final class ArcheryUITests: XCTestCase {
             let distance: CGFloat = round == 1 ? 90 : round == 2 ? 118 : 142
             let held = HeldScreenshot()
             if turn.isMultiple(of: 6) {
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.6) { held.take() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { held.take() }
             }
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)),
                        withVelocity: XCUIGestureVelocity(rawValue: 800), thenHoldForDuration: 2.8)
@@ -161,6 +175,6 @@ final class ArcheryUITests: XCTestCase {
 private final class HeldScreenshot: @unchecked Sendable {
     private let lock = NSLock()
     private var screenshot: XCUIScreenshot?
-    func take() { let value = XCUIScreen.main.screenshot(); lock.withLock { screenshot = value } }
+    @MainActor func take() { let value = XCUIScreen.main.screenshot(); lock.withLock { screenshot = value } }
     func get() -> XCUIScreenshot? { lock.withLock { screenshot } }
 }

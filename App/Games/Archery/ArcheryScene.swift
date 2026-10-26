@@ -28,8 +28,8 @@ final class ArcheryScene {
         root.findEntity(named: "stand")?.position.z = -meters
     }
 
-    func showAim() {
-        setCamera(fieldOfView: 35, eye: [0, 1.65, 0], at: [0, 1.5, -meters])
+    func showAim(elevatedTarget: Bool = false) {
+        setCamera(fieldOfView: 35, eye: [0, 1.65, 0], at: [0, 1.5 - (elevatedTarget ? meters * 0.064 : 0), -meters])
         arrow.isEnabled = false
         prediction = nil
     }
