@@ -67,24 +67,3 @@ struct ArcheryMenu: View {
         .preferredColorScheme(.dark)
     }
 }
-
-/// 장면과 조작을 다음 작업에서 연결할 자리다.
-struct ArcheryPlaceholder: View {
-    let onReturn: () -> Void
-    private let theme = Theme.felt.accented(for: .archery)
-    @State private var scene = ArcheryScene()
-    var body: some View {
-        ZStack {
-            FeltBackground()
-            VStack {
-                HStack {
-                    Button(action: onReturn) { Image(systemName: "chevron.left") }
-                        .accessibilityLabel("메뉴로").accessibilityIdentifier("header.menu")
-                    Text("활쏘기").font(.title2.bold())
-                    Spacer()
-                }.padding()
-                ArcheryFieldView(scene: scene)
-            }
-        }.foregroundStyle(theme.ink).environment(\.theme, theme)
-    }
-}

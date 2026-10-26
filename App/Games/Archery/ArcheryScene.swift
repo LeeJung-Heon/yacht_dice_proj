@@ -41,7 +41,7 @@ final class ArcheryScene {
     }
 
     func showPrediction(_ impact: Archery.Impact?) {
-        guard let impact, Archery.score(impact: impact).points > 0 else { marker.isEnabled = false; return }
+        guard let impact else { marker.isEnabled = false; return }
         marker.position = [Float(impact.x) / 1000, 1.5 + Float(impact.y) / 1000, -meters + 0.045]
         marker.isEnabled = true
     }
@@ -59,7 +59,7 @@ final class ArcheryScene {
 
     func showImpact(_ impact: Archery.Impact?) {
         marker.isEnabled = false
-        setCamera(fieldOfView: 40, eye: [0, 1.5, -meters + 2.2], at: [0, 1.5, -meters])
+        setCamera(fieldOfView: 40, eye: [0, 1.5, -meters + 3.1], at: [0, 1.5, -meters])
         arrow.isEnabled = Archery.score(impact: impact).points > 0
         if let impact {
             arrow.position = [Float(impact.x) / 1000, 1.5 + Float(impact.y) / 1000, -meters]

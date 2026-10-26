@@ -4,6 +4,117 @@ final class ArcheryUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
+    private func start(bot: Bool = false, reduceMotion: Bool = false, largest: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer"]
+        if reduceMotion { app.launchArguments += ["-archeryReduceMotion"] }
+        if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+        app.launch()
+        let tile = app.buttons["hub.archery"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        tile.tap()
+        if bot {
+            app.buttons["menu.archery.bot"].tap()
+            app.buttons["menu.archery.bot.easy"].tap()
+        } else {
+            app.buttons["menu.archery.local"].tap()
+            app.buttons["menu.archery.local.start"].tap()
+        }
+        XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor
+    private func shoot(_ app: XCUIApplication) {
+        let bow = app.descendants(matching: .any)["archery.bow"]
+        XCTAssertTrue(bow.waitForExistence(timeout: 12))
+        let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.12, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 90)), withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    @MainActor
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+    }
+
+    @MainActor
+    func test_각자_첫_발_안내와_저장_복원() {
+        let app = start(reduceMotion: true)
+        XCTAssertTrue(app.staticTexts["archery.hint"].exists)
+        shoot(app)
+        XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["archery.hint"].exists, "로컬 상대의 첫 발 안내가 없다")
+        shoot(app)
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["archery.hint"].exists)
+        let score = app.descendants(matching: .any)["players.seat.0"].label
+        let round = app.staticTexts["header.status"].label
+        app.terminate()
+        app.launchArguments = ["-noPush", "-noGameCenter", "-archeryReduceMotion"]
+        app.launch()
+        app.buttons["hub.resume"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.descendants(matching: .any)["players.seat.0"].label, score)
+        XCTAssertEqual(app.staticTexts["header.status"].label, round)
+        XCTAssertFalse(app.staticTexts["archery.hint"].exists)
+    }
+
+    @MainActor
+    func test_동작_줄이기는_비행_없이_결과를_보인다() {
+        let app = start(reduceMotion: true)
+        shoot(app)
+        XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["archery.flight"].exists)
+        capture(app, "task6-impact")
+    }
+
+    @MainActor
+    func test_컴퓨터_한_판을_완주한다() {
+        let app = start(bot: true, reduceMotion: true)
+        XCTAssertTrue(app.staticTexts["archery.hint"].exists)
+        capture(app, "task6-aim")
+        for _ in 0..<15 {
+            if app.staticTexts["archery.result"].exists { break }
+            shoot(app)
+            let readyOrFinished = NSPredicate { _, _ in
+                app.descendants(matching: .any)["archery.bow"].exists || app.staticTexts["archery.result"].exists
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: readyOrFinished, object: nil)], timeout: 12), .completed)
+        }
+        XCTAssertTrue(app.staticTexts["archery.result"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["archery.hint"].exists)
+        XCTAssertTrue(app.buttons["archery.again"].exists)
+        capture(app, "task6-result")
+        app.buttons["archery.again"].tap()
+        XCTAssertTrue(app.staticTexts["archery.hint"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func test_비행_연출과_점수_반영() {
+        let app = start(bot: true)
+        shoot(app)
+        XCTAssertTrue(app.staticTexts["archery.flight"].waitForExistence(timeout: 2))
+        capture(app, "task6-flight")
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.descendants(matching: .any)["players.seat.0"].label.contains("남은 2발"))
+        XCTAssertFalse(app.staticTexts["archery.hint"].exists)
+    }
+
+    @MainActor
+    func test_가장_큰_글자에서_머리글_명패_바람이_화면_안이다() {
+        let app = start(largest: true)
+        for identifier in ["archery.header", "players.seat.0", "players.seat.1", "archery.wind"] {
+            let element = app.descendants(matching: .any)[identifier]
+            XCTAssertTrue(element.exists, identifier)
+            XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(element.frame), identifier)
+        }
+        capture(app, "task6-ax5")
+    }
+
+    @MainActor
     func test_로컬_들판이_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]

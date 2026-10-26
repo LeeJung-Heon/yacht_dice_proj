@@ -32,7 +32,13 @@ struct AppRootContent: View {
             case .menu(.archery):
                 ArcheryMenu(container: container)
             case .playingArchery(let match):
-                ArcheryPlaceholder(onReturn: { container.returnToMenu() })
+                ArcheryScreen(match: match, onReturn: { container.returnToMenu() }, onAgain: {
+                    switch match.mode {
+                    case .versusBot(let difficulty): container.startArcheryBot(difficulty)
+                    case .passAndPlay(let names): container.startArcheryLocal(names: names)
+                    default: container.returnToMenu()
+                    }
+                })
                     .id(ObjectIdentifier(match))
             case .playingOmok(let match):
                 OmokScreen(match: match, onReturn: { container.returnToMenu() })

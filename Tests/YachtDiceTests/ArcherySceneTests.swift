@@ -6,6 +6,17 @@ import GameCore
 @Suite("활쏘기 들판")
 @MainActor
 struct ArcherySceneTests {
+    @Test("예상점은 과녁 밖에서도 보이며 숨기면 사라진다")
+    func outsidePrediction() throws {
+        let scene = ArcheryScene()
+        scene.showPrediction(.init(x: 700, y: 100))
+        let marker = try #require(scene.root.findEntity(named: "aim.marker"))
+        #expect(marker.isEnabled)
+        #expect(abs(marker.position.x - 0.7) < 0.001)
+        scene.showPrediction(nil)
+        #expect(!marker.isEnabled)
+    }
+
     @Test("과녁은 실제 반경과 라운드 거리에 놓인다")
     func distances() throws {
         let scene = ArcheryScene()
