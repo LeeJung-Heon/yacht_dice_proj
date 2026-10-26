@@ -38,26 +38,30 @@ struct SupabaseE2ETests {
         return object["rulesVersion"] as? Int
     }
 
-    @Test("세 게임 모두 구버전 참가와 진행 중 규칙 덮어쓰기를 거부하며 기존 방도 보존한다")
+    @Test("각 게임은 다른 규칙의 참가와 진행 중 규칙 덮어쓰기를 거부하며 기존 방도 보존한다")
     func 규칙_버전_호환성() async throws {
-        // 익명 계정 생성 제한을 소모하지 않도록 세 게임에서 같은 두 계정을 쓴다.
+        // 익명 계정 생성 제한을 소모하지 않도록 네 게임에서 같은 두 계정을 쓴다.
         let host = SupabaseService(client: makeClient())
         let guest = SupabaseService(client: makeClient())
         await host.signIn(); await guest.signIn()
         let hostUid = try #require(host.uid)
         var ownedRooms: [UUID] = []
         do {
-            for game in ["omok", "cuppong", "alkkagi"] {
+            for game in ["omok", "cuppong", "alkkagi", "archery"] {
                 let room = try await host.createRoom(name: "규칙 호스트", game: game)
                 ownedRooms.append(room.id)
-                let expected = ["omok": Omok.rulesVersion, "cuppong": CupPong.rulesVersion, "alkkagi": Alkkagi.rulesVersion][game]
+                let expected = try #require(["omok": Omok.rulesVersion, "cuppong": CupPong.rulesVersion,
+                                            "alkkagi": Alkkagi.rulesVersion, "archery": Archery.rulesVersion][game])
                 #expect(try rulesVersion(in: room) == expected)
-                // 구형 앱은 p_rules_version과 p_game을 보내지 않는다.
+                // 기존 게임은 구형 앱의 기본값 1을, 버전 1부터 시작하는 활쏘기는 다른 버전 2를 보낸다.
                 do {
-                    let _: MatchRow = try await guest.client.rpc("join_match", params: [
-                        "p_code": room.code, "p_name": "구버전 게스트",
-                    ]).single().execute().value
-                    Issue.record("\(game): 구버전 앱이 새 규칙 방에 참가했다")
+                    var params: [String: JSONValue] = ["p_code": .string(room.code), "p_name": .string("다른 규칙 게스트")]
+                    if game == Archery.id {
+                        params["p_rules_version"] = .number(2)
+                        params["p_game"] = .string(game)
+                    }
+                    let _: MatchRow = try await guest.client.rpc("join_match", params: params).single().execute().value
+                    Issue.record("\(game): 호환되지 않는 규칙으로 참가했다")
                 } catch let error as PostgrestError {
                     #expect(error.message == "rules version mismatch", "다른 오류로 거부됐다: \(error)")
                 }
@@ -67,7 +71,7 @@ struct SupabaseE2ETests {
                 #expect(joined.status == "playing" && joined.guestUid == guest.uid)
                 do {
                     try await host.client.from("matches").update([
-                        "log": JSONValue.object(["rulesVersion": .number(1), "moves": .array([])]),
+                        "log": JSONValue.object(["rulesVersion": .number(expected == 1 ? 2 : 1), "moves": .array([])]),
                     ]).eq("id", value: room.id.uuidString).execute()
                     Issue.record("\(game): 진행 중인 방을 구버전 규칙으로 바꿨다")
                 } catch let error as PostgrestError {
@@ -76,6 +80,9 @@ struct SupabaseE2ETests {
                 #expect(try rulesVersion(in: await host.fetchMatch(id: room.id)) == expected)
                 try await host.deleteMatch(id: room.id)
                 ownedRooms.removeLast()
+
+                // 활쏘기는 이번에 처음 생긴 게임이므로 버전 필드가 없는 구형 방이 없다.
+                if game == Archery.id { continue }
 
                 // 삭제한 테스트 방의 코드만 재사용해 버전 필드가 없는 실제 구형 행을 만든다.
                 let legacy: MatchRow = try await host.client.from("matches").insert([
