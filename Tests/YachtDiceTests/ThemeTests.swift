@@ -3,18 +3,64 @@ import Testing
 
 @Suite("테마 대비")
 struct ThemeTests {
-    @Test("본문·보조·황동·상아 조합이 4.5:1 이상이다", arguments: [ThemePalette.light, ThemePalette.dark])
-    func 대비(palette: ThemePalette) {
+    @Test("펠트 팔레트의 글자 조합이 모두 4.5:1 이상이다")
+    func 펠트_대비() {
+        let palette = ThemePalette.felt
         let pairs: [(String, RGB, RGB)] = [
+            ("ink/table", palette.ink, palette.table),
+            ("ink/feltLight", palette.ink, palette.feltLight),
             ("ink/paper", palette.ink, palette.paper),
             ("inkSecondary/paper", palette.inkSecondary, palette.paper),
+            ("inkSecondary/plate", palette.inkSecondary, palette.plate),
+            ("ink/scoreboard", palette.ink, palette.scoreboard),
+            ("scoreLow/scoreboard", palette.scoreLow, palette.scoreboard),
+            ("inkLow/feltLight", palette.inkLow, palette.feltLight),
+            ("ink/raised", palette.ink, palette.raised),
             ("brassInk/brass", palette.brassInk, palette.brass),
             ("pip/ivory", palette.pip, palette.ivory),
-            ("ivory/leather", palette.ivory, palette.leather),
         ]
         for (name, a, b) in pairs {
             #expect(contrastRatio(a, b) >= 4.5, "\(name) 대비 \(contrastRatio(a, b))")
         }
+    }
+
+    @Test("게임 강조색의 글자가 읽히고 바탕과 구분된다", arguments: GameID.allCases)
+    func 강조_대비(game: GameID) {
+        let accent = GameAccent.of(game)
+        #expect(contrastRatio(accent.ink, accent.fill) >= 4.5)
+        #expect(contrastRatio(accent.fill, ThemePalette.felt.table) >= 4.5)
+    }
+
+    @Test("강조 테마는 brass 계열만 바꾼다", arguments: GameID.allCases)
+    func 강조_테마(game: GameID) {
+        let base = Theme.felt
+        let accented = base.accented(for: game)
+        let accent = GameAccent.of(game)
+        #expect(accented.palette.brass == accent.fill)
+        #expect(accented.palette.brassInk == accent.ink)
+        #expect(accented.palette.table == base.palette.table)
+        #expect(accented.palette.paper == base.palette.paper)
+        #expect(accented.palette.paperLine == base.palette.paperLine)
+        #expect(accented.palette.leather == base.palette.leather)
+        #expect(accented.palette.ink == base.palette.ink)
+        #expect(accented.palette.inkSecondary == base.palette.inkSecondary)
+        #expect(accented.palette.success == base.palette.success)
+        #expect(accented.palette.ivory == base.palette.ivory)
+        #expect(accented.palette.pip == base.palette.pip)
+        #expect(accented.palette.plate == base.palette.plate)
+        #expect(accented.palette.scoreboard == base.palette.scoreboard)
+        #expect(accented.palette.raised == base.palette.raised)
+        #expect(accented.palette.cardBottom == base.palette.cardBottom)
+        #expect(accented.palette.inkLow == base.palette.inkLow)
+        #expect(accented.palette.scoreLow == base.palette.scoreLow)
+        #expect(accented.palette.feltLight == base.palette.feltLight)
+        #expect(accented.palette.feltShade == base.palette.feltShade)
+    }
+
+    @Test("강조 테마는 게임 단추의 아랫면 색을 제공한다", arguments: GameID.allCases)
+    func 강조_아랫면(game: GameID) {
+        #expect(Theme.felt.accent.deep == GameAccent.hub.deep)
+        #expect(Theme.felt.accented(for: game).accent.deep == GameAccent.of(game).deep)
     }
 
     @Test("대비 계산: 흑백은 21, 같은 색은 1")

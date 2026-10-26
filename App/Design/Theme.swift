@@ -25,34 +25,59 @@ func contrastRatio(_ a: RGB, _ b: RGB) -> Double {
     return (l1 + 0.05) / (l2 + 0.05)
 }
 
-/// 보드게임 테이블 팔레트. 글자 조합의 대비는 ThemeTests가 4.5:1 이상으로 강제한다.
+/// 보드게임 테이블의 펠트 팔레트를 정의한다.
 struct ThemePalette: Sendable {
     let table, paper, paperLine, leather, ink, inkSecondary, brass, brassInk, success, ivory, pip: RGB
+    let plate, scoreboard, raised, cardBottom, inkLow, scoreLow, feltLight, feltShade: RGB
 
-    /// 컵퐁의 몰입형 화면은 시스템 모드와 무관하게 어두운 펠트 위에 밝은 글자를 쓴다.
-    static let cupPongBackdrop = RGB(hex: 0x092420)
+    static let felt = ThemePalette(
+        table: RGB(hex: 0x1D0A08), paper: RGB(hex: 0x40211C), paperLine: RGB(hex: 0x765047),
+        leather: RGB(hex: 0x3A1C18), ink: RGB(hex: 0xF7F0E8), inkSecondary: RGB(hex: 0xD8C0B4),
+        brass: RGB(hex: 0xD3B26D), brassInk: RGB(hex: 0x36281C), success: RGB(hex: 0x75CEA4),
+        ivory: RGB(hex: 0xF7F3EA), pip: RGB(hex: 0x171516),
+        plate: RGB(hex: 0x351A16), scoreboard: RGB(hex: 0x2F1511), raised: RGB(hex: 0x48251D),
+        cardBottom: RGB(hex: 0x25100D), inkLow: RGB(hex: 0xA89B96), scoreLow: RGB(hex: 0xB98E7E),
+        feltLight: RGB(hex: 0x361511), feltShade: RGB(hex: 0x120605))
 
-    static let light = ThemePalette(
-        table: RGB(hex: 0x5A3A22), paper: RGB(hex: 0xF4EDDC), paperLine: RGB(hex: 0xD8CDB4),
-        leather: RGB(hex: 0x6B1E22), ink: RGB(hex: 0x1E1A17), inkSecondary: RGB(hex: 0x6E6255),
-        brass: RGB(hex: 0xB8862B), brassInk: RGB(hex: 0x2A1D04), success: RGB(hex: 0x2E6B3F),
-        ivory: RGB(hex: 0xF7F3EA), pip: RGB(hex: 0x171516))
+    func accented(with accent: GameAccent) -> ThemePalette {
+        ThemePalette(
+            table: table, paper: paper, paperLine: paperLine, leather: leather,
+            ink: ink, inkSecondary: inkSecondary, brass: accent.fill, brassInk: accent.ink,
+            success: success, ivory: ivory, pip: pip, plate: plate, scoreboard: scoreboard,
+            raised: raised, cardBottom: cardBottom, inkLow: inkLow, scoreLow: scoreLow,
+            feltLight: feltLight, feltShade: feltShade)
+    }
+}
 
-    static let dark = ThemePalette(
-        table: RGB(hex: 0x1E140D), paper: RGB(hex: 0x2A211A), paperLine: RGB(hex: 0x3F332A),
-        leather: RGB(hex: 0x4A1418), ink: RGB(hex: 0xF1E9D6), inkSecondary: RGB(hex: 0xB8AC98),
-        brass: RGB(hex: 0xD3A24A), brassInk: RGB(hex: 0x1E1608), success: RGB(hex: 0x7CC28F),
-        ivory: RGB(hex: 0xF7F3EA), pip: RGB(hex: 0x171516))
+/// 게임별 단추의 윗면, 글자, 아랫면 색을 정의한다.
+struct GameAccent: Sendable {
+    let fill, ink, deep: RGB
+
+    static let hub = GameAccent(fill: RGB(hex: 0xD3B26D), ink: RGB(hex: 0x36281C), deep: RGB(hex: 0x9B7B41))
+
+    static func of(_ game: GameID) -> GameAccent {
+        switch game {
+        case .yacht:
+            GameAccent(fill: RGB(hex: 0xE8C68A), ink: RGB(hex: 0x3B2517), deep: RGB(hex: 0xAD8649))
+        case .omok:
+            GameAccent(fill: RGB(hex: 0x82A4ED), ink: RGB(hex: 0x152643), deep: RGB(hex: 0x4F6FAF))
+        case .cuppong:
+            GameAccent(fill: RGB(hex: 0x65C49A), ink: RGB(hex: 0x12392A), deep: RGB(hex: 0x3B8666))
+        case .alkkagi:
+            GameAccent(fill: RGB(hex: 0xBD91DF), ink: RGB(hex: 0x34203F), deep: RGB(hex: 0x805FA3))
+        }
+    }
 }
 
 /// 뷰가 읽는 색 토큰. `@Environment(\.theme)`.
 struct Theme: Sendable {
     let palette: ThemePalette
     let isDark: Bool
+    let accent: GameAccent
 
     var table: Color { palette.table.color }
-    var cupPongBackdrop: Color { ThemePalette.cupPongBackdrop.color }
-    var cupPongPaper: Color { ThemePalette.light.paper.color }
+    var cupPongBackdrop: Color { palette.table.color }
+    var cupPongPaper: Color { palette.paper.color }
     var paper: Color { palette.paper.color }
     var paperLine: Color { palette.paperLine.color }
     var leather: Color { palette.leather.color }
@@ -60,18 +85,30 @@ struct Theme: Sendable {
     var inkSecondary: Color { palette.inkSecondary.color }
     var brass: Color { palette.brass.color }
     var brassInk: Color { palette.brassInk.color }
+    var brassDeep: Color { accent.deep.color }
     var success: Color { palette.success.color }
     var ivory: Color { palette.ivory.color }
+    var plate: Color { palette.plate.color }
+    var scoreboard: Color { palette.scoreboard.color }
+    var raised: Color { palette.raised.color }
+    var cardBottom: Color { palette.cardBottom.color }
+    var inkLow: Color { palette.inkLow.color }
+    var scoreLow: Color { palette.scoreLow.color }
+    var feltLight: Color { palette.feltLight.color }
+    var feltShade: Color { palette.feltShade.color }
     /// 주사위 눈. 상아색 면 위라 모드와 무관하게 어둡다.
     var pip: Color { palette.pip.color }
 
-    static let light = Theme(palette: .light, isDark: false)
-    static let dark = Theme(palette: .dark, isDark: true)
-    static func forScheme(_ scheme: ColorScheme) -> Theme { scheme == .dark ? .dark : .light }
+    static let felt = Theme(palette: .felt, isDark: true, accent: .hub)
+
+    func accented(for game: GameID) -> Theme {
+        let accent = GameAccent.of(game)
+        return Theme(palette: palette.accented(with: accent), isDark: true, accent: accent)
+    }
 }
 
 private struct ThemeKey: EnvironmentKey {
-    static let defaultValue = Theme.light
+    static let defaultValue = Theme.felt
 }
 
 extension EnvironmentValues {
@@ -81,14 +118,16 @@ extension EnvironmentValues {
     }
 }
 
-/// 루트에서 한 번 건다. 시스템 색 구성표를 따라 테마를 고른다.
+/// 루트에 시스템 모드와 무관한 펠트 테마를 건다.
 struct ThemedRoot<Content: View>: View {
-    @Environment(\.colorScheme) private var scheme
     let content: Content
 
     init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
-        content.environment(\.theme, Theme.forScheme(scheme))
+        content
+            .environment(\.theme, Theme.felt)
+            .preferredColorScheme(.dark)
+            .fontDesign(.rounded)
     }
 }
