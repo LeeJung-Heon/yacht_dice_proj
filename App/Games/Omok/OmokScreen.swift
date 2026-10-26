@@ -172,7 +172,7 @@ struct OmokScreen: View {
                 Text(preview == nil ? "교차점을 탭해 자리를 고른다" : "놓기").frame(maxWidth: .infinity)
                     .brassButton(prominent: preview != nil,
                                  foreground: preview == nil ? theme.brass : nil,
-                                 disabledOpacity: preview == nil ? 1 : 0.45)
+                                 disabledOpacity: preview == nil && match.isLocalTurn ? 1 : 0.45)
             }
             .buttonStyle(OmokPlaceButtonStyle())
             .disabled(preview == nil || !match.isLocalTurn)
@@ -215,5 +215,7 @@ struct OmokScreen: View {
 private struct OmokPlaceButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
