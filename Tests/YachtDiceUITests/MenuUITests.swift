@@ -17,7 +17,7 @@ final class MenuUITests: XCTestCase {
         app.buttons["menu.back"].tap()
         XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "task4-hub"
+        attachment.name = "fix-hub"
         attachment.lifetime = .keepAlways
         add(attachment)
     }

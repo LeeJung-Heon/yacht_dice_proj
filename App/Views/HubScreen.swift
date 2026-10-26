@@ -28,19 +28,7 @@ struct HubScreen: View {
                                 Button { container.showMenu(game) } label: {
                                     VStack(alignment: .leading, spacing: 10) {
                                         HStack(alignment: .top) {
-                                            Image(systemName: game.filledIcon)
-                                                .font(.system(size: 28, weight: .heavy))
-                                                .foregroundStyle(GameAccent.of(game).ink.color)
-                                                .frame(width: 48, height: 48)
-                                                .background {
-                                                    RoundedRectangle(cornerRadius: 15)
-                                                        .fill(GameAccent.of(game).deep.color).offset(y: 3)
-                                                    RoundedRectangle(cornerRadius: 15)
-                                                        .fill(GameAccent.of(game).fill.color)
-                                                    RoundedRectangle(cornerRadius: 15)
-                                                        .strokeBorder(theme.ink.opacity(0.2), lineWidth: 2.5)
-                                                        .mask(alignment: .top) { Rectangle().frame(height: 12) }
-                                                }
+                                            gameBadge(game)
                                             Spacer()
                                             Image(systemName: "chevron.right")
                                                 .font(.system(size: 16, weight: .heavy))
@@ -62,11 +50,22 @@ struct HubScreen: View {
                             }
                         }
 
-                        ModeCard(icon: GameID.archery.filledIcon, title: GameID.archery.title,
-                                 subtitle: GameID.archery.subtitle, identifier: "hub.archery", prominent: true) {
-                            container.showMenu(.archery)
+                        Button { container.showMenu(.archery) } label: {
+                            HStack(spacing: 14) {
+                                gameBadge(.archery)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(GameID.archery.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                                    Text(GameID.archery.subtitle).font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.system(size: 16, weight: .heavy))
+                                    .foregroundStyle(theme.inkSecondary).accessibilityHidden(true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .paperCard(padding: 16, cornerRadius: 22)
                         }
-                        .environment(\.theme, theme.accented(for: .archery))
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("hub.archery").accessibilityLabel(GameID.archery.title)
 
                         RecordsCard(container: container)
                     }
@@ -86,6 +85,22 @@ struct HubScreen: View {
         }
         .environment(\.theme, theme)
         .tint(theme.brass)
+    }
+
+    private func gameBadge(_ game: GameID) -> some View {
+        Image(systemName: game.filledIcon)
+            .font(.system(size: 28, weight: .heavy))
+            .foregroundStyle(GameAccent.of(game).ink.color)
+            .frame(width: 48, height: 48)
+            .background {
+                RoundedRectangle(cornerRadius: 15)
+                    .fill(GameAccent.of(game).deep.color).offset(y: 3)
+                RoundedRectangle(cornerRadius: 15)
+                    .fill(GameAccent.of(game).fill.color)
+                RoundedRectangle(cornerRadius: 15)
+                    .strokeBorder(theme.ink.opacity(0.2), lineWidth: 2.5)
+                    .mask(alignment: .top) { Rectangle().frame(height: 12) }
+            }
     }
 }
 
