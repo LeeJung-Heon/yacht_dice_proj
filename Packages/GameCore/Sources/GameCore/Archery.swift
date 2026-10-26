@@ -90,7 +90,7 @@ public enum Archery: Game {
             next.seed = seed; next.firstSeat = firstSeat; next.nextSeat = firstSeat
             return next
         case .shoot(let shot):
-            return record(impact: resolve(shot, in: state), shot: shot, in: state)
+            return record(impact: resolve(shot, in: state).flight.impact, shot: shot, in: state)
         }
     }
 
@@ -132,9 +132,6 @@ public enum Archery: Game {
         }
         return next
     }
-
-    // 작업 2에서 결정적 비행 계산으로 교체한다.
-    static func resolve(_ shot: Shot, in state: State) -> Impact? { Impact(x: 0, y: 0) }
 
     public static func distance(round: Int) -> Int { round <= 1 ? 20_000 : round == 2 ? 40_000 : 60_000 }
 
