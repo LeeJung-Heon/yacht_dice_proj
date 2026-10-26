@@ -6,12 +6,13 @@ struct ArcheryScreen: View {
     let match: OnlineMatch<Archery>
     var onReturn: () -> Void
     var onAgain: () -> Void
+    var makeScene: @MainActor () -> ArcheryScene = { ArcheryScene() }
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     private let theme = Theme.felt.accented(for: .archery)
     private let aimMemory = ArcheryAimMemory()
-    @State private var scene = ArcheryScene()
+    @State private var scene: ArcheryScene?
     @State private var aim = ArcheryAimSession(round: 1, markerShownThisShot: false)
     @State private var phase: Phase = .aim
     @State private var presented: Archery.State?
@@ -51,7 +52,7 @@ struct ArcheryScreen: View {
             if match.outcome != nil && phase == .aim {
                 ScrollView { resultCard.padding(.horizontal, 16).padding(.bottom, 16) }
             } else {
-                field
+                if let scene { field(scene: scene) } else { Color.clear }
                 rounds.padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
@@ -60,12 +61,11 @@ struct ArcheryScreen: View {
         .ignoresSafeArea(.keyboard)
         .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
         .onAppear {
+            if scene == nil { scene = makeScene() }
             resetAim()
             match.presentsLocalMoves = true
-        }
-        .task { [weak match, scene, reduceMotion, presented = $presented, phase = $phase, points = $impactPoints] in
-            guard let match else { return }
-            match.onRemoteMove = { [weak match] move, _ in
+            guard let scene else { return }
+            match.onRemoteMove = { [weak match, scene, reduceMotion, presented = $presented, phase = $phase, points = $impactPoints] move, _ in
                 guard let match, case .shoot(let shot) = move else { return }
                 await Self.present(shot, before: match.state, scene: scene, reduceMotion: reduceMotion,
                                    presented: presented, phase: phase, points: points)
@@ -86,7 +86,7 @@ struct ArcheryScreen: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active {
-                aimClock?.cancel(); aim.cancel(); scene.showPrediction(nil)
+                aimClock?.cancel(); aim.cancel(); scene?.showPrediction(nil)
                 match.publishLive(aim.live)
             } else { Task { await match.resync() } }
         }
@@ -153,7 +153,7 @@ struct ArcheryScreen: View {
         }.padding(.horizontal, 16)
     }
 
-    private var field: some View {
+    private func field(scene: ArcheryScene) -> some View {
         GeometryReader { geometry in
             let scale: CGFloat = typeSize.isAccessibilitySize ? 0.5 : 1
             let target = scene.targetRect(in: geometry.size)
@@ -283,7 +283,7 @@ struct ArcheryScreen: View {
                 updatePrediction()
             }
             .onEnded { value in
-                guard ready, aim.isDragging else { return }
+                guard ready, aim.isDragging, let scene else { return }
                 aimClock?.cancel()
                 aim.drag(to: CGPoint(x: value.startLocation.x + value.translation.width / scale,
                                      y: value.startLocation.y + value.translation.height / scale))
@@ -306,7 +306,7 @@ struct ArcheryScreen: View {
     }
 
     private func updatePrediction() {
-        scene.showPrediction(aim.markerVisible ? Archery.predictedImpact(aim.shot, round: match.state.round, wind: wind) : nil)
+        scene?.showPrediction(aim.markerVisible ? Archery.predictedImpact(aim.shot, round: match.state.round, wind: wind) : nil)
     }
 
     private func resetAim() {
@@ -315,8 +315,8 @@ struct ArcheryScreen: View {
         let used = aimMemory.wasShown(seed: state.seed ?? 0, turn: state.turnIndex, seat: state.nextSeat)
         aim = ArcheryAimSession(round: state.round, markerShownThisShot: used)
         if match.outcome != nil, let seed = state.seed { aimMemory.clear(seed: seed) }
-        scene.setRound(match.state.round)
-        scene.showAim(elevatedTarget: typeSize.isAccessibilitySize)
+        scene?.setRound(match.state.round)
+        scene?.showAim(elevatedTarget: typeSize.isAccessibilitySize)
     }
 
     private static func present(_ shot: Archery.Shot, before: Archery.State, scene: ArcheryScene,

@@ -1,12 +1,47 @@
 import Testing
 import Foundation
 import RealityKit
+import SwiftUI
 import GameCore
 @testable import YachtDice
 
 @Suite("활쏘기 들판")
 @MainActor
 struct ArcherySceneTests {
+    @Test("화면 값의 생성은 장면을 만들지 않고 첫 표시 뒤 갱신에서도 장면을 재사용한다")
+    func lazyScene() async throws {
+        let match = OnlineMatch(game: Archery.self, mode: .passAndPlay(names: ["A", "B"]),
+            participants: [.human(name: "A"), .human(name: "B")], log: MoveLog<Archery>(), transport: nil)
+        var creations = 0
+        func screen() -> ArcheryScreen {
+            ArcheryScreen(match: match, onReturn: {}, onAgain: {}, makeScene: {
+                creations += 1
+                return ArcheryScene()
+            })
+        }
+        let first = screen()
+        #expect(creations == 0)
+        let host = UIHostingController(rootView: first)
+        let windowScene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil; match.stop() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while creations == 0, ContinuousClock.now < deadline {
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(creations == 1)
+        for _ in 0..<3 {
+            host.rootView = screen()
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(creations == 1, "부모의 갱신으로 장면과 텍스처를 다시 만들면 안 된다")
+        #expect(match.onRemoteMove != nil)
+    }
+
     @Test("예상점은 화면에 투영되고 과녁 밖에서도 같은 위치를 가리킨다")
     func outsidePrediction() throws {
         let scene = ArcheryScene()
