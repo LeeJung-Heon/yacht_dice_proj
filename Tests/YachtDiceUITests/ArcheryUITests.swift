@@ -51,12 +51,23 @@ final class ArcheryUITests: XCTestCase {
             capture(app, largest ? "fix-ax5" : "fix-bow")
             XCTAssertFalse(target.frame.intersects(bow.frame), "과녁 \(target.frame), 활 \(bow.frame)")
             XCTAssertFalse(app.staticTexts["archery.hint"].frame.intersects(bow.frame))
+            if largest {
+                let held = HeldScreenshot()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { held.take() }
+                let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 45)),
+                           withVelocity: .slow, thenHoldForDuration: 2)
+                if let screenshot = held.get() {
+                    let attachment = XCTAttachment(screenshot: screenshot)
+                    attachment.name = "fix-ax5-aim"; attachment.lifetime = .keepAlways; add(attachment)
+                } else { XCTFail("큰 글자 조준 캡처가 없다") }
+            }
             app.terminate()
         }
     }
 
     @MainActor
-    func test_검토_라운드별_조준을_캡처한다() {
+    func test_검토_라운드별_조준을_캡처한다() throws {
         let app = start(reduceMotion: true)
         for turn in 0..<13 {
             let bow = app.descendants(matching: .any)["archery.bow"]
@@ -70,7 +81,8 @@ final class ArcheryUITests: XCTestCase {
             }
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)),
                        withVelocity: XCUIGestureVelocity(rawValue: 800), thenHoldForDuration: 2.8)
-            if let screenshot = held.get() {
+            if turn.isMultiple(of: 6) {
+                let screenshot = try XCTUnwrap(held.get(), "당기는 동안의 캡처가 없다")
                 let attachment = XCTAttachment(screenshot: screenshot)
                 attachment.name = "fix-aim-\(round)r"; attachment.lifetime = .keepAlways; add(attachment)
             }

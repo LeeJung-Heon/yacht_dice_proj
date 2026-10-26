@@ -188,14 +188,14 @@ struct ArcheryScreen: View {
                         Text("연결 중").font(.caption).foregroundStyle(theme.ink)
                     }
                     Spacer()
-                    if firstShot {
+                    if firstShot && !aim.isDragging {
                         Text("당겨서 쏘기").font((typeSize.isAccessibilitySize ? Font.caption : Font.callout).weight(.heavy)).foregroundStyle(theme.ink)
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .accessibilityIdentifier("archery.hint")
                     }
                 }.padding(.bottom, typeSize.isAccessibilitySize ? 4 : 18).allowsHitTesting(false)
                 if ready {
-                    bow(center: center, fieldHeight: geometry.size.height, scale: scale)
+                    bow(center: center, fieldSize: geometry.size, scale: scale)
                     Color.clear.contentShape(Rectangle())
                         .gesture(drag(center: center, scale: scale))
                         .accessibilityHidden(true)
@@ -225,14 +225,15 @@ struct ArcheryScreen: View {
         .accessibilityElement(children: .combine).accessibilityIdentifier("archery.wind")
     }
 
-    private func bow(center: CGPoint, fieldHeight: CGFloat, scale: CGFloat) -> some View {
+    private func bow(center: CGPoint, fieldSize: CGSize, scale: CGFloat) -> some View {
         let pull = CGSize(width: aim.translation.width * scale, height: aim.translation.height * scale)
         let drift = Archery.sway(seed: match.state.seed ?? 0, turn: match.state.turnIndex, holdMillis: aim.shot.holdMillis)
-        let projection = fieldHeight / (2 * tan(35 * .pi / 360)) / CGFloat(Archery.distance(round: match.state.round))
+        let projection = fieldSize.height / (2 * tan(35 * .pi / 360)) / CGFloat(Archery.distance(round: match.state.round))
         let sway = CGSize(width: CGFloat(drift.x) * projection, height: -CGFloat(drift.y) * projection)
+        let handle = CGPoint(x: center.x + sway.width, y: center.y + sway.height)
+        let finger = CGPoint(x: handle.x + pull.width, y: handle.y + pull.height)
         return ZStack {
             Canvas { context, _ in
-                let handle = CGPoint(x: center.x + sway.width, y: center.y + sway.height)
                 let upper = CGPoint(x: handle.x + 17 * scale, y: handle.y - 66 * scale)
                 let lower = CGPoint(x: handle.x - 17 * scale, y: handle.y + 66 * scale)
                 var wood = Path(); wood.move(to: upper)
@@ -240,7 +241,6 @@ struct ArcheryScreen: View {
                               control2: CGPoint(x: handle.x - 70 * scale,y: handle.y + 55 * scale))
                 context.stroke(wood, with: .color(theme.brassDeep), style: StrokeStyle(lineWidth: 11 * scale, lineCap: .round))
                 context.stroke(wood, with: .color(theme.brass), style: StrokeStyle(lineWidth: 6 * scale, lineCap: .round))
-                let finger = CGPoint(x: handle.x + pull.width, y: handle.y + pull.height)
                 var string = Path(); string.move(to: upper); string.addLine(to: finger); string.addLine(to: lower)
                 context.stroke(string, with: .color(theme.ivory.opacity(0.85)), lineWidth: 1.7)
                 if aim.isDragging {
@@ -250,6 +250,17 @@ struct ArcheryScreen: View {
                 }
                 context.fill(Path(ellipseIn: CGRect(x: handle.x - 7,y: handle.y - 7,width:14,height:14)), with: .color(theme.ivory))
             }.allowsHitTesting(false).accessibilityHidden(true)
+            if aim.isDragging {
+                Text("\((aim.shot.power + 5) / 10)%")
+                    .font(.caption.weight(.heavy)).monospacedDigit()
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .foregroundStyle(theme.ivory)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(theme.table.opacity(0.9), in: Capsule())
+                    .position(x: min(max(finger.x + 42, 42), fieldSize.width - 42),
+                              y: min(max(finger.y, 20), fieldSize.height - 22))
+                    .allowsHitTesting(false).accessibilityIdentifier("archery.power")
+            }
             Color.clear.frame(width: 144 * scale, height: 144 * scale).position(center)
                 .accessibilityElement(children: .ignore).accessibilityLabel("활, 당겨서 쏘기")
                 .accessibilityIdentifier("archery.bow")
