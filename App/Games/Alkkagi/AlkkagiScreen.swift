@@ -366,6 +366,7 @@ struct AlkkagiScreen: View {
                 HStack(spacing: 6) {
                     if case .remote = match.participants[seat] {
                         Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                            .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))
                             .accessibilityIdentifier("players.presence.\(seat)")
                     }
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)

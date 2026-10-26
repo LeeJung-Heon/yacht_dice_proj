@@ -29,6 +29,7 @@ struct PlayerStrip: View {
                             Circle()
                                 .fill(session.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5))
                                 .frame(width: 7, height: 7)
+                                .overlay(Circle().strokeBorder(isCurrent ? theme.brassInk : .clear, lineWidth: 1.5))
                                 .accessibilityIdentifier("players.presence.\(index)")
                                 .accessibilityLabel(session.opponentPresent ? "접속 중" : "자리 비움")
                         }
