@@ -4,6 +4,26 @@ import GameCore
 
 @Suite("활쏘기 컴퓨터")
 struct ArcheryBotTests {
+    @Test("쉬움도 먼 라운드에서 맞히고 단계마다 명중률을 유지한다", arguments: BotLevel.allCases)
+    func hitsByRound(level: BotLevel) {
+        var hits = [0, 0, 0], points = [0, 0, 0]
+        for seed in UInt32(0)..<100 {
+            var random = SplitMix(seed: UInt64(seed) + 19_264)
+            var state = Archery.apply(.start(seed: seed, firstSeat: 0), to: Archery.initial())
+            for turn in 0..<18 {
+                state = Archery.apply(ArcheryBot.move(for: state, level: level, using: &random), to: state)
+                let score = state.lastResult?.points ?? 0
+                if score > 0 { hits[turn / 6] += 1 }
+                points[turn / 6] += score
+            }
+        }
+        let minimum = level == .easy ? [360, 300, 180] : level == .normal ? [420, 390, 360] : [480, 480, 480]
+        for round in 0..<3 {
+            #expect(hits[round] >= minimum[round], "\(level) \(round + 1)R 명중 \(hits[round])/600")
+        }
+        print("ARCHERY BOT \(level): hits=\(hits), average=\(points.map { Double($0) / 600 })")
+    }
+
     @Test("모든 단계는 모든 라운드에 합법적으로 쏘고 판을 끝낸다", arguments: BotLevel.allCases)
     func legal(level: BotLevel) {
         var random = SplitMix(seed: 12)

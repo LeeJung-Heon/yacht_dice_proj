@@ -4,7 +4,7 @@ final class ArcheryUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
-    private func start(bot: Bool = false, reduceMotion: Bool = false, largest: Bool = false) -> XCUIApplication {
+    private func start(bot: Bool = false, reduceMotion: Bool = false, largest: Bool = false, level: String = "easy") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer"]
         if reduceMotion { app.launchArguments += ["-archeryReduceMotion"] }
@@ -16,7 +16,7 @@ final class ArcheryUITests: XCTestCase {
         tile.tap()
         if bot {
             app.buttons["menu.archery.bot"].tap()
-            app.buttons["menu.archery.bot.easy"].tap()
+            app.buttons["menu.archery.bot.\(level)"].tap()
         } else {
             app.buttons["menu.archery.local"].tap()
             app.buttons["menu.archery.local.start"].tap()
@@ -30,7 +30,9 @@ final class ArcheryUITests: XCTestCase {
         let bow = app.descendants(matching: .any)["archery.bow"]
         XCTAssertTrue(bow.waitForExistence(timeout: 12))
         let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        from.press(forDuration: 0.12, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 90)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        let round = app.staticTexts["header.status"].label
+        let distance: CGFloat = round.hasPrefix("1R") ? 90 : round.hasPrefix("2R") ? 118 : 142
+        from.press(forDuration: 0.12, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .slow, thenHoldForDuration: 0.2)
     }
 
     @MainActor
@@ -111,7 +113,17 @@ final class ArcheryUITests: XCTestCase {
 
     @MainActor
     func test_컴퓨터_한_판을_완주한다() {
-        let app = start(bot: true, reduceMotion: true)
+        completeComputerGame(level: "easy")
+    }
+
+    @MainActor
+    func test_컴퓨터_보통도_뒷_라운드에서_득점한다() {
+        completeComputerGame(level: "normal")
+    }
+
+    @MainActor
+    private func completeComputerGame(level: String) {
+        let app = start(bot: true, reduceMotion: true, level: level)
         XCTAssertTrue(app.staticTexts["archery.hint"].exists)
         capture(app, "task6-aim")
         for _ in 0..<15 {
@@ -125,7 +137,11 @@ final class ArcheryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["archery.result"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["archery.hint"].exists)
         XCTAssertTrue(app.buttons["archery.again"].exists)
-        capture(app, "task6-result")
+        let laterScore = (2...3).reduce(0) { total, round in
+            total + (Int(app.staticTexts["archery.score.\(round).1"].label) ?? 0)
+        }
+        XCTAssertGreaterThan(laterScore, 0)
+        capture(app, "fix-result-\(level)")
         app.buttons["archery.again"].tap()
         XCTAssertTrue(app.staticTexts["archery.hint"].waitForExistence(timeout: 8))
     }

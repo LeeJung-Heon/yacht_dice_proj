@@ -9,14 +9,18 @@ public enum ArcheryBot {
         let fraction: Int
         let spread: Int
         switch level {
-        case .easy: fraction = 0; spread = 160
-        case .normal: fraction = 1; spread = 75
-        case .hard: fraction = 2; spread = 32
+        case .easy: fraction = 0; spread = 450
+        case .normal: fraction = 1; spread = 340
+        case .hard: fraction = 2; spread = 250
         }
         let compensated = Archery.Wind(x: wind.x * fraction / 2, z: wind.z * fraction / 2)
         let aim = centered(round: state.round, wind: compensated)
-        return .shoot(.init(yaw: aim.yaw + Int.random(in: -spread...spread, using: &random),
-                            pitch: aim.pitch + Int.random(in: -spread...spread, using: &random),
+        // 조준 오차는 과녁 위 mm다. 거리가 멀어져도 같은 단계의 손떨림은 커지지 않는다.
+        let offset = Archery.Impact(x: Int.random(in: -spread...spread, using: &random),
+                                    y: Int.random(in: -spread...spread, using: &random))
+        let error = Archery.angularOffset(offset, distance: Archery.distance(round: state.round))
+        return .shoot(.init(yaw: aim.yaw + error.yaw,
+                            pitch: aim.pitch + error.pitch,
                             power: aim.power, holdMillis: Int.random(in: 900...1100, using: &random)))
     }
 

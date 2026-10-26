@@ -373,7 +373,9 @@ struct ArcheryScreen: View {
                     GridRow {
                         Text("\(index + 1)R · \(Archery.distance(round: index + 1) / 1000)m")
                         Text("\(match.state.roundScores[index][0].reduce(0,+))")
+                            .accessibilityIdentifier("archery.score.\(index + 1).0")
                         Text("\(match.state.roundScores[index][1].reduce(0,+))")
+                            .accessibilityIdentifier("archery.score.\(index + 1).1")
                     }.font(.body.weight(.bold))
                 }
                 ForEach(Array(match.state.overtime.enumerated()), id: \.offset) { index, pair in
