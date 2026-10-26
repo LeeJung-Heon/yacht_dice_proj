@@ -15,6 +15,8 @@ struct AlkkagiScreen: View {
     /// 잡은 돌과 손가락의 격자 위치. 배치 중에는 초안의 돌을, 튕길 때는 판 위의 돌을 가리킨다.
     @State private var grabbed: Int?
     @State private var finger: Alkkagi.Point?
+    /// 배치 좌석이나 단계가 바뀌면 이전 단계에서 시작한 모든 접촉을 무효로 한다.
+    @State private var inputGeneration = 0
     /// 회전은 이 화면에만 남는다. 연속 각도로 그려 360도를 넘어도 스냅이 거꾸로 돌지 않는다.
     @State private var rotationDegrees = 0.0
     @State private var rotationStart: Double?
@@ -193,6 +195,7 @@ struct AlkkagiScreen: View {
                                 .overlay {
                                     AlkkagiBoardInput(
                                         enabled: !isSnapping && scenePhase == .active,
+                                        generation: inputGeneration,
                                         onChanged: { dragChanged($0, size: proxy.size) },
                                         onEnded: { dragEnded($0, size: proxy.size) },
                                         onCancelled: cancelDrag,
@@ -272,6 +275,7 @@ struct AlkkagiScreen: View {
         .onChange(of: placingSeat, initial: true) { old, seat in
             // 내가 놓을 차례가 되면 기본 배치에서 시작한다 — 로컬 2인은 좌석이 넘어갈 때마다 다시 채운다.
             if let seat, seat == mySeat { draft = (seat, Alkkagi.defaultPlacement(seat: seat)) }
+            if old != seat { invalidateBoardInput() }
             // 한 기기에서 좌석이 바뀐 순간에는 배너가 뜨는 동안 단추를 잠근다. 온라인은 손이 하나라 잠글 것이 없다.
             guard old != seat, seat != nil, !match.mode.facesOpponent else { return }
             placeLockTask?.cancel()
@@ -282,6 +286,7 @@ struct AlkkagiScreen: View {
                 placeLocked = false
             }
         }
+        .onChange(of: match.state.phase) { _, _ in invalidateBoardInput() }
         .onChange(of: match.lastRemoteMove?.id) { _, _ in
             guard let remote = match.lastRemoteMove, let sim = match.state.lastSimulation else { return }
             // 튕긴 사람이 제 돌을 떨어뜨린 것은 세지 않는다 — 몇 개를 앗겼는지만 알린다.
@@ -432,7 +437,8 @@ struct AlkkagiScreen: View {
     private func advanceRound() {
         guard match.isLocalTurn, !isPlaying, !advancingRound else { return }
         advancingRound = true
-        grabbed = nil; finger = nil; draft = nil
+        invalidateBoardInput()
+        draft = nil
         turnBanner = nil; toast = nil
         Task {
             if await match.play(.nextRound) == false { showToast("다음 라운드를 시작할 수 없어요") }
@@ -443,6 +449,8 @@ struct AlkkagiScreen: View {
 
     private func placeDraft() {
         let points = myDraft
+        // 판 밖의 단추를 누른 순간 잡던 돌을 놓아, 상태 갱신보다 늦게 온 손끝도 발사로 쓰지 않는다.
+        invalidateBoardInput()
         // 좌석이 넘어간 뒤에 눌린 늦은 탭은 규칙이 거절한다 — 화면은 그 사실만 알린다.
         Task {
             if await match.play(.setup(points)) == false { showToast("지금은 놓을 수 없다") }
@@ -504,6 +512,12 @@ struct AlkkagiScreen: View {
         finger = nil
         if isMyPlacement { match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: nil)) }
         else { match.publishLive(AlkkagiLive?.none) }
+    }
+
+    private func invalidateBoardInput() {
+        cancelDrag()
+        snapRotation()
+        inputGeneration += 1
     }
 
     private func rotateBoard(_ degrees: Double) {
@@ -659,11 +673,12 @@ struct AlkkagiScreen: View {
     }
 }
 
-/// 두 손가락이나 비활성화로 취소한 접촉은 전부 끝나야 다시 돌을 잡을 수 있다.
+/// 두 손가락·비활성화·단계 변경으로 취소한 접촉은 전부 끝나야 다시 돌을 잡을 수 있다.
 struct AlkkagiTouchSession {
     private(set) var allowsDrag = false
     private(set) var allowsRotation = false
     private var hasTouches = false
+    private var generation: Int?
 
     mutating func begin(touches: Int, enabled: Bool) {
         if !hasTouches {
@@ -675,6 +690,13 @@ struct AlkkagiTouchSession {
     }
 
     mutating func suppressDrag() { allowsDrag = false }
+
+    /// 단계가 달라진 뒤 남은 손가락은 모두 떼기 전까지 새 조준이나 회전으로 이어지지 않는다.
+    mutating func update(enabled: Bool, generation: Int) {
+        if let previous = self.generation, previous != generation { updateEnabled(false) }
+        self.generation = generation
+        updateEnabled(enabled)
+    }
 
     mutating func updateEnabled(_ enabled: Bool) {
         guard !enabled else { return }
@@ -699,6 +721,7 @@ private struct AlkkagiBoardDrag {
 /// 한 손가락은 돌을 당기고 둘은 판을 돌린다. 둘째 접촉부터 모든 손가락을 뗄 때까지 발사를 막는다.
 private struct AlkkagiBoardInput: UIViewRepresentable {
     var enabled: Bool
+    var generation: Int
     var onChanged: (AlkkagiBoardDrag) -> Void
     var onEnded: (AlkkagiBoardDrag) -> Void
     var onCancelled: () -> Void
@@ -708,7 +731,7 @@ private struct AlkkagiBoardInput: UIViewRepresentable {
     func makeUIView(context: Context) -> InputView { InputView(input: self) }
     func updateUIView(_ view: InputView, context: Context) {
         view.input = self
-        view.updateEnabled(enabled)
+        view.update(enabled: enabled, generation: generation)
     }
 
     final class InputView: UIView {
@@ -722,6 +745,7 @@ private struct AlkkagiBoardInput: UIViewRepresentable {
         init(input: AlkkagiBoardInput) {
             self.input = input
             super.init(frame: .zero)
+            session.update(enabled: input.enabled, generation: input.generation)
             isMultipleTouchEnabled = true
             let rotation = UIRotationGestureRecognizer(target: self, action: #selector(rotated))
             rotation.cancelsTouchesInView = false
@@ -773,12 +797,10 @@ private struct AlkkagiBoardInput: UIViewRepresentable {
             primary = nil
         }
 
-        func updateEnabled(_ enabled: Bool) {
-            session.updateEnabled(enabled)
-            if !enabled {
-                primary = nil
-                rotating = false
-            }
+        func update(enabled: Bool, generation: Int) {
+            session.update(enabled: enabled, generation: generation)
+            if !session.allowsDrag { primary = nil }
+            if !session.allowsRotation { rotating = false }
         }
 
         private func finish(_ touches: Set<UITouch>) {

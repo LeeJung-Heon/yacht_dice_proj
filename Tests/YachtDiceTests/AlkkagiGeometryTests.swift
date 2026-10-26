@@ -177,6 +177,36 @@ struct AlkkagiGeometryTests {
 
 @Suite("알까기 터치 세션")
 struct AlkkagiBoardInputTests {
+    @Test("배치가 끝난 세대의 손가락은 활성 상태에서도 튕기거나 회전할 수 없다")
+    func 세대가_바뀌면_기존_접촉_전체를_무효화한다() {
+        var session = AlkkagiTouchSession()
+        session.update(enabled: true, generation: 0)
+        session.begin(touches: 1, enabled: true)
+        #expect(session.allowsDrag && session.allowsRotation)
+
+        // 판 밖의 배치 완료가 눌려도 판의 입력면은 계속 활성 상태다.
+        session.update(enabled: true, generation: 1)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+        session.begin(touches: 2, enabled: true)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+        session.end(remaining: 1)
+        session.update(enabled: true, generation: 1)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+
+        session.end(remaining: 0)
+        session.begin(touches: 1, enabled: true)
+        #expect(session.allowsDrag && session.allowsRotation)
+    }
+
+    @Test("같은 세대로 화면만 갱신하면 진행 중인 조준을 유지한다")
+    func 같은_세대_갱신은_조준을_유지한다() {
+        var session = AlkkagiTouchSession()
+        session.update(enabled: true, generation: 4)
+        session.begin(touches: 1, enabled: true)
+        session.update(enabled: true, generation: 4)
+        #expect(session.allowsDrag && session.allowsRotation)
+    }
+
     @Test("둘째 손가락 뒤에는 마지막 손가락을 뗄 때까지 튕길 수 없다")
     func 두_손가락_취소() {
         var session = AlkkagiTouchSession()
