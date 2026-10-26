@@ -73,18 +73,3 @@ extension View {
         modifier(BrassButton(prominent: prominent, compact: compact))
     }
 }
-
-/// 화면 바탕. 호두나무 테이블.
-struct WoodBackground: View {
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        ZStack {
-            SurfaceTextures.wood.resizable(resizingMode: .tile)
-            Color.black.opacity(theme.isDark ? 0.62 : 0.28)
-            RadialGradient(colors: [.clear, .black.opacity(0.45)],
-                           center: .center, startRadius: 120, endRadius: 700)
-        }
-        .ignoresSafeArea()
-    }
-}

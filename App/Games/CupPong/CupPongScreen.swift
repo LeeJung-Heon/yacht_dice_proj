@@ -77,7 +77,7 @@ struct CupPongScreen: View {
         // 세기는 화면 높이로 잰다(테이블 칸 높이가 아니다). 손을 멈춘 채 200~280pt쯤 끌면 컵 자리에 떨어진다.
         GeometryReader { screen in
             ZStack {
-                theme.cupPongBackdrop.ignoresSafeArea()
+                FeltBackground()
                 VStack(spacing: 10) {
                     header
                     seats

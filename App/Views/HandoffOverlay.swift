@@ -8,7 +8,7 @@ struct HandoffOverlay: View {
 
     var body: some View {
         ZStack {
-            WoodBackground().opacity(0.96)
+            FeltBackground().opacity(0.96)
             VStack(spacing: 16) {
                 Image(systemName: "arrow.left.arrow.right").font(.largeTitle).foregroundStyle(theme.brass)
                 Text("다음 차례").font(.headline).foregroundStyle(theme.ivory.opacity(0.7))

@@ -76,7 +76,6 @@ struct Theme: Sendable {
     let accent: GameAccent
 
     var table: Color { palette.table.color }
-    var cupPongBackdrop: Color { palette.table.color }
     var cupPongPaper: Color { palette.paper.color }
     var paper: Color { palette.paper.color }
     var paperLine: Color { palette.paperLine.color }

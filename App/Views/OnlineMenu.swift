@@ -23,7 +23,7 @@ struct OnlineMenu: View {
 
     var body: some View {
         ZStack {
-            WoodBackground()
+            FeltBackground()
             ScrollView {
                 VStack(spacing: 14) {
                     statusRow.paperCard(padding: 14)

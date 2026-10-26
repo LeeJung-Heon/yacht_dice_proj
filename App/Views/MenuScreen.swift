@@ -15,7 +15,7 @@ struct MenuScreen: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                WoodBackground()
+                FeltBackground()
                 ScrollView {
                     VStack(spacing: 14) {
                         titleLockup.padding(.top, 8).padding(.bottom, 10)

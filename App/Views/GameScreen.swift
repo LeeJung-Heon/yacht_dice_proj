@@ -33,7 +33,7 @@ struct GameScreen: View {
     private var layout: some View {
         GeometryReader { geometry in
             ZStack {
-                WoodBackground()
+                FeltBackground()
                 VStack(spacing: 0) {
                     header
                     if session.participants.count > 1 {

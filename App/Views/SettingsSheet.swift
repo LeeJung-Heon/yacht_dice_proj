@@ -9,7 +9,7 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                WoodBackground()
+                FeltBackground()
                 VStack(spacing: 12) {
                     Toggle(isOn: $soundEnabled) {
                         Label("사운드", systemImage: "speaker.wave.2")

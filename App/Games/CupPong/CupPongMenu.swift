@@ -11,7 +11,7 @@ struct CupPongMenu: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                WoodBackground()
+                FeltBackground()
                 ScrollView {
                     VStack(spacing: 14) {
                         VStack(spacing: 6) {

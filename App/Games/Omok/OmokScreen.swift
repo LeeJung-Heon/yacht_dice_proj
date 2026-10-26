@@ -26,7 +26,7 @@ struct OmokScreen: View {
 
     private var layout: some View {
         ZStack {
-            WoodBackground()
+            FeltBackground()
             VStack(spacing: 8) {
                 header
                 seats

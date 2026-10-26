@@ -10,7 +10,7 @@ struct RecordsScreen: View {
 
     var body: some View {
         ZStack {
-            WoodBackground()
+            FeltBackground()
             ScrollView {
                 VStack(spacing: 14) {
                     if records.isEmpty {
