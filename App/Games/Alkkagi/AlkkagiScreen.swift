@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import GameCore
 
 /// 알까기 한 판. 판이 열리면 먼저 제 진영에 돌 다섯을 놓고, 그다음부터는
@@ -13,6 +14,11 @@ struct AlkkagiScreen: View {
     /// 잡은 돌과 손가락의 격자 위치. 배치 중에는 초안의 돌을, 튕길 때는 판 위의 돌을 가리킨다.
     @State private var grabbed: Int?
     @State private var finger: Alkkagi.Point?
+    /// 회전은 이 화면에만 남는다. 연속 각도로 그려 360도를 넘어도 스냅이 거꾸로 돌지 않는다.
+    @State private var rotationDegrees = 0.0
+    @State private var rotationStart: Double?
+    @State private var snappedTurns = 0
+    @State private var isSnapping = false
     /// 확정하기 전의 배치와 그 임자. 좌석을 함께 들어 앞 좌석의 초안이 다음 좌석의 돌로 보이지 않는다.
     @State private var draft: (seat: Int, points: [Alkkagi.Point])?
     /// 한 기기에서 좌석이 넘어간 직후에는 "배치 완료"를 잠근다. 두 번 두드린 손가락이 다음 사람 몫까지 놓아 버린다.
@@ -121,7 +127,8 @@ struct AlkkagiScreen: View {
         return 0
     }
     /// 온라인의 좌석 1은 내 돌이 아래에 오게 판을 돌린다.
-    private var flipped: Bool { match.mode.isOnline && match.localSeat == 1 }
+    private var baseQuarterTurns: Int { match.mode.isOnline && match.localSeat == 1 ? 2 : 0 }
+    private var quarterTurns: Int { ((baseQuarterTurns - snappedTurns) % 4 + 4) % 4 }
     /// 띠와 토스트가 뜨는 높이. 머리글 한 줄(8 + 22)과 명패(28), 그 사이 간격 둘(10)을 더한 값이라 명패 바로 아래다.
     private let topStripInset: CGFloat = 78
 
@@ -162,14 +169,26 @@ struct AlkkagiScreen: View {
                     // 멎으면 여느 뷰처럼 상태가 바뀔 때만 다시 그린다.
                     // 상대가 끄는 손끝을 잇는 동안에도 돈다.
                     TimelineView(.animation(paused: replay == nil && remoteTrack == nil)) { context in
-                        AlkkagiBoardView(stones: renderedStones(at: context.date), flipped: flipped, pull: boardPull(at: context.date),
+                        AlkkagiBoardView(stones: renderedStones(at: context.date), pull: boardPull(at: context.date),
                                          preview: boardPreview(at: context.date), highlight: grabbed ?? remoteAim(at: context.date)?.stone,
                                          highlightSeat: displayedSeat ?? 0,
                                          homeShade: placingSeat.map { Alkkagi.homeRange(seat: $0) },
                                          dragging: draggingDraft ?? remoteDragging(at: context.date),
                                          map: match.state.map)
-                            .contentShape(Rectangle())
-                            .gesture(dragGesture(size: proxy.size))
+                            // 그림 전체만 돌리고 입력면은 고정한다. 범퍼 글자와 진영 음영도 함께 돈다.
+                            .rotationEffect(.degrees(rotationDegrees - Double(baseQuarterTurns * 90)))
+                            .accessibilityValue("회전 \(quarterTurns * 90)°")
+                            .overlay {
+                                AlkkagiBoardInput(
+                                    enabled: !isSnapping && scenePhase == .active,
+                                    onChanged: { dragChanged($0, size: proxy.size) },
+                                    onEnded: { dragEnded($0, size: proxy.size) },
+                                    onCancelled: cancelDrag,
+                                    onRotationChanged: rotateBoard,
+                                    onRotationEnded: snapRotation
+                                )
+                                .accessibilityHidden(true)
+                            }
                     }
                 }
                 .aspectRatio(1, contentMode: .fit)
@@ -264,7 +283,11 @@ struct AlkkagiScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await match.resync() } }
             // 끌던 손이 앱을 떠난 뒤에도 상대 화면에 멈춰 남지 않게 거둔다.
-            else { match.publishLive(AlkkagiLive?.none) }
+            else {
+                cancelDrag()
+                snapRotation()
+                match.publishLive(AlkkagiLive?.none)
+            }
         }
     }
 
@@ -413,75 +436,104 @@ struct AlkkagiScreen: View {
     }
 
     /// 손끝이 하는 일은 단계가 가른다 — 배치에서는 초안의 돌을 옮기고, 튕길 때는 새총을 당긴다.
-    private func dragGesture(size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                guard match.state.phase == .play else { return setupDragChanged(value, size: size) }
-                guard match.isLocalTurn, !isPlaying, let seat = Alkkagi.currentSeat(match.state) else { return }
-                if grabbed == nil {
-                    grabbed = AlkkagiGeometry.stone(at: value.startLocation, stones: match.state.stones[seat], in: size, flipped: flipped)
-                }
-                guard let grabbed else { return }
-                let point = AlkkagiGeometry.point(at: value.location, in: size, flipped: flipped)
-                finger = point
-                match.publishLive(AlkkagiLive.pull(stone: grabbed, to: point))
-            }
-            .onEnded { value in
-                guard match.state.phase == .play else { return setupDragEnded(value, size: size) }
-                match.publishLive(AlkkagiLive?.none)
-                defer { grabbed = nil; finger = nil }
-                guard match.isLocalTurn, !isPlaying, let grabbed, let seat = Alkkagi.currentSeat(match.state),
-                      let from = match.state.stones[seat][grabbed] else { return }
-                // 점선이 그리던 그 점에서 힘을 얻는다 — 마지막으로 본 손가락과 놓은 자리가 어긋나도 본 대로 날아간다.
-                let to = finger ?? AlkkagiGeometry.point(at: value.location, in: size, flipped: flipped)
-                guard let flick = AlkkagiGeometry.flick(stone: grabbed, from: from, to: to) else { return }
-                let sim = Alkkagi.simulate(match.state, flick)
-                // 잠금은 Task를 만들기 전에 건다. 그 사이에 두 번째 당김이 들어오면 돌이 두 번 날아간다.
-                isPlaying = true
-                replayingSeat = seat
-                // 수는 재생을 기다리지 않고 먼저 판에 넣는다 — 상대가 내 애니메이션(길어야 1.5초)을 기다릴 일이 아니다.
-                // 첫 프레임을 미리 그려 두었으니 play가 상태를 바꾸어도 튕기기 전 배치가 비치지 않는다.
-                playing = sim.frames.first?.stones
-                // 시계는 여기서 시작한다 — 소리를 내는 Task와 그림이 같은 시각을 셈해 둘이 어긋나지 않는다.
-                let start = Date.now
-                replay = Replay(sim: sim, seat: seat, start: start)
-                Task {
-                    async let animation: Void = Self.replay(sim, seat: seat, from: start, replay: $replay,
-                                                            playing: $playing, isPlaying: $isPlaying,
-                                                            replayingSeat: $replayingSeat)
-                    let played = await match.play(.flick(flick))
-                    if !played { showToast("지금은 튕길 수 없다") }
-                    await animation
-                    // 돌이 멎은 뒤에 다음 차례를 알린다 — 로그가 붙던 때는 재생 중이라 배너를 미뤘다.
-                    announceTurn()
-                    // 컴퓨터는 내 돌이 멎은 뒤에 생각한다.
-                    match.didFinishPresenting()
-                }
-            }
+    private func dragChanged(_ value: AlkkagiBoardDrag, size: CGSize) {
+        guard rotationStart == nil, !isSnapping else { return }
+        guard match.state.phase == .play else { return setupDragChanged(value, size: size) }
+        guard match.isLocalTurn, !isPlaying, let seat = Alkkagi.currentSeat(match.state) else { return }
+        if grabbed == nil {
+            grabbed = AlkkagiGeometry.stone(at: value.startLocation, stones: match.state.stones[seat], in: size, quarterTurns: quarterTurns)
+        }
+        guard let grabbed else { return }
+        let point = AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns)
+        finger = point
+        match.publishLive(AlkkagiLive.pull(stone: grabbed, to: point))
+    }
+
+    private func dragEnded(_ value: AlkkagiBoardDrag, size: CGSize) {
+        guard rotationStart == nil, !isSnapping else { return cancelDrag() }
+        guard match.state.phase == .play else { return setupDragEnded(value, size: size) }
+        match.publishLive(AlkkagiLive?.none)
+        defer { grabbed = nil; finger = nil }
+        guard match.isLocalTurn, !isPlaying, let grabbed, let seat = Alkkagi.currentSeat(match.state),
+              let from = match.state.stones[seat][grabbed] else { return }
+        // 점선이 그리던 그 점에서 힘을 얻는다 — 마지막으로 본 손가락과 놓은 자리가 어긋나도 본 대로 날아간다.
+        let to = finger ?? AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns)
+        guard let flick = AlkkagiGeometry.flick(stone: grabbed, from: from, to: to) else { return }
+        let sim = Alkkagi.simulate(match.state, flick)
+        // 잠금은 Task를 만들기 전에 건다. 그 사이에 두 번째 당김이 들어오면 돌이 두 번 날아간다.
+        isPlaying = true
+        replayingSeat = seat
+        // 수는 재생을 기다리지 않고 먼저 판에 넣는다 — 상대가 내 애니메이션(길어야 1.5초)을 기다릴 일이 아니다.
+        // 첫 프레임을 미리 그려 두었으니 play가 상태를 바꾸어도 튕기기 전 배치가 비치지 않는다.
+        playing = sim.frames.first?.stones
+        // 시계는 여기서 시작한다 — 소리를 내는 Task와 그림이 같은 시각을 셈해 둘이 어긋나지 않는다.
+        let start = Date.now
+        replay = Replay(sim: sim, seat: seat, start: start)
+        Task {
+            async let animation: Void = Self.replay(sim, seat: seat, from: start, replay: $replay,
+                                                    playing: $playing, isPlaying: $isPlaying,
+                                                    replayingSeat: $replayingSeat)
+            let played = await match.play(.flick(flick))
+            if !played { showToast("지금은 튕길 수 없다") }
+            await animation
+            // 돌이 멎은 뒤에 다음 차례를 알린다 — 로그가 붙던 때는 재생 중이라 배너를 미뤘다.
+            announceTurn()
+            // 컴퓨터는 내 돌이 멎은 뒤에 생각한다.
+            match.didFinishPresenting()
+        }
+    }
+
+    /// 둘째 손가락부터는 돌을 놓고, 온라인에도 확정하지 않은 조준을 거둔다.
+    private func cancelDrag() {
+        grabbed = nil
+        finger = nil
+        if isMyPlacement { match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: nil)) }
+        else { match.publishLive(AlkkagiLive?.none) }
+    }
+
+    private func rotateBoard(_ degrees: Double) {
+        guard !isSnapping else { return }
+        if rotationStart == nil { rotationStart = rotationDegrees }
+        rotationDegrees = (rotationStart ?? rotationDegrees) + degrees
+    }
+
+    /// 화면의 연속 각도를 가까운 사분 방향에 맞춘 뒤에만 새 당김을 받는다.
+    private func snapRotation() {
+        guard rotationStart != nil else { return }
+        rotationStart = nil
+        let turns = Int((rotationDegrees / 90).rounded())
+        isSnapping = true
+        Haptics.shared.play(.selection)
+        withAnimation(.easeOut(duration: 0.18), completionCriteria: .logicallyComplete) {
+            rotationDegrees = Double(turns * 90)
+        } completion: {
+            snappedTurns = turns
+            isSnapping = false
+        }
     }
 
     /// 배치 중의 끌기. 내 초안의 돌을 잡아 손끝을 따라다니게 한다.
-    private func setupDragChanged(_ value: DragGesture.Value, size: CGSize) {
+    private func setupDragChanged(_ value: AlkkagiBoardDrag, size: CGSize) {
         guard isMyPlacement else { return }
         if grabbed == nil {
             grabbed = AlkkagiGeometry.stone(at: value.startLocation, stones: myDraft.map { Optional($0) },
-                                            in: size, flipped: flipped)
+                                            in: size, quarterTurns: quarterTurns)
         }
         guard let grabbed else { return }
-        let point = AlkkagiGeometry.point(at: value.location, in: size, flipped: flipped)
+        let point = AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns)
         finger = point
         match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: .init(stone: grabbed, at: point)))
     }
 
     /// 놓는 순간 가장 가까운 교차점에 붙인다. 진영을 벗어나거나 다른 돌에 닿는 자리면 그 돌만 있던 자리로 되돌아간다.
-    private func setupDragEnded(_ value: DragGesture.Value, size: CGSize) {
+    private func setupDragEnded(_ value: AlkkagiBoardDrag, size: CGSize) {
         // 놓은 결과(받아들여졌든 되돌아갔든)를 마지막으로 보인다. defer라 초안을 바꾼 뒤에 보낸다.
         defer {
             grabbed = nil; finger = nil
             if isMyPlacement { match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: nil)) }
         }
         guard isMyPlacement, let grabbed else { return }
-        let to = AlkkagiGeometry.snap(finger ?? AlkkagiGeometry.point(at: value.location, in: size, flipped: flipped))
+        let to = AlkkagiGeometry.snap(finger ?? AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns))
         var next = myDraft
         next[grabbed] = to
         guard Alkkagi.placementIsValid(next, seat: mySeat, map: match.state.map) else { return }
@@ -589,5 +641,153 @@ struct AlkkagiScreen: View {
     private func showToast(_ text: String) {
         withAnimation { toast = text }
         Task { try? await Task.sleep(for: .seconds(2)); withAnimation { if toast == text { toast = nil } } }
+    }
+}
+
+/// 두 손가락이나 비활성화로 취소한 접촉은 전부 끝나야 다시 돌을 잡을 수 있다.
+struct AlkkagiTouchSession {
+    private(set) var allowsDrag = false
+    private(set) var allowsRotation = false
+    private var hasTouches = false
+
+    mutating func begin(touches: Int, enabled: Bool) {
+        if !hasTouches {
+            allowsDrag = enabled
+            allowsRotation = enabled
+        }
+        hasTouches = touches > 0
+        if touches > 1 { suppressDrag() }
+    }
+
+    mutating func suppressDrag() { allowsDrag = false }
+
+    mutating func updateEnabled(_ enabled: Bool) {
+        guard !enabled else { return }
+        allowsDrag = false
+        allowsRotation = false
+    }
+
+    mutating func end(remaining: Int) {
+        guard remaining == 0 else { return }
+        hasTouches = false
+        allowsDrag = false
+        allowsRotation = false
+    }
+}
+
+/// 고정된 입력면의 좌표다. 그리는 판만 돌려 손끝을 두 번 역회전하지 않는다.
+private struct AlkkagiBoardDrag {
+    let startLocation: CGPoint
+    let location: CGPoint
+}
+
+/// 한 손가락은 돌을 당기고 둘은 판을 돌린다. 둘째 접촉부터 모든 손가락을 뗄 때까지 발사를 막는다.
+private struct AlkkagiBoardInput: UIViewRepresentable {
+    var enabled: Bool
+    var onChanged: (AlkkagiBoardDrag) -> Void
+    var onEnded: (AlkkagiBoardDrag) -> Void
+    var onCancelled: () -> Void
+    var onRotationChanged: (Double) -> Void
+    var onRotationEnded: () -> Void
+
+    func makeUIView(context: Context) -> InputView { InputView(input: self) }
+    func updateUIView(_ view: InputView, context: Context) {
+        view.input = self
+        view.updateEnabled(enabled)
+    }
+
+    final class InputView: UIView {
+        var input: AlkkagiBoardInput
+        private var activeTouches: Set<UITouch> = []
+        private var primary: UITouch?
+        private var startLocation: CGPoint = .zero
+        private var session = AlkkagiTouchSession()
+        private var rotating = false
+
+        init(input: AlkkagiBoardInput) {
+            self.input = input
+            super.init(frame: .zero)
+            isMultipleTouchEnabled = true
+            let rotation = UIRotationGestureRecognizer(target: self, action: #selector(rotated))
+            rotation.cancelsTouchesInView = false
+            rotation.delaysTouchesBegan = false
+            rotation.delaysTouchesEnded = false
+            addGestureRecognizer(rotation)
+        }
+
+        required init?(coder: NSCoder) { fatalError("코드에서만 만드는 판 입력면이다") }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            activeTouches.formUnion(touches)
+            // 돌을 잡던 세션이면 상태를 잠그기 전에 조준 취소를 알린다.
+            if activeTouches.count > 1 { cancelDrag() }
+            session.begin(touches: activeTouches.count, enabled: input.enabled)
+            if session.allowsDrag, let touch = touches.first {
+                primary = touch
+                startLocation = touch.location(in: self)
+                input.onChanged(.init(startLocation: startLocation, location: startLocation))
+            }
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard session.allowsDrag, let primary, touches.contains(primary) else { return }
+            // 판 안에서 시작한 손가락은 판 밖까지 계속 받는다. 가장자리 돌을 아래 여유로 당길 수 있다.
+            input.onChanged(.init(startLocation: startLocation, location: primary.location(in: self)))
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if session.allowsDrag, let primary, touches.contains(primary) {
+                input.onEnded(.init(startLocation: startLocation, location: primary.location(in: self)))
+            }
+            finish(touches)
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            cancelDrag()
+            session.updateEnabled(false)
+            if rotating {
+                rotating = false
+                input.onRotationEnded()
+            }
+            finish(touches)
+        }
+
+        private func cancelDrag() {
+            if session.allowsDrag { input.onCancelled() }
+            session.suppressDrag()
+            primary = nil
+        }
+
+        func updateEnabled(_ enabled: Bool) {
+            session.updateEnabled(enabled)
+            if !enabled {
+                primary = nil
+                rotating = false
+            }
+        }
+
+        private func finish(_ touches: Set<UITouch>) {
+            activeTouches.subtract(touches)
+            session.end(remaining: activeTouches.count)
+            if activeTouches.isEmpty { primary = nil }
+        }
+
+        @objc private func rotated(_ recognizer: UIRotationGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed:
+                guard session.allowsRotation else { return }
+                cancelDrag()
+                rotating = true
+                input.onRotationChanged(Double(recognizer.rotation) * 180 / .pi)
+            case .ended, .cancelled, .failed:
+                guard rotating else { return }
+                rotating = false
+                if recognizer.state == .ended {
+                    input.onRotationChanged(Double(recognizer.rotation) * 180 / .pi)
+                }
+                input.onRotationEnded()
+            default: break
+            }
+        }
     }
 }

@@ -7,6 +7,30 @@ enum AlkkagiGeometry {
     static let minPull = 200
     /// 돌 전체가 보이는 최소 여백. 넓어진 교차점 영역이 화면 폭의 95%를 쓴다.
     static let margin = Alkkagi.stoneRadius
+    /// 반시계 방향 사분 회전이다. 한 번 돌면 왼쪽 가장자리가 화면 아래로 온다.
+    static func project(_ p: Alkkagi.Point, in size: CGSize, quarterTurns: Int) -> CGPoint {
+        rotate(project(p, in: size, flipped: false), in: size, quarterTurns: quarterTurns)
+    }
+
+    static func point(at s: CGPoint, in size: CGSize, quarterTurns: Int) -> Alkkagi.Point {
+        point(at: rotate(s, in: size, quarterTurns: -(quarterTurns % 4)), in: size, flipped: false)
+    }
+
+    static func stone(at s: CGPoint, stones: [Alkkagi.Point?], in size: CGSize, quarterTurns: Int) -> Int? {
+        stone(at: rotate(s, in: size, quarterTurns: -(quarterTurns % 4)), stones: stones, in: size, flipped: false)
+    }
+
+    /// 화면 중심을 축으로 돌린다. 판 밖으로 당긴 손끝도 자르지 않고 같은 좌표계로 옮긴다.
+    private static func rotate(_ p: CGPoint, in size: CGSize, quarterTurns: Int) -> CGPoint {
+        let cx = size.width / 2, cy = size.height / 2
+        switch (quarterTurns % 4 + 4) % 4 {
+        case 1: return CGPoint(x: cx + p.y - cy, y: cy - p.x + cx)
+        case 2: return CGPoint(x: size.width - p.x, y: size.height - p.y)
+        case 3: return CGPoint(x: cx - p.y + cy, y: cy + p.x - cx)
+        default: return p
+        }
+    }
+
     /// 격자 단위 하나가 화면에서 몇 pt인지.
     static func unit(in size: CGSize) -> CGFloat {
         min(size.width, size.height) / CGFloat(Alkkagi.boardMax + 2 * margin)
