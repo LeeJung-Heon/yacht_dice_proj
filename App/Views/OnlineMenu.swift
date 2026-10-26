@@ -9,6 +9,7 @@ struct OnlineMenu: View {
     let game: GameID
 
     private let theme = Theme.felt
+    @ScaledMetric(relativeTo: .largeTitle) private var roomCodeSize = 40
     @State private var nickname = ""
     @State private var codeInput = ""
     @State private var waitingRoom: MatchRow?
@@ -149,9 +150,10 @@ struct OnlineMenu: View {
         VStack(spacing: 10) {
             Text("상대를 기다리는 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             Text(room.code)
-                .font(.system(size: 40, weight: .heavy, design: .rounded))
+                .font(.system(size: roomCodeSize, weight: .heavy, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.6)
                 .accessibilityIdentifier("online.roomCode")
                 .accessibilityLabel("방 코드 \(room.code.map(String.init).joined(separator: " "))")
             Text("이 코드를 상대에게 알려준다. 상대가 들어오면 바로 시작된다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)

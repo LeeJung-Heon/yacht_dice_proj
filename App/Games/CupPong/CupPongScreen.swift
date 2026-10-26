@@ -9,6 +9,7 @@ struct CupPongScreen: View {
     @State private var opponentDesign = CupPongCustomizationStore()
     @State private var photoSyncMessage: String?
     var onReturn: () -> Void = {}
+    @ScaledMetric(relativeTo: .largeTitle) private var nearMissSize = 44
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .cuppong) }
     @Environment(\.scenePhase) private var scenePhase
@@ -106,7 +107,7 @@ struct CupPongScreen: View {
                         .overlay {
                             if showNearMiss {
                                 Text("아깝다!")
-                                    .font(.system(size: 44, weight: .heavy, design: .rounded))
+                                    .font(.system(size: nearMissSize, weight: .heavy, design: .rounded))
                                     .foregroundStyle(theme.brass)
                                     .shadow(color: .black.opacity(0.6), radius: 8, y: 3)
                                     .transition(.scale(scale: 0.6).combined(with: .opacity))

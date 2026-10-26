@@ -5,6 +5,7 @@ struct HubScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
     @State private var showingSettings = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -13,7 +14,7 @@ struct HubScreen: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("게임 테이블").font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundStyle(theme.ink)
+                            Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                             Text("함께 즐기는 네 가지 게임").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -25,7 +26,8 @@ struct HubScreen: View {
                                      identifier: "hub.resume", prominent: true) { container.resumeSavedGame() }
                         }
 
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
+                                                 count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                             ForEach(GameID.allCases, id: \.self) { game in
                                 Button { container.showMenu(game) } label: {
                                     VStack(alignment: .leading, spacing: 10) {
@@ -50,7 +52,7 @@ struct HubScreen: View {
                                                 .padding(.top, 10)
                                                 .accessibilityHidden(true)
                                         }
-                                        Text(game.title).font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(theme.ink)
+                                        Text(game.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                                         Text(game.isAvailable ? game.subtitle : "준비 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                                     }
                                     .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
