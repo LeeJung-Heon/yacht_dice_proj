@@ -27,13 +27,14 @@ func contrastRatio(_ a: RGB, _ b: RGB) -> Double {
 
 /// 보드게임 테이블의 펠트 팔레트를 정의한다.
 struct ThemePalette: Sendable {
-    let table, paper, paperLine, leather, ink, inkSecondary, brass, brassInk, success, ivory, pip: RGB
+    let table, paper, paperLine, leather, ink, inkSecondary, brass, brassInk, success, error, ivory, pip: RGB
     let plate, scoreboard, raised, cardBottom, inkLow, scoreLow, feltLight, feltShade: RGB
 
     static let felt = ThemePalette(
         table: RGB(hex: 0x1D0A08), paper: RGB(hex: 0x40211C), paperLine: RGB(hex: 0x765047),
         leather: RGB(hex: 0x3A1C18), ink: RGB(hex: 0xF7F0E8), inkSecondary: RGB(hex: 0xD8C0B4),
         brass: RGB(hex: 0xD3B26D), brassInk: RGB(hex: 0x36281C), success: RGB(hex: 0x75CEA4),
+        error: RGB(hex: 0xFF817A),
         ivory: RGB(hex: 0xF7F3EA), pip: RGB(hex: 0x171516),
         plate: RGB(hex: 0x351A16), scoreboard: RGB(hex: 0x2F1511), raised: RGB(hex: 0x48251D),
         cardBottom: RGB(hex: 0x25100D), inkLow: RGB(hex: 0xA89B96), scoreLow: RGB(hex: 0xB98E7E),
@@ -43,7 +44,7 @@ struct ThemePalette: Sendable {
         ThemePalette(
             table: table, paper: paper, paperLine: paperLine, leather: leather,
             ink: ink, inkSecondary: inkSecondary, brass: accent.fill, brassInk: accent.ink,
-            success: success, ivory: ivory, pip: pip, plate: plate, scoreboard: scoreboard,
+            success: success, error: error, ivory: ivory, pip: pip, plate: plate, scoreboard: scoreboard,
             raised: raised, cardBottom: cardBottom, inkLow: inkLow, scoreLow: scoreLow,
             feltLight: feltLight, feltShade: feltShade)
     }
@@ -85,6 +86,7 @@ struct Theme: Sendable {
     var brassInk: Color { palette.brassInk.color }
     var brassDeep: Color { accent.deep.color }
     var success: Color { palette.success.color }
+    var error: Color { palette.error.color }
     var ivory: Color { palette.ivory.color }
     var plate: Color { palette.plate.color }
     var scoreboard: Color { palette.scoreboard.color }

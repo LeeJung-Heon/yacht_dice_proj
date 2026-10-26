@@ -41,7 +41,7 @@ struct OnlineMenu: View {
                     }
 
                     if let message = message ?? container.onlineError {
-                        Text(message).foregroundStyle(.red).font(.footnote.weight(.medium)).paperCard(padding: 12)
+                        Text(message).foregroundStyle(theme.error).font(.footnote.weight(.medium)).paperCard(padding: 12)
                             .accessibilityIdentifier("online.message")
                     }
                 }

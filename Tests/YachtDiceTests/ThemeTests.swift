@@ -14,9 +14,13 @@ struct ThemeTests {
             ("inkSecondary/plate", palette.inkSecondary, palette.plate),
             ("inkSecondary/raised (최근 결과·온라인 상태 배지)", palette.inkSecondary, palette.raised),
             ("ink/scoreboard", palette.ink, palette.scoreboard),
+            ("inkLow/scoreboard (고정 캡션)", palette.inkLow, palette.scoreboard),
+            ("success/scoreboard", palette.success, palette.scoreboard),
             ("scoreLow/scoreboard", palette.scoreLow, palette.scoreboard),
             ("inkLow/feltLight", palette.inkLow, palette.feltLight),
             ("ink/raised", palette.ink, palette.raised),
+            ("ink/leather (꺼진 명패)", palette.ink, palette.leather),
+            ("hub gold/table", GameAccent.hub.fill, palette.table),
             ("brassInk/brass", palette.brassInk, palette.brass),
             ("pip/ivory", palette.pip, palette.ivory),
         ]
@@ -28,8 +32,25 @@ struct ThemeTests {
     @Test("게임 강조색의 글자가 읽히고 바탕과 구분된다", arguments: GameID.allCases)
     func 강조_대비(game: GameID) {
         let accent = GameAccent.of(game)
+        let palette = ThemePalette.felt
         #expect(contrastRatio(accent.ink, accent.fill) >= 4.5)
-        #expect(contrastRatio(accent.fill, ThemePalette.felt.table) >= 4.5)
+        let surfaces: [(String, RGB)] = [
+            ("table", palette.table),
+            ("paper", palette.paper),
+            ("raised", palette.raised),
+            ("plate", palette.plate),
+        ]
+        for (name, surface) in surfaces {
+            let ratio = contrastRatio(accent.fill, surface)
+            #expect(ratio >= 4.5, "\(game) 강조색/\(name) 대비 \(ratio)")
+        }
+    }
+
+    @Test("온라인 오류 글자는 paper 위에서 4.5:1 이상이다")
+    func 온라인_오류_대비() {
+        let palette = ThemePalette.felt
+        let ratio = contrastRatio(palette.error, palette.paper)
+        #expect(ratio >= 4.5, "온라인 오류/paper 대비 \(ratio)")
     }
 
     @Test("강조 테마는 brass 계열만 바꾼다", arguments: GameID.allCases)
@@ -46,6 +67,7 @@ struct ThemeTests {
         #expect(accented.palette.ink == base.palette.ink)
         #expect(accented.palette.inkSecondary == base.palette.inkSecondary)
         #expect(accented.palette.success == base.palette.success)
+        #expect(accented.palette.error == base.palette.error)
         #expect(accented.palette.ivory == base.palette.ivory)
         #expect(accented.palette.pip == base.palette.pip)
         #expect(accented.palette.plate == base.palette.plate)
