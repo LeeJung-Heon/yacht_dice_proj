@@ -59,32 +59,11 @@ enum DiceSceneBuilder {
         [Float(slot - 2) * TrayGeometry.dieSize * 1.6, TrayGeometry.dieSize / 2, 0]
     }
 
-    /// 트레이 외곽에서 투명하게 사라지는 정적 접지 그림자다. 텍스처는 한 번만 만든다.
-    private static let trayShadowMaterial: UnlitMaterial = {
-        var canvas = PixelCanvas(width: 128, height: 128)
-        canvas.fill { u, v in
-            let dx = max(0, abs(u - 0.5) - 0.37)
-            let dz = max(0, abs(v - 0.5) - 0.37)
-            let distance = sqrt(dx * dx + dz * dz)
-            let falloff = max(0, 1 - distance / 0.11)
-            // PixelCanvas의 premultipliedLast 계약에 맞게 투명 픽셀의 RGB도 0으로 둔다.
-            // 검정 그림자는 모든 알파에서 곱셈 전후 RGB가 같아 색 번짐이 없다.
-            return SIMD4<Float>(0, 0, 0, falloff * falloff * 0.28)
-        }
-        var material = UnlitMaterial(color: .clear)
-        if let image = canvas.makeImage(),
-           let texture = try? TextureResource(image: image, options: .init(semantic: .color)) {
-            material.color = .init(texture: .init(texture))
-        }
-        material.blending = .transparent(opacity: .init(floatLiteral: 1))
-        return material
-    }()
-
     private static func makeTrayShadow() -> Entity {
         let width = TrayGeometry.trayInner.x + 2 * TrayGeometry.wallThickness + 0.04
         let depth = TrayGeometry.trayInner.z + 2 * TrayGeometry.wallThickness + 0.04
         let entity = ModelEntity(mesh: .generatePlane(width: width, depth: depth),
-                                 materials: [trayShadowMaterial])
+                                 materials: [SceneMaterials.boardContactShadow])
         entity.name = "trayContactShadow"
         entity.position = [0, -TrayGeometry.wallThickness - 0.0005, 0]
         return entity

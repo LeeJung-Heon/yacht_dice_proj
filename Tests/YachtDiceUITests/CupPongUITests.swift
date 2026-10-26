@@ -21,6 +21,12 @@ final class CupPongUITests: XCTestCase {
         screenshot.name = "Cup customization"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        // 글자가 아닌 민트 단추의 여백을 눌러도 사진 선택기가 열려야 한다.
+        app.buttons["cuppong.customize.photo"]
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.15)).tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
         app.buttons["cuppong.customize.done"].tap()
         XCTAssertTrue(customize.waitForExistence(timeout: 5))
     }

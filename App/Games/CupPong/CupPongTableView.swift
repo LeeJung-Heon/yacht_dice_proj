@@ -15,6 +15,7 @@ struct CupPongTableView: View {
     var body: some View {
         let _ = customization.revision
         RealityView { content in
+            content.environment = .default
             let stage = CupPongScene()
             content.add(stage.root)
             content.add(stage.camera)
@@ -25,6 +26,7 @@ struct CupPongTableView: View {
             scene?.focus(on: focusedCup, animated: animatesFocus)
             scene?.update(cups: cups, ball: ball, vanishing: vanishing, customization: customization)
         }
+        .backgroundStyle(.clear)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("3D 컵퐁 테이블, \(owner) \(cups.filter { $0 }.count)개")

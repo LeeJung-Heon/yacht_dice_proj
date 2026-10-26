@@ -95,8 +95,12 @@ final class CupPongScene {
                 root.addChild(bolt)
             }
         }
-        box("floor", size: [20, 0.015, 20], at: [0, -0.4, 0],
-            material: CupPongMaterials.base(UIColor(red: 0.033, green: 0.047, blue: 0.042, alpha: 1), roughness: 0.95))
+        // 넓은 불투명 바닥 대신 다리 아래에서 투명하게 사라지는 그림자만 남긴다.
+        let tableShadow = ModelEntity(mesh: .generatePlane(width: 1.05, depth: 1.5),
+                                      materials: [SceneMaterials.boardContactShadow])
+        tableShadow.name = "tableContactShadow"
+        tableShadow.position = [0, -0.4, -0.6]
+        root.addChild(tableShadow)
     }
 
     private func buildCups() {

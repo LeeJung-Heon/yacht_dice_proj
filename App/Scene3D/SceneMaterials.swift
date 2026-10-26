@@ -10,6 +10,28 @@ import simd
 @MainActor
 enum SceneMaterials {
 
+    /// 판 외곽에서 투명하게 사라지는 정적 접지 그림자다. 텍스처는 한 번만 만든다.
+    static let boardContactShadow: UnlitMaterial = {
+        var canvas = PixelCanvas(width: 128, height: 128)
+        canvas.fill { u, v in
+            let dx = max(0, abs(u - 0.5) - 0.37)
+            let dz = max(0, abs(v - 0.5) - 0.37)
+            let distance = sqrt(dx * dx + dz * dz)
+            let falloff = max(0, 1 - distance / 0.11)
+            // PixelCanvas의 premultipliedLast 계약에 맞게 투명 픽셀의 RGB도 0으로 둔다.
+            // 검정 그림자는 모든 알파에서 곱셈 전후 RGB가 같아 색 번짐이 없다.
+            return SIMD4<Float>(0, 0, 0, falloff * falloff * 0.28)
+        }
+        var material = UnlitMaterial(color: .clear)
+        if let image = canvas.makeImage(),
+           let texture = try? TextureResource(image: image, options: .init(semantic: .color)) {
+            material.color = .init(texture: .init(texture))
+        }
+        material.blending = .transparent(opacity: .init(floatLiteral: 1))
+        return material
+    }()
+
+
     // MARK: - 가죽 (트레이 바닥, 선반 인레이)
 
     /// 어두운 버건디 가죽. 결이 있고, 가장자리로 갈수록 살짝 어두워져 트레이 안쪽이 깊어 보인다.

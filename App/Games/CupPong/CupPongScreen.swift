@@ -9,7 +9,8 @@ struct CupPongScreen: View {
     @State private var opponentDesign = CupPongCustomizationStore()
     @State private var photoSyncMessage: String?
     var onReturn: () -> Void = {}
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .cuppong) }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 아까운 슛의 슬로모션 동안 카메라가 다가가 있는 컵과 "아깝다!" 표시.
@@ -71,6 +72,7 @@ struct CupPongScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .environment(\.theme, theme)
     }
 
     private var layout: some View {
@@ -102,7 +104,6 @@ struct CupPongScreen: View {
                             }
                         }
                         .gesture(dragGesture(height: screen.size.height))
-                        .clipShape(RoundedRectangle(cornerRadius: 22))
                         .padding(.horizontal, 8)
                     if let photoSyncMessage {
                         Text(photoSyncMessage).font(.caption2).foregroundStyle(theme.ivory).padding(.horizontal, 16)
@@ -113,7 +114,7 @@ struct CupPongScreen: View {
                     if showDisconnected {
                         Label("연결 끊김 — 재연결 중", systemImage: "wifi.slash").font(.caption.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6).background(theme.ink.opacity(0.85), in: Capsule())
-                            .foregroundStyle(theme.paper).padding(.top, 118).accessibilityIdentifier("online.connection")
+                            .foregroundStyle(theme.table).padding(.top, 118).accessibilityIdentifier("online.connection")
                     }
                 }
                 .overlay(alignment: .top) {
@@ -233,7 +234,7 @@ struct CupPongScreen: View {
         .padding(.horizontal, 16).padding(.top, 8)
     }
 
-    /// 명패 둘. 현재 차례는 황동, 원격 상대는 접속 점. 숫자는 그 좌석에 남은 컵이다.
+    /// 명패 둘. 현재 차례는 민트, 원격 상대는 접속 점. 숫자는 그 좌석에 남은 컵이다.
     private var seats: some View {
         HStack(spacing: 8) {
             ForEach(0..<2, id: \.self) { seat in
@@ -243,12 +244,14 @@ struct CupPongScreen: View {
                         Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
                             .accessibilityIdentifier("players.presence.\(seat)")
                     }
-                    Text(seatNames[seat]).font(.caption).lineLimit(1)
-                    Text("\(remaining(seat))").font(.caption.weight(.semibold)).monospacedDigit()
+                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text("\(remaining(seat))").font(.caption.weight(.heavy)).monospacedDigit()
                 }
                 .foregroundStyle(current ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(current ? theme.brass : theme.paper))
+                .paperCard(padding: 0, cornerRadius: 18,
+                           fill: current ? theme.brass : theme.leather,
+                           bottom: current ? theme.brassDeep : theme.cardBottom)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat]), 컵 \(remaining(seat))개\(current ? ", 현재 차례" : "")")
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
