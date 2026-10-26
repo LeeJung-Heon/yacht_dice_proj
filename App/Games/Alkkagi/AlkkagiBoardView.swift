@@ -1,6 +1,36 @@
 import SwiftUI
 import GameCore
 
+/// 판면과 정적 그림자가 같은 윤곽을 쓴다. 모든 맵의 윤곽은 180도 뒤집어도 같다.
+struct AlkkagiBoardShape: Shape {
+    let map: Alkkagi.Map
+
+    func path(in rect: CGRect) -> Path {
+        let size = rect.size
+        let side = min(size.width, size.height)
+        guard map == .cutCorners else {
+            return Path(CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side))
+        }
+        let margin = AlkkagiGeometry.margin
+        let limit = Alkkagi.boardMax
+        let cut = Alkkagi.cornerCut + margin
+        let outline: [Alkkagi.Point] = [
+            .init(x: cut, y: -margin), .init(x: limit - cut, y: -margin),
+            .init(x: limit + margin, y: cut), .init(x: limit + margin, y: limit - cut),
+            .init(x: limit - cut, y: limit + margin), .init(x: cut, y: limit + margin),
+            .init(x: -margin, y: limit - cut), .init(x: -margin, y: cut)
+        ]
+        return Path { path in
+            for (index, point) in outline.enumerated() {
+                let projected = AlkkagiGeometry.project(point, in: size, flipped: false)
+                let p = CGPoint(x: rect.minX + projected.x, y: rect.minY + projected.y)
+                if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
+            }
+            path.closeSubpath()
+        }
+    }
+}
+
 /// 넓은 17줄 판. 잘린 모서리와 중앙 범퍼는 물리 규칙과 같은 치수로 그린다.
 struct AlkkagiBoardView: View {
     let stones: [[Alkkagi.Point?]]
@@ -21,27 +51,8 @@ struct AlkkagiBoardView: View {
         Canvas { context, size in
             let side = min(size.width, size.height)
             let origin = CGPoint(x: (size.width - side) / 2, y: (size.height - side) / 2)
-            let margin = AlkkagiGeometry.margin
             let limit = Alkkagi.boardMax
-            let cut = Alkkagi.cornerCut + margin
-            let surface: Path
-            if map == .cutCorners {
-                let outline: [Alkkagi.Point] = [
-                    .init(x: cut, y: -margin), .init(x: limit - cut, y: -margin),
-                    .init(x: limit + margin, y: cut), .init(x: limit + margin, y: limit - cut),
-                    .init(x: limit - cut, y: limit + margin), .init(x: cut, y: limit + margin),
-                    .init(x: -margin, y: limit - cut), .init(x: -margin, y: cut)
-                ]
-                surface = Path { path in
-                    for (index, point) in outline.enumerated() {
-                        let p = AlkkagiGeometry.project(point, in: size, flipped: flipped)
-                        if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
-                    }
-                    path.closeSubpath()
-                }
-            } else {
-                surface = Path(CGRect(origin: origin, size: CGSize(width: side, height: side)))
-            }
+            let surface = AlkkagiBoardShape(map: map).path(in: CGRect(origin: .zero, size: size))
             context.fill(surface, with: .linearGradient(Gradient(colors: [
                 Color(red: 0.91, green: 0.76, blue: 0.51), Color(red: 0.76, green: 0.56, blue: 0.31)
             ]), startPoint: origin, endPoint: CGPoint(x: origin.x + side, y: origin.y + side)))
@@ -130,7 +141,6 @@ struct AlkkagiBoardView: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .shadow(color: .black.opacity(0.45), radius: 8, y: 5)
         .accessibilityElement()
         .accessibilityIdentifier("alkkagi.board")
         .accessibilityLabel("17줄 \(map.title) 판, 흑 \(stones[0].compactMap { $0 }.count) · 백 \(stones[1].compactMap { $0 }.count)")

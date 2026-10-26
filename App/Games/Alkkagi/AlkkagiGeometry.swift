@@ -7,6 +7,11 @@ enum AlkkagiGeometry {
     static let minPull = 200
     /// 돌 전체가 보이는 최소 여백. 넓어진 교차점 영역이 화면 폭의 95%를 쓴다.
     static let margin = Alkkagi.stoneRadius
+    /// 온라인 두 번째 좌석만 자기 진영을 아래에 둔다. 로컬 판은 좌석이 바뀌어도 기본 방향을 유지한다.
+    static func baseQuarterTurns(isOnline: Bool, localSeat: Int?) -> Int {
+        isOnline && localSeat == 1 ? 2 : 0
+    }
+
     /// 반시계 방향 사분 회전이다. 한 번 돌면 왼쪽 가장자리가 화면 아래로 온다.
     static func project(_ p: Alkkagi.Point, in size: CGSize, quarterTurns: Int) -> CGPoint {
         rotate(project(p, in: size, flipped: false), in: size, quarterTurns: quarterTurns)

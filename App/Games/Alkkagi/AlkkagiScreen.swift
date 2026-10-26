@@ -128,7 +128,9 @@ struct AlkkagiScreen: View {
         return 0
     }
     /// 온라인의 좌석 1은 내 돌이 아래에 오게 판을 돌린다.
-    private var baseQuarterTurns: Int { match.mode.isOnline && match.localSeat == 1 ? 2 : 0 }
+    private var baseQuarterTurns: Int {
+        AlkkagiGeometry.baseQuarterTurns(isOnline: match.mode.isOnline, localSeat: match.localSeat)
+    }
     private var quarterTurns: Int { ((baseQuarterTurns - snappedTurns) % 4 + 4) % 4 }
     /// 띠와 토스트가 뜨는 높이. 머리글 한 줄(8 + 22)과 명패(28), 그 사이 간격 둘(10)을 더한 값이라 명패 바로 아래다.
     private let topStripInset: CGFloat = 78
@@ -167,30 +169,39 @@ struct AlkkagiScreen: View {
                 header
                 seats
                 GeometryReader { proxy in
-                    // 시계는 재생 중에만 돈다 — 그동안은 화면 주사율마다 불려 프레임 사이를 이어 그리고,
-                    // 멎으면 여느 뷰처럼 상태가 바뀔 때만 다시 그린다.
-                    // 상대가 끄는 손끝을 잇는 동안에도 돈다.
-                    TimelineView(.animation(paused: replay == nil && remoteTrack == nil)) { context in
-                        AlkkagiBoardView(stones: renderedStones(at: context.date), pull: boardPull(at: context.date),
-                                         preview: boardPreview(at: context.date), highlight: grabbed ?? remoteAim(at: context.date)?.stone,
-                                         highlightSeat: displayedSeat ?? 0,
-                                         homeShade: placingSeat.map { Alkkagi.homeRange(seat: $0) },
-                                         dragging: draggingDraft ?? remoteDragging(at: context.date),
-                                         map: match.state.map)
-                            // 그림 전체만 돌리고 입력면은 고정한다. 범퍼 글자와 진영 음영도 함께 돈다.
-                            .rotationEffect(.degrees(rotationDegrees - Double(baseQuarterTurns * 90)))
-                            .accessibilityValue("회전 \(quarterTurns * 90)°")
-                            .overlay {
-                                AlkkagiBoardInput(
-                                    enabled: !isSnapping && scenePhase == .active,
-                                    onChanged: { dragChanged($0, size: proxy.size) },
-                                    onEnded: { dragEnded($0, size: proxy.size) },
-                                    onCancelled: cancelDrag,
-                                    onRotationChanged: rotateBoard,
-                                    onRotationEnded: snapRotation
-                                )
-                                .accessibilityHidden(true)
-                            }
+                    ZStack {
+                        // 재생 시계 밖의 받침에 그림자를 둔다. 사용자 회전 뒤에도 그림자는 화면 아래로 드리운다.
+                        AlkkagiBoardShape(map: match.state.map)
+                            .fill(Color(red: 0.33, green: 0.20, blue: 0.10))
+                            .rotationEffect(.degrees(rotationDegrees))
+                            .shadow(color: .black.opacity(0.45), radius: 8, y: 5)
+                            .accessibilityHidden(true)
+                        // 시계는 재생 중에만 돈다 — 그동안은 화면 주사율마다 불려 프레임 사이를 이어 그리고,
+                        // 멎으면 여느 뷰처럼 상태가 바뀔 때만 다시 그린다.
+                        // 상대가 끄는 손끝을 잇는 동안에도 돈다.
+                        TimelineView(.animation(paused: replay == nil && remoteTrack == nil)) { context in
+                            AlkkagiBoardView(stones: renderedStones(at: context.date), flipped: baseQuarterTurns == 2,
+                                             pull: boardPull(at: context.date),
+                                             preview: boardPreview(at: context.date), highlight: grabbed ?? remoteAim(at: context.date)?.stone,
+                                             highlightSeat: displayedSeat ?? 0,
+                                             homeShade: placingSeat.map { Alkkagi.homeRange(seat: $0) },
+                                             dragging: draggingDraft ?? remoteDragging(at: context.date),
+                                             map: match.state.map)
+                                // 기본 방향은 좌표로 뒤집고 사용자 회전만 그림에 적용한다. 입력면은 고정한다.
+                                .rotationEffect(.degrees(rotationDegrees))
+                                .accessibilityValue("회전 \(quarterTurns * 90)°")
+                                .overlay {
+                                    AlkkagiBoardInput(
+                                        enabled: !isSnapping && scenePhase == .active,
+                                        onChanged: { dragChanged($0, size: proxy.size) },
+                                        onEnded: { dragEnded($0, size: proxy.size) },
+                                        onCancelled: cancelDrag,
+                                        onRotationChanged: rotateBoard,
+                                        onRotationEnded: snapRotation
+                                    )
+                                    .accessibilityHidden(true)
+                                }
+                        }
                     }
                 }
                 .aspectRatio(1, contentMode: .fit)

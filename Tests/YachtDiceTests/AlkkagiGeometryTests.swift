@@ -8,6 +8,21 @@ struct AlkkagiGeometryTests {
     typealias P = Alkkagi.Point
     let size = CGSize(width: 390, height: 390)
 
+    @Test("온라인 두 번째 좌석만 자기 진영이 화면 아래로 온다")
+    func 기본_방향은_온라인_좌석을_따른다() {
+        let cases: [(online: Bool, seat: Int?, turns: Int)] = [
+            (true, 1, 2), (true, 0, 0), (true, nil, 0),
+            (false, 1, 0), (false, 0, 0), (false, nil, 0)
+        ]
+        for item in cases {
+            let turns = AlkkagiGeometry.baseQuarterTurns(isOnline: item.online, localSeat: item.seat)
+            #expect(turns == item.turns)
+            let black = AlkkagiGeometry.project(P(x: 8000, y: 3000), in: size, flipped: turns == 2)
+            let white = AlkkagiGeometry.project(P(x: 8000, y: 13000), in: size, flipped: turns == 2)
+            #expect(item.turns == 2 ? white.y > black.y : black.y > white.y)
+        }
+    }
+
     @Test("네 방향에서 판 안팎의 좌표가 정확히 왕복한다", arguments: 0..<4)
     func 사분_회전_왕복(quarterTurns: Int) {
         for size in [size, CGSize(width: 430, height: 600)] {
