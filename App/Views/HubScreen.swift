@@ -171,7 +171,7 @@ struct RecentRow: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(match.result == "승" ? theme.brassInk : theme.inkSecondary)
                 .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Capsule().fill(match.result == "승" ? theme.brass : theme.paperLine))
+                .background(Capsule().fill(match.result == "승" ? theme.brass : theme.raised))
         }
         .accessibilityElement(children: .combine)
     }

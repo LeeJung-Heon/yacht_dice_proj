@@ -42,7 +42,7 @@ SwiftUI Views ──관찰──▶ GameSession  (@Observable, @MainActor)
 | `App/Game` | 유일한 오케스트레이터 `GameSession`, `MatchDriver`, 진행 저장 `MatchStore`. |
 | `App/Scene3D` | RealityKit 씬으로, `DiceSceneBuilder`가 지오메트리를, `SceneMaterials`가 절차적 PBR 텍스처를, `SceneLighting`이 조명과 IBL을, `DiceStage`가 궤적 재생을 맡는다. |
 | `App/Views` | 시작 메뉴, 참가자 띠, 점수판, 액션 바, 결과 카드 등 세로 화면 UI. |
-| `App/Design` | 라이트/다크 테마 토큰과 대비 검사, 종이·가죽·나무 표면, 주사위 면 뷰, 메뉴 카드. |
+| `App/Design` | 늘 어두운 펠트 테마 토큰과 대비 검사, 정지 질감 배경, 게임별 강조색 표면, 주사위 면 뷰, 메뉴 카드. |
 | `App/Feedback` | 햅틱 매핑, 외부 파일 없는 합성 효과음, 세션 콜백을 잇는 `FeedbackCoordinator`, 설정 키. |
 | `App/Online` | `TurnTransport` 프로토콜, 테스트용 메모리 전송, Supabase 서비스·전송·행 모델, 그리고 Game Center 신원·리더보드 서비스와 전적 저장소로, Supabase SDK와 GameKit은 여기서만 import한다. |
 | `App/AppContainer.swift` | 앱 조립, 메뉴 상태, 저장된 판 복원, 온라인 매치 열기. |
@@ -55,7 +55,9 @@ SwiftUI Views ──관찰──▶ GameSession  (@Observable, @MainActor)
 
 ### 화면도 테이블 위에 있다
 
-메뉴·점수판·버튼은 3D 트레이와 같은 재질 언어(호두나무·버건디 가죽·상아색 종이·황동)를 쓰며, 색은 `App/Design/Theme.swift`의 토큰뿐이고 글자 조합의 대비는 테스트가 4.5:1 이상으로 강제한다. 나무·가죽 배경은 3D 트레이의 알베도 생성기를 그대로 2x로 깐 것이고, 앱 아이콘은 `swift Tools/AppIcon/GenerateAppIcon.swift <출력.png>`로 다시 그린다.
+허브와 네 게임은 시스템의 밝기 설정과 관계없이 짙은 와인색 펠트 바탕을 공유한다. 정지한 질감과 부드러운 상부 조명 위에 두툼하고 둥근 카드·명패·단추를 놓고, 요트는 금색, 오목은 하늘색, 컵퐁은 초록색, 알까기는 보라색으로 현재 차례와 주요 동작을 구분한다. 글꼴은 둥글고 굵게 맞추며, 색은 `App/Design/Theme.swift`의 토큰으로 관리하고 글자 조합의 대비는 테스트가 4.5:1 이상으로 강제한다. 앱 아이콘은 `swift Tools/AppIcon/GenerateAppIcon.swift <출력.png>`로 다시 그린다.
+
+Release 시뮬레이터에서 화면을 연 뒤 5초(요트는 첫 굴림 여유를 포함해 8초)를 기다려 `ps` CPU를 1초 간격으로 15번씩 잰 평균은 허브 0.63%, 오목 0.61%, 컵퐁 20.92%, 알까기 0.53%였고, 요트는 네 창 60개 표본의 평균 20.40%(창별 18.91~22.15%)로 일부 창이 기준 18.8%에 측정 오차 2%p를 더한 20.8%를 넘었다.
 
 ### 3D 에셋은 전부 코드다
 

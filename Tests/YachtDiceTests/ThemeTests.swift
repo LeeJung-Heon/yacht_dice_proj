@@ -12,6 +12,7 @@ struct ThemeTests {
             ("ink/paper", palette.ink, palette.paper),
             ("inkSecondary/paper", palette.inkSecondary, palette.paper),
             ("inkSecondary/plate", palette.inkSecondary, palette.plate),
+            ("inkSecondary/raised (최근 결과·온라인 상태 배지)", palette.inkSecondary, palette.raised),
             ("ink/scoreboard", palette.ink, palette.scoreboard),
             ("scoreLow/scoreboard", palette.scoreLow, palette.scoreboard),
             ("inkLow/feltLight", palette.inkLow, palette.feltLight),

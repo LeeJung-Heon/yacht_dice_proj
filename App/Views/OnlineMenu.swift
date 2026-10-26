@@ -189,7 +189,7 @@ struct OnlineMenu: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(!row.isAbandoned && isMyTurn(row) ? theme.brassInk : theme.inkSecondary)
                                 .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Capsule().fill(!row.isAbandoned && isMyTurn(row) ? theme.brass : theme.paperLine))
+                                .background(Capsule().fill(!row.isAbandoned && isMyTurn(row) ? theme.brass : theme.raised))
                         }
                         .contentShape(Rectangle())
                     }
