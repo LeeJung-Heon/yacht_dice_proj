@@ -74,7 +74,7 @@ struct ArcherySceneTests {
         #expect(abs(face.visualBounds(relativeTo: target).extents.x - 1.22) < 0.001)
     }
 
-    @Test("화살은 탄착 좌표에 꽂히고 빗나가면 과녁에 남지 않는다")
+    @Test("화살은 과녁 밖에서도 실제 탄착 좌표에 남는다")
     func impact() throws {
         let scene = ArcheryScene()
         scene.setRound(2)
@@ -85,9 +85,28 @@ struct ArcherySceneTests {
         #expect(abs(arrow.position.z + 40) < 0.001)
         #expect(arrow.isEnabled)
         scene.showImpact(.init(x: 900, y: 0))
-        #expect(!arrow.isEnabled)
+        #expect(arrow.isEnabled)
+        #expect(abs(arrow.position.x - 0.9) < 0.001)
+        #expect(abs(arrow.position.z + 40) < 0.001)
         scene.showImpact(nil)
         #expect(!arrow.isEnabled)
+    }
+
+    @Test("짧게 쏜 화살도 마지막 비행 좌표의 땅에 꽂힌다")
+    func groundImpact() throws {
+        let scene = ArcheryScene()
+        let flight = Archery.simulate(.init(yaw: 0, pitch: 80, power: 133, holdMillis: 500),
+            distance: 20_000, wind: .init(x: 0, z: 0), jitter: .init(yaw: 0, pitch: 0))
+        #expect(flight.impact == nil)
+        let terminal = try #require(flight.frames.last)
+        #expect(terminal.y == 0 && terminal.z < 20_000)
+        scene.showImpact(flight.impact, terminal: terminal)
+        let arrow = try #require(scene.root.findEntity(named: "arrow"))
+        #expect(arrow.isEnabled)
+        #expect(arrow.position == SIMD3<Float>(Float(terminal.x) / 1000, 0, -Float(terminal.z) / 1000))
+        let cameraPoint = scene.camera.transformMatrix(relativeTo: nil).inverse * SIMD4<Float>(arrow.position, 1)
+        #expect(cameraPoint.z < 0)
+        #expect(abs(cameraPoint.x / cameraPoint.z) < 0.2 && abs(cameraPoint.y / cameraPoint.z) < 0.2)
     }
 
     @Test("카메라를 되돌리면 조준 시점이 복원되고 비행 좌표를 그대로 따른다")

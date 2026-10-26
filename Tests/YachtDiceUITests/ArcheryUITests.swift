@@ -80,6 +80,18 @@ final class ArcheryUITests: XCTestCase {
     }
 
     @MainActor
+    func test_짧은_발의_지면_탄착을_보인다() {
+        let app = start(reduceMotion: true)
+        let bow = app.descendants(matching: .any)["archery.bow"]
+        let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 20)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.staticTexts["archery.impact"].label, "+0")
+        capture(app, "fix-miss")
+    }
+
+    @MainActor
     func test_각자_첫_발_안내와_저장_복원() {
         let app = start(reduceMotion: true)
         XCTAssertTrue(app.staticTexts["archery.hint"].exists)

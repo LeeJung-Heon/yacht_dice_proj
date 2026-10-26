@@ -341,7 +341,7 @@ struct ArcheryScreen: View {
         guard !Task.isCancelled else { return }
         points.wrappedValue = Archery.score(impact: flight.impact).points
         presented.wrappedValue = Archery.apply(.shoot(shot), to: before)
-        scene.showImpact(flight.impact)
+        scene.showImpact(flight.impact, terminal: flight.frames.last)
         phase.wrappedValue = .impact
         try? await Task.sleep(for: .milliseconds(1300))
         guard !Task.isCancelled else { return }

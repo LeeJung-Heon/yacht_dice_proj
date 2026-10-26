@@ -69,13 +69,23 @@ final class ArcheryScene {
         setCamera(fieldOfView: 40, eye: p - direction * 1.6 + [0.18, 0.18, 0], at: p + direction * 7)
     }
 
-    func showImpact(_ impact: Archery.Impact?) {
+    func showImpact(_ impact: Archery.Impact?, terminal: Archery.Frame? = nil) {
         prediction = nil
-        setCamera(fieldOfView: 40, eye: [0, 1.5, -meters + 3.1], at: [0, 1.5, -meters])
-        arrow.isEnabled = Archery.score(impact: impact).points > 0
+        arrow.isEnabled = impact != nil || terminal != nil
         if let impact {
-            arrow.position = [Float(impact.x) / 1000, 1.5 + Float(impact.y) / 1000, -meters]
+            let offset = SIMD3<Float>(Float(impact.x) / 1000, Float(impact.y) / 1000, 0)
+            arrow.position = [offset.x, 1.5 + offset.y, -meters]
             arrow.orientation = simd_quatf(angle: -0.18, axis: [1, 0, 0])
+            // 과녁 밖의 화살도 과녁과 함께 화면 안에 둔다.
+            let focus = SIMD3<Float>(offset.x / 2, 1.5 + offset.y / 2, -meters)
+            let back = max(3.1, max(abs(offset.x), abs(offset.y)) * 2)
+            setCamera(fieldOfView: 40, eye: focus + [0, 0, back], at: focus)
+        } else if let terminal {
+            arrow.position = [Float(terminal.x) / 1000, max(0, Float(terminal.y) / 1000), -Float(terminal.z) / 1000]
+            let velocity = SIMD3<Float>(Float(terminal.dx), Float(terminal.dy), -Float(terminal.dz))
+            let direction = simd_length(velocity) > 0 ? simd_normalize(velocity) : SIMD3<Float>(0, -1, 0)
+            arrow.orientation = simd_quatf(from: [0, 0, -1], to: direction)
+            setCamera(fieldOfView: 40, eye: arrow.position + [0.8, 1.4, 2.4], at: arrow.position + [0, 0.2, 0])
         }
     }
 
