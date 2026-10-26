@@ -8,8 +8,10 @@ struct DiceStageView: View {
 
     var body: some View {
         RealityView { content in
+            content.environment = .default
             stage.attach(to: content)
         }
+        .backgroundStyle(.clear)
         .gesture(
             SpatialTapGesture()
                 .targetedToAnyEntity()

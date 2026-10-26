@@ -1,7 +1,7 @@
 import SwiftUI
 import YachtCore
 
-/// 좌석별 명패. 현재 차례는 황동 배경. 2인 이상일 때만 보인다.
+/// 좌석별 명패. 현재 차례는 게임 강조색 배경이다. 2인 이상일 때만 보인다.
 struct PlayerStrip: View {
     let session: GameSession
     /// 점수판에 보이는 좌석. nil이면 현재 차례.
@@ -23,7 +23,7 @@ struct PlayerStrip: View {
                 } label: {
                 VStack(spacing: 2) {
                     HStack(spacing: 4) {
-                        if case .bot = participant { Image(systemName: "cpu").font(.caption2) }
+                        if case .bot = participant { Image(systemName: "cpu.fill").font(.caption2) }
                         if case .remote = participant {
                             // 같은 채널에 있으면 초록, 없으면 회색
                             Circle()
@@ -32,19 +32,22 @@ struct PlayerStrip: View {
                                 .accessibilityIdentifier("players.presence.\(index)")
                                 .accessibilityLabel(session.opponentPresent ? "접속 중" : "자리 비움")
                         }
-                        Text(participant.displayName).font(.caption).lineLimit(1)
+                        Text(participant.displayName).font(.caption.weight(.semibold)).lineLimit(1)
                     }
                     Text("\(total)")
-                        .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                        .font(.system(.subheadline, design: .rounded).weight(.heavy))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                 }
                 .foregroundStyle(isCurrent ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(isCurrent ? theme.brass : theme.paper))
+                .paperCard(padding: 0, cornerRadius: 18,
+                           fill: isCurrent ? theme.brass : theme.leather,
+                           bottom: isCurrent ? theme.brassDeep : theme.cardBottom)
                 // 점수판에 펼쳐 놓은 좌석은 테두리를 두껍게
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isViewed ? theme.ink : theme.brass, lineWidth: isViewed ? 2.5 : 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(isViewed ? theme.brass : theme.paperLine, lineWidth: isViewed ? 2.5 : 2))
                 .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

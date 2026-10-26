@@ -7,7 +7,8 @@ struct GameScreen: View {
     let stage: DiceStage
     var onReturnToMenu: () -> Void = {}
 
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .yacht) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     /// 채널이 3초 넘게 끊겨 있을 때만 띠를 보인다. 짧은 재접속은 조용히 지나간다.
@@ -28,6 +29,7 @@ struct GameScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = session.reactions { ReactionOverlay(board: reactions) } }
+            .environment(\.theme, theme)
     }
 
     private var layout: some View {
@@ -48,8 +50,6 @@ struct GameScreen: View {
                     .frame(height: geometry.size.height * (session.participants.count > 1 ? 0.37 : 0.41))
                     .contentShape(Rectangle())
                     .gesture(throwGesture)
-                    .overlay(alignment: .top) { edgeShadow(.top) }
-                    .overlay(alignment: .bottom) { edgeShadow(.bottom) }
                     Group {
                         if session.visibleState.phase == .finished {
                             GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
@@ -164,15 +164,6 @@ struct GameScreen: View {
         }
     }
 
-    /// 3D 무대와 화면을 이어 붙이는 얇은 그림자.
-    private func edgeShadow(_ edge: Edge) -> some View {
-        LinearGradient(colors: [.black.opacity(0.35), .clear],
-                       startPoint: edge == .top ? .top : .bottom,
-                       endPoint: edge == .top ? .bottom : .top)
-            .frame(height: 14)
-            .allowsHitTesting(false)
-    }
-
     private var header: some View {
         HStack(spacing: 12) {
             Button(action: onReturnToMenu) {
@@ -188,7 +179,7 @@ struct GameScreen: View {
                 // 없어진다.
                 Group {
                     Text("Turn \(session.visibleState.turnIndex)/\(YachtCore.turnCount)")
-                        .font(.system(.headline, design: .rounded))
+                        .font(.system(.headline, design: .rounded, weight: .heavy))
                         .foregroundStyle(theme.ivory)
                         .monospacedDigit()
                 }
