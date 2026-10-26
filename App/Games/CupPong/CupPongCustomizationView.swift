@@ -28,6 +28,7 @@ struct CupPongCustomizationView: View {
                     CupPongTableView(cups: (0..<10).map { $0 == selectedCup }, owner: "컵 \(selectedCup + 1)",
                                      ball: nil, vanishing: nil, customization: store, focusedCup: selectedCup)
                         .frame(height: 230)
+                        .clipShape(RoundedRectangle(cornerRadius: 24))
                         .overlay(alignment: .bottomLeading) {
                             Text("CUP \(String(format: "%02d", selectedCup + 1))").font(.caption.monospaced().weight(.bold))
                                 .padding(12).background(theme.paper, in: Capsule()).padding(12)

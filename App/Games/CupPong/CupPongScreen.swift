@@ -92,6 +92,17 @@ struct CupPongScreen: View {
                                      customization: match.mode.isOnline && 1 - shooter != mySeat ? opponentDesign : .shared,
                                      focusedCup: slowFocus, animatesFocus: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay(alignment: .bottom) {
+                            // Metal 층을 마스킹하지 않고 정지 띠를 얹어, 잘린 테이블 끝을 펠트에 녹인다.
+                            LinearGradient(stops: [
+                                .init(color: theme.feltShade.opacity(0), location: 0),
+                                .init(color: theme.feltShade, location: 0.92),
+                                .init(color: theme.feltShade, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 40)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
                         .overlay {
                             if showNearMiss {
                                 Text("아깝다!")
@@ -104,7 +115,6 @@ struct CupPongScreen: View {
                             }
                         }
                         .gesture(dragGesture(height: screen.size.height))
-                        .padding(.horizontal, 8)
                     if let photoSyncMessage {
                         Text(photoSyncMessage).font(.caption2).foregroundStyle(theme.ivory).padding(.horizontal, 16)
                     }
