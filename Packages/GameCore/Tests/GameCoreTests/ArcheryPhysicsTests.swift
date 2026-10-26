@@ -3,6 +3,34 @@ import Testing
 
 @Suite("활쏘기 결정적 비행")
 struct ArcheryPhysicsTests {
+    @Test("60m 정중앙을 3초 당겨도 100발 중 90발 이상 과녁에 맞는다")
+    func longHoldAtSixtyMeters() throws {
+        let wind = Archery.Wind(x: 0, z: 0)
+        let shot = try #require((0...2000).map {
+            Archery.Shot(yaw: 0, pitch: $0, power: 950, holdMillis: 3000)
+        }.first { abs(Archery.predictedImpact($0, round: 3, wind: wind)?.y ?? 9999) <= 5 })
+        var hits = 0
+        for seed in UInt32(0)..<100 {
+            // 정중앙과 당김 오차만 비교하도록 무풍 비행에 실제 발사 오차를 넣는다.
+            let flight = Archery.simulate(shot, distance: 60_000, wind: wind,
+                jitter: Archery.jitter(seed: seed, turn: 12, holdMillis: 3000, distance: 60_000))
+            if Archery.score(impact: flight.impact).points > 0 { hits += 1 }
+        }
+        #expect(hits >= 90, "60m 3초: \(hits)/100발 명중")
+    }
+
+    @Test("보이는 흔들림은 결정적으로 천천히 움직이고 과녁 위 180mm에서 제한된다")
+    func visibleSway() {
+        #expect(Archery.sway(seed: 7, turn: 12, holdMillis: 2000) == .init(x: 0, y: 0))
+        for time in stride(from: 2000, through: 60_000, by: 50) {
+            let a = Archery.sway(seed: 7, turn: 12, holdMillis: time)
+            let b = Archery.sway(seed: 7, turn: 12, holdMillis: time + 50)
+            #expect(abs(a.x) <= 180 && abs(a.y) <= 180)
+            #expect(abs(a.x - b.x) <= 30 && abs(a.y - b.y) <= 30)
+            #expect(a == Archery.sway(seed: 7, turn: 12, holdMillis: time))
+        }
+    }
+
     private let calm = Archery.Wind(x: 0, z: 0)
     private let still = Archery.Jitter(yaw: 0, pitch: 0)
 
@@ -31,7 +59,7 @@ struct ArcheryPhysicsTests {
     func deterministic() {
         let shot = Archery.Shot(yaw: -100, pitch: 800, power: 750, holdMillis: 3300)
         let wind = Archery.wind(seed: 29, round: 3, turn: 14)
-        let jitter = Archery.jitter(seed: 29, turn: 14, holdMillis: 3300)
+        let jitter = Archery.jitter(seed: 29, turn: 14, holdMillis: 3300, distance: 60_000)
         let flight = Archery.simulate(shot, distance: 60_000, wind: wind, jitter: jitter)
         #expect(flight == Archery.simulate(shot, distance: 60_000, wind: wind, jitter: jitter))
         #expect(flight.steps <= 2400)
@@ -62,12 +90,12 @@ struct ArcheryPhysicsTests {
         var earlyMagnitude = 0
         var lateMagnitude = 0
         for seed in UInt32(0)..<100 {
-            let early = Archery.jitter(seed: seed, turn: 0, holdMillis: 1000)
-            let late = Archery.jitter(seed: seed, turn: 0, holdMillis: 3000)
-            #expect(late == Archery.jitter(seed: seed, turn: 0, holdMillis: 3000))
+            let early = Archery.jitter(seed: seed, turn: 0, holdMillis: 1000, distance: 20_000)
+            let late = Archery.jitter(seed: seed, turn: 0, holdMillis: 3000, distance: 20_000)
+            #expect(late == Archery.jitter(seed: seed, turn: 0, holdMillis: 3000, distance: 20_000))
             earlyMagnitude += abs(early.yaw) + abs(early.pitch)
             lateMagnitude += abs(late.yaw) + abs(late.pitch)
-            let limit = Archery.jitter(seed: seed, turn: 0, holdMillis: 60_000)
+            let limit = Archery.jitter(seed: seed, turn: 0, holdMillis: 60_000, distance: 20_000)
             #expect(abs(limit.yaw) <= 130 && abs(limit.pitch) <= 130)
             let flight = Archery.simulate(shot, distance: 20_000, wind: calm, jitter: early)
             if Archery.score(impact: flight.impact).points == 10 { perfect += 1 }

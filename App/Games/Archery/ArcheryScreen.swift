@@ -174,7 +174,7 @@ struct ArcheryScreen: View {
                     }
                 }.padding(.bottom, 18).allowsHitTesting(false)
                 if ready {
-                    bow(center: center)
+                    bow(center: center, fieldHeight: geometry.size.height)
                     Color.clear.contentShape(Rectangle())
                         .gesture(drag(center: center))
                         .accessibilityHidden(true)
@@ -204,12 +204,14 @@ struct ArcheryScreen: View {
         .accessibilityElement(children: .combine).accessibilityIdentifier("archery.wind")
     }
 
-    private func bow(center: CGPoint) -> some View {
+    private func bow(center: CGPoint, fieldHeight: CGFloat) -> some View {
         let pull = aim.translation
-        let sway = aim.elapsed > 2 ? sin(aim.elapsed * 6) * min(3, aim.elapsed - 2) : 0
+        let drift = Archery.sway(seed: match.state.seed ?? 0, turn: match.state.turnIndex, holdMillis: aim.shot.holdMillis)
+        let projection = fieldHeight / (2 * tan(35 * .pi / 360)) / CGFloat(Archery.distance(round: match.state.round))
+        let sway = CGSize(width: CGFloat(drift.x) * projection, height: -CGFloat(drift.y) * projection)
         return ZStack {
             Canvas { context, _ in
-                let handle = CGPoint(x: center.x + sway, y: center.y)
+                let handle = CGPoint(x: center.x + sway.width, y: center.y + sway.height)
                 let upper = CGPoint(x: handle.x + 17, y: handle.y - 66)
                 let lower = CGPoint(x: handle.x - 17, y: handle.y + 66)
                 var wood = Path(); wood.move(to: upper)
@@ -239,7 +241,7 @@ struct ArcheryScreen: View {
                 guard ready else { return }
                 if !aim.isDragging {
                     guard hypot(value.startLocation.x - center.x, value.startLocation.y - center.y) <= 65 else { return }
-                    aim.begin(at: value.startLocation, time: value.time.timeIntervalSinceReferenceDate)
+                    aim.begin(at: value.startLocation)
                     if match.state.round == 2, let seed = match.state.seed {
                         aimMemory.markShown(seed: seed, turn: match.state.turnIndex, seat: match.state.nextSeat)
                     }
@@ -249,19 +251,19 @@ struct ArcheryScreen: View {
                         while !Task.isCancelled && aim.isDragging {
                             try? await Task.sleep(for: .milliseconds(50))
                             guard !Task.isCancelled else { return }
-                            aim.tick(time: Date.timeIntervalSinceReferenceDate)
+                            aim.tick()
                             updatePrediction()
                         }
                     }
                 }
-                aim.drag(to: value.location, time: value.time.timeIntervalSinceReferenceDate)
+                aim.drag(to: value.location)
                 updatePrediction()
             }
             .onEnded { value in
                 guard ready, aim.isDragging else { return }
                 aimClock?.cancel()
-                aim.drag(to: value.location, time: value.time.timeIntervalSinceReferenceDate)
-                let shot = aim.end(time: value.time.timeIntervalSinceReferenceDate)
+                aim.drag(to: value.location)
+                let shot = aim.end()
                 scene.showPrediction(nil)
                 guard let shot else { return }
                 let before = match.state
@@ -297,7 +299,7 @@ struct ArcheryScreen: View {
                                 phase: Binding<Phase>, points: Binding<Int>) async {
         let flight = Archery.simulate(shot, distance: Archery.distance(round: before.round),
             wind: Archery.wind(seed: before.seed ?? 0, round: before.round, turn: before.turnIndex),
-            jitter: Archery.jitter(seed: before.seed ?? 0, turn: before.turnIndex, holdMillis: shot.holdMillis))
+            jitter: Archery.jitter(seed: before.seed ?? 0, turn: before.turnIndex, holdMillis: shot.holdMillis, distance: Archery.distance(round: before.round)))
         presented.wrappedValue = before
         scene.setRound(before.round)
         if !reduceMotion {

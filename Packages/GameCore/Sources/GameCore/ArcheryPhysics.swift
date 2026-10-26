@@ -91,13 +91,35 @@ extension Archery {
         return Flight(frames: frames, impact: nil, steps: 2400)
     }
 
-    public static func jitter(seed: UInt32, turn: Int, holdMillis: Int) -> Jitter {
+    /// 과녁 위 mm로 정한 흔들림을 화면과 발사가 함께 쓴다. 두 삼각파는 프레임 사이에도 연속이다.
+    public static func sway(seed: UInt32, turn: Int, holdMillis: Int) -> Impact {
         let hold = min(60_000, max(0, holdMillis))
-        let amplitude = 24 + min(106, max(0, hold - 2000) * 36 / 1000)
+        let amplitude = min(180, max(0, hold - 2000) * 60 / 1000)
+        let phase = mixed(UInt64(seed) ^ (UInt64(clamping: turn) &* 0x9e3779b9))
+        func wave(_ period: Int, _ offset: Int) -> Int {
+            let t = (hold + offset) % period
+            return (abs(t - period / 2) * 4 * 1000 / period - 1000) * amplitude / 1000
+        }
+        return Impact(x: wave(1600, Int(phase % 1600)), y: wave(1900, Int(mixed(phase) % 1900)))
+    }
+
+    /// 작은 각도 범위에서 mm 오차를 1/100도 정수로 바꾼다. 거리가 세 배여도 과녁 위 오차는 같다.
+    public static func angularOffset(_ offset: Impact, distance: Int) -> Jitter {
+        let denominator = max(1, distance) * 100
+        func angle(_ value: Int) -> Int {
+            (value * 572_958 + (value >= 0 ? denominator / 2 : -denominator / 2)) / denominator
+        }
+        return Jitter(yaw: angle(offset.x), pitch: angle(offset.y))
+    }
+
+    public static func jitter(seed: UInt32, turn: Int, holdMillis: Int, distance: Int) -> Jitter {
+        let hold = min(60_000, max(0, holdMillis))
+        let drift = sway(seed: seed, turn: turn, holdMillis: hold)
         let random = mixed(UInt64(seed) ^ (UInt64(clamping: turn) &* 0x9e3779b9) ^ (UInt64(hold) &* 0x85ebca6b))
-        let width = UInt64(amplitude * 2 + 1)
-        return Jitter(yaw: Int(random % width) - amplitude,
-                      pitch: Int(mixed(random) % width) - amplitude)
+        // 보이지 않는 손떨림은 축마다 80mm 이내이며 거리나 오래 당긴 시간으로 늘지 않는다.
+        let offset = Impact(x: drift.x + Int(random % 161) - 80,
+                            y: drift.y + Int(mixed(random) % 161) - 80)
+        return angularOffset(offset, distance: distance)
     }
 
     public static func predictedImpact(_ shot: Shot, round: Int, wind: Wind) -> Impact? {
@@ -108,7 +130,7 @@ extension Archery {
         let seed = state.seed ?? 0
         let flight = simulate(shot, distance: distance(round: state.round),
                               wind: wind(seed: seed, round: state.round, turn: state.turnIndex),
-                              jitter: jitter(seed: seed, turn: state.turnIndex, holdMillis: shot.holdMillis))
+                              jitter: jitter(seed: seed, turn: state.turnIndex, holdMillis: shot.holdMillis, distance: distance(round: state.round)))
         let scored = score(impact: flight.impact)
         return (flight, scored.points, scored.centerDistance)
     }

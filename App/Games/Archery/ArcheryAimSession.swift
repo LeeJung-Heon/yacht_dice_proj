@@ -10,7 +10,7 @@ struct ArcheryAimSession {
     private(set) var translation = CGSize.zero
     private(set) var origin = CGPoint.zero
     private(set) var elapsed: TimeInterval = 0
-    private var beganAt: TimeInterval = 0
+    private var pullBeganAt: TimeInterval?
     private var allowsMarker = false
 
     init(round: Int, markerShownThisShot: Bool) {
@@ -29,30 +29,32 @@ struct ArcheryAimSession {
                      holdMillis: min(60_000, Int((max(0, elapsed) * 1000).rounded())))
     }
 
-    mutating func begin(at point: CGPoint, time: TimeInterval) {
+    // 제스처의 Date와 벽시계를 섞지 않고 입력·타이머·발사에 같은 단조 시계를 쓴다.
+    mutating func begin(at point: CGPoint, time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard !isDragging, point.x.isFinite, point.y.isFinite, time.isFinite else { return }
-        origin = point; beganAt = time; elapsed = 0; translation = .zero
+        origin = point; pullBeganAt = nil; elapsed = 0; translation = .zero
         canceled = false; isDragging = true
         allowsMarker = !markerShownThisShot
         if round == 2 { markerShownThisShot = true }
     }
 
-    mutating func drag(to point: CGPoint, time: TimeInterval) {
+    mutating func drag(to point: CGPoint, time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard isDragging, point.x.isFinite, point.y.isFinite, time.isFinite else { return }
         let dx = point.x - origin.x, dy = point.y - origin.y
         let length = hypot(dx, dy)
         guard length.isFinite else { return }
         let scale = length > 150 ? 150 / length : 1
         translation = CGSize(width: dx * scale, height: dy * scale)
+        if pullBeganAt == nil && length >= 14 { pullBeganAt = time }
         tick(time: time)
     }
 
-    mutating func tick(time: TimeInterval) {
+    mutating func tick(time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard isDragging, time.isFinite else { return }
-        elapsed = min(60, max(0, time - beganAt))
+        elapsed = pullBeganAt.map { min(60, max(0, time - $0)) } ?? 0
     }
 
-    mutating func end(time: TimeInterval) -> Archery.Shot? {
+    mutating func end(time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Archery.Shot? {
         guard isDragging else { return nil }
         tick(time: time)
         isDragging = false

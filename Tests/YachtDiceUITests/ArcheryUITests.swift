@@ -40,6 +40,30 @@ final class ArcheryUITests: XCTestCase {
     }
 
     @MainActor
+    func test_검토_라운드별_조준을_캡처한다() {
+        let app = start(reduceMotion: true)
+        for turn in 0..<13 {
+            let bow = app.descendants(matching: .any)["archery.bow"]
+            XCTAssertTrue(bow.waitForExistence(timeout: 10))
+            let round = turn / 6 + 1
+            let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let distance: CGFloat = round == 1 ? 90 : round == 2 ? 118 : 142
+            let held = HeldScreenshot()
+            if turn.isMultiple(of: 6) {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.6) { held.take() }
+            }
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)),
+                       withVelocity: XCUIGestureVelocity(rawValue: 800), thenHoldForDuration: 2.8)
+            if let screenshot = held.get() {
+                let attachment = XCTAttachment(screenshot: screenshot)
+                attachment.name = "fix-aim-\(round)r"; attachment.lifetime = .keepAlways; add(attachment)
+            }
+            XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
+            if round == 3 { capture(app, "fix-impact-3r") }
+        }
+    }
+
+    @MainActor
     func test_각자_첫_발_안내와_저장_복원() {
         let app = start(reduceMotion: true)
         XCTAssertTrue(app.staticTexts["archery.hint"].exists)
@@ -131,4 +155,12 @@ final class ArcheryUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+}
+
+/// 제스처 호출이 끝나기 전에 실제 화면을 읽고, 첨부는 테스트 스레드에서 남긴다.
+private final class HeldScreenshot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var screenshot: XCUIScreenshot?
+    func take() { let value = XCUIScreen.main.screenshot(); lock.withLock { screenshot = value } }
+    func get() -> XCUIScreenshot? { lock.withLock { screenshot } }
 }
