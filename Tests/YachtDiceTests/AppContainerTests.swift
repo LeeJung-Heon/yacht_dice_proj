@@ -1,5 +1,7 @@
 import Testing
 import Foundation
+import SwiftUI
+import UIKit
 import GameCore
 import YachtCore
 import YachtBot
@@ -158,5 +160,84 @@ struct AppContainerTests {
         container.resumeSavedGame()
         guard case .playingAlkkagi(let resumed) = container.status else { Issue.record("이어하기 실패"); return }
         #expect(resumed.state.remaining(seat: 1) == 4)
+    }
+}
+
+@Suite("앱 루트 화면 수명주기", .serialized)
+@MainActor
+struct AppRootLifecycleTests {
+    @Test("같은 게임의 새 판은 입력 상태를 새로 만들고 이전 훅을 거둔 뒤 새 훅을 단다")
+    func 알까기_판을_직접_교체하면_화면을_다시_만든다() async throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appending(path: "yacht-root-lifecycle-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let container = AppContainer(store: MatchStore(directory: directory), arguments: ["-noGameCenter"])
+        container.startAlkkagiLocal(names: ["첫 판 흑", "첫 판 백"])
+        guard case .playingAlkkagi(let first) = container.status else {
+            Issue.record("첫 알까기 판을 열지 못했다")
+            return
+        }
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AppRootContent(container: container).environment(\.scenePhase, .active))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+            first.stop()
+            if case .playingAlkkagi(let current) = container.status { current.stop() }
+        }
+
+        try await waitForUpdates(in: host.view) {
+            first.onRemoteMove != nil && first.presentsLocalMoves && rotationInput(in: host.view) != nil
+        }
+        try #require(first.onRemoteMove != nil, "첫 화면의 task가 실제로 실행되어야 한다")
+        try #require(first.presentsLocalMoves, "첫 화면의 onAppear가 실제로 실행되어야 한다")
+        let firstInput = try #require(rotationInput(in: host.view))
+
+        // 메뉴나 다른 종류의 화면을 거치지 않아야 같은 SwiftUI 분기의 재사용을 재현한다.
+        container.startAlkkagiLocal(names: ["새 판 흑", "새 판 백"])
+        guard case .playingAlkkagi(let second) = container.status else {
+            Issue.record("새 알까기 판을 열지 못했다")
+            return
+        }
+        try #require(first !== second)
+        try await waitForUpdates(in: host.view) {
+            second.onRemoteMove != nil && second.presentsLocalMoves && first.onRemoteMove == nil
+                && rotationInput(in: host.view) !== firstInput
+        }
+
+        #expect(second.onRemoteMove != nil, "새 판의 task가 실행되어 원격 수 재생 훅을 달아야 한다")
+        #expect(second.presentsLocalMoves, "새 판의 onAppear가 로컬 수 연출을 켜야 한다")
+        #expect(first.onRemoteMove == nil, "이전 화면의 onDisappear가 오래된 재생 훅을 거둬야 한다")
+        let secondInput = try #require(rotationInput(in: host.view))
+        #expect(secondInput !== firstInput, "진행 중인 터치 상태를 가진 입력면을 새 판에 재사용하면 안 된다")
+    }
+
+    /// 알까기 입력면은 두 손가락 회전을 받는 실제 UIView다. 비공개 SwiftUI 상태는 읽지 않는다.
+    private func rotationInput(in view: UIView) -> UIView? {
+        if view.isMultipleTouchEnabled,
+           view.gestureRecognizers?.contains(where: { $0 is UIRotationGestureRecognizer }) == true {
+            return view
+        }
+        for child in view.subviews {
+            if let input = rotationInput(in: child) { return input }
+        }
+        return nil
+    }
+
+    private func waitForUpdates(in view: UIView, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(3)
+        repeat {
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        } while Date() < deadline
     }
 }
