@@ -235,7 +235,10 @@ struct SupabaseE2ETests {
         do {
             try await host.client.from("matches").update(["status": "playing"]).eq("id", value: room.id.uuidString).execute()
             Issue.record("끝난 판을 다시 열었다")
-        } catch let error as PostgrestError { #expect(error.message == "match is finished") }
+        } catch let error as PostgrestError {
+            // 시계 판은 시계 가드가 먼저 거부한다. 어느 가드든 다시 열지 못하면 된다.
+            #expect(["match is finished", "clock is server-owned"].contains(error.message))
+        }
     }
 
     @Test("마감과 겹친 손과 선택 RPC도 서버의 자동 판정을 롤백하지 않는다")
@@ -340,22 +343,8 @@ struct SupabaseE2ETests {
             let hostUid = try #require(host.uid)
             var ownedRooms: [UUID] = []
             do {
-                let room = try await host.createRoom(name: "규칙 호스트", game: game)
-                ownedRooms.append(room.id)
-                let expected = try #require(["yacht": MatchLog.rulesVersion, "omok": Omok.rulesVersion, "cuppong": CupPong.rulesVersion,
-                                            "alkkagi": Alkkagi.rulesVersion, "archery": Archery.rulesVersion][game])
-                #expect(try rulesVersion(in: room) == expected)
-                do {
-                    let params: [String: JSONValue] = ["p_code": .string(room.code), "p_name": .string("다른 규칙 게스트"),
-                                                       "p_rules_version": .number(Double(expected + 1)), "p_game": .string(game)]
-                    let _: MatchRow = try await guest.client.rpc("join_match", params: params).single().execute().value
-                    Issue.record("\(game): 호환되지 않는 규칙으로 참가했다")
-                } catch let error as PostgrestError { #expect(error.message == "rules version mismatch") }
-                let untouched = try await host.fetchMatch(id: room.id)
-                #expect(untouched.isWaiting && untouched.guestUid == nil)
-
                 if game != Archery.id {
-                    // 새 방은 아직 대기 중이다. 별도 코드의 구형 방부터 참가·삭제한다.
+                    // 운영은 방장마다 대기 방을 하나만 두므로(matches_one_waiting_per_host) 새 방보다 구형 방을 먼저 참가·삭제한다.
                     var generator = SystemRandomNumberGenerator()
                     var legacyCandidate: MatchRow?
                     for _ in 0..<5 {
@@ -385,6 +374,20 @@ struct SupabaseE2ETests {
                     try await host.deleteMatch(id: legacy.id)
                     ownedRooms.removeLast()
                 }
+                let room = try await host.createRoom(name: "규칙 호스트", game: game)
+                ownedRooms.append(room.id)
+                let expected = try #require(["yacht": MatchLog.rulesVersion, "omok": Omok.rulesVersion, "cuppong": CupPong.rulesVersion,
+                                            "alkkagi": Alkkagi.rulesVersion, "archery": Archery.rulesVersion][game])
+                #expect(try rulesVersion(in: room) == expected)
+                do {
+                    let params: [String: JSONValue] = ["p_code": .string(room.code), "p_name": .string("다른 규칙 게스트"),
+                                                       "p_rules_version": .number(Double(expected + 1)), "p_game": .string(game)]
+                    let _: MatchRow = try await guest.client.rpc("join_match", params: params).single().execute().value
+                    Issue.record("\(game): 호환되지 않는 규칙으로 참가했다")
+                } catch let error as PostgrestError { #expect(error.message == "rules version mismatch") }
+                let untouched = try await host.fetchMatch(id: room.id)
+                #expect(untouched.isWaiting && untouched.guestUid == nil)
+
                 let joined = try await guest.joinRoom(code: room.code, name: "새 게스트", game: game)
                 #expect(joined.status == "playing" && joined.guestUid == guest.uid)
                 do {
