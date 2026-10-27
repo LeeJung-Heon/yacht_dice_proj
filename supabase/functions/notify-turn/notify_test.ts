@@ -1,0 +1,38 @@
+import { assertEquals } from "jsr:@std/assert@1";
+import { planNotification, notificationPayload, type Webhook } from "./notification.ts";
+
+function hook(game = "yacht"): Webhook {
+  const old = { id: "match", game, host_uid: "host", guest_uid: "guest", host_name: "A", guest_name: "B", status: "playing", turn_seat: 0 };
+  return { type: "UPDATE", record: { ...old, turn_seat: 1 }, old_record: old };
+}
+for (const [game, name] of Object.entries({ yacht: "요트 다이스", omok: "오목", cuppong: "컵퐁", alkkagi: "알까기", archery: "활쏘기" })) {
+  Deno.test(`${name} 차례 알림은 게임 이름을 붙인 제목만 보낸다`, () => {
+    assertEquals(planNotification(hook(game)), { uid: "guest", title: `[${name}] 차례가 돌아왔어요!` });
+    const host = hook(game); host.old_record!.turn_seat = 1; host.record.turn_seat = 0;
+    assertEquals(planNotification(host), { uid: "host", title: `[${name}] 차례가 돌아왔어요!` });
+  });
+  Deno.test(`${name} 입장 알림은 방장에게 제목만 보낸다`, () => {
+    const joined = hook(game); joined.old_record!.guest_uid = null; joined.record.turn_seat = null;
+    assertEquals(planNotification(joined), { uid: "host", title: `[${name}] 상대가 들어왔어요!` });
+  });
+}
+Deno.test("끝난 판은 입장 전환이 함께 있어도 보내지 않는다", () => {
+  for (const status of ["finished", "abandoned"]) {
+    const ended = hook(); ended.record.status = status; ended.old_record!.guest_uid = null;
+    assertEquals(planNotification(ended), null);
+  }
+});
+Deno.test("같은 차례·빈 차례·모르는 게임·빈 수신자는 보내지 않는다", () => {
+  const same = hook(); same.record.turn_seat = 0; assertEquals(planNotification(same), null);
+  same.record.turn_seat = null; assertEquals(planNotification(same), null);
+  assertEquals(planNotification(hook("unknown")), null);
+  const absent = hook(); absent.old_record!.guest_uid = null; absent.record.guest_uid = null;
+  assertEquals(planNotification(absent), null);
+});
+Deno.test("APNs 실제 페이로드는 alert 제목만 넣고 경기 ID를 유지한다", () => {
+  const plan = planNotification(hook())!;
+  assertEquals(notificationPayload(plan, "match"), {
+    aps: { alert: { title: "[요트 다이스] 차례가 돌아왔어요!" }, sound: "default", "thread-id": "match" },
+    matchID: "match",
+  });
+});
