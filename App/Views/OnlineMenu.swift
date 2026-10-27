@@ -16,11 +16,19 @@ struct OnlineMenu: View {
         if case .resume(let row) = cards.first { return row }
         return nil
     }
-    private var authState: SupabaseService.AuthState { fixture.map { .signedIn(uid: $0.uid) } ?? service.authState }
+    private var authState: SupabaseService.AuthState {
+        if let fixture { return .signedIn(uid: fixture.uid) }
+        // 고정 계정 인자로 그린 화면은 서버에 붙지 않고 로그인한 것으로 본다.
+        if account.isFixture { return account.isSignedIn ? .signedIn(uid: Self.fixtureUID) : .signedOut }
+        return service.authState
+    }
+    private static let fixtureUID = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
 
     private let theme = Theme.felt
     @ScaledMetric(relativeTo: .largeTitle) private var roomCodeSize = 40
-    @State private var nickname = ""
+    @State private var showingLogin = false
+    @State private var showingNickname = false
+    @Environment(\.dismiss) private var dismiss
     @State private var codeInput = ""
     @State private var waitingRoom: MatchRow?
     @State private var busy = false
@@ -30,7 +38,10 @@ struct OnlineMenu: View {
     @State private var entryStatus: String?
 
     private var service: SupabaseService { container.supabase }
-    private var trimmedName: String { nickname.trimmingCharacters(in: .whitespaces) }
+    private var account: AccountSession { container.account }
+    /// 온라인 방에는 계정의 `닉네임#번호`로 앉는다. 서버도 같은 이름으로 덮어쓴다.
+    private var accountName: String { account.displayName ?? "나" }
+    private var ready: Bool { account.isSignedIn && !account.needsNickname }
 
     var body: some View {
         ZStack {
@@ -39,11 +50,11 @@ struct OnlineMenu: View {
                 VStack(spacing: 14) {
                     statusRow.paperCard(padding: 14)
 
-                    if case .signedIn = authState {
+                    if case .signedIn = authState, ready {
                         if let active = activeMatch {
                             resumeCard(active)
                         } else {
-                            nicknameCard
+                            accountCard
                             if let room = waitingRoom { waitingCard(room) }
                             else {
                                 if cards.contains(.create) { createCard }
@@ -69,12 +80,25 @@ struct OnlineMenu: View {
         .preferredColorScheme(.dark)
         .navigationTitle("온라인 대전 · \(game.title)")
         .toolbarBackground(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showingLogin, onDismiss: {
+            if !account.isSignedIn { dismiss() }
+            else if account.needsNickname { showingNickname = true }
+            else { Task { await service.reloadMatches(); resumeWaitingRoomIfAny() } }
+        }) { LoginSheet(account: account) }
+        .sheet(isPresented: $showingNickname, onDismiss: {
+            if account.needsNickname { dismiss() }
+        }) { NicknameSheet(account: account) }
         .task {
             if fixture != nil {
-                nickname = "나"; resumeWaitingRoomIfAny(); return
+                resumeWaitingRoomIfAny(); return
             }
-            nickname = service.nickname
+            if account.isFixture {
+                if !account.isSignedIn { showingLogin = true } else if account.needsNickname { showingNickname = true }
+                return
+            }
             await service.restoreSession()
+            if !account.isSignedIn { showingLogin = true; return }
+            if account.needsNickname { showingNickname = true; return }
             resumeWaitingRoomIfAny()
             // 상대가 턴을 끝내면 앱이 닫혀 있어도 알림이 오도록 이 기기를 등록한다
             if service.uid != nil, !ProcessInfo.processInfo.arguments.contains("-noPush") {
@@ -115,19 +139,16 @@ struct OnlineMenu: View {
         }
     }
 
-    private var nicknameCard: some View {
+    private var accountCard: some View {
         HStack {
-            Text("닉네임").font(.body.weight(.medium)).foregroundStyle(theme.inkSecondary)
-            TextField("이름", text: $nickname)
-                .font(.body.weight(.medium))
-                .textFieldStyle(.plain)
-                .foregroundStyle(theme.ink)
-                .multilineTextAlignment(.trailing)
-                .submitLabel(.done)
-                .onChange(of: nickname) { _, value in if fixture == nil { service.nickname = String(value.prefix(20)) } }
-                .accessibilityIdentifier("online.nickname")
+            Text("내 이름").font(.body.weight(.medium)).foregroundStyle(theme.inkSecondary)
+            Spacer(minLength: 8)
+            AccountNameText(name: accountName).font(.body.weight(.heavy)).foregroundStyle(theme.ink)
         }
         .paperCard(padding: 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("내 이름 \(accountName)")
+        .accessibilityIdentifier("online.account")
     }
 
     private var createCard: some View {
@@ -140,7 +161,7 @@ struct OnlineMenu: View {
                 Label("새 방", systemImage: "plus.circle.fill").frame(maxWidth: .infinity).brassButton(prominent: true)
             }
             .buttonStyle(.plain)
-            .disabled(busy || trimmedName.isEmpty)
+            .disabled(busy)
             .accessibilityIdentifier("online.create")
         }
         .paperCard(padding: 14)
@@ -163,7 +184,7 @@ struct OnlineMenu: View {
                     Text("들어가기").brassButton(prominent: false, compact: true)
                 }
                 .buttonStyle(.plain)
-                .disabled(busy || trimmedName.isEmpty || !MatchRow.isValidCode(codeInput))
+                .disabled(busy || !MatchRow.isValidCode(codeInput))
                 .accessibilityIdentifier("online.join")
             }
         }
@@ -282,7 +303,7 @@ struct OnlineMenu: View {
         defer { busy = false }
         message = nil
         do {
-            let room = try await service.createRoom(name: trimmedName, game: game.rawValue,
+            let room = try await service.createRoom(name: accountName, game: game.rawValue,
                                                     player: service.linkedPlayer)
             waitingRoom = room
             waitForGuest(room)
@@ -359,7 +380,7 @@ struct OnlineMenu: View {
         message = nil
         entryStatus = "입장 중…"
         do {
-            let row = try await service.joinRoom(code: codeInput, name: trimmedName, game: game.rawValue,
+            let row = try await service.joinRoom(code: codeInput, name: accountName, game: game.rawValue,
                                                 player: service.linkedPlayer)
             await enterGame(row, announcing: "\(row.hostName)의 방에 들어왔다 — 게임을 시작한다")
         } catch {

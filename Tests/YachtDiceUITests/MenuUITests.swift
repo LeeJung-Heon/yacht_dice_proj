@@ -182,8 +182,8 @@ extension MenuUITests {
         let online = app.buttons["menu.online"]
         XCTAssertTrue(online.waitForExistence(timeout: 10))
         online.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["online.status"].waitForExistence(timeout: 10),
-                      "온라인 상태 문구가 없다")
+        // 새 앱은 익명 세션을 만들지 않으므로 로그인하지 않은 기기에서는 로그인부터 묻는다.
+        XCTAssertTrue(app.buttons["login.apple"].waitForExistence(timeout: 10), "온라인 대전이 로그인을 묻지 않는다")
     }
 }
 

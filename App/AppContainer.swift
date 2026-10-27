@@ -29,6 +29,7 @@ final class AppContainer {
     let gameCenter: GameCenterService
     let supabase: SupabaseService
     let records: RecordsStore
+    let account: AccountSession
     /// UI 테스트는 GameKit 로그인 창이 뜨면 진행하지 못한다. `-noGameCenter`면 인증을 건너뛴다.
     private let skipGameCenter: Bool
     /// UI 테스트는 컴퓨터의 생각 시간을 기다리지 않는다. `-instantComputer`면 바로 둔다.
@@ -51,6 +52,7 @@ final class AppContainer {
         self.gameCenter = gameCenter
         self.supabase = supabase
         self.records = RecordsStore(service: supabase, gameCenter: gameCenter)
+        self.account = AccountSession(service: supabase, arguments: arguments)
         self.skipGameCenter = arguments.contains("-noGameCenter")
         self.instantComputer = arguments.contains("-instantComputer")
         self.openingTiming = OpeningTiming.fromLaunchArguments(arguments)
@@ -86,6 +88,7 @@ final class AppContainer {
             guard case .online(let id) = mode else { return nil }
             return UUID(uuidString: id)
         }
+        account.afterSignIn = { [weak self] in await self?.refreshAfterAccountChange() }
         PushRegistration.shared.onOpenMatch = { [weak self] id in
             Task { await self?.openOnlineMatchID(id) }
         }
@@ -113,17 +116,10 @@ final class AppContainer {
         await supabase.upsertProfile(player: id, name: name)
     }
 
-    /// Apple 로그인을 마친다. 이 기기의 익명 기록을 옮기고, 푸시 토큰·Game Center 연결·전적을 새 계정으로 맞춘다.
-    func completeAppleSignIn(idToken: String, rawNonce: String) async throws -> TransferSummary? {
-        let summary = try await supabase.signInWithApple(idToken: idToken, rawNonce: rawNonce)
+    /// 로그인·로그아웃으로 계정이 바뀐 뒤 푸시 토큰·Game Center 연결·전적을 새 계정에 맞춘다.
+    private func refreshAfterAccountChange() async {
         await PushRegistration.shared.accountChanged()
         await linkGameCenterIfAccount()
-        await records.reload()
-        return summary
-    }
-
-    func signOut() async {
-        await supabase.signOut()
         await records.reload()
     }
 

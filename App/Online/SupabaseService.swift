@@ -30,13 +30,6 @@ final class SupabaseService {
     /// Apple 로그인 직후 옮기기를 끝내지 못했을 때 다음 복원에서 다시 낼 표.
     static let pendingTransferKey = "account.pendingTransfer"
 
-    static let nicknameKey = "online.nickname"
-
-    var nickname: String {
-        get { UserDefaults.standard.string(forKey: Self.nicknameKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: Self.nicknameKey) }
-    }
-
     init(client: SupabaseClient = SupabaseClient(supabaseURL: SupabaseConfig.url,
                                                  supabaseKey: SupabaseConfig.publishableKey)) {
         self.client = client

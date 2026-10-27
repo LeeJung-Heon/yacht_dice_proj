@@ -5,6 +5,8 @@ struct HubScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
     @State private var showingSettings = false
+    @State private var showingLogin = false
+    @State private var showingNickname = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -13,9 +15,27 @@ struct HubScreen: View {
                 FeltBackground()
                 ScrollView {
                     VStack(spacing: 14) {
-                        Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 8)
+                        // 큰 글자에서는 제목과 프로필 단추를 두 줄로 나눠 번호가 화면 밖으로 밀리지 않게 한다.
+                        let header = dynamicTypeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+                        header {
+                            Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                            Spacer(minLength: 0)
+                            ProfileButton(account: container.account) { showingLogin = true }
+                        }
+                        .padding(.vertical, 8)
+
+                        if let notice = container.account.notice {
+                            Text(notice).font(.footnote.weight(.heavy)).foregroundStyle(theme.ink)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .paperCard(padding: 12)
+                                .accessibilityIdentifier("account.notice")
+                                .task {
+                                    try? await Task.sleep(for: .seconds(4))
+                                    container.account.notice = nil
+                                }
+                        }
 
                         if let saved = container.savedRecord, let game = GameID(rawValue: saved.game) {
                             ModeCard(icon: "bookmark.fill", title: "이어하기 · \(game.title)", subtitle: saved.mode.title,
@@ -74,6 +94,11 @@ struct HubScreen: View {
             }
             .task { await container.bootstrap() }
             .navigationDestination(for: RecordsRoute.self) { _ in RecordsScreen(container: container) }
+            .navigationDestination(for: ProfileRoute.self) { _ in ProfileScreen(container: container) }
+            .sheet(isPresented: $showingLogin, onDismiss: {
+                if container.account.needsNickname { showingNickname = true }
+            }) { LoginSheet(account: container.account) }
+            .sheet(isPresented: $showingNickname) { NicknameSheet(account: container.account) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showingSettings = true } label: { Image(systemName: "gearshape.fill").foregroundStyle(theme.ivory) }
