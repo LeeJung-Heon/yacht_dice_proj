@@ -57,6 +57,7 @@ struct PlayerStrip: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("players.seat.\(index)")
+                .safetyMenu(participant, online: session.record.mode.isOnline)
                 .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))")
                 .accessibilityHint("탭하면 이 사람의 점수판을 본다")
                 .clockRing(session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)

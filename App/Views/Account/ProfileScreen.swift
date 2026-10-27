@@ -9,6 +9,8 @@ struct ProfileScreen: View {
     @State private var renaming = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var photoMessage: String?
+    @State private var confirmingDelete = false
+    @State private var deleting = false
 
     private var account: AccountSession { container.account }
     private var profiles: ProfileStore { container.profiles }
@@ -59,6 +61,16 @@ struct ProfileScreen: View {
                     .frame(maxWidth: .infinity)
                     .paperCard(padding: 20)
 
+                    if !profiles.blocked.isEmpty { blockedCard }
+
+                    if profiles.isAdmin {
+                        NavigationLink(value: AdminRoute()) {
+                            Label("신고 관리", systemImage: "shield.lefthalf.filled").frame(maxWidth: .infinity).brassButton(prominent: false)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("profile.admin")
+                    }
+
                     Button {
                         Task { await account.signOut(); dismiss() }
                     } label: {
@@ -67,6 +79,12 @@ struct ProfileScreen: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("profile.signOut")
+
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        Text("계정 삭제").font(.footnote.weight(.heavy)).foregroundStyle(theme.error).frame(maxWidth: .infinity).padding(.vertical, 10)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.delete")
                 }
                 .padding(16)
             }
@@ -77,7 +95,19 @@ struct ProfileScreen: View {
         .navigationTitle("프로필")
         .toolbarBackground(.hidden, for: .navigationBar)
         .sheet(isPresented: $renaming) { NicknameSheet(account: account) }
-        .task { if let me { await profiles.load([me]) } }
+        .task {
+            if let me { await profiles.load([me]) }
+            await profiles.refreshSafety()
+            await profiles.load(Array(profiles.blocked))
+            await profiles.refreshAdmin()
+        }
+        .alert("계정 삭제", isPresented: $confirmingDelete) {
+            Button("계속", role: .destructive) { deleting = true }.accessibilityIdentifier("delete.continue")
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("계정을 지우면 프로필과 사진이 사라지고 되돌릴 수 없다. 끝난 경기는 상대의 기록에 남는다.")
+        }
+        .sheet(isPresented: $deleting) { DeleteAccountFlow(account: account) { dismiss() } }
         .onChange(of: pickedPhoto) { _, item in
             guard let item else { return }
             Task {
@@ -88,6 +118,25 @@ struct ProfileScreen: View {
                 await upload(image)
             }
         }
+    }
+
+    private var blockedCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("차단한 사람").font(.headline.weight(.heavy)).foregroundStyle(theme.ink)
+            ForEach(Array(profiles.blocked.sorted { $0.uuidString < $1.uuidString }.enumerated()), id: \.element) { index, uid in
+                HStack {
+                    Text(profiles.profile(for: uid)?.displayName ?? "알 수 없는 사용자").font(.body.weight(.medium)).foregroundStyle(theme.ink)
+                    Spacer()
+                    Button("풀기") { Task { try? await profiles.setBlocked(uid, false) } }
+                        .font(.caption.weight(.heavy))
+                        .accessibilityIdentifier("profile.unblock.\(index)")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paperCard(padding: 16)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profile.blocked")
     }
 
     private func upload(_ image: UIImage?) async {

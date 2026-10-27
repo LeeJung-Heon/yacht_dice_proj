@@ -156,6 +156,7 @@ struct ArcheryScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(names[seat]), \(display.totals[seat])점, 남은 \(remaining)발\(current ? ", 현재 차례" : "")")
                 .accessibilityIdentifier("players.seat.\(seat)")
+                .safetyMenu(match.participants[seat], online: match.mode.isOnline)
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)

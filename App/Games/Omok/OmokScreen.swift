@@ -148,6 +148,7 @@ struct OmokScreen: View {
                            bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
+                .safetyMenu(match.participants[seat], online: match.mode.isOnline)
                 .accessibilityLabel("\(seatNames[seat])\(current ? ", 현재 차례" : "")")
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)

@@ -95,6 +95,10 @@ struct HubScreen: View {
             .task { await container.bootstrap() }
             .navigationDestination(for: RecordsRoute.self) { _ in RecordsScreen(container: container) }
             .navigationDestination(for: ProfileRoute.self) { _ in ProfileScreen(container: container) }
+            .navigationDestination(for: AdminRoute.self) { _ in AdminScreen(profiles: container.profiles) }
+            .navigationDestination(isPresented: Binding(get: { container.showAdmin }, set: { container.showAdmin = $0 })) {
+                AdminScreen(profiles: container.profiles)
+            }
             .sheet(isPresented: $showingLogin, onDismiss: {
                 if container.account.needsNickname { showingNickname = true }
             }) { LoginSheet(account: container.account) }

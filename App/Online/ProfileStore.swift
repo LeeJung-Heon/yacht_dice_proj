@@ -39,6 +39,18 @@ struct ReportKey: Hashable, Sendable {
     let kind: String
 }
 
+/// 관리 화면의 신고 한 묶음. 서버 `admin_reports`의 한 항목이다.
+struct AdminReport: Decodable, Equatable, Identifiable, Sendable {
+    let target: UUID
+    let kind: String
+    let count: Int
+    let notes: [String]?
+    let displayName: String?
+    let photo: String?
+    let suspended: Bool
+    var id: String { "\(target.uuidString)-\(kind)" }
+}
+
 /// 프로필 읽기와 사진 올리기. 실제로는 Supabase, 시험과 고정 화면에서는 대역이다.
 @MainActor
 protocol ProfileBackend: AnyObject {
@@ -47,6 +59,11 @@ protocol ProfileBackend: AnyObject {
     func myBlocks() async -> Set<UUID>?
     func myReports() async -> Set<ReportKey>?
     func uploadPhoto(base64: String?) async throws
+    func report(_ target: UUID, kind: String, note: String?) async throws
+    func setBlocked(_ target: UUID, _ blocked: Bool) async throws
+    func amIAdmin() async -> Bool
+    func adminReports() async throws -> [AdminReport]
+    func adminResolve(_ target: UUID, action: String) async throws
 }
 
 /// 이름 카드와 프로필이 보는 프로필 캐시. 같은 사람을 두 번 읽지 않고, 내가 신고했거나 차단한 사람의 사진은 내 화면에서 바로 감춘다.
@@ -108,11 +125,33 @@ final class ProfileStore {
         await load([uid])
     }
 
-    func noteBlocked(_ uid: UUID, _ isBlocked: Bool) {
-        if isBlocked { blocked.insert(uid) } else { blocked.remove(uid) }
+    /// 상대를 신고한다. 사진 신고는 내 화면에서 그 사진을 바로 감춘다.
+    func report(_ target: UUID, kind: String) async throws {
+        try await backend.report(target, kind: kind, note: nil)
+        reported.insert(ReportKey(target: target, kind: kind))
     }
 
-    func noteReported(_ key: ReportKey) { reported.insert(key) }
+    func setBlocked(_ target: UUID, _ isBlocked: Bool) async throws {
+        try await backend.setBlocked(target, isBlocked)
+        if isBlocked { blocked.insert(target) } else { blocked.remove(target) }
+        await reload(target)
+    }
+
+    // MARK: 관리자
+
+    private(set) var isAdmin = false
+    private(set) var adminReports: [AdminReport] = []
+
+    func refreshAdmin() async {
+        isAdmin = await backend.amIAdmin()
+        if isAdmin { adminReports = (try? await backend.adminReports()) ?? adminReports }
+    }
+
+    func resolve(_ report: AdminReport, action: String) async throws {
+        try await backend.adminResolve(report.target, action: action)
+        adminReports = (try? await backend.adminReports()) ?? adminReports.filter { $0 != report }
+        await reload(report.target)
+    }
 }
 
 extension SupabaseService: ProfileBackend {
@@ -141,6 +180,39 @@ extension SupabaseService: ProfileBackend {
         return rows.map { Set($0.map { ReportKey(target: $0.target, kind: $0.kind) }) }
     }
 
+    func report(_ target: UUID, kind: String, note: String?) async throws {
+        struct Params: Encodable {
+            let target: UUID; let kind: String; let note: String?
+            enum CodingKeys: String, CodingKey { case target = "p_target", kind = "p_kind", note = "p_note" }
+            func encode(to encoder: any Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(target, forKey: .target); try c.encode(kind, forKey: .kind); try c.encode(note, forKey: .note)
+            }
+        }
+        do { try await client.rpc("report_account", params: Params(target: target, kind: kind, note: note)).execute() }
+        catch { throw Self.mappedError(error) }
+    }
+
+    func setBlocked(_ target: UUID, _ blocked: Bool) async throws {
+        guard let me = uid else { throw ServiceError.accountRequired }
+        struct Block: Encodable { let blocker: UUID; let blocked: UUID }
+        if blocked {
+            try await client.from("blocks").upsert(Block(blocker: me, blocked: target), ignoreDuplicates: true).execute()
+        } else {
+            try await client.from("blocks").delete().eq("blocked", value: target.uuidString).execute()
+        }
+    }
+
+    func amIAdmin() async -> Bool { isAdmin }
+
+    func adminReports() async throws -> [AdminReport] {
+        try await client.rpc("admin_reports").execute().value
+    }
+
+    func adminResolve(_ target: UUID, action: String) async throws {
+        try await client.rpc("admin_resolve", params: ["p_target": target.uuidString, "p_action": action]).execute()
+    }
+
     func uploadPhoto(base64: String?) async throws {
         struct Params: Encodable {
             let image: String?
@@ -154,17 +226,31 @@ extension SupabaseService: ProfileBackend {
     }
 }
 
-/// UI 시험의 고정 프로필. `-fakeAccountPhoto`는 모두에게 사진을, `-fakeOpponentHidden`은 닉네임 가림을 준다.
+/// UI 시험의 고정 프로필. `-fakeAccountPhoto`는 모두에게 사진을, `-fakeOpponentHidden`은 닉네임 가림을,
+/// `-fakeBlocked`는 차단한 사람 하나를, `-fakeAdmin`은 관리자와 신고 하나를 준다.
 @MainActor
 final class FixtureProfileBackend: ProfileBackend {
     private let withPhoto: Bool
     private let hidden: Bool
+    private var blocks: Set<UUID>
+    private let admin: Bool
+    private var reports: [AdminReport]
+    static let blockedUID = UUID(uuidString: "00000000-0000-4000-8000-0000000b10c0")!
     init(arguments: [String]) {
         withPhoto = arguments.contains("-fakeAccountPhoto"); hidden = arguments.contains("-fakeOpponentHidden")
+        blocks = arguments.contains("-fakeBlocked") ? [Self.blockedUID] : []
+        admin = arguments.contains("-fakeAdmin")
+        reports = admin ? [AdminReport(target: Self.blockedUID, kind: "photo", count: 3, notes: ["사유"], displayName: "상대#0007",
+                                       photo: nil, suspended: false)] : []
     }
     static func wanted(_ arguments: [String]) -> Bool {
         ["-fakeAccount", "-fakeSignedOut", "-fakeTransfer", "-fakeOnlineMenu", "-fakeOnlineClock", "-fakeAccountPhoto"].contains { arguments.contains($0) }
     }
+    func report(_ target: UUID, kind: String, note: String?) async throws {}
+    func setBlocked(_ target: UUID, _ blocked: Bool) async throws { if blocked { blocks.insert(target) } else { blocks.remove(target) } }
+    func amIAdmin() async -> Bool { admin }
+    func adminReports() async throws -> [AdminReport] { reports }
+    func adminResolve(_ target: UUID, action: String) async throws { reports.removeAll { $0.target == target } }
     func profiles(_ uids: [UUID]) async -> [AccountProfileRow]? {
         uids.map { AccountProfileRow(uid: $0, nickname: "상대", tag: 7, avatarStyle: Int($0.uuid.0 % 8),
                                      nicknameHidden: hidden, photoHidden: false, moderationHold: false) }
@@ -179,7 +265,7 @@ final class FixtureProfileBackend: ProfileBackend {
         }
         return Dictionary(uniqueKeysWithValues: uids.map { ($0, data) })
     }
-    func myBlocks() async -> Set<UUID>? { [] }
+    func myBlocks() async -> Set<UUID>? { blocks }
     func myReports() async -> Set<ReportKey>? { [] }
     func uploadPhoto(base64: String?) async throws {}
 }

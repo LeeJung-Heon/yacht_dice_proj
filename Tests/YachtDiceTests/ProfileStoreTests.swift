@@ -15,6 +15,11 @@ private final class CountingBackend: ProfileBackend {
     func myBlocks() async -> Set<UUID>? { blocks }
     func myReports() async -> Set<ReportKey>? { reports }
     func uploadPhoto(base64: String?) async throws {}
+    func report(_ target: UUID, kind: String, note: String?) async throws {}
+    func setBlocked(_ target: UUID, _ blocked: Bool) async throws {}
+    func amIAdmin() async -> Bool { false }
+    func adminReports() async throws -> [AdminReport] { [] }
+    func adminResolve(_ target: UUID, action: String) async throws {}
 }
 
 @Suite("프로필 캐시") @MainActor

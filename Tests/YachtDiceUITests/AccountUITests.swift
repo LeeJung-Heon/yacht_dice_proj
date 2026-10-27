@@ -106,6 +106,72 @@ extension AccountUITests {
     }
 }
 
+extension AccountUITests {
+    @MainActor
+    func test_상대_명패에서_신고하고_차단한다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-noGameCenter", "-noPush", "-resetMatch", "-fakeOnlineClock", "omok", "-fakeClockScenario", "turn", "-fakeAccountPhoto"]
+        app.launch()
+        let seat = app.descendants(matching: .any)["players.seat.1"]
+        XCTAssertTrue(seat.waitForExistence(timeout: 10))
+        seat.press(forDuration: 1.0)
+        let photo = app.buttons["report.photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 5), "상대 명패의 신고 메뉴가 없다")
+        XCTAssertTrue(app.buttons["report.nickname"].exists && app.buttons["report.other"].exists && app.buttons["block.ask"].exists)
+        capture(app, "safety-menu")
+        photo.tap()
+        XCTAssertTrue(app.alerts["신고했다"].waitForExistence(timeout: 5))
+        app.alerts["신고했다"].buttons.firstMatch.tap()
+        seat.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["block.ask"].waitForExistence(timeout: 5)); app.buttons["block.ask"].tap()
+        // 확인 창의 단추는 접근성 트리에 두 번 잡히므로 첫째를 누른다.
+        let confirm = app.buttons["block.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5)); confirm.tap()
+        XCTAssertTrue(app.alerts["차단했다"].waitForExistence(timeout: 5))
+        // 내 명패에는 신고 메뉴가 없다.
+        app.alerts["차단했다"].buttons.firstMatch.tap()
+        app.descendants(matching: .any)["players.seat.0"].press(forDuration: 1.0)
+        XCTAssertFalse(app.buttons["report.photo"].waitForExistence(timeout: 2))
+    }
+
+    @MainActor
+    func test_차단_목록에서_풀고_계정을_지운다() {
+        let app = launch(["-fakeAccount", "주사위#0042", "-fakeBlocked"])
+        let profile = app.buttons["hub.profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10)); profile.tap()
+        let unblock = app.buttons["profile.unblock.0"]
+        XCTAssertTrue(unblock.waitForExistence(timeout: 5), "차단 목록이 없다")
+        capture(app, "safety-profile")
+        unblock.tap()
+        XCTAssertFalse(unblock.waitForExistence(timeout: 2))
+        if !app.buttons["profile.delete"].isHittable { app.swipeUp() }
+        app.buttons["profile.delete"].tap()
+        XCTAssertTrue(app.staticTexts["계정을 지우면 프로필과 사진이 사라지고 되돌릴 수 없다. 끝난 경기는 상대의 기록에 남는다."].waitForExistence(timeout: 5))
+        app.buttons["delete.continue"].firstMatch.tap()
+        let fake = app.buttons["delete.fakeConfirm"]
+        XCTAssertTrue(fake.waitForExistence(timeout: 5), "Apple 재로그인 단계가 없다")
+        capture(app, "safety-delete-reauth")
+        fake.tap()
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        XCTAssertEqual(profile.label, "로그인")
+    }
+
+    @MainActor
+    func test_관리자는_신고를_보고_처리한다() {
+        let app = launch(["-fakeAccount", "관리인#0001", "-fakeAdmin"])
+        app.buttons["hub.profile"].tap()
+        let admin = app.buttons["profile.admin"]
+        XCTAssertTrue(admin.waitForExistence(timeout: 5)); admin.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["admin.reports"].waitForExistence(timeout: 5))
+        for action in ["restore", "remove_photo", "reset_nickname", "suspend"] {
+            XCTAssertTrue(app.buttons["admin.\(action).0"].exists, action)
+        }
+        capture(app, "safety-admin")
+        app.buttons["admin.restore.0"].tap()
+        XCTAssertFalse(app.buttons["admin.restore.0"].waitForExistence(timeout: 3), "처리한 신고가 목록에 남았다")
+    }
+}
+
 extension XCUIElement {
     /// 이미 적힌 글자를 지우고 새로 적는다.
     func clearAndType(_ text: String) {

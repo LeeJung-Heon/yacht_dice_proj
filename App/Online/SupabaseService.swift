@@ -27,6 +27,8 @@ final class SupabaseService {
     private(set) var isAnonymousSession = false
     /// 로그인한 계정의 프로필. 익명이거나 로그아웃이면 nil.
     private(set) var account: Account?
+    /// 신고를 처리하는 관리자 계정인지. 서버 `app_admins`가 정한다.
+    private(set) var isAdmin = false
     /// Apple 로그인 직후 옮기기를 끝내지 못했을 때 다음 복원에서 다시 낼 표.
     static let pendingTransferKey = "account.pendingTransfer"
 
@@ -67,6 +69,7 @@ final class SupabaseService {
         adopt(session.user)
         if isAccount {
             account = try? await client.rpc("ensure_account").execute().value
+            isAdmin = (try? await client.rpc("am_i_admin").execute().value) ?? false
             if let token = UserDefaults.standard.string(forKey: Self.pendingTransferKey).flatMap(UUID.init) {
                 _ = await completeTransfer(token)
             }
@@ -86,6 +89,7 @@ final class SupabaseService {
                 credentials: .init(provider: .apple, idToken: idToken, nonce: rawNonce))
             adopt(session.user)
             account = try await client.rpc("ensure_account").execute().value
+            isAdmin = (try? await client.rpc("am_i_admin").execute().value) ?? false
         } catch { throw Self.mappedError(error) }
         var summary: TransferSummary?
         if let ticket { summary = await completeTransfer(ticket) }
@@ -116,7 +120,28 @@ final class SupabaseService {
 
     func signOut() async {
         try? await client.auth.signOut()
-        authState = .signedOut; isAnonymousSession = false; account = nil; linkedPlayer = nil; myMatches = []
+        clearSession()
+    }
+
+    /// 앱 안 계정 삭제. Apple 재로그인의 인증 코드를 delete-account 함수에 보내고, 지워지면 이 기기의 세션도 비운다.
+    func deleteAccount(authorizationCode: String) async throws {
+        struct Body: Encodable { let authorizationCode: String }
+        struct Result: Decodable { let deleted: Bool }
+        do {
+            let token = try await client.auth.session.accessToken
+            let result: Result = try await client.functions.invoke(
+                "delete-account",
+                options: .init(headers: ["Authorization": "Bearer \(token)"], body: Body(authorizationCode: authorizationCode)))
+            guard result.deleted else { throw ServiceError.deleteFailed }
+        } catch let error as ServiceError { throw error }
+        catch { throw ServiceError.deleteFailed }
+        // 서버의 사용자는 이미 없으므로 이 기기의 세션만 지운다.
+        try? await client.auth.signOut(scope: .local)
+        clearSession()
+    }
+
+    private func clearSession() {
+        authState = .signedOut; isAnonymousSession = false; account = nil; linkedPlayer = nil; myMatches = []; isAdmin = false
     }
 
     private func adopt(_ user: User) {
@@ -290,7 +315,7 @@ final class SupabaseService {
     enum ServiceError: LocalizedError {
         case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch, matchInProgress, cannotDelete
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
-        case invalidPhoto, moderationHold, accountSuspended
+        case invalidPhoto, moderationHold, accountSuspended, deleteFailed
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -303,6 +328,7 @@ final class SupabaseService {
             case .invalidPhoto: "이 사진은 쓸 수 없다"
             case .moderationHold: "확인 중이라 지금은 바꿀 수 없다"
             case .accountSuspended: "온라인 대전이 정지된 계정이다"
+            case .deleteFailed: "계정을 지우지 못했다. 잠시 뒤 다시 해 주세요"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."
             case .cannotDelete: "시작된 경기나 끝난 경기는 지울 수 없습니다."
             case .notSignedIn: "로그인되지 않았다"

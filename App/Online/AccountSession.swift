@@ -59,6 +59,13 @@ final class AccountSession {
         await afterSignIn()
     }
 
+    /// 앱 안 계정 삭제. Apple 재로그인이 준 인증 코드로 서버가 Apple 토큰을 철회한 뒤 지운다.
+    func deleteAccount(authorizationCode: String) async throws {
+        if fixture != nil { fixture = Fixture(name: nil, tag: "0042", signedIn: false); return }
+        try await service.deleteAccount(authorizationCode: authorizationCode)
+        await afterSignIn()
+    }
+
     /// Apple 이름의 허용 글자만 남겨 열 자 안으로 줄인다.
     nonisolated static func nicknameSuggestion(from name: PersonNameComponents?) -> String {
         guard let name else { return "" }

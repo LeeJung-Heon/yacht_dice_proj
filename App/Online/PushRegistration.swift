@@ -13,6 +13,9 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
     override init() { super.init() }
 
     /// 알림을 탭했을 때 열 매치. `AppContainer`가 건다. 아직 없으면 `pendingMatchID`에 두었다가 걸릴 때 넘긴다.
+    /// 신고 푸시(`admin: true`)를 누르면 관리 화면을 연다.
+    var onOpenAdmin: (() -> Void)?
+
     var onOpenMatch: ((UUID) -> Void)? {
         didSet { flushPending() }
     }
@@ -90,6 +93,10 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         let userInfo = response.notification.request.content.userInfo
+        if userInfo["admin"] as? Bool == true {
+            await MainActor.run { onOpenAdmin?() }
+            return
+        }
         guard let id = Self.matchID(from: userInfo) else { return }
         await MainActor.run { open(matchID: id) }
     }

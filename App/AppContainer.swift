@@ -42,6 +42,8 @@ final class AppContainer {
     private var bootstrapped = false
     /// 온라인 매치를 열지 못한 이유. 온라인 메뉴가 보여준다.
     private(set) var onlineError: String?
+    /// 신고 푸시를 눌러 관리 화면을 열지.
+    var showAdmin = false
 
     var currentStage: DiceStage? { stage }
 
@@ -95,6 +97,7 @@ final class AppContainer {
             return UUID(uuidString: id)
         }
         account.afterSignIn = { [weak self] in await self?.refreshAfterAccountChange() }
+        PushRegistration.shared.onOpenAdmin = { [weak self] in self?.status = .hub; self?.showAdmin = true }
         PushRegistration.shared.onOpenMatch = { [weak self] id in
             Task { await self?.openOnlineMatchID(id) }
         }
