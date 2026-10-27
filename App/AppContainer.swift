@@ -226,7 +226,11 @@ final class AppContainer {
                                 computer: computer(for: record.participants) { state, level in
                                     var random = SystemRandomNumberGenerator()
                                     return OmokBot.move(for: state, level: level, using: &random)
-                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice)
+                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice,
+                                substitute: { state in
+                                    var random = SystemRandomNumberGenerator()
+                                    return OmokBot.move(for: state, level: .easy, using: &random)
+                                })
         match.onFinished = { [weak self] in Task { await self?.records.reload() } }
         if transport == nil {
             if !log.isFinished { try? store.save(record) }
@@ -272,7 +276,11 @@ final class AppContainer {
                                 computer: computer(for: record.participants) { state, level in
                                     var random = SystemRandomNumberGenerator()
                                     return CupPongBot.shot(for: state, level: level, using: &random)
-                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice)
+                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice,
+                                substitute: { state in
+                                    var random = SystemRandomNumberGenerator()
+                                    return CupPongBot.shot(for: state, level: .easy, using: &random)
+                                })
         match.onFinished = { [weak self] in Task { await self?.records.reload() } }
         if transport == nil {
             if !log.isFinished { try? store.save(record) }
@@ -326,7 +334,11 @@ final class AppContainer {
                                 computer: computer(for: record.participants) { state, level in
                                     var random = SystemRandomNumberGenerator()
                                     return ArcheryBot.move(for: state, level: level, using: &random)
-                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice)
+                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice,
+                                substitute: { state in
+                                    var random = SystemRandomNumberGenerator()
+                                    return ArcheryBot.move(for: state, level: .easy, using: &random)
+                                })
         match.onFinished = { [weak self] in Task { await self?.records.reload() } }
         if transport == nil {
             if !log.isFinished { try? store.save(record) }
@@ -373,7 +385,11 @@ final class AppContainer {
                                 computer: computer(for: record.participants, pause: { $0.phase == .roundOver ? 2.5 : 0 }) { state, level in
                                     var random = SystemRandomNumberGenerator()
                                     return AlkkagiBot.move(for: state, level: level, using: &random)
-                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice)
+                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice,
+                                substitute: { state in
+                                    var random = SystemRandomNumberGenerator()
+                                    return AlkkagiBot.move(for: state, level: .easy, using: &random)
+                                })
         match.onFinished = { [weak self] in Task { await self?.records.reload() } }
         if transport == nil {
             if !log.isFinished { try? store.save(record) }
@@ -399,7 +415,10 @@ final class AppContainer {
             return false
         }
         return openSupabaseMatch(row, localUid: uid,
-                                 transport: SupabaseTurnTransport(client: supabase.client, matchID: row.id, initialOpening: row.opening))
+                                 transport: SupabaseTurnTransport(client: supabase.client, matchID: row.id, initialOpening: row.opening,
+                                    initialClock: row.clock.map { ClockUpdate(clock: $0, status: row.status, winnerSeat: row.winnerSeat,
+                                        serverNow: nil, eventCount: row.eventCount, revision: row.updatedAt,
+                                        endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))) }))
     }
 
     /// 테스트가 전송을 바꿔 끼울 수 있는 핵심. `row.game`으로 요트와 오목을 가른다.

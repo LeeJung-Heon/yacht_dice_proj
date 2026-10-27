@@ -23,7 +23,15 @@ final class GameSession {
     private let openingTiming: OpeningTiming
     private let forcedHand: Hand?
     private let forcedChoice: Bool?
-    var currentSeat: Int? { record.log.needsOpening || openingConflict || visibleState.phase == .finished ? nil : visibleState.currentPlayer }
+    var currentSeat: Int? { record.log.needsOpening || openingConflict || serverEnd != nil || visibleState.phase == .finished ? nil : visibleState.currentPlayer }
+
+    private let clockSession: MatchClockSession
+    var clock: MatchClock? { clockSession.clock }
+    var serverEnd: ServerEnd? { clockSession.serverEnd }
+    private var clockTurnID: Int { visibleState.turnIndex * participants.count + visibleState.currentPlayer }
+    func turnCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.turnCountdown(for: seat) }
+    func awayCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.awayCountdown(for: seat) }
+    func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
 
     /// 뷰가 보는 상태. 연출이 끝난 뒤에만 갱신된다.
     private(set) var visibleState: GameState
@@ -82,7 +90,7 @@ final class GameSession {
 
     init(driver: any MatchDriver, stage: DiceStage, record: MatchRecord,
          transport: (any TurnTransport)? = nil, openingTiming: OpeningTiming = .standard,
-         forcedHand: Hand? = nil, forcedChoice: Bool? = nil) {
+         forcedHand: Hand? = nil, forcedChoice: Bool? = nil, clockTiming: ClockTiming = .init()) {
         precondition(record.participants.count == record.log.playerCount,
                      "참가자 \(record.participants.count)명과 로그의 \(record.log.playerCount)명이 다르다")
         self.openingTiming = openingTiming; self.forcedHand = forcedHand; self.forcedChoice = forcedChoice
@@ -90,6 +98,7 @@ final class GameSession {
         self.stage = stage
         self.record = record
         self.transport = transport
+        clockSession = MatchClockSession(transport: transport, localSeat: record.participants.firstIndex(where: \.isHuman), timing: clockTiming)
         self.visibleState = record.log.state
         let participants = record.participants
         if let transport, let mine = participants.firstIndex(where: \.isHuman),
@@ -99,13 +108,41 @@ final class GameSession {
         } else {
             reactions = nil
         }
+        clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
+        clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
         prepareOpening()
         noteTurn()
     }
 
+    private func receiveServerEnd() {
+        opening?.stop(); opening = nil
+        botTask?.cancel(); botTask = nil
+        replayTask?.cancel(); replayTask = nil
+        pendingHandoff = false
+        noteTurn(); notifyFinishedIfNeeded()
+    }
+
+    private func substituteTurn(_ turn: Int) async {
+        while isBusy, serverEnd == nil, clockSession.isOnScreen, clockTurnID == turn {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        let bot = BotPlayer(difficulty: .easy)
+        var random = SystemRandomNumberGenerator()
+        var count = 0
+        while serverEnd == nil, clockSession.isOnScreen, isLocalTurn, clockTurnID == turn, count < 40 {
+            let plan = bot.plan(visibleState, using: &random)
+            guard !plan.isEmpty else { return }
+            for intent in plan {
+                guard serverEnd == nil, clockSession.isOnScreen, clockTurnID == turn, visibleState.allows(intent) else { return }
+                await perform(intent)
+                count += 1
+            }
+        }
+    }
+
     private func prepareOpening() {
         opening?.stop(); opening = nil
-        guard record.log.needsOpening else { return }
+        guard record.log.needsOpening, serverEnd == nil else { return }
         let mode: OpeningSession.Mode
         if let transport, let seat = participants.firstIndex(where: \.isHuman) {
             mode = .online(localSeat: seat, transport: transport)
@@ -120,7 +157,7 @@ final class GameSession {
 
     @discardableResult
     private func applyOpening(_ value: GameCore.Opening) -> Bool {
-        guard !openingConflict else { return false }
+        guard !openingConflict, serverEnd == nil else { return false }
         let header = MatchLog.Opening(firstSeat: value.firstSeat, seed: value.seed)
         if let existing = record.log.opening {
             guard existing == header else { return rejectOpening() }
@@ -152,6 +189,7 @@ final class GameSession {
     private func noteTurn() {
         reactions?.noteTurn(currentSeat,
                             eventCount: record.log.events.count)
+        clockSession.noteTurn(eventCount: record.log.events.count, seat: currentSeat, turnID: clockTurnID)
     }
 
     /// 테스트 호환. 혼자 연습 기록으로 감싼다.
@@ -196,6 +234,7 @@ final class GameSession {
     /// 스트림에 이미 쌓여 있던 값은 취소된 Task에도 그대로 배달되므로, 루프마다 취소를 먼저 본다.
     func startListening() {
         guard let transport, listenTask == nil else { return }
+        clockSession.start()
         reactions?.start()
         opening?.start()
         openingTask = Task { [weak self] in
@@ -322,6 +361,7 @@ final class GameSession {
             await performRoll()
         case .toggleHold(let index):
             await commitEvents([.holdToggled(index)])
+            guard serverEnd == nil else { return }
             stage.placeHeld(visibleState.held.sorted(), values: visibleState.dice)
             onHoldToggled?()
             await publishProgressIfOnline()
@@ -333,6 +373,7 @@ final class GameSession {
             let afterCommit = visibleState.applying(events[0])
             events.append(afterCommit.isAllScored ? .gameEnded : .turnAdvanced)
             await commitEvents(events)
+            guard serverEnd == nil else { return }
             let bonusReached = bonusBefore == 0 && visibleState.scorecards[seat].upperBonus > 0
             onCommitted?(category, points, bonusReached)
             if !participants[seat].isHuman {
@@ -349,7 +390,7 @@ final class GameSession {
 
     /// 판이 끝났다고 한 번만 알린다. 서버에 결과를 올린 뒤에 부른다.
     private func notifyFinishedIfNeeded() {
-        guard visibleState.phase == .finished, !didNotifyFinished else { return }
+        guard serverEnd != nil || visibleState.phase == .finished, !didNotifyFinished else { return }
         didNotifyFinished = true
         onFinished?()
     }
@@ -357,6 +398,7 @@ final class GameSession {
     /// 이 판을 접는다. 화면을 떠난 세션이 계속 수신·재생하며 살아 있지 않도록 컨테이너가 부른다.
     /// 다시 `startListening()`을 부르면 처음처럼 새 루프가 뜬다.
     func stop() {
+        clockSession.stop()
         opening?.stop()
         openingTask?.cancel(); openingTask = nil
         reactions?.stop()
@@ -374,27 +416,27 @@ final class GameSession {
 
     /// 턴 도중의 굴림·고정을 바로 올린다. 상대 화면이 내 플레이를 실시간으로 따라오게 하기 위해서다.
     private func publishProgressIfOnline() async {
-        guard let transport else { return }
+        guard let transport, serverEnd == nil else { return }
         do {
             try await transport.publish(payload(finished: false, turnSeat: visibleState.currentPlayer))
-            lastTransportError = nil
+            if serverEnd == nil { lastTransportError = nil }
         } catch {
-            lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다"
+            if serverEnd == nil { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다" }
         }
     }
 
     /// 내 턴이 끝나 원격 좌석에게 넘어갔거나 게임이 끝났으면 로그를 올린다.
     private func publishTurnIfNeeded() async {
-        guard let transport else { return }
+        guard let transport, serverEnd == nil else { return }
         do {
             if visibleState.phase == .finished {
                 try await transport.publish(payload(finished: true, turnSeat: nil))
             } else if case .remote = currentParticipant {
                 try await transport.publish(payload(finished: false, turnSeat: visibleState.currentPlayer))
             }
-            lastTransportError = nil
+            if serverEnd == nil { lastTransportError = nil }
         } catch {
-            lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다"
+            if serverEnd == nil { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다" }
         }
     }
 
@@ -424,12 +466,12 @@ final class GameSession {
 
     /// 미리 싼 payload를 올린다. 싸는 일은 부르기 전에 끝나 있어 연출과 동시에 돌려도 상태를 읽지 않는다.
     private func publish(_ payload: TurnPayload?) async {
-        guard let transport, let payload else { return }
+        guard let transport, let payload, serverEnd == nil else { return }
         do {
             try await transport.publish(payload)
-            lastTransportError = nil
+            if serverEnd == nil { lastTransportError = nil }
         } catch {
-            lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다"
+            if serverEnd == nil { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다" }
         }
     }
 
@@ -452,7 +494,7 @@ final class GameSession {
             lastTransportError = "상대의 기록을 읽을 수 없다"
             return
         }
-        guard !openingConflict else { return }
+        guard !openingConflict, serverEnd == nil else { return }
         guard log.rulesVersion == record.log.rulesVersion else { _ = rejectOpening(); return }
         if let value = log.opening, !applyOpening(.init(firstSeat: value.firstSeat, seed: value.seed)) { return }
         guard !record.log.needsOpening else { return }
@@ -471,7 +513,7 @@ final class GameSession {
         let arrived = log.events.count - mine.count
         defer { isBusy = false }
         for (offset, event) in log.events.dropFirst(mine.count).enumerated() {
-            guard !openingConflict else { return }
+            guard !openingConflict, serverEnd == nil else { return }
             let eventIndex = mine.count + offset
             let isLast = offset == arrived - 1
             guard visibleState.canApply(event) else {
@@ -487,7 +529,7 @@ final class GameSession {
                                      direction: ThrowDirection.allCases.randomElement() ?? .center,
                                      skipAnimation: reduceMotion, hint: hint,
                                      onCue: { [weak self] cue in self?.onCollisionCue?(cue) })
-                guard !openingConflict else { return }
+                guard !openingConflict, serverEnd == nil else { return }
                 record.log.append(event)
                 visibleState = visibleState.applying(event)
                 if !isLast { await remotePause(Self.remotePauseAfterRoll) }
@@ -515,7 +557,7 @@ final class GameSession {
             noteTurn()
             isBusy = false
         }
-        guard !openingConflict else { return }
+        guard !openingConflict, serverEnd == nil else { return }
         lastTransportError = nil
         scheduleTurnOwner(announceHandoff: false)
         onLogChanged?(record)
@@ -527,7 +569,7 @@ final class GameSession {
     /// - 사람 (2인 이상): 기기를 넘기도록 핸드오프를 띄운다.
     /// - 원격: P3에서 채운다.
     private func scheduleTurnOwner(announceHandoff: Bool) {
-        guard !record.log.needsOpening, visibleState.phase != .finished else { return }
+        guard !record.log.needsOpening, serverEnd == nil, visibleState.phase != .finished else { return }
         switch currentParticipant {
         case .bot(let difficulty):
             botTask = Task { [weak self] in await self?.runBotTurn(difficulty) }
@@ -566,7 +608,7 @@ final class GameSession {
 
     private func performRoll() async {
         let slots = visibleState.rollableIndices
-        guard let values = try? await driver.requestRoll(count: slots.count) else { return }
+        guard let values = try? await driver.requestRoll(count: slots.count), serverEnd == nil else { return }
 
         // 상태는 즉시 전이시키되 화면에는 아직 노출하지 않는다
         let pending = visibleState.applying(.rolled(values))
@@ -583,6 +625,7 @@ final class GameSession {
         async let published: Void = publish(payload)
         let outcome = await stage.play(plan, skipAnimation: reduceMotion,
                                        onCue: { [weak self] cue in self?.onCollisionCue?(cue) })
+        guard serverEnd == nil else { return }
         onCollisionCues?(outcome.cues)
 
         // 착지한 뒤에 노출한다.
@@ -591,17 +634,22 @@ final class GameSession {
         visibleState = pending
         noteTurn()
         try? await driver.submit(.rolled(values))
+        guard serverEnd == nil else { return }
         onLogChanged?(record)
         await published
     }
 
     private func commitEvents(_ events: [Event]) async {
         var state = visibleState
+        var log = record.log
         for event in events {
-            record.log.append(event)
+            guard serverEnd == nil else { return }
+            log.append(event)
             state = state.applying(event)
             try? await driver.submit(event)
         }
+        guard serverEnd == nil else { return }
+        record.log = log
         visibleState = state
         noteTurn()
         onLogChanged?(record)

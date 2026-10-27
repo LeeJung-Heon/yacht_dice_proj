@@ -155,40 +155,35 @@ struct OnlineOpeningTests {
         #expect(a.lastTransportError != nil && a.currentSeat == nil && a.record.log.events.isEmpty && !a.isBusy)
     }
 
-    @Test func 상대가_없으면_손과_선공_시계가_멈춘다() async throws {
+    @Test func 상대가_없어도_손과_선공_시계는_돈다() async throws {
         let (ta, tb) = InMemoryTurnTransport.pair()
         var fast = timing; fast.timeoutsEnabled = true
         let session = OpeningSession(seatNames: ["A", "B"], mode: .online(localSeat: 0, transport: ta), timing: fast)
         defer { session.stop() }
         session.start()
-        await wait { session.pickingSeat == 0 }
-        try await Task.sleep(for: .milliseconds(110))
-        #expect(session.thrown == [false, false] && session.countdown == nil)
-        session.opponentPresent = true
         await wait { session.countdown != nil }
-        session.opponentPresent = false
         session.pick(.rock); _ = try await tb.throwHand(.scissors)
-        await wait { session.choosingHere }
-        try await Task.sleep(for: .milliseconds(110))
-        #expect(session.choosingHere && session.countdown == nil)
-        session.opponentPresent = true
         await wait { if case .decided = session.phase { true } else { false } }
+        #expect(!session.opponentPresent)
+        let (alone, _) = InMemoryTurnTransport.pair()
+        let automatic = OpeningSession(seatNames: ["A", "B"], mode: .online(localSeat: 0, transport: alone), timing: fast)
+        automatic.start(); defer { automatic.stop() }
+        await wait { automatic.thrown[0] }
     }
 
-    @Test func 재접속_시계는_남은_시간과_고리의_전체_길이를_유지한다() async throws {
+    @Test func 상대_접속_변화는_남은_시간과_고리_길이를_다시_채우지_않는다() async throws {
         let (transport, _) = InMemoryTurnTransport.pair()
         var fast = timing; fast.pick = .milliseconds(300); fast.timeoutsEnabled = true
         let session = OpeningSession(seatNames: ["A", "B"], mode: .online(localSeat: 0, transport: transport), timing: fast)
         defer { session.stop() }
         session.opponentPresent = true; session.start()
         await wait { session.countdown != nil }
+        let original = try #require(session.countdown)
         try await Task.sleep(for: .milliseconds(80))
         session.opponentPresent = false
-        try await Task.sleep(for: .milliseconds(350))
-        #expect(session.thrown == [false, false])
-        session.opponentPresent = true
-        let resumed = try #require(session.countdown)
-        #expect(resumed.total == fast.pick && resumed.deadline - .now < .milliseconds(260))
+        let continuing = try #require(session.countdown)
+        #expect(continuing.total == fast.pick && continuing.deadline == original.deadline)
+        await wait { session.thrown[0] }
     }
 
     @Test func 시간초과_제출이_실패해도_즉시_반복_전송하지_않는다() async throws {

@@ -12,8 +12,19 @@ final class OnlineMatch<G: Game> {
     private(set) var log: MoveLog<G>
     var state: G.State { log.state }
     private(set) var opening: OpeningSession?
-    var currentSeat: Int? { log.needsOpening || openingConflict ? nil : G.currentSeat(state) }
-    var outcome: Outcome? { G.outcome(state) }
+    var currentSeat: Int? { log.needsOpening || openingConflict || serverEnd != nil ? nil : G.currentSeat(state) }
+    var outcome: Outcome? {
+        if let end = serverEnd { return end.winnerSeat.map { .win(seat: $0) } ?? .draw }
+        return G.outcome(state)
+    }
+    private let clockSession: MatchClockSession
+    private let substitute: (@Sendable (G.State) -> G.Move)?
+    var clock: MatchClock? { clockSession.clock }
+    var serverEnd: ServerEnd? { clockSession.serverEnd }
+    func turnCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.turnCountdown(for: seat) }
+    func awayCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.awayCountdown(for: seat) }
+    func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
+
 
     /// 원격 재생 중이면 참. 입력을 잠근다.
     private(set) var isReplaying = false
@@ -97,13 +108,16 @@ final class OnlineMatch<G: Game> {
 
     init(game: G.Type, mode: GameMode, participants: [Participant], log: MoveLog<G>, transport: (any TurnTransport)?,
          computer: Computer? = nil, openingTiming: OpeningTiming = .standard,
-         forcedHand: Hand? = nil, forcedChoice: Bool? = nil) {
+         forcedHand: Hand? = nil, forcedChoice: Bool? = nil,
+         substitute: (@Sendable (G.State) -> G.Move)? = nil, clockTiming: ClockTiming = .init()) {
         precondition(participants.count == G.seatCount)
         self.mode = mode
         self.participants = participants
         self.log = log
         self.transport = transport
         self.computer = computer
+        self.substitute = substitute
+        clockSession = MatchClockSession(transport: transport, localSeat: participants.firstIndex(where: \.isHuman), timing: clockTiming)
         if let transport, let mine = participants.firstIndex(where: \.isHuman),
            let theirs = participants.firstIndex(where: { if case .remote = $0 { true } else { false } }) {
             reactions = ReactionBoard(localSeat: mine, remoteSeat: theirs, remoteName: participants[theirs].displayName,
@@ -123,12 +137,36 @@ final class OnlineMatch<G: Game> {
             session.onDecided = { [weak self] opening in _ = self?.applyOpening(opening) }
             session.onError = { [weak self] error in self?.lastTransportError = error }
         }
+        clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
+        clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
         noteTurn()
+    }
+
+    private func receiveServerEnd() {
+        opening?.stop(); opening = nil
+        computerTask?.cancel(); computerTask = nil
+        replayTask?.cancel(); replayTask = nil
+        isComputerThinking = false; remoteFrame = nil
+        withdrawLive(); noteTurn(); notifyFinishedIfNeeded()
+    }
+
+    private func substituteTurn(_ turn: Int) async {
+        guard let substitute, isLocalTurn, turn == log.moves.count, clockSession.isOnScreen else { return }
+        let snapshot = state
+        let move = await Task.detached { substitute(snapshot) }.value
+        guard serverEnd == nil, isLocalTurn, turn == log.moves.count, clockSession.isOnScreen, G.canApply(move, to: state) else { return }
+        isReplaying = true
+        defer { isReplaying = false }
+        await onRemoteMove?(move, nil)
+        guard serverEnd == nil, turn == log.moves.count, clockSession.isOnScreen else { return }
+        withdrawLive(); log.append(move); noteTurn(); notifyLogChanged()
+        await publish()
+        notifyFinishedIfNeeded()
     }
 
     @discardableResult
     private func applyOpening(_ value: Opening) -> Bool {
-        guard !openingConflict else { return false }
+        guard !openingConflict, serverEnd == nil else { return false }
         if let existing = log.opening {
             guard existing == value else { return rejectOpening() }
             return true
@@ -157,6 +195,7 @@ final class OnlineMatch<G: Game> {
     /// 반응 배지가 차례를 따라 사라지도록 지금 차례와 수를 알린다. 로그가 바뀔 때마다 부른다.
     private func noteTurn() {
         reactions?.noteTurn(currentSeat, eventCount: log.moves.count)
+        clockSession.noteTurn(eventCount: log.moves.count, seat: currentSeat, turnID: log.moves.count)
     }
 
     /// 온라인이면 내 좌석, 로컬이면 지금 둘 좌석.
@@ -322,22 +361,23 @@ final class OnlineMatch<G: Game> {
     }
 
     private func publish() async {
-        guard let transport else { return }
+        guard let transport, serverEnd == nil else { return }
         do {
             let finished = outcome != nil
             var winner: Int? = nil
             if case .win(let seat) = outcome { winner = seat }
             try await transport.publish(TurnPayload(log: try log.encoded(), eventCount: log.moves.count, hints: hints,
                                                     turnSeat: currentSeat, winnerSeat: winner, finished: finished))
-            lastTransportError = nil
+            if serverEnd == nil { lastTransportError = nil }
         } catch {
-            lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다"
+            if serverEnd == nil { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다" }
         }
     }
 
     /// 스트림에 이미 쌓여 있던 값은 취소된 Task에도 그대로 배달되므로, 루프마다 취소를 먼저 본다.
     func startListening() {
         guard let transport, listenTask == nil else { return }
+        clockSession.start()
         reactions?.start()
         opening?.start()
         openingTask = Task { [weak self] in
@@ -392,6 +432,7 @@ final class OnlineMatch<G: Game> {
     /// 이 판을 접는다. 화면을 떠난 세션이 계속 수신·재생하며 살아 있지 않도록 컨테이너가 부른다.
     /// 다시 `startListening()`을 부르면 처음처럼 새 루프가 뜬다.
     func stop() {
+        clockSession.stop()
         opening?.stop()
         openingTask?.cancel(); openingTask = nil
         // 끌던 손놀림이 상대 화면에 멈춰 남지 않게 먼저 거둔다. 보내기 사슬은 끊지 않는다.
@@ -416,7 +457,7 @@ final class OnlineMatch<G: Game> {
             lastTransportError = "상대의 기록을 읽을 수 없다"
             return
         }
-        guard !openingConflict else { return }
+        guard !openingConflict, serverEnd == nil else { return }
         guard theirs.rulesVersion == log.rulesVersion else { _ = rejectOpening(); return }
         if let value = theirs.opening, !applyOpening(value) { return }
         guard !log.needsOpening else { return }
@@ -442,13 +483,13 @@ final class OnlineMatch<G: Game> {
             }
             let hint = hints.first { $0.event == mine.count + offset }
             await onRemoteMove?(move, hint)
-            guard !openingConflict else { return }
+            guard !openingConflict, serverEnd == nil else { return }
             log.append(move)
             noteTurn()
             appended = true
             lastRemoteMove = RemoteMove(seat: seat, move: move)
         }
-        lastTransportError = nil
+        if serverEnd == nil { lastTransportError = nil }
     }
 
     /// 테스트용: 도착한 로그를 전부 재생할 때까지 기다린다(최대 2초).

@@ -17,6 +17,43 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     private let client: SupabaseClient
     private let matchID: UUID
     private let openingUpdates: OpeningStatusChannel
+    private let clockUpdates: MatchClockChannel
+    var clock: AsyncStream<ClockUpdate> { clockUpdates.stream }
+    private var sendsClosed = false
+    func cancelPendingSends() { lock.withLock { sendsClosed = true; pending = nil } }
+
+    private struct ClockResponse: Decodable {
+        let clock: MatchClock?
+        let now: String
+        let status: String
+        let winnerSeat: Int?
+        let eventCount: Int?
+        let revision: String?
+    }
+    func reportPresence(_ present: Bool) async { await requestClock("match_presence", present: present) }
+    func tick() async { await requestClock("match_tick") }
+    private func requestClock(_ rpc: String, present: Bool? = nil) async {
+        let sent = Date()
+        var params: [String: JSONValue] = ["p_match": .string(matchID.uuidString)]
+        if let present { params["p_present"] = .bool(present) }
+        do {
+            let response: ClockResponse = try await client.rpc(rpc, params: params).execute().value
+            let received = Date(), instant = ContinuousClock.now
+            guard let clock = response.clock else { return }
+            let update = ClockUpdate(clock: clock, status: response.status, winnerSeat: response.winnerSeat,
+                                     serverNow: try ClockDate.parse(response.now), eventCount: response.eventCount,
+                                     revision: try response.revision.map(ClockDate.parse), sentAt: sent, receivedAt: received,
+                                     receivedInstant: instant)
+            receiveClock(update)
+        } catch {
+            // 잠깐의 통신 실패로 결과를 바꾸지 않는다. 다음 접속 알림과 폴링이 다시 읽는다.
+        }
+    }
+    private func receiveClock(_ update: ClockUpdate) {
+        if update.serverEnd != nil { cancelPendingSends() }
+        clockUpdates.send(update)
+    }
+
     var openingStatus: AsyncStream<OpeningStatus> { openingUpdates.stream }
 
     func throwHand(_ hand: Hand) async throws -> OpeningStatus {
@@ -63,10 +100,12 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     /// 빠른 길이나 순간 상태를 보내지 못한 이유. 진단용이며, 보내지 못해도 DB 경로가 받친다.
     private(set) var lastBroadcastError: String?
 
-    init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true, initialOpening: OpeningStatus? = nil) {
+    init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true, initialOpening: OpeningStatus? = nil, initialClock: ClockUpdate? = nil) {
         self.client = client
         self.matchID = matchID
         self.openingUpdates = OpeningStatusChannel(initialOpening)
+        self.clockUpdates = MatchClockChannel(initialClock)
+        self.sendsClosed = initialClock?.serverEnd != nil
         var continuation: AsyncStream<RemoteUpdate>.Continuation!
         incoming = AsyncStream(bufferingPolicy: .unbounded) { continuation = $0 }
         self.continuation = continuation
@@ -230,13 +269,18 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
 
     /// 이벤트가 0개여도 여는 수는 바뀔 수 있다. RPC·DB·폴링 모두 같은 중복 제거를 지난다.
     func receive(_ row: MatchRow) {
+        if let clock = row.clock {
+            receiveClock(ClockUpdate(clock: clock, status: row.status, winnerSeat: row.winnerSeat, serverNow: nil,
+                                     eventCount: row.eventCount, revision: row.updatedAt,
+                                     endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))))
+        }
         if let opening = row.opening { openingUpdates.send(opening) }
         deliver(RemoteUpdate(log: row.log, eventCount: row.eventCount, hints: row.hints), fastPath: false)
     }
 
     private func deliver(_ update: RemoteUpdate, fastPath: Bool) {
         let isNew: Bool = lock.withLock {
-            guard update.eventCount > lastSeenCount else { return false }
+            guard !sendsClosed, update.eventCount > lastSeenCount else { return false }
             lastSeenCount = update.eventCount
             if fastPath { _fastPathDeliveries += 1 }
             return true
@@ -246,6 +290,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
 
     /// 채널로 먼저 보내고 DB를 갱신한다. 채널로 보내지 못해도 DB 경로가 받치므로 이유만 남긴다.
     func publish(_ payload: TurnPayload) async throws {
+        guard !lock.withLock({ sendsClosed }) else { throw URLError(.cancelled) }
         if let channel = subscribedChannel() {
             do {
                 try await channel.broadcast(event: "move", message: MoveMessage(payload))
@@ -288,11 +333,13 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         lock.withLock { lastSeenCount = max(lastSeenCount, update.eventCount) }
         var lastError: Error?
         for attempt in 0..<3 {
+            guard !lock.withLock({ sendsClosed }), !Task.isCancelled else { throw URLError(.cancelled) }
             do {
                 try await conditionalUpdate(update)
                 lock.withLock { clearPending(upTo: update.eventCount); lastSendError = nil }
                 return
             } catch {
+                guard !lock.withLock({ sendsClosed }), !Task.isCancelled else { throw URLError(.cancelled) }
                 if error is PostgrestError {
                     lock.withLock { lastSendError = "\(error)" }
                     throw error
@@ -301,15 +348,19 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
                 try? await Task.sleep(for: .milliseconds(400 * (attempt + 1)))
             }
         }
-        lock.withLock {
+        let queued = lock.withLock {
+            guard !sendsClosed, !Task.isCancelled else { return false }
             if (pending?.eventCount ?? -1) < update.eventCount { pending = update }
             lastSendError = "\(lastError!)"
+            return true
         }
+        guard queued else { throw URLError(.cancelled) }
         throw lastError!
     }
 
     /// 서버의 `event_count`가 보낼 값보다 작을 때만 고친다. 이미 같거나 더 새 로그면 아무 행도 바뀌지 않고 성공한다.
     private func conditionalUpdate(_ update: TurnUpdate) async throws {
+        guard !lock.withLock({ sendsClosed }), !Task.isCancelled else { throw URLError(.cancelled) }
         try await client.from("matches").update(update)
             .eq("id", value: matchID.uuidString).lt("event_count", value: update.eventCount).execute()
     }
@@ -320,10 +371,14 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     }
 
     private func retryPendingIfAny() async {
-        guard let update = lock.withLock({ pending }) else { return }
-        if (try? await conditionalUpdate(update)) != nil {
+        guard let update = lock.withLock({ sendsClosed ? nil : pending }) else { return }
+        do {
+            try await conditionalUpdate(update)
             lock.withLock { clearPending(upTo: update.eventCount); lastSendError = nil }
-        }
+        } catch is PostgrestError {
+            lock.withLock { clearPending(upTo: update.eventCount) }
+        } catch {}
+
     }
 
     private struct PresenceState: Codable {

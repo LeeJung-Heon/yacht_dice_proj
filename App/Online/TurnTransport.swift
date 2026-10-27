@@ -43,6 +43,12 @@ protocol TurnTransport: Sendable {
     func throwHand(_ hand: Hand) async throws -> OpeningStatus
     func chooseFirst(_ first: Bool) async throws -> OpeningStatus
     var openingStatus: AsyncStream<OpeningStatus> { get }
+    func reportPresence(_ present: Bool) async
+    func tick() async
+    var clock: AsyncStream<ClockUpdate> { get }
+    /// 서버 종료 뒤 보류 전송을 버리고 다음 전송을 거부한다.
+    func cancelPendingSends()
+
     var incoming: AsyncStream<RemoteUpdate> { get }
     /// 채널에 함께 있는 참가자의 uid 집합. 기본은 빈 스트림.
     var presence: AsyncStream<Set<String>> { get }
@@ -61,6 +67,11 @@ protocol TurnTransport: Sendable {
 }
 
 extension TurnTransport {
+    func reportPresence(_ present: Bool) async {}
+    func tick() async {}
+    var clock: AsyncStream<ClockUpdate> { AsyncStream { $0.finish() } }
+    func cancelPendingSends() {}
+
     func throwHand(_ hand: Hand) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
     func chooseFirst(_ first: Bool) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
     var openingStatus: AsyncStream<OpeningStatus> { AsyncStream { $0.finish() } }
@@ -77,6 +88,21 @@ extension TurnTransport {
 /// 같은 프로세스 안의 두 세션을 잇는다. 테스트와 디버깅용.
 final class InMemoryTurnTransport: TurnTransport, @unchecked Sendable {
     private let lock = NSLock()
+    private let clockUpdates = MatchClockChannel()
+    var clock: AsyncStream<ClockUpdate> { clockUpdates.stream }
+    private var presenceReports: [Bool] = []
+    private var ticks = 0
+    private var closed = false
+    var reportedPresence: [Bool] { lock.withLock { presenceReports } }
+    var tickCount: Int { lock.withLock { ticks } }
+    var sendsClosed: Bool { lock.withLock { closed } }
+    func reportPresence(_ present: Bool) async { lock.withLock { presenceReports.append(present) } }
+    func tick() async { lock.withLock { ticks += 1 } }
+    func emitClock(_ update: ClockUpdate) {
+        if update.serverEnd != nil { cancelPendingSends() }
+        clockUpdates.send(update)
+    }
+    func cancelPendingSends() { lock.withLock { closed = true } }
     private var referee: InMemoryOpeningReferee!
     private var seat = 0
     var openingStatus: AsyncStream<OpeningStatus> { referee.updates.stream }
@@ -133,7 +159,10 @@ final class InMemoryTurnTransport: TurnTransport, @unchecked Sendable {
     }
 
     func publish(_ payload: TurnPayload) async throws {
-        lock.withLock { _sent.append(payload) }
+        try lock.withLock {
+            guard !closed else { throw URLError(.cancelled) }
+            _sent.append(payload)
+        }
         peer?.continuation?.yield(RemoteUpdate(log: payload.log, eventCount: payload.eventCount, hints: payload.hints))
     }
 

@@ -197,7 +197,7 @@ final class OpeningSession {
 
     private func updateOnlineClock() {
         guard isOnline else { return }
-        let eligible = running && opponentPresent && (pickingSeat != nil || choosingHere)
+        let eligible = running && (pickingSeat != nil || choosingHere)
         guard eligible else {
             if let countdown { clockRemaining = max(.zero, countdown.deadline - .now) }
             clockTask?.cancel(); clockTask = nil; countdown = nil
