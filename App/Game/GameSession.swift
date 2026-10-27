@@ -23,7 +23,7 @@ final class GameSession {
     private let openingTiming: OpeningTiming
     private let forcedHand: Hand?
     private let forcedChoice: Bool?
-    var currentSeat: Int? { record.log.needsOpening || visibleState.phase == .finished ? nil : visibleState.currentPlayer }
+    var currentSeat: Int? { record.log.needsOpening || openingConflict || visibleState.phase == .finished ? nil : visibleState.currentPlayer }
 
     /// 뷰가 보는 상태. 연출이 끝난 뒤에만 갱신된다.
     private(set) var visibleState: GameState
@@ -64,6 +64,8 @@ final class GameSession {
 
     // MARK: 온라인
     private let transport: (any TurnTransport)?
+    private var openingConflict = false
+    private var openingTask: Task<Void, Never>?
     private var listenTask: Task<Void, Never>?
     private var presenceTask: Task<Void, Never>?
     private var connectionTask: Task<Void, Never>?
@@ -103,21 +105,41 @@ final class GameSession {
 
     private func prepareOpening() {
         opening?.stop(); opening = nil
-        guard record.log.needsOpening, transport == nil else { return }
+        guard record.log.needsOpening else { return }
         let mode: OpeningSession.Mode
-        if let seat = participants.firstIndex(where: { if case .bot = $0 { true } else { false } }) {
+        if let transport, let seat = participants.firstIndex(where: \.isHuman) {
+            mode = .online(localSeat: seat, transport: transport)
+        } else if let seat = participants.firstIndex(where: { if case .bot = $0 { true } else { false } }) {
             mode = .computer(seat: seat, forcedHand: forcedHand, forcedChoice: forcedChoice)
         } else { mode = .passAndPlay }
         let session = OpeningSession(seatNames: participants.map(\.displayName), mode: mode, timing: openingTiming)
         opening = session
-        session.onDecided = { [weak self] value in
-            guard let self, self.record.log.open(.init(firstSeat: value.firstSeat, seed: value.seed)) else { return }
-            self.visibleState = self.record.log.state
-            self.noteTurn()
-            self.onLogChanged?(self.record)
-            self.opening = nil
-            self.scheduleTurnOwner(announceHandoff: false)
+        session.onDecided = { [weak self] value in _ = self?.applyOpening(value) }
+        session.onError = { [weak self] error in self?.lastTransportError = error }
+    }
+
+    @discardableResult
+    private func applyOpening(_ value: GameCore.Opening) -> Bool {
+        guard !openingConflict else { return false }
+        let header = MatchLog.Opening(firstSeat: value.firstSeat, seed: value.seed)
+        if let existing = record.log.opening {
+            guard existing == header else { return rejectOpening() }
+            return true
         }
+        guard record.log.open(header) else { return rejectOpening() }
+        opening?.resolve(value); opening?.stop(); opening = nil
+        visibleState = record.log.state
+        noteTurn()
+        onLogChanged?(record)
+        scheduleTurnOwner(announceHandoff: false)
+        return true
+    }
+
+    private func rejectOpening() -> Bool {
+        openingConflict = true
+        lastTransportError = "상대의 선공이 내 기록과 어긋난다"
+        opening?.stop()
+        return false
     }
 
     /// 이모지를 보낸다. 온라인이 아니거나 판정·간격에 걸리면 거짓.
@@ -143,7 +165,7 @@ final class GameSession {
 
     /// 이 기기의 사람이 지금 입력할 수 있는가.
     var isLocalTurn: Bool {
-        guard !record.log.needsOpening, visibleState.phase != .finished, !pendingHandoff else { return false }
+        guard currentSeat != nil, visibleState.phase != .finished, !pendingHandoff else { return false }
         return currentParticipant.isHuman
     }
 
@@ -175,6 +197,13 @@ final class GameSession {
     func startListening() {
         guard let transport, listenTask == nil else { return }
         reactions?.start()
+        opening?.start()
+        openingTask = Task { [weak self] in
+            for await status in transport.openingStatus {
+                guard !Task.isCancelled, let self else { return }
+                if let value = status.decision { self.applyOpening(value) }
+            }
+        }
         listenTask = Task { [weak self] in
             for await update in transport.incoming {
                 if Task.isCancelled { return }
@@ -193,12 +222,15 @@ final class GameSession {
                 if Task.isCancelled { return }
                 guard let self else { return }
                 self.opponentPresent = remoteID.map { present.contains($0) } ?? !present.isEmpty
+                self.opening?.opponentPresent = self.opponentPresent && self.isConnected
             }
         }
         connectionTask = Task { [weak self] in
             for await connected in transport.connection {
                 if Task.isCancelled { return }
-                self?.isConnected = connected
+                guard let self else { return }
+                self.isConnected = connected
+                self.opening?.opponentPresent = self.opponentPresent && connected
             }
         }
     }
@@ -267,7 +299,7 @@ final class GameSession {
 
     /// 출처를 가리지 않는 실제 실행 경로. 봇도 여기로 들어온다.
     private func perform(_ intent: Intent) async {
-        guard !record.log.needsOpening, !isBusy, visibleState.allows(intent) else {
+        guard currentSeat != nil, !isBusy, visibleState.allows(intent) else {
             // 굴리지 못하고 되돌아가면 이번 스와이프의 방향은 버린다.
             // 제스처는 조건 없이 방향을 설정하는데, 여기서 소비하지 않고 반려하면
             // 연출 중에 왼쪽으로 쓸어넘긴 방향이 "다음" 굴림에 뒤늦게 적용된다.
@@ -319,6 +351,7 @@ final class GameSession {
     /// 다시 `startListening()`을 부르면 처음처럼 새 루프가 뜬다.
     func stop() {
         opening?.stop()
+        openingTask?.cancel(); openingTask = nil
         reactions?.stop()
         listenTask?.cancel(); listenTask = nil
         presenceTask?.cancel(); presenceTask = nil
@@ -412,6 +445,10 @@ final class GameSession {
             lastTransportError = "상대의 기록을 읽을 수 없다"
             return
         }
+        guard !openingConflict else { return }
+        guard log.rulesVersion == record.log.rulesVersion else { _ = rejectOpening(); return }
+        if let value = log.opening, !applyOpening(.init(firstSeat: value.firstSeat, seed: value.seed)) { return }
+        guard !record.log.needsOpening else { return }
         // 상대의 힌트를 합친다 (같은 이벤트 번호는 하나만)
         for hint in update.hints where !throwHints.contains(where: { $0.event == hint.event }) {
             throwHints.append(hint)
@@ -425,7 +462,9 @@ final class GameSession {
             return
         }
         let arrived = log.events.count - mine.count
+        defer { isBusy = false }
         for (offset, event) in log.events.dropFirst(mine.count).enumerated() {
+            guard !openingConflict else { return }
             let eventIndex = mine.count + offset
             let isLast = offset == arrived - 1
             guard visibleState.canApply(event) else {
@@ -441,6 +480,7 @@ final class GameSession {
                                      direction: ThrowDirection.allCases.randomElement() ?? .center,
                                      skipAnimation: reduceMotion, hint: hint,
                                      onCue: { [weak self] cue in self?.onCollisionCue?(cue) })
+                guard !openingConflict else { return }
                 record.log.append(event)
                 visibleState = visibleState.applying(event)
                 if !isLast { await remotePause(Self.remotePauseAfterRoll) }
@@ -468,6 +508,7 @@ final class GameSession {
             noteTurn()
             isBusy = false
         }
+        guard !openingConflict else { return }
         lastTransportError = nil
         scheduleTurnOwner(announceHandoff: false)
         onLogChanged?(record)

@@ -69,6 +69,18 @@ struct MatchRowTests {
         #expect(String(data: row.log, encoding: .utf8) == "{\"moves\":[]}")
     }
 
+    @Test func 가위바위보_상태를_읽고_이전_행은_nil이다() throws {
+        let old = try row(guest: guest)
+        #expect(old.opening == nil)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+        json["opening"] = ["round": 1, "thrown": [true, true], "last": ["round": 1, "hands": [0, 2]],
+                           "winner": 0, "firstSeat": 1, "seed": 4294967295]
+        let decoded = try JSONDecoder().decode(MatchRow.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.opening?.firstSeat == 1 && decoded.opening?.seed == UInt32.max)
+        #expect(decoded.opening?.last?.hands == [0, 2])
+        #expect(try JSONDecoder().decode(MatchRow.self, from: JSONEncoder().encode(decoded)).opening == decoded.opening)
+    }
+
     @Test("방 코드는 6자리 숫자다")
     func 코드() {
         var generator = SystemRandomNumberGenerator()

@@ -25,11 +25,13 @@ struct MatchRow: Codable, Equatable, Sendable {
     var guestPlayer: String?
     /// 끝났을 때의 승자 좌석. 무승부나 진행 중이면 nil.
     var winnerSeat: Int?
+    /// 공개 가위바위보 상태. 이전 방이면 nil이다.
+    var opening: OpeningStatus?
     /// 서버가 마지막으로 이 행을 고친 때. 최근 매치 목록의 순서와 날짜에 쓴다.
     var updatedAt: Date?
 
     enum CodingKeys: String, CodingKey {
-        case id, code, log, status, totals, game
+        case id, code, log, status, totals, game, opening
         case hostUid = "host_uid", guestUid = "guest_uid"
         case hostName = "host_name", guestName = "guest_name"
         case eventCount = "event_count"
@@ -43,12 +45,12 @@ struct MatchRow: Codable, Equatable, Sendable {
     init(id: UUID, code: String, hostUid: UUID, guestUid: UUID?, hostName: String, guestName: String?,
          log: Data, eventCount: Int, status: String, totals: [Int]?, hints: [ThrowHint] = [], turnSeat: Int? = nil,
          game: String = "yacht", hostPlayer: String? = nil, guestPlayer: String? = nil, winnerSeat: Int? = nil,
-         updatedAt: Date? = nil) {
+         updatedAt: Date? = nil, opening: OpeningStatus? = nil) {
         self.id = id; self.code = code; self.hostUid = hostUid; self.guestUid = guestUid
         self.hostName = hostName; self.guestName = guestName; self.log = log; self.eventCount = eventCount
         self.status = status; self.totals = totals; self.hints = hints; self.turnSeat = turnSeat
         self.game = game; self.hostPlayer = hostPlayer; self.guestPlayer = guestPlayer; self.winnerSeat = winnerSeat
-        self.updatedAt = updatedAt
+        self.updatedAt = updatedAt; self.opening = opening
     }
 
     init(from decoder: any Decoder) throws {
@@ -62,6 +64,7 @@ struct MatchRow: Codable, Equatable, Sendable {
         // 서버가 jsonb를 객체로 주므로 그대로 다시 인코드해 원문 Data로 둔다. 게임별 디코드는 호출자가 한다.
         let raw = try c.decode(JSONValue.self, forKey: .log)
         log = try JSONEncoder().encode(raw)
+        opening = try c.decodeIfPresent(OpeningStatus.self, forKey: .opening)
         eventCount = try c.decode(Int.self, forKey: .eventCount)
         status = try c.decode(String.self, forKey: .status)
         totals = try c.decodeIfPresent([Int].self, forKey: .totals)
@@ -92,6 +95,7 @@ struct MatchRow: Codable, Equatable, Sendable {
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(opening, forKey: .opening)
         try container.encode(id, forKey: .id)
         try container.encode(code, forKey: .code)
         try container.encode(hostUid, forKey: .hostUid)

@@ -91,13 +91,11 @@ final class SupabaseService {
     static func initialLog(for game: String) throws -> JSONValue {
         let data: Data
         switch game {
-        case "yacht": data = try MatchLog(playerCount: 2).encoded()
-        case Omok.id: data = try MoveLog<Omok>().encoded()
-        case CupPong.id: data = try MoveLog<CupPong>().encoded()
-        case Alkkagi.id: data = try MoveLog<Alkkagi>().encoded()
-        case Archery.id:
-            let log = MoveLog<Archery>(opening: Opening(firstSeat: 0, seed: UInt32.random(in: .min ... .max)))
-            data = try log.encoded()
+        case "yacht": data = try MatchLog.awaitingOpening(playerCount: 2).encoded()
+        case Omok.id: data = try MoveLog<Omok>.awaitingOpening().encoded()
+        case CupPong.id: data = try MoveLog<CupPong>.awaitingOpening().encoded()
+        case Alkkagi.id: data = try MoveLog<Alkkagi>.awaitingOpening().encoded()
+        case Archery.id: data = try MoveLog<Archery>.awaitingOpening().encoded()
         default: throw ServiceError.unsupportedGame
         }
         return try JSONDecoder().decode(JSONValue.self, from: data)
@@ -113,7 +111,7 @@ final class SupabaseService {
         init(code: String, name: String, game: String, player: String?) throws {
             self.code = code; self.name = name; self.game = game; self.player = player
             switch game {
-            case "yacht": rulesVersion = 1
+            case "yacht": rulesVersion = MatchLog.rulesVersion
             case Omok.id: rulesVersion = Omok.rulesVersion
             case CupPong.id: rulesVersion = CupPong.rulesVersion
             case Alkkagi.id: rulesVersion = Alkkagi.rulesVersion
@@ -196,8 +194,9 @@ final class SupabaseService {
         let log: JSONValue
         let game: String
         let hostPlayer: String?
+        let opening = OpeningStatus.initial
         enum CodingKeys: String, CodingKey {
-            case code, log, game
+            case code, log, game, opening
             case hostUid = "host_uid", hostName = "host_name"
             case hostPlayer = "host_player"
         }

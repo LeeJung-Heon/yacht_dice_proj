@@ -1,6 +1,8 @@
 import Testing
 import Foundation
 import YachtCore
+import GameCore
+import Supabase
 @testable import YachtDice
 
 @Suite("턴 전송")
@@ -85,4 +87,41 @@ struct TurnTransportTests {
         var iterator = silent.live.makeAsyncIterator()
         #expect(await iterator.next() == nil)
     }
+    @Test @MainActor func 영_개의_수인_행도_선공을_전하고_중복과_옛_상태를_거른다() async throws {
+        let transport = SupabaseTurnTransport(
+            client: SupabaseClient(supabaseURL: URL(string: "http://127.0.0.1:1")!, supabaseKey: "test"),
+            matchID: UUID(), realtimeEnabled: false, initialOpening: .initial)
+        var received: [OpeningStatus] = []
+        let task = Task { for await value in transport.openingStatus { received.append(value) } }
+        defer { task.cancel() }
+        let subscribed = ContinuousClock.now + .seconds(1)
+        while received.isEmpty, ContinuousClock.now < subscribed { await Task.yield() }
+        var row = MatchRow(id: UUID(), code: "123456", hostUid: UUID(), guestUid: UUID(), hostName: "A", guestName: "B",
+                           log: try MoveLog<Omok>.awaitingOpening().encoded(), eventCount: 0, status: "playing", totals: nil,
+                           game: "omok", opening: .initial)
+        let hidden = OpeningStatus(round: 1, thrown: [true, false])
+        row.opening = hidden; transport.receive(row); transport.receive(row)
+        row.opening = .initial; transport.receive(row)
+        let final = OpeningStatus(round: 1, thrown: [true, true], last: .init(round: 1, hands: [0, 2]),
+                                  winner: 0, firstSeat: 1, seed: 33)
+        row.opening = final; transport.receive(row); transport.receive(row)
+        row.opening = hidden; transport.receive(row)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while received.last != final, ContinuousClock.now < deadline { await Task.yield() }
+        #expect(received == [.initial, hidden, final])
+        var restored = transport.openingStatus.makeAsyncIterator()
+        #expect(await restored.next() == final)
+    }
+
+    @Test func 기본_전송은_가위바위보를_지원하지_않는다고_알린다() async {
+        struct Silent: TurnTransport {
+            func publish(_ payload: TurnPayload) async throws {}
+            var incoming: AsyncStream<RemoteUpdate> { AsyncStream { $0.finish() } }
+        }
+        await #expect(throws: (any Error).self) { try await Silent().throwHand(.rock) }
+        await #expect(throws: (any Error).self) { try await Silent().chooseFirst(true) }
+        var stream = Silent().openingStatus.makeAsyncIterator()
+        #expect(await stream.next() == nil)
+    }
+
 }

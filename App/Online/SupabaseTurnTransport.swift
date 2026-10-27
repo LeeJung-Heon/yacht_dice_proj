@@ -1,4 +1,5 @@
 import Foundation
+import GameCore
 import Supabase
 
 /// `matches` 행 하나를 `TurnTransport`로 감싼다.
@@ -15,6 +16,22 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
 
     private let client: SupabaseClient
     private let matchID: UUID
+    private let openingUpdates: OpeningStatusChannel
+    var openingStatus: AsyncStream<OpeningStatus> { openingUpdates.stream }
+
+    func throwHand(_ hand: Hand) async throws -> OpeningStatus {
+        struct Params: Encodable { let p_match: UUID; let p_hand: Int }
+        let status: OpeningStatus = try await client.rpc("rps_throw", params: Params(p_match: matchID, p_hand: hand.rawValue)).execute().value
+        openingUpdates.send(status)
+        return status
+    }
+
+    func chooseFirst(_ first: Bool) async throws -> OpeningStatus {
+        struct Params: Encodable { let p_match: UUID; let p_first: Bool }
+        let status: OpeningStatus = try await client.rpc("rps_choose", params: Params(p_match: matchID, p_first: first)).execute().value
+        openingUpdates.send(status)
+        return status
+    }
     let incoming: AsyncStream<RemoteUpdate>
     let presence: AsyncStream<Set<String>>
     let connection: AsyncStream<Bool>
@@ -46,9 +63,10 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     /// 빠른 길이나 순간 상태를 보내지 못한 이유. 진단용이며, 보내지 못해도 DB 경로가 받친다.
     private(set) var lastBroadcastError: String?
 
-    init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true) {
+    init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true, initialOpening: OpeningStatus? = nil) {
         self.client = client
         self.matchID = matchID
+        self.openingUpdates = OpeningStatusChannel(initialOpening)
         var continuation: AsyncStream<RemoteUpdate>.Continuation!
         incoming = AsyncStream(bufferingPolicy: .unbounded) { continuation = $0 }
         self.continuation = continuation
@@ -118,7 +136,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
                     guard let self else { return }
                     if let record = json["payload"]?.objectValue?["record"],
                        let row = try? record.decode(as: MatchRow.self, decoder: JSONDecoder()) {
-                        self.deliver(RemoteUpdate(log: row.log, eventCount: row.eventCount, hints: row.hints), fastPath: false)
+                        self.receive(row)
                     }
                 }
             }
@@ -207,6 +225,12 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     func refresh() async {
         guard let row: MatchRow = try? await client.from("matches").select()
             .eq("id", value: matchID.uuidString).single().execute().value else { return }
+        receive(row)
+    }
+
+    /// 이벤트가 0개여도 여는 수는 바뀔 수 있다. RPC·DB·폴링 모두 같은 중복 제거를 지난다.
+    func receive(_ row: MatchRow) {
+        if let opening = row.opening { openingUpdates.send(opening) }
         deliver(RemoteUpdate(log: row.log, eventCount: row.eventCount, hints: row.hints), fastPath: false)
     }
 

@@ -12,7 +12,7 @@ final class OnlineMatch<G: Game> {
     private(set) var log: MoveLog<G>
     var state: G.State { log.state }
     private(set) var opening: OpeningSession?
-    var currentSeat: Int? { log.needsOpening ? nil : G.currentSeat(state) }
+    var currentSeat: Int? { log.needsOpening || openingConflict ? nil : G.currentSeat(state) }
     var outcome: Outcome? { G.outcome(state) }
 
     /// 원격 재생 중이면 참. 입력을 잠근다.
@@ -69,6 +69,8 @@ final class OnlineMatch<G: Game> {
     private var didNotifyFinished = false
 
     private let transport: (any TurnTransport)?
+    private var openingConflict = false
+    private var openingTask: Task<Void, Never>?
     private var listenTask: Task<Void, Never>?
     private var presenceTask: Task<Void, Never>?
     private var connectionTask: Task<Void, Never>?
@@ -109,21 +111,41 @@ final class OnlineMatch<G: Game> {
         } else {
             reactions = nil
         }
-        if log.needsOpening, transport == nil {
-            let mode: OpeningSession.Mode = computer.map { .computer(seat: $0.seat, forcedHand: forcedHand, forcedChoice: forcedChoice) } ?? .passAndPlay
+        if log.needsOpening {
+            let mode: OpeningSession.Mode
+            if let transport, let seat = participants.firstIndex(where: \.isHuman) {
+                mode = .online(localSeat: seat, transport: transport)
+            } else {
+                mode = computer.map { .computer(seat: $0.seat, forcedHand: forcedHand, forcedChoice: forcedChoice) } ?? .passAndPlay
+            }
             let session = OpeningSession(seatNames: participants.map(\.displayName), mode: mode, timing: openingTiming)
             opening = session
-            session.onDecided = { [weak self] opening in self?.applyOpening(opening) }
+            session.onDecided = { [weak self] opening in _ = self?.applyOpening(opening) }
+            session.onError = { [weak self] error in self?.lastTransportError = error }
         }
         noteTurn()
     }
 
-    private func applyOpening(_ value: Opening) {
-        guard log.open(value) else { return }
+    @discardableResult
+    private func applyOpening(_ value: Opening) -> Bool {
+        guard !openingConflict else { return false }
+        if let existing = log.opening {
+            guard existing == value else { return rejectOpening() }
+            return true
+        }
+        guard log.open(value) else { return rejectOpening() }
+        opening?.resolve(value); opening?.stop(); opening = nil
         noteTurn()
         notifyLogChanged()
-        opening = nil
         scheduleComputer()
+        return true
+    }
+
+    private func rejectOpening() -> Bool {
+        openingConflict = true
+        lastTransportError = "상대의 선공이 내 기록과 어긋난다"
+        opening?.stop()
+        return false
     }
 
     /// 이모지를 보낸다. 로컬 대전이거나 판정·간격에 걸리면 거짓.
@@ -317,6 +339,13 @@ final class OnlineMatch<G: Game> {
     func startListening() {
         guard let transport, listenTask == nil else { return }
         reactions?.start()
+        opening?.start()
+        openingTask = Task { [weak self] in
+            for await status in transport.openingStatus {
+                guard !Task.isCancelled, let self else { return }
+                if let value = status.decision { self.applyOpening(value) }
+            }
+        }
         listenTask = Task { [weak self] in
             for await update in transport.incoming {
                 if Task.isCancelled { return }
@@ -335,6 +364,7 @@ final class OnlineMatch<G: Game> {
                 if Task.isCancelled { return }
                 guard let self else { return }
                 self.opponentPresent = remoteID.map { present.contains($0) } ?? !present.isEmpty
+                self.opening?.opponentPresent = self.opponentPresent && self.isConnected
                 // 떠난 상대의 손놀림은 그대로 멈춰 남지 않게 거둔다.
                 if !self.opponentPresent { self.remoteFrame = nil }
             }
@@ -344,6 +374,7 @@ final class OnlineMatch<G: Game> {
                 if Task.isCancelled { return }
                 guard let self else { return }
                 self.isConnected = connected
+                self.opening?.opponentPresent = self.opponentPresent && connected
                 if !connected { self.remoteFrame = nil }
             }
         }
@@ -362,6 +393,7 @@ final class OnlineMatch<G: Game> {
     /// 다시 `startListening()`을 부르면 처음처럼 새 루프가 뜬다.
     func stop() {
         opening?.stop()
+        openingTask?.cancel(); openingTask = nil
         // 끌던 손놀림이 상대 화면에 멈춰 남지 않게 먼저 거둔다. 보내기 사슬은 끊지 않는다.
         withdrawLive()
         reactions?.stop()
@@ -384,6 +416,10 @@ final class OnlineMatch<G: Game> {
             lastTransportError = "상대의 기록을 읽을 수 없다"
             return
         }
+        guard !openingConflict else { return }
+        guard theirs.rulesVersion == log.rulesVersion else { _ = rejectOpening(); return }
+        if let value = theirs.opening, !applyOpening(value) { return }
+        guard !log.needsOpening else { return }
         let mine = log.moves
         guard theirs.moves.count > mine.count, Array(theirs.moves.prefix(mine.count)) == mine else {
             if theirs.moves.count > mine.count { lastTransportError = "상대의 기록이 내 기록과 어긋난다" }
@@ -406,6 +442,7 @@ final class OnlineMatch<G: Game> {
             }
             let hint = hints.first { $0.event == mine.count + offset }
             await onRemoteMove?(move, hint)
+            guard !openingConflict else { return }
             log.append(move)
             noteTurn()
             appended = true

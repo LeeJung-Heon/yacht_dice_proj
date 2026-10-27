@@ -399,7 +399,7 @@ final class AppContainer {
             return false
         }
         return openSupabaseMatch(row, localUid: uid,
-                                 transport: SupabaseTurnTransport(client: supabase.client, matchID: row.id))
+                                 transport: SupabaseTurnTransport(client: supabase.client, matchID: row.id, initialOpening: row.opening))
     }
 
     /// 테스트가 전송을 바꿔 끼울 수 있는 핵심. `row.game`으로 요트와 오목을 가른다.

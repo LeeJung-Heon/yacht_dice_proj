@@ -1,4 +1,5 @@
 import Foundation
+import GameCore
 
 /// 내가 서버에 올리는 것. 로그는 게임별 JSON 원문이라 전송은 게임을 모른다.
 struct TurnPayload: Sendable, Equatable {
@@ -39,6 +40,9 @@ struct LiveFrame: Sendable, Equatable {
 protocol TurnTransport: Sendable {
     /// 로그를 올린다. 턴 도중·턴 끝·게임 끝을 payload의 turnSeat·finished가 구분한다.
     func publish(_ payload: TurnPayload) async throws
+    func throwHand(_ hand: Hand) async throws -> OpeningStatus
+    func chooseFirst(_ first: Bool) async throws -> OpeningStatus
+    var openingStatus: AsyncStream<OpeningStatus> { get }
     var incoming: AsyncStream<RemoteUpdate> { get }
     /// 채널에 함께 있는 참가자의 uid 집합. 기본은 빈 스트림.
     var presence: AsyncStream<Set<String>> { get }
@@ -57,6 +61,10 @@ protocol TurnTransport: Sendable {
 }
 
 extension TurnTransport {
+    func throwHand(_ hand: Hand) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
+    func chooseFirst(_ first: Bool) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
+    var openingStatus: AsyncStream<OpeningStatus> { AsyncStream { $0.finish() } }
+
     var presence: AsyncStream<Set<String>> { AsyncStream { $0.finish() } }
     var connection: AsyncStream<Bool> { AsyncStream { $0.finish() } }
     func refresh() async {}
@@ -69,6 +77,11 @@ extension TurnTransport {
 /// 같은 프로세스 안의 두 세션을 잇는다. 테스트와 디버깅용.
 final class InMemoryTurnTransport: TurnTransport, @unchecked Sendable {
     private let lock = NSLock()
+    private var referee: InMemoryOpeningReferee!
+    private var seat = 0
+    var openingStatus: AsyncStream<OpeningStatus> { referee.updates.stream }
+    func throwHand(_ hand: Hand) async throws -> OpeningStatus { try referee.throwHand(hand, seat: seat) }
+    func chooseFirst(_ first: Bool) async throws -> OpeningStatus { try referee.chooseFirst(first, seat: seat) }
     private weak var peer: InMemoryTurnTransport?
     private var continuation: AsyncStream<RemoteUpdate>.Continuation?
     private var presenceContinuation: AsyncStream<Set<String>>.Continuation?
@@ -108,8 +121,10 @@ final class InMemoryTurnTransport: TurnTransport, @unchecked Sendable {
         self.reactionContinuation = reactionContinuation
     }
 
-    static func pair(uidA: String = "a", uidB: String = "b") -> (InMemoryTurnTransport, InMemoryTurnTransport) {
+    static func pair(uidA: String = "a", uidB: String = "b", seed: UInt32? = nil) -> (InMemoryTurnTransport, InMemoryTurnTransport) {
         let a = InMemoryTurnTransport(), b = InMemoryTurnTransport()
+        let referee = InMemoryOpeningReferee(seed: seed)
+        a.referee = referee; b.referee = referee; b.seat = 1
         a.peer = b
         b.peer = a
         a.presenceContinuation?.yield([uidB])
