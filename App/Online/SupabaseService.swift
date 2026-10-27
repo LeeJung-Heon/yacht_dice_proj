@@ -168,6 +168,9 @@ final class SupabaseService {
         case "nickname cooldown": return ServiceError.nicknameCooldown
         case "nickname taken": return ServiceError.nicknameTaken
         case "nickname full": return ServiceError.nicknameFull
+        case "invalid photo": return ServiceError.invalidPhoto
+        case "moderation hold": return ServiceError.moderationHold
+        case "account suspended": return ServiceError.accountSuspended
         case "match in progress": return ServiceError.matchInProgress
         case "match cannot be deleted": return ServiceError.cannotDelete
         case "rules version mismatch": return ServiceError.rulesVersionMismatch
@@ -287,6 +290,7 @@ final class SupabaseService {
     enum ServiceError: LocalizedError {
         case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch, matchInProgress, cannotDelete
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
+        case invalidPhoto, moderationHold, accountSuspended
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -296,6 +300,9 @@ final class SupabaseService {
             case .nicknameCooldown: "닉네임은 하루에 한 번 바꿀 수 있다"
             case .nicknameTaken: "이 닉네임은 지금 번호로 쓸 수 없다"
             case .nicknameFull: "이 닉네임은 더 만들 수 없다"
+            case .invalidPhoto: "이 사진은 쓸 수 없다"
+            case .moderationHold: "확인 중이라 지금은 바꿀 수 없다"
+            case .accountSuspended: "온라인 대전이 정지된 계정이다"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."
             case .cannotDelete: "시작된 경기나 끝난 경기는 지울 수 없습니다."
             case .notSignedIn: "로그인되지 않았다"

@@ -378,6 +378,7 @@ struct AlkkagiScreen: View {
                             .accessibilityIdentifier("players.presence.\(seat)")
                             .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
+                    SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
                     }
                     HStack(spacing: 3) {

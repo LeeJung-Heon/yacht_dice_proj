@@ -84,6 +84,28 @@ final class AccountUITests: XCTestCase {
     }
 }
 
+extension AccountUITests {
+    /// 다섯 게임의 온라인 명패에 아바타가 들어간 모습을 기본·큰 글자로 남긴다. 명패는 자식을 한 접근성 요소로 묶으므로
+    /// 아바타와 고리·접속 점이 겹치지 않는지는 캡처로 확인한다.
+    @MainActor
+    func test_다섯_게임의_온라인_명패에_아바타가_들어간다() {
+        for game in ["yacht", "omok", "cuppong", "alkkagi", "archery"] {
+            for large in [false, true] {
+                let app = XCUIApplication()
+                app.launchArguments = ["-noGameCenter", "-noPush", "-resetMatch", "-fakeOnlineClock", game,
+                                       "-fakeClockScenario", "turn", "-fakeAccountPhoto"]
+                if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+                app.launch()
+                XCTAssertTrue(app.descendants(matching: .any)["players.seat.1"].waitForExistence(timeout: 10), game)
+                XCTAssertTrue(app.descendants(matching: .any)["clock.turn.0"].waitForExistence(timeout: 5), game)
+                Thread.sleep(forTimeInterval: 1)
+                capture(app, "avatar-\(game)\(large ? "-ax5" : "")")
+                app.terminate()
+            }
+        }
+    }
+}
+
 extension XCUIElement {
     /// 이미 적힌 글자를 지우고 새로 적는다.
     func clearAndType(_ text: String) {

@@ -138,6 +138,7 @@ struct ArcheryScreen: View {
                                 .frame(width: 7, height: 7).overlay(Circle().stroke(current ? theme.brassInk : theme.table, lineWidth: 1.5))
                             .awayBadge(match.awayCountdown(for: seat), seat: seat)
                         }
+                        SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
                         Text(names[seat]).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 3) {

@@ -8,6 +8,7 @@ struct YachtDiceApp: App {
     var body: some Scene {
         WindowGroup {
             AppRootContent(container: container)
+                .environment(container.profiles)
         }
     }
 }

@@ -35,6 +35,7 @@ struct PlayerStrip: View {
                                 .accessibilityLabel((session.clock?.present[index] ?? session.opponentPresent) ? "접속 중" : "자리 비움")
                                 .awayBadge(session.awayCountdown(for: index), seat: index)
                         }
+                        SeatAvatar(participant: participant, online: session.record.mode.isOnline)
                         Text(participant.displayName).font(.caption.weight(.semibold)).lineLimit(1)
                     }
                     Text("\(total)")
