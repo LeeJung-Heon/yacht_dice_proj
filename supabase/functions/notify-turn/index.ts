@@ -3,7 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { importPrivateKey, makeToken, sendPush } from "./apns.ts";
 
-import { planNotification, notificationPayload, type Webhook } from "./notification.ts";
+import { adminPayload, planAdminNotification, planNotification, notificationPayload, type Webhook } from "./notification.ts";
 export { planNotification } from "./notification.ts";
 
 function env(name: string): string {
@@ -17,11 +17,24 @@ Deno.serve(async (req: Request) => {
     return new Response("forbidden", { status: 403 });
   }
   const hook = (await req.json()) as Webhook;
-  const plan = planNotification(hook);
-  if (!plan) return Response.json({ sent: 0, skipped: true });
-
   const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
-  const { data: tokens, error } = await admin.from("device_tokens").select("token").eq("uid", plan.uid);
+  // 신고는 관리자 기기 모두에게, 경기 웹훅은 차례인 좌석에게 보낸다.
+  let uids: string[];
+  let payload: Record<string, unknown>;
+  const adminPlan = planAdminNotification(hook);
+  if (adminPlan) {
+    const { data: admins, error } = await admin.from("app_admins").select("uid");
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    uids = (admins ?? []).map((a: { uid: string }) => a.uid);
+    payload = adminPayload(adminPlan);
+  } else {
+    const plan = planNotification(hook);
+    if (!plan) return Response.json({ sent: 0, skipped: true });
+    uids = [plan.uid];
+    payload = notificationPayload(plan, hook.record.id);
+  }
+  if (uids.length === 0) return Response.json({ sent: 0 });
+  const { data: tokens, error } = await admin.from("device_tokens").select("token").in("uid", uids);
   if (error) return Response.json({ error: error.message }, { status: 500 });
   if (!tokens || tokens.length === 0) return Response.json({ sent: 0 });
 
@@ -33,7 +46,6 @@ Deno.serve(async (req: Request) => {
     host: Deno.env.get("APNS_HOST") ?? undefined,
   };
   const jwt = await makeToken(await importPrivateKey(apns.privateKey), apns.keyId, apns.teamId);
-  const payload = notificationPayload(plan, hook.record.id);
   let sent = 0;
   const dead: string[] = [];
   const failures: string[] = [];

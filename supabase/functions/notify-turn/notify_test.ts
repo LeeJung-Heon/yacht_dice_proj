@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { planNotification, notificationPayload, type Webhook } from "./notification.ts";
+import { adminPayload, planAdminNotification, planNotification, notificationPayload, type Webhook } from "./notification.ts";
 
 function hook(game = "yacht"): Webhook {
   const old = { id: "match", game, host_uid: "host", guest_uid: "guest", host_name: "A", guest_name: "B", status: "playing", turn_seat: 0 };
@@ -35,4 +35,12 @@ Deno.test("APNs 실제 페이로드는 alert 제목만 넣고 경기 ID를 유�
     aps: { alert: { title: "[요트 다이스] 차례가 돌아왔어요!" }, sound: "default", "thread-id": "match" },
     matchID: "match",
   });
+});
+
+Deno.test("신고 웹훅은 관리자에게 제목만 보내고 관리 화면 표시를 싣는다", () => {
+  const report = { type: "INSERT", table: "reports", record: { id: 1, target: "t", kind: "photo" }, old_record: null } as unknown as Webhook;
+  assertEquals(planAdminNotification(report), { title: "신고가 들어왔어요" });
+  assertEquals(planNotification(report), null);
+  assertEquals(adminPayload(planAdminNotification(report)!), { aps: { alert: { title: "신고가 들어왔어요" }, sound: "default" }, admin: true });
+  assertEquals(planAdminNotification(hook()), null);
 });
