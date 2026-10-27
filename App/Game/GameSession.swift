@@ -271,8 +271,15 @@ final class GameSession {
     /// 저장 파일은 MatchStore.save가 게임 종료 시점에 이미 지웠으므로 기록만 갈아끼우면 된다.
     func startNewGame() {
         guard !isBusy, visibleState.phase == .finished else { return }
-        record = MatchRecord(mode: record.mode, participants: record.participants,
-                             log: record.participants.count > 1 ? .awaitingOpening(playerCount: record.participants.count) : MatchLog(playerCount: 1))
+        var participants = record.participants
+        var mode = record.mode
+        // 이전 3–4인 기록은 끝까지 두고, 그다음 새 판만 앞의 두 사람으로 연다.
+        if case .passAndPlay = mode, participants.count > 2 {
+            participants = Array(participants.prefix(2))
+            mode = .passAndPlay(names: participants.map(\.displayName))
+        }
+        record = MatchRecord(mode: mode, participants: participants,
+                             log: participants.count > 1 ? .awaitingOpening(playerCount: participants.count) : MatchLog(playerCount: 1))
         visibleState = record.log.state
         prepareOpening()
         opening?.start()

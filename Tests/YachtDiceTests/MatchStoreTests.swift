@@ -132,6 +132,20 @@ struct MatchStoreTests {
         #expect(loaded.game == "omok" && loaded.moveLog == record.moveLog && loaded.log.events.isEmpty)
     }
 
+    @Test("규칙 번호 없는 3인 저장 판은 인원과 이전 규칙을 보존한다")
+    func 이전_3인_저장() throws {
+        let (store, dir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let text = #"{"formatVersion":3,"game":"yacht","mode":{"passAndPlay":{"names":["A","B","C"]}},"participants":[{"human":{"name":"A"}},{"human":{"name":"B"}},{"human":{"name":"C"}}],"log":{"formatVersion":1,"playerCount":3,"events":[]}}"#
+        try Data(text.utf8).write(to: dir.appending(path: "match.json"))
+        let loaded = try #require(store.load())
+        #expect(loaded.log.isLegacy && !loaded.log.needsOpening && loaded.log.playerCount == 3)
+        #expect(loaded.log.state.currentPlayer == 0 && loaded.participants.count == 3)
+        #expect(loaded.mode.title == "로컬 대전")
+        try store.save(loaded)
+        #expect(store.load()?.log.rulesVersion == 1)
+    }
+
     @Test("v2 파일은 game이 yacht로 읽힌다")
     func v2_호환() throws {
         let (store, dir) = try makeTempStore()

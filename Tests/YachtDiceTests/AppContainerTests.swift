@@ -56,6 +56,52 @@ struct AppContainerTests {
     }
 
 
+    @Test func 이전_3인_판은_가위바위보_없이_좌석_0이_굴린다() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let log = try MatchLog.decoded(from: Data(#"{"formatVersion":1,"playerCount":3,"events":[]}"#.utf8))
+        let mode = GameMode.passAndPlay(names: ["A", "B", "C"])
+        try store.save(MatchRecord(mode: mode, participants: mode.participants, log: log))
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"])
+        defer { container.returnToHub() }
+        container.resumeSavedGame()
+        guard case .playing(let session) = container.status else { Issue.record("이어하기 실패"); return }
+        session.reduceMotion = true
+        #expect(session.opening == nil && session.currentSeat == 0 && session.participants.count == 3)
+        await session.send(.roll)
+        #expect(session.record.log.events.count == 1 && session.visibleState.currentPlayer == 0)
+        #expect(store.load()?.log.rulesVersion == 1)
+    }
+
+    @Test(arguments: [3, 4]) func 이전_여럿_판을_완주한_뒤_새_게임은_2인이다(count: Int) async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let names = Array(["A", "B", "C", "D"].prefix(count))
+        let mode = GameMode.passAndPlay(names: names)
+        let data = try JSONSerialization.data(withJSONObject: ["formatVersion": 1, "playerCount": count, "events": []])
+        var log = try MatchLog.decoded(from: data)
+        for _ in 0..<(count * 12 - 1) {
+            let category = try #require(log.state.scorecards[log.state.currentPlayer].openCategories.first)
+            log.append(.rolled([1, 1, 1, 1, 1]))
+            log.append(.committed(category, category.score([1, 1, 1, 1, 1])))
+            log.append(.turnAdvanced)
+        }
+        try store.save(MatchRecord(mode: mode, participants: mode.participants, log: log))
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"])
+        defer { container.returnToHub() }
+        container.resumeSavedGame()
+        guard case .playing(let session) = container.status else { Issue.record("이어하기 실패"); return }
+        session.reduceMotion = true
+        #expect(session.opening == nil && session.participants.count == count)
+        await session.send(.roll)
+        await session.send(.commit(try #require(session.visibleState.scorecards[count - 1].openCategories.first)))
+        #expect(session.visibleState.phase == .finished)
+        session.startNewGame()
+        #expect(session.participants == [.human(name: "A"), .human(name: "B")])
+        #expect(session.record.mode == .passAndPlay(names: ["A", "B"]))
+        #expect(session.record.log.playerCount == 2 && session.opening != nil && session.currentSeat == nil)
+    }
+
     private func makeStore() throws -> (MatchStore, URL) {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())
             .appending(path: "yacht-container-\(UUID().uuidString)")

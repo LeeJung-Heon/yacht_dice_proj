@@ -7,8 +7,7 @@ struct MenuScreen: View {
 
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .yacht) }
-    @State private var localPlayerCount = 2
-    @State private var localNames = ["플레이어 1", "플레이어 2", "플레이어 3", "플레이어 4"]
+    @State private var localNames = ["플레이어 1", "플레이어 2"]
     @State private var showingBotPicker = false
     @State private var showingLocalSetup = false
     @State private var showingOnline = false
@@ -55,7 +54,7 @@ struct MenuScreen: View {
                             }
                         }
 
-                        ModeCard(icon: "person.2", title: "로컬 2~4인", subtitle: "한 기기를 번갈아 잡고 겨룬다",
+                        ModeCard(icon: "person.2", title: "로컬 2인", subtitle: "한 기기에서 번갈아 굴린다",
                                  identifier: "menu.local") {
                             showingLocalSetup = true
                         }
@@ -136,13 +135,7 @@ struct MenuScreen: View {
     private var localSetup: some View {
         NavigationStack {
             Form {
-                Picker("인원", selection: $localPlayerCount) {
-                    ForEach(2...4, id: \.self) { count in
-                        Text("\(count)명").tag(count).accessibilityIdentifier("menu.local.count.\(count)")
-                    }
-                }
-                .pickerStyle(.segmented)
-                ForEach(0..<localPlayerCount, id: \.self) { index in
+                ForEach(localNames.indices, id: \.self) { index in
                     TextField("플레이어 \(index + 1)", text: $localNames[index])
                         .accessibilityIdentifier("menu.local.name.\(index)")
                 }
@@ -154,7 +147,7 @@ struct MenuScreen: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("시작") {
                         showingLocalSetup = false
-                        let names = localNames.prefix(localPlayerCount).map {
+                        let names = localNames.map {
                             $0.trimmingCharacters(in: .whitespaces).isEmpty ? "플레이어" : $0
                         }
                         container.startGame(mode: .passAndPlay(names: Array(names)))

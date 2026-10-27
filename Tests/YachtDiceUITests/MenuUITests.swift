@@ -23,6 +23,26 @@ final class MenuUITests: XCTestCase {
         add(attachment)
     }
 
+    @MainActor
+    func test_요트_로컬은_이름_두_칸만_받는다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-openingNoTimeout"]
+        app.launch(); app.openYachtMenu()
+        let local = app.buttons["menu.local"]
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        let menu = XCTAttachment(screenshot: app.screenshot())
+        menu.name = "yacht-local-menu"; menu.lifetime = .keepAlways; add(menu)
+        local.tap()
+        XCTAssertTrue(app.textFields["menu.local.name.0"].waitForExistence(timeout: 5))
+        let setup = XCTAttachment(screenshot: app.screenshot())
+        setup.name = "yacht-local-setup"; setup.lifetime = .keepAlways; add(setup)
+        XCTAssertFalse(app.descendants(matching: .any)["menu.local.count.3"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["menu.local.count.4"].exists)
+        XCTAssertEqual(app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "menu.local.name.")).count, 2)
+        app.buttons["취소"].tap()
+        XCTAssertTrue(local.label.contains("로컬 2인"))
+    }
+
     override func setUp() { continueAfterFailure = false }
 
     @MainActor

@@ -54,7 +54,7 @@ enum GameMode: Codable, Equatable, Sendable {
         switch self {
         case .solo: "혼자 연습"
         case .versusBot(let difficulty): "컴퓨터 대전 · \(difficulty.displayName)"
-        case .passAndPlay(let names): "\(names.count)인 대전"
+        case .passAndPlay: "로컬 대전"
         case .online: "온라인 대전"
         }
     }
