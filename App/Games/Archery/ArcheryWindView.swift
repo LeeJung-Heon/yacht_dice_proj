@@ -8,6 +8,7 @@ struct ArcheryWindView: View {
     let reduceMotion: Bool
     var active = true
     @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let visual = ArcheryWindVisual(wind: wind, reduceMotion: reduceMotion)
@@ -35,7 +36,7 @@ struct ArcheryWindView: View {
                                style: StrokeStyle(lineWidth: 1, lineCap: .round))
             }
             // 멀어진 과녁 옆에서도 깃발은 읽을 수 있는 화면 크기를 유지한다.
-            let base = CGPoint(x: min(size.width - 60, target.maxX + 42), y: target.maxY + 8)
+            let base = ArcheryWindVisual.flagBase(target: target, in: size, largeType: typeSize.isAccessibilitySize)
             let top = CGPoint(x: base.x, y: base.y - 58)
             var pole = Path(); pole.move(to: base); pole.addLine(to: CGPoint(x: top.x, y: top.y - 3))
             context.stroke(pole, with: .color(theme.brassDeep), style: StrokeStyle(lineWidth: 3, lineCap: .round))

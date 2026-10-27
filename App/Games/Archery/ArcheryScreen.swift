@@ -17,7 +17,6 @@ struct ArcheryScreen: View {
     @State private var presented: Archery.State?
     @State private var impactPoints = 0
     @State private var shotTask: Task<Void, Never>?
-    @State private var aimClock: Task<Void, Never>?
 
     private enum Phase: Equatable { case aim, flight, impact }
     private var reduceMotion: Bool { systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-archeryReduceMotion") }
@@ -74,7 +73,7 @@ struct ArcheryScreen: View {
             }
         }
         .onDisappear {
-            aimClock?.cancel(); shotTask?.cancel()
+            shotTask?.cancel()
             match.publishLive(ArcheryAimSession.Live?.none)
             match.onRemoteMove = nil
             match.presentsLocalMoves = false
@@ -89,7 +88,7 @@ struct ArcheryScreen: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase != .active {
-                aimClock?.cancel(); aim.cancel(); scene?.showPrediction(nil)
+                aim.cancel(); scene?.showPrediction(nil)
                 match.publishLive(aim.live)
             } else { Task { await match.resync() } }
         }
@@ -178,19 +177,10 @@ struct ArcheryScreen: View {
                         .accessibilityElement(children: .ignore).accessibilityLabel("과녁")
                         .accessibilityIdentifier("archery.target")
                 }
-                if ready, aim.markerVisible, let point = scene.predictionPoint(in: geometry.size) {
-                    ZStack {
-                        Circle().stroke(Color.black.opacity(0.7), lineWidth: 6)
-                        Circle().stroke(theme.ivory, lineWidth: 3)
-                        Circle().fill(theme.brass).frame(width: 4, height: 4)
-                    }
-                    .frame(width: 16, height: 16)
-                    .position(x: min(max(point.x, 12), geometry.size.width - 12),
-                              y: min(max(point.y, 12), geometry.size.height - 12))
-                    .zIndex(3)
-                    .allowsHitTesting(false)
-                    .accessibilityElement(children: .ignore).accessibilityLabel("조준점")
-                    .accessibilityIdentifier("archery.aimpoint")
+                if ready, aim.markerVisible {
+                    ArcheryAimPointView(aim: aim, seed: match.state.seed ?? 0, turn: match.state.turnIndex,
+                                        scene: scene, size: geometry.size)
+                        .zIndex(3)
                 }
                 LinearGradient(colors: [theme.table, theme.table.opacity(0)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 25).allowsHitTesting(false)
@@ -291,23 +281,12 @@ struct ArcheryScreen: View {
                     guard hypot(value.startLocation.x - center.x, value.startLocation.y - center.y) <= 65 * scale else { return }
                     aim.begin(at: value.location, anchor: center, scale: scale)
                     match.publishLive(aim.live)
-                    aimClock?.cancel()
-                    // 당기는 동안만 시간을 갱신해 멈춘 손에도 조준점의 흔들림이 적용된다.
-                    aimClock = Task {
-                        while !Task.isCancelled && aim.isDragging {
-                            try? await Task.sleep(for: .milliseconds(50))
-                            guard !Task.isCancelled else { return }
-                            aim.tick()
-                            updatePrediction()
-                        }
-                    }
+
                 }
                 aim.drag(to: value.location)
-                updatePrediction()
             }
             .onEnded { value in
                 guard ready, aim.isDragging, let scene else { return }
-                aimClock?.cancel()
                 aim.drag(to: value.location)
                 let shot = aim.end()
                 match.publishLive(aim.live)
@@ -327,13 +306,7 @@ struct ArcheryScreen: View {
             }
     }
 
-    private func updatePrediction() {
-        let prediction = aim.prediction(seed: match.state.seed ?? 0, turn: match.state.turnIndex)
-        scene?.showPrediction(prediction.impact, ground: prediction.ground)
-    }
-
     private func resetAim() {
-        aimClock?.cancel()
         let state = match.state
         aim = ArcheryAimSession(round: state.round)
         scene?.setRound(match.state.round)

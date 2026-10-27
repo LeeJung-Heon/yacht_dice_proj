@@ -61,7 +61,12 @@ struct ArcheryAimSession {
         }
     }
 
-    func prediction(seed: UInt32, turn: Int) -> Prediction {
+    func prediction(seed: UInt32, turn: Int, time: TimeInterval? = nil) -> Prediction {
+        if let time {
+            var timed = self
+            timed.tick(time: time)
+            return timed.prediction(seed: seed, turn: turn)
+        }
         guard isDragging, let calmFlight else { return Prediction(impact: nil, ground: nil) }
         let sway = Archery.sway(seed: seed, turn: turn, holdMillis: shot.holdMillis)
         if let point = calmFlight.impact {

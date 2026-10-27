@@ -28,6 +28,10 @@ struct ArcheryWindVisual {
         magnitude == 0 ? CGPoint(x: 0, y: 27) : CGPoint(x: direction.dx * (16 + 32 * strength), y: direction.dy * (16 + 32 * strength))
     }
 
+    static func flagBase(target: CGRect, in size: CGSize, largeType: Bool) -> CGPoint {
+        CGPoint(x: largeType ? size.width - 60 : min(size.width - 60, target.maxX + 42), y: target.maxY + 8)
+    }
+
     /// 깃대의 꼭대기를 원점으로 한 천의 둘레다. 무풍에는 옆으로 펴지지 않는다.
     func flag(time: TimeInterval) -> [CGPoint] {
         guard magnitude > 0 else { return [.zero, CGPoint(x: 6, y: 8), CGPoint(x: 5, y: 27), CGPoint(x: 0, y: 22)] }
@@ -44,14 +48,21 @@ struct ArcheryWindVisual {
 
     func streaks(in size: CGSize, time: TimeInterval) -> [Streak] {
         guard animates, size.width > 0, size.height > 0 else { return [] }
-        let span = hypot(size.width, size.height) + length * 2
-        let across = min(size.width, size.height) * 0.85
+        let drawLength = min(length, max(1, min(size.width - 32, size.height * 0.45)))
+        let dx = direction.dx * drawLength, dy = direction.dy * drawLength
+        let left = 16 + max(0, -dx), right = size.width - 16 - max(0, dx)
+        let top = size.height * 0.47 + max(0, -dy), bottom = size.height * 0.94 - max(0, dy)
+        func wrap(_ value: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+            let span = max(1, upper - lower)
+            let offset = value.truncatingRemainder(dividingBy: span)
+            return lower + (offset < 0 ? offset + span : offset)
+        }
         return (0..<streakCount).map { index in
-            let travel = (CGFloat(time) * speed + CGFloat(index) * span / CGFloat(streakCount)).truncatingRemainder(dividingBy: span) - span / 2
-            let lane = (CGFloat(index) / CGFloat(max(1, streakCount - 1)) - 0.5) * across
-            let start = CGPoint(x: size.width / 2 + direction.dx * travel - direction.dy * lane,
-                                y: size.height * 0.64 + direction.dy * travel + direction.dx * lane)
-            return Streak(start: start, end: CGPoint(x: start.x + direction.dx * length, y: start.y + direction.dy * length))
+            let x = CGFloat((index * 73 + 29) % 97) / 97 * (right - left)
+            let y = (CGFloat(index) + 0.35) / CGFloat(streakCount) * (bottom - top)
+            let start = CGPoint(x: wrap(x + CGFloat(time) * speed * direction.dx, lower: left, upper: right),
+                                y: wrap(y + CGFloat(time) * speed * direction.dy, lower: top, upper: bottom))
+            return Streak(start: start, end: CGPoint(x: start.x + dx, y: start.y + dy))
         }
     }
 }

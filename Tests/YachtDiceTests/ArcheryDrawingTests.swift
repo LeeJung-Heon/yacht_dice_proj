@@ -51,6 +51,18 @@ struct ArcheryDrawingTests {
         #expect(strong.flag(time: 0) != strong.flag(time: 0.13))
     }
 
+    @Test("바람 줄은 4–8개 모두 들판 안에서 보인다", arguments: [-3200, 3200])
+    func streaksStayVisible(x: Int) {
+        let visual = ArcheryWindVisual(wind: .init(x: x, z: 450), reduceMotion: false)
+        let size = CGSize(width: 402, height: 520)
+        let field = CGRect(x: 0, y: 520 * 0.45, width: 402, height: 520 * 0.55)
+        for time in [0.0, 1, 17, 100000000.0] {
+            let streaks = visual.streaks(in: size, time: time)
+            #expect((4...8).contains(streaks.count))
+            #expect(streaks.allSatisfy { field.contains($0.start) && field.contains($0.end) })
+        }
+    }
+
     @Test("좌우 어느 바람에서도 깃발 천의 외곽선이 교차하지 않는다", arguments: [-3200, 3200])
     func clothDoesNotCross(x: Int) {
         let visual = ArcheryWindVisual(wind: .init(x: x, z: 450), reduceMotion: false)
@@ -66,6 +78,18 @@ struct ArcheryDrawingTests {
                     #expect(!(cross(a,b,c)*cross(a,b,d) < 0 && cross(c,d,a)*cross(c,d,b) < 0))
                 }
             }
+        }
+    }
+
+    @Test("큰 글자 바람 칩이 좌우로 펴진 깃발을 가리지 않는다", arguments: [-3200, 3200])
+    func flagClearsLargeWindChip(x: Int) {
+        let visual = ArcheryWindVisual(wind: .init(x: x, z: 450), reduceMotion: false)
+        let base = ArcheryWindVisual.flagBase(target: CGRect(x: 195, y: 90, width: 12, height: 12),
+                                             in: CGSize(width: 402, height: 240), largeType: true)
+        let chip = CGRect(x: 16, y: 10, width: 274, height: 70)
+        for time in [0.0, 0.13, 0.4] {
+            let cloth = visual.flag(time: time).map { CGPoint(x: base.x + $0.x, y: base.y - 58 + $0.y) }
+            #expect(cloth.allSatisfy { !chip.contains($0) && $0.x > chip.maxX })
         }
     }
 

@@ -108,6 +108,19 @@ struct ArcheryAimSessionTests {
         #expect(aim.shot.yaw == 0 && aim.shot.pitch == 568 && aim.shot.power == 947)
     }
 
+    @Test("조준점의 시간만 갱신해도 입력 상태를 바꾸지 않고 흔들린다")
+    func timedPredictionDoesNotMutateInput() throws {
+        var aim = ArcheryAimSession(round: 3)
+        aim.begin(at: .zero, time: 0)
+        aim.drag(to: CGPoint(x: 0, y: 142), time: 0)
+        let steady = try #require(aim.prediction(seed: 7, turn: 12).impact)
+        let moving = try #require(aim.prediction(seed: 7, turn: 12, time: 4).impact)
+        let drift = Archery.sway(seed: 7, turn: 12, holdMillis: 4000)
+        #expect(moving.x - steady.x == drift.x && moving.y - steady.y == drift.y)
+        #expect(aim.elapsed == 0 && aim.shot.holdMillis == 0)
+        #expect(aim.end(time: 4)?.holdMillis == 4000)
+    }
+
     @Test("과녁에 못 닿는 당김은 무풍 낙하지점을 남긴다")
     func shortPullGround() throws {
         var aim = ArcheryAimSession(round: 3)

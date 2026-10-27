@@ -51,10 +51,14 @@ final class ArcheryScene {
     }
 
     func predictionPoint(in size: CGSize) -> CGPoint? {
-        if let prediction {
+        predictionPoint(impact: prediction, ground: predictedGround, in: size)
+    }
+
+    func predictionPoint(impact: Archery.Impact?, ground: Archery.Frame?, in size: CGSize) -> CGPoint? {
+        if let prediction = impact {
             return project([Float(prediction.x) / 1000, 1.5 + Float(prediction.y) / 1000, -meters], in: size)
         }
-        if let ground = predictedGround {
+        if let ground {
             return project([Float(ground.x) / 1000, Float(ground.y) / 1000, -Float(ground.z) / 1000], in: size)
         }
         return nil
