@@ -47,6 +47,221 @@ struct SupabaseE2ETests {
         return try await host.fetchMatch(id: id)
     }
 
+    private struct ClockResult: Decodable {
+        let clock: [String: JSONValue]
+        let expired: [Int]
+    }
+    private func clockStep(_ client: SupabaseClient, _ clock: [String: JSONValue],
+                           _ event: [String: JSONValue], at seconds: Double) async throws -> ClockResult {
+        try await client.rpc("clock_step", params: [
+            "p_clock": JSONValue.object(clock), "p_event": .object(event), "p_now": MatchClockFixture.time(seconds)
+        ]).execute().value
+    }
+    private func clockTick(_ seconds: Double, alive: Bool = true) -> [String: JSONValue] {
+        ["type": .string("tick"), "seen": .array(alive ? Array(repeating: MatchClockFixture.time(seconds), count: 2) : [.null, .null])]
+    }
+    private let nextClockTurn: [String: JSONValue] = [
+        "type": .string("step"), "phase": .string("play"), "actors": .array([.number(1)]),
+        "limitMs": .number(30000), "moved": .number(0), "started": .bool(true)
+    ]
+
+    @Test("서버 시계는 1.5초 여유와 연속 세 번 넘김을 판정한다")
+    func 시계_차례_마감() async throws {
+        let client = makeClient(); _ = try await client.auth.signInAnonymously()
+        let old = try MatchClockFixture.object(["misses": .array([.number(2), .number(0)])])
+        let onTime = try await clockStep(client, old, nextClockTurn, at: 31.5)
+        #expect(onTime.clock["misses"] == .array([.number(0), .number(0)]))
+        let late = try await clockStep(client, MatchClockFixture.object(), nextClockTurn, at: 32)
+        #expect(late.clock["misses"] == .array([.number(1), .number(0)]))
+        var c = try MatchClockFixture.object()
+        for (index, time) in [31.5, 61.5, 91.5].enumerated() {
+            c = try await clockStep(client, c, clockTick(time), at: time).clock
+            #expect(c["misses"] == .array([.number(Double(index + 1)), .number(0)]))
+        }
+        #expect(c["end"] == .object(["reason": .string("timeout"), "winner": .number(1)]))
+        let closed = try await clockStep(client, c, nextClockTurn, at: 100)
+        #expect(closed.clock == c)
+        // 이미 넘김을 센 차례의 대신 두기는 같은 넘김을 다시 세지 않는다.
+        let missed = try await clockStep(client, MatchClockFixture.object(), clockTick(32), at: 32)
+        let moved = try await clockStep(client, missed.clock, nextClockTurn, at: 32)
+        #expect(moved.clock["misses"] == .array([.number(1), .number(0)]))
+    }
+
+    @Test("나간 자기 차례만 몫을 쓰고 돌아오면 남은 차례 시간을 잇는다")
+    func 시계_나감과_복귀() async throws {
+        let client = makeClient(); _ = try await client.auth.signInAnonymously()
+        func presence(_ seat: Int, _ on: Bool) -> [String: JSONValue] {
+            ["type": .string("presence"), "seat": .number(Double(seat)), "present": .bool(on)]
+        }
+        var c = try await clockStep(client, MatchClockFixture.object(), presence(0, false), at: 5).clock
+        #expect(c["leftMs"] == .number(25000) && c["deadline"] == .null)
+        c = try await clockStep(client, c, presence(0, true), at: 15).clock
+        #expect(c["awayUsedMs"] == .array([.number(10000), .number(0)]))
+        // ISO 8601의 문자열 표기는 달라도 실제 마감은 40초다.
+        let justBefore = try await clockStep(client, c, clockTick(41.499), at: 41.499)
+        #expect(justBefore.clock["misses"] == .array([.number(0), .number(0)]))
+        for time in [16.0, 22.0] {
+            c = try await clockStep(client, c, presence(0, false), at: time).clock
+            c = try await clockStep(client, c, presence(0, true), at: time + 5).clock
+        }
+        #expect(c["awayUsedMs"] == .array([.number(20000), .number(0)]))
+        c = try await clockStep(client, c, presence(1, false), at: 28).clock
+        c = try await clockStep(client, c, presence(1, true), at: 38).clock
+        #expect(c["awayUsedMs"] == .array([.number(20000), .number(0)]))
+    }
+
+    @Test("몫 소진은 첫 수와 상대의 접속에 따라 패 또는 무효다")
+    func 시계_몫_소진() async throws {
+        let client = makeClient(); _ = try await client.auth.signInAnonymously()
+        for (started, other, reason) in [(true, true, "away"), (true, false, "void"), (false, true, "void")] {
+            let c = try MatchClockFixture.object([
+                "present": .array([.bool(false), .bool(other)]), "deadline": .null, "leftMs": .number(30000),
+                "awaySince": .array([MatchClockFixture.time(0), .null]),
+                "awayUsedMs": .array([.number(299000), .number(0)]), "started": .bool(started)
+            ])
+            let result = try await clockStep(client, c, clockTick(2), at: 2)
+            #expect(result.clock["end"] == .object(["reason": .string(reason), "winner": reason == "away" ? .number(1) : .null]))
+        }
+    }
+
+    @Test("25초 무소식과 몫 소진과 마감은 발생 시각 순서로 판정한다")
+    func 시계_시간순_판정() async throws {
+        let client = makeClient(); _ = try await client.auth.signInAnonymously()
+        let absent = try await clockStep(client, MatchClockFixture.object(), clockTick(40, alive: false), at: 40)
+        #expect(absent.clock["present"] == .array([.bool(false), .bool(false)]))
+        #expect(absent.clock["leftMs"] == .number(5000))
+        // 차례 마감보다 먼저 나가면 마감을 멈추고 25초부터 몫을 센다.
+        let earlyAway = try MatchClockFixture.object([
+            "misses": .array([.number(2), .number(0)]), "awayUsedMs": .array([.number(299000), .number(0)])
+        ])
+        let away = try await clockStep(client, earlyAway,
+                                      ["type": .string("tick"), "seen": .array([.null, MatchClockFixture.time(100)])], at: 100)
+        #expect(away.clock["end"] == .object(["reason": .string("away"), "winner": .number(1)]))
+        // 마지막 소식만 늦추면 31.5초의 세 번째 넘김이 45초의 나감보다 먼저다.
+        let timeout = try await clockStep(client, earlyAway,
+                                         ["type": .string("tick"), "seen": .array([MatchClockFixture.time(20), MatchClockFixture.time(100)])], at: 100)
+        #expect(timeout.clock["end"] == .object(["reason": .string("timeout"), "winner": .number(1)]))
+    }
+
+    @Test("가위바위보 마감은 화면에 남은 미제출자만 돌려준다")
+    func 시계_여는_수_마감() async throws {
+        let client = makeClient(); _ = try await client.auth.signInAnonymously()
+        let c = try MatchClockFixture.object([
+            "phase": .string("opening"), "actors": .array([.number(0), .number(1)]), "limitMs": .number(8000),
+            "deadline": MatchClockFixture.time(8), "present": .array([.bool(true), .bool(false)]), "started": .bool(false),
+            "awaySince": .array([.null, MatchClockFixture.time(0)])
+        ])
+        let result = try await clockStep(client, c, clockTick(9.5), at: 9.5)
+        #expect(result.expired == [0] && result.clock["deadline"] == .null)
+        let joined = try await client.rpc("clock_step", params: [
+            "p_clock": JSONValue.null, "p_event": .object(["type": .string("step"), "phase": .string("opening"),
+                "actors": .array([.number(0), .number(1)]), "limitMs": .number(8000), "started": .bool(false)]),
+            "p_now": MatchClockFixture.time(0)
+        ]).execute().value as ClockResult
+        #expect(joined.clock["present"] == .array([.bool(false), .bool(false)]))
+        #expect(joined.clock["deadline"] == .null)
+        let expired = try await clockStep(client, joined.clock, clockTick(300, alive: false), at: 300)
+        #expect(expired.clock["end"] == .object(["reason": .string("void"), "winner": .null]))
+    }
+
+    @Test("입장부터 서버 시계가 시작하고 접속과 선공 RPC를 따라가며 직접 수정은 막힌다")
+    func 서버_시계_통합() async throws {
+        let host = SupabaseService(client: makeClient()), guest = SupabaseService(client: makeClient())
+        await host.signIn(); await guest.signIn()
+        let room = try await host.createRoom(name: "시계 A", game: "omok")
+        let joined = try await guest.joinRoom(code: room.code, name: "시계 B", game: "omok")
+        #expect(joined.status == "playing")
+        // 작업 2 전에는 MatchRow가 clock을 보존하지 않으므로 실제 행의 JSON으로 확인한다.
+        let rows: [[String: JSONValue]] = try await host.client.from("matches").select().eq("id", value: room.id.uuidString).execute().value
+        guard case .object(let clock) = rows.first?["clock"] else { Issue.record("입장 시계가 없다"); return }
+        #expect(clock["phase"] == .string("opening"))
+        for service in [host, guest] {
+            let _: JSONValue = try await service.client.rpc("match_presence", params: [
+                "p_match": JSONValue.string(room.id.uuidString), "p_present": .bool(true)
+            ]).execute().value
+        }
+        _ = try await openRoom(host: host, guest: guest, id: room.id)
+        let tick: [String: JSONValue] = try await host.client.rpc("match_tick", params: ["p_match": room.id.uuidString]).execute().value
+        guard case .object(let play) = tick["clock"] else { Issue.record("경기 시계가 없다"); return }
+        #expect(play["phase"] == .string("play") && play["limitMs"] == .number(30000))
+        do {
+            try await host.client.from("matches").update(["clock": JSONValue.object([:])]).eq("id", value: room.id.uuidString).execute()
+            Issue.record("시계를 직접 바꿨다")
+        } catch let error as PostgrestError { #expect(error.message == "clock is server-owned") }
+        let beforeHeartbeat = try await host.fetchMatch(id: room.id)
+        let _: JSONValue = try await host.client.rpc("match_presence", params: [
+            "p_match": JSONValue.string(room.id.uuidString), "p_present": .bool(true)
+        ]).execute().value
+        let afterHeartbeat = try await host.fetchMatch(id: room.id)
+        #expect(afterHeartbeat.updatedAt == beforeHeartbeat.updatedAt)
+        // 시작한 시간 제한 판은 익명 시험 계정의 기록으로 남겨 서버가 끝내게 한다.
+    }
+
+    @Test("요트 첫 굴림은 시작으로 세지만 60초 마감을 새로 채우지 않는다")
+    func 요트_시계_첫_굴림() async throws {
+        let host = SupabaseService(client: makeClient()), guest = SupabaseService(client: makeClient())
+        await host.signIn(); await guest.signIn()
+        let room = try await host.createRoom(name: "시계 A")
+        _ = try await guest.joinRoom(code: room.code, name: "시계 B")
+        for service in [host, guest] {
+            let _: JSONValue = try await service.client.rpc("match_presence", params: [
+                "p_match": JSONValue.string(room.id.uuidString), "p_present": .bool(true)
+            ]).execute().value
+        }
+        let opened = try await openRoom(host: host, guest: guest, id: room.id)
+        let before: [String: JSONValue] = try await host.client.rpc("match_tick", params: ["p_match": room.id.uuidString]).execute().value
+        var log = try MatchLog.decoded(from: opened.log)
+        log.append(.rolled([1, 2, 3, 4, 5]))
+        let transport = SupabaseTurnTransport(client: host.client, matchID: room.id, realtimeEnabled: false)
+        try await transport.publish(.init(log: log.encoded(), eventCount: log.events.count, hints: [], turnSeat: 0, winnerSeat: nil, finished: false))
+        let after: [String: JSONValue] = try await host.client.rpc("match_tick", params: ["p_match": room.id.uuidString]).execute().value
+        guard case .object(let a) = before["clock"], case .object(let b) = after["clock"] else { Issue.record("시계가 없다"); return }
+        #expect(b["started"] == .bool(true) && b["limitMs"] == .number(60000))
+        #expect(a["deadline"] == b["deadline"])
+        // 일반 종료도 이후 늦은 수로 바꾸지 못한다.
+        try await host.client.from("matches").update(["status": "finished"]).eq("id", value: room.id.uuidString).execute()
+        do {
+            try await host.client.from("matches").update(["status": "playing"]).eq("id", value: room.id.uuidString).execute()
+            Issue.record("끝난 판을 다시 열었다")
+        } catch let error as PostgrestError { #expect(error.message == "match is finished") }
+    }
+
+    @Test("마감과 겹친 손과 선택 RPC도 서버의 자동 판정을 롤백하지 않는다")
+    func 서버_마감과_요청의_경합() async throws {
+        // 실제 서버 마감 경계다. 운영 반영 뒤에만 실행한다.
+        for choosing in [false, true] {
+            let host = SupabaseService(client: makeClient()), guest = SupabaseService(client: makeClient())
+            await host.signIn(); await guest.signIn()
+            let room = try await host.createRoom(name: "마감 A", game: "omok")
+            _ = try await guest.joinRoom(code: room.code, name: "마감 B", game: "omok")
+            for service in [host, guest] {
+                let _: JSONValue = try await service.client.rpc("match_presence", params: [
+                    "p_match": JSONValue.string(room.id.uuidString), "p_present": .bool(true)
+                ]).execute().value
+            }
+            let a = SupabaseTurnTransport(client: host.client, matchID: room.id, realtimeEnabled: false)
+            let b = SupabaseTurnTransport(client: guest.client, matchID: room.id, realtimeEnabled: false)
+            _ = try await a.throwHand(.rock)
+            if choosing { _ = try await b.throwHand(.scissors) }
+            try await Task.sleep(for: .seconds(10))
+            do {
+                if choosing {
+                    let result = try await a.chooseFirst(false)
+                    #expect(result.firstSeat == 0)
+                } else {
+                    let result = try await b.throwHand(.paper)
+                    #expect(result.last?.round == 1 && result.last?.hands.first == Hand.rock.rawValue)
+                }
+            } catch let error as PostgrestError {
+                // 쓸기가 먼저 완료한 자동 판정은 이미 확정되어 요청이 거부될 수 있다.
+                #expect(["already thrown", "opening is decided"].contains(error.message))
+            }
+            let final = try await host.fetchMatch(id: room.id)
+            #expect(final.opening?.last?.round == 1)
+            if choosing { #expect(final.opening?.firstSeat == 0) }
+        }
+    }
+
     @Test("서버가 손을 숨기고 선공을 고정하며 구형 요트 참가를 막는다")
     func 가위바위보_서버_보호() async throws {
         let host = SupabaseService(client: makeClient()), guest = SupabaseService(client: makeClient())
