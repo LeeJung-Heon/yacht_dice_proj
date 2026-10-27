@@ -162,7 +162,7 @@ final class OnlineMatch<G: Game> {
         isReplaying = true
         defer { isReplaying = false }
         await onRemoteMove?(move, nil)
-        guard serverEnd == nil, turn == log.moves.count, clockSession.isOnScreen else { return }
+        guard serverEnd == nil, turn == log.moves.count, clockSession.acceptsInput else { return }
         withdrawLive(); log.append(move); noteTurn(); notifyLogChanged()
         await publish()
         notifyFinishedIfNeeded()

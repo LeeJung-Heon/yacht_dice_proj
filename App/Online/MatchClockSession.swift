@@ -62,7 +62,12 @@ final class MatchClockSession {
     func setOnScreen(_ value: Bool) {
         guard transport != nil, value != isOnScreen else { return }
         isOnScreen = value
-        if !value { awaitingResumeClock = true; resumedAt = nil }
+        if !value {
+            awaitingResumeClock = true; resumedAt = nil
+            // 연출·굴림 중 나간 차례는 미완료일 수 있다. 실행 중 중복은 substituting이,
+            // 복귀 직후 재시도는 새 서버 표본이 막고, 완료한 수는 turnID가 바뀐다.
+            if substituting { attemptedTurns.remove(turnID) }
+        }
         else if awaitingResumeClock { resumedAt = .now }
         heartbeatTask?.cancel(); heartbeatTask = nil
         enqueuePresence(value && serverEnd == nil)

@@ -41,6 +41,57 @@ struct OnlineMatchClockTests {
         #expect(m.log.moves == [.init(x: 7, y: 7)] && t.sent.count == 1)
     }
 
+    @Test(arguments: [false, true])
+    func 자동_수_연출_중_나가면_복귀_확인_뒤_같은_차례를_다시_둔다(returnsDuringAnimation: Bool) async throws {
+        let (t, _) = InMemoryTurnTransport.pair(); let m = omok(t); defer { m.stop() }
+        var release: CheckedContinuation<Void, Never>?
+        var animations = 0
+        m.onRemoteMove = { _, _ in
+            animations += 1
+            if animations == 1 { await withCheckedContinuation { release = $0 } }
+        }
+        emit(try clock(), to: t)
+        await wait { release != nil }
+        m.setOnScreen(false)
+        if returnsDuringAnimation { m.setOnScreen(true) }
+        release?.resume(); release = nil
+        await wait { !m.isReplaying }
+        #expect(m.log.moves.isEmpty && t.sent.isEmpty)
+        if !returnsDuringAnimation { m.setOnScreen(true) }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(animations == 1 && m.log.moves.isEmpty)
+        emit(try clock(), to: t)
+        await wait { m.log.moves.count == 1 }
+        emit(try clock(), to: t)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(animations == 2 && t.sent.count == 1)
+    }
+
+    @Test func 요트_자동_굴림_뒤_나가도_복귀하면_남은_차례를_기록한다() async throws {
+        let (t, _) = InMemoryTurnTransport.pair()
+        var log = MatchLog.awaitingOpening(playerCount: 2); log.open(.init(firstSeat: 0, seed: 1))
+        let m = GameSession(driver: LocalDriver(), stage: DiceStage(library: try TrajectoryLibrary.bundled()),
+                            record: .init(mode: .online(matchID: "yacht-resume"), participants: participants, log: log), transport: t)
+        m.reduceMotion = true; m.startListening(); m.setOnScreen(true); defer { m.stop() }
+        m.onCollisionCues = { _ in m.setOnScreen(false); m.onCollisionCues = nil }
+        var c = try clock(); c.limitMs = 60000
+        emit(c, to: t)
+        await wait { !m.record.log.events.isEmpty && !m.isBusy }
+        #expect(m.visibleState.currentPlayer == 0 && m.visibleState.scorecards[0].openCategories.count == 12)
+        let count = m.record.log.events.count
+        m.setOnScreen(true)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(m.record.log.events.count == count)
+        c = try clock(); c.limitMs = 60000
+        emit(c, to: t, count: count)
+        await wait { m.visibleState.currentPlayer == 1 }
+        #expect(m.visibleState.scorecards[0].openCategories.count == 11)
+        let completed = m.record.log.events.count
+        emit(c, to: t, count: completed)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(m.record.log.events.count == completed)
+    }
+
     @Test func 서버가_넘김을_센_직후에도_원래_마감에_대신_둔다() async throws {
         let (t, _) = InMemoryTurnTransport.pair(); let m = omok(t); defer { m.stop() }
         var c = try clock(after: 28.05); c.turnMissed = true; c.misses = [1, 0]

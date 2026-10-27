@@ -137,7 +137,7 @@ final class GameSession {
             let plan = bot.plan(visibleState, using: &random)
             guard !plan.isEmpty else { return }
             for intent in plan {
-                guard serverEnd == nil, clockSession.isOnScreen, clockTurnID == turn, visibleState.allows(intent) else { return }
+                guard serverEnd == nil, clockSession.acceptsInput, clockTurnID == turn, visibleState.allows(intent) else { return }
                 await perform(intent)
                 count += 1
             }
