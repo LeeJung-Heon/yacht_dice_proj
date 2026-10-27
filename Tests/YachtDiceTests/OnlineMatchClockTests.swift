@@ -289,4 +289,23 @@ struct OnlineMatchClockTests {
         #expect(m.record.log.events.isEmpty)
     }
 
+    @Test func 최신_행이_먼저_와도_복귀_RPC의_시각_표본은_살린다() async throws {
+        let (t, _) = InMemoryTurnTransport.pair(); let m = omok(t); defer { m.stop() }
+        emit(try clock(after: 10), to: t); await wait { m.clock != nil }
+        m.setOnScreen(false); m.setOnScreen(true)
+        let now = Date(), fresh = try clock(after: 20), older = try clock(after: 5)
+        // 접속 RPC 뒤 발생한 다른 행 변경이 Realtime으로 먼저 도착한다.
+        t.emitClock(.init(clock: fresh, status: "playing", winnerSeat: nil, serverNow: nil,
+                         eventCount: 0, revision: now.addingTimeInterval(1)))
+        await wait { m.clock == fresh }
+        #expect(!m.isLocalTurn)
+        // 행은 옛 버전이지만 이 RPC는 복귀 뒤 시작한 새 시각·접속 확인이다.
+        t.emitClock(.init(clock: older, status: "playing", winnerSeat: nil, serverNow: now,
+                         eventCount: 0, revision: now, sentAt: now, receivedAt: now,
+                         receivedInstant: .now, sentInstant: .now))
+        await wait { m.isLocalTurn }
+        #expect(m.clock == fresh && m.log.moves.isEmpty)
+        #expect(m.turnCountdown(for: 0).map { $0.deadline > .now + .seconds(15) } == true)
+    }
+
 }

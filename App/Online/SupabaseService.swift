@@ -58,22 +58,25 @@ final class SupabaseService {
     /// `log`는 게임별 빈 로그다 — 요트는 `MatchLog`, 그 외는 게임이 정하는 모양의 JSON.
     func createRoom(name: String, game: String = "yacht", player: String? = nil) async throws -> MatchRow {
         guard let uid else { throw ServiceError.notSignedIn }
-        let log = try Self.initialLog(for: game)
-        try await client.from("matches").delete()
-            .eq("host_uid", value: uid.uuidString).eq("status", value: "waiting").execute()
-        var generator = SystemRandomNumberGenerator()
-        var lastError: Error = ServiceError.codeCollision
-        for _ in 0..<5 {
-            let code = MatchRow.makeCode(using: &generator)
-            let insert = NewMatch(code: code, hostUid: uid, hostName: name, log: log, game: game, hostPlayer: player)
-            do {
-                let row: MatchRow = try await client.from("matches").insert(insert).select().single().execute().value
-                return row
-            } catch {
-                lastError = error
-            }
+        if myMatches.contains(where: { $0.status == "playing" && $0.clock != nil && ($0.hostUid == uid || $0.guestUid == uid) }) {
+            throw ServiceError.matchInProgress
         }
-        throw lastError
+        let log = try Self.initialLog(for: game)
+        do {
+            try await client.from("matches").delete()
+                .eq("host_uid", value: uid.uuidString).eq("status", value: "waiting").execute()
+            var generator = SystemRandomNumberGenerator()
+            for attempt in 0..<5 {
+                let insert = NewMatch(code: MatchRow.makeCode(using: &generator), hostUid: uid, hostName: name,
+                                      log: log, game: game, hostPlayer: player)
+                do {
+                    return try await client.from("matches").insert(insert).select().single().execute().value
+                } catch let error as PostgrestError where error.code == "23505" && attempt < 4 {
+                    continue
+                }
+            }
+            throw ServiceError.codeCollision
+        } catch { throw Self.mappedError(error) }
     }
 
     func joinRoom(code: String, name: String, game: String = "yacht", player: String? = nil) async throws -> MatchRow {
@@ -81,10 +84,17 @@ final class SupabaseService {
         let params = try JoinRoomParameters(code: code, name: name, game: game, player: player)
         do {
             return try await client.rpc("join_match", params: params).single().execute().value
-        } catch let error as PostgrestError {
-            if error.message == "rules version mismatch" { throw ServiceError.rulesVersionMismatch }
-            if error.message == "game mismatch" { throw ServiceError.gameMismatch }
-            throw error
+        } catch { throw Self.mappedError(error) }
+    }
+
+    private static func mappedError(_ error: any Error) -> any Error {
+        guard let error = error as? PostgrestError else { return error }
+        switch error.message {
+        case "match in progress": return ServiceError.matchInProgress
+        case "match cannot be deleted": return ServiceError.cannotDelete
+        case "rules version mismatch": return ServiceError.rulesVersionMismatch
+        case "game mismatch": return ServiceError.gameMismatch
+        default: return error
         }
     }
 
@@ -151,10 +161,12 @@ final class SupabaseService {
             .order("updated_at", ascending: false).limit(limit).execute().value
     }
 
-    /// 대기 방 취소나 끝난 판 정리. 참가자만 지울 수 있다(RLS).
+    /// 대기·무효·이전 진행 중 방 정리. 종료 판과 진행 중 시간 경기는 서버가 보존한다.
     func deleteMatch(id: UUID) async throws {
-        try await client.from("matches").delete().eq("id", value: id.uuidString).execute()
-        myMatches.removeAll { $0.id == id }
+        do {
+            try await client.from("matches").delete().eq("id", value: id.uuidString).execute()
+            myMatches.removeAll { $0.id == id }
+        } catch { throw Self.mappedError(error) }
     }
 
     func fetchMatch(id: UUID) async throws -> MatchRow {
@@ -175,9 +187,11 @@ final class SupabaseService {
     }
 
     enum ServiceError: LocalizedError {
-        case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch
+        case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch, matchInProgress, cannotDelete
         var errorDescription: String? {
             switch self {
+            case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."
+            case .cannotDelete: "시작된 경기나 끝난 경기는 지울 수 없습니다."
             case .notSignedIn: "로그인되지 않았다"
             case .codeCollision: "방 코드를 만들지 못했다"
             case .unsupportedGame: "아직 지원하지 않는 게임입니다."

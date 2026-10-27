@@ -197,7 +197,8 @@ struct CupPongScreen: View {
 
     /// 상대의 사진 버전만 주기적으로 확인하고 바뀐 경우에만 이미지를 받는다.
     private func syncPhotos() async {
-        guard !ProcessInfo.processInfo.arguments.contains("-fakeOnlineClock") else { return }
+        guard !ProcessInfo.processInfo.arguments.contains("-fakeOnlineClock"),
+              !ProcessInfo.processInfo.arguments.contains("-fakeOnlineMenu") else { return }
         guard case .online(let id) = match.mode, let matchID = UUID(uuidString: id) else { return }
         let photos = CupPongPhotoService(service: service)
         var lastRevision: UUID?

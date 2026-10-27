@@ -23,16 +23,7 @@ extension AppContainer {
         let host = UUID()
         let row = MatchRow(id: UUID(), code: "000000", hostUid: host, guestUid: UUID(), hostName: "나", guestName: "상대",
                            log: log, eventCount: 0, status: "playing", totals: nil, turnSeat: actor, game: game.rawValue)
-        let (transport, _) = InMemoryTurnTransport.pair()
-        guard openSupabaseMatch(row, localUid: host, transport: transport) else { return }
-        switch status {
-        case .playing(let session): session.onFinished = nil
-        case .playingOmok(let match): match.onFinished = nil
-        case .playingCupPong(let match): match.onFinished = nil
-        case .playingAlkkagi(let match): match.onFinished = nil
-        case .playingArchery(let match): match.onFinished = nil
-        default: break
-        }
+        guard let transport = openFakeOnlineClock(row: row, localUid: host) else { return }
         let now = Date()
         var clock = MatchClock(phase: pending ? .opening : .play, actors: pending ? [0, 1] : [actor],
                                limitMs: pending ? 8000 : game == .yacht ? 60000 : 30000, deadline: now.addingTimeInterval(pending ? 8 : 25),
@@ -53,4 +44,24 @@ extension AppContainer {
             }
         }
     }
+    /// 메뉴에서 돌아올 때 이미 저장된 마감을 그대로 사용한다.
+    @discardableResult
+    func openFakeOnlineClock(row: MatchRow, localUid: UUID) -> InMemoryTurnTransport? {
+        let (transport, _) = InMemoryTurnTransport.pair()
+        guard openSupabaseMatch(row, localUid: localUid, transport: transport) else { return nil }
+        switch status {
+        case .playing(let session): session.onFinished = nil
+        case .playingOmok(let match): match.onFinished = nil
+        case .playingCupPong(let match): match.onFinished = nil
+        case .playingAlkkagi(let match): match.onFinished = nil
+        case .playingArchery(let match): match.onFinished = nil
+        default: break
+        }
+        if let clock = row.clock {
+            transport.emitClock(.init(clock: clock, status: row.status, winnerSeat: row.winnerSeat,
+                                      serverNow: Date(), eventCount: row.eventCount, revision: row.updatedAt))
+        }
+        return transport
+    }
+
 }

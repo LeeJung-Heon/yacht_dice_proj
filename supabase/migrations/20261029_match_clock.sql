@@ -338,6 +338,24 @@ end;
 $$;
 revoke execute on function public.rps_choose_as(uuid, boolean, smallint, timestamptz) from public, anon, authenticated;
 
+-- 같은 참가자의 동시 입장도 한 경기만 허용한다. 좌석 둘을 같은 순서로 잠근다.
+create or replace function public.ensure_match_available(p_uids uuid[], p_exclude uuid default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare person uuid;
+begin
+  for person in select distinct u from unnest(p_uids) as ids(u) where u is not null order by u loop
+    perform pg_advisory_xact_lock(hashtextextended(person::text, 0));
+  end loop;
+  if exists (select 1 from public.matches m
+              where m.status = 'playing' and m.clock is not null
+                and (p_exclude is null or m.id <> p_exclude)
+                and (m.host_uid = any(p_uids) or m.guest_uid = any(p_uids))) then
+    raise exception 'match in progress';
+  end if;
+end;
+$$;
+revoke execute on function public.ensure_match_available(uuid[], uuid) from public, anon, authenticated;
+
 create or replace function public.join_match(
   p_code text, p_name text, p_player text default null,
   p_rules_version integer default 1, p_game text default null
@@ -377,6 +395,7 @@ begin
   if p_rules_version is distinct from v_rules_version then
     raise exception 'rules version mismatch';
   end if;
+  perform public.ensure_match_available(array[m.host_uid, v_uid], m.id);
   perform set_config('yacht.clock', 'on', true);
   update public.matches
      set clock = case when opening is not null then public.clock_step(null,
@@ -535,3 +554,33 @@ returns integer language sql security definer set search_path = '' as $$
 $$;
 revoke execute on function public.mark_abandoned_matches() from public, anon, authenticated;
 notify pgrst, 'reload schema';
+
+-- RPC 밖의 이전 방 입장도 확인한다. 평소 수·시계 갱신은 이 잠금을 잡지 않는다.
+create or replace function public.matches_guard_active()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.ensure_match_available(array[new.host_uid, new.guest_uid], new.id);
+  elsif (new.status = 'playing' and old.status <> 'playing')
+        or (new.guest_uid is not null and new.guest_uid is distinct from old.guest_uid) then
+    perform public.ensure_match_available(array[new.host_uid, new.guest_uid], new.id);
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.matches_guard_active() from public, anon, authenticated;
+create trigger matches_guard_active before insert or update on public.matches
+  for each row execute function public.matches_guard_active();
+
+create or replace function public.matches_guard_delete()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if old.status = 'finished' or (old.status = 'playing' and old.clock is not null) then
+    raise exception 'match cannot be deleted';
+  end if;
+  return old;
+end;
+$$;
+revoke execute on function public.matches_guard_delete() from public, anon, authenticated;
+create trigger matches_guard_delete before delete on public.matches
+  for each row execute function public.matches_guard_delete();

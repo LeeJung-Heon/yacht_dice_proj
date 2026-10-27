@@ -119,14 +119,25 @@ final class MatchClockChannel: @unchecked Sendable {
     }
     func send(_ update: ClockUpdate) {
         lock.withLock {
+            var accepted = update
             if let latest {
                 if latest.serverEnd != nil { return }
-                if let old = latest.revision, let new = update.revision, new < old, update.serverEnd == nil { return }
-                if let old = latest.eventCount, let new = update.eventCount, new < old, update.serverEnd == nil { return }
-                if latest == update { return }
+                let olderRevision = latest.revision.flatMap { old in update.revision.map { $0 < old } } ?? false
+                let olderCount = latest.eventCount.flatMap { old in update.eventCount.map { $0 < old } } ?? false
+                if (olderRevision || olderCount), update.serverEnd == nil {
+                    guard update.serverNow != nil else { return }
+                    // Realtime이 RPC 응답을 앞질러도 새 시각 표본까지 버리면 복귀 입력이 잠긴다.
+                    // 경기 상태는 최신 행, 왕복 표본은 실제 RPC의 발신·수신 시각을 보존한다.
+                    accepted = ClockUpdate(clock: latest.clock, status: latest.status, winnerSeat: latest.winnerSeat,
+                                           serverNow: update.serverNow, eventCount: latest.eventCount, revision: latest.revision,
+                                           sentAt: update.sentAt, receivedAt: update.receivedAt,
+                                           receivedInstant: update.receivedInstant, sentInstant: update.sentInstant,
+                                           endReason: latest.endReason)
+                }
+                if latest == accepted { return }
             }
-            latest = update
-            for continuation in subscribers.values { continuation.yield(update) }
+            latest = accepted
+            for continuation in subscribers.values { continuation.yield(accepted) }
         }
     }
 }

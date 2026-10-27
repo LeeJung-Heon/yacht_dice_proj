@@ -47,6 +47,18 @@ struct SupabaseE2ETests {
         return try await host.fetchMatch(id: id)
     }
 
+    private func cleanUpRoom(_ service: SupabaseService, id: UUID) async throws {
+        let row = try await service.fetchMatch(id: id)
+        guard row.status != "finished", !(row.status == "playing" && row.clock != nil) else { return }
+        try await service.deleteMatch(id: id)
+    }
+
+    private func waitForScreens(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(15)
+        while !ready(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(ready(), "화면 접속과 서버 시계를 확인하지 못했다")
+    }
+
     private struct ClockResult: Decodable {
         let clock: [String: JSONValue]
         let expired: [Int]
@@ -266,6 +278,16 @@ struct SupabaseE2ETests {
     func 가위바위보_서버_보호() async throws {
         let host = SupabaseService(client: makeClient()), guest = SupabaseService(client: makeClient())
         await host.signIn(); await guest.signIn()
+        let yacht = try await host.createRoom(name: "A")
+        do {
+            do {
+                let _: MatchRow = try await guest.client.rpc("join_match", params: [
+                    "p_code": yacht.code, "p_name": "old",
+                ]).single().execute().value
+                Issue.record("규칙 1 요트가 새 방에 참가했다")
+            } catch let error as PostgrestError { #expect(error.message == "rules version mismatch") }
+            try await host.deleteMatch(id: yacht.id)
+        } catch { try? await host.deleteMatch(id: yacht.id); throw error }
         let room = try await host.createRoom(name: "A", game: "omok")
         do {
             #expect(room.opening == .initial)
@@ -301,49 +323,68 @@ struct SupabaseE2ETests {
                     Issue.record("클라이언트가 선공을 덮었다")
                 } catch let error as PostgrestError { #expect(error.message == "opening is fixed") }
             }
-            try await host.deleteMatch(id: room.id)
+            try await cleanUpRoom(host, id: room.id)
         } catch {
-            try? await host.deleteMatch(id: room.id)
+            try? await cleanUpRoom(host, id: room.id)
             throw error
         }
-        let yacht = try await host.createRoom(name: "A")
-        do {
-            do {
-                let _: MatchRow = try await guest.client.rpc("join_match", params: [
-                    "p_code": yacht.code, "p_name": "old",
-                ]).single().execute().value
-                Issue.record("규칙 1 요트가 새 방에 참가했다")
-            } catch let error as PostgrestError { #expect(error.message == "rules version mismatch") }
-            try await host.deleteMatch(id: yacht.id)
-        } catch { try? await host.deleteMatch(id: yacht.id); throw error }
+
     }
 
     @Test("각 게임은 다른 규칙의 참가와 진행 중 규칙 덮어쓰기를 거부하며 기존 방도 보존한다")
     func 규칙_버전_호환성() async throws {
-        // 익명 계정 생성 제한을 소모하지 않도록 다섯 게임에서 같은 두 계정을 쓴다.
-        let host = SupabaseService(client: makeClient())
-        let guest = SupabaseService(client: makeClient())
-        await host.signIn(); await guest.signIn()
-        let hostUid = try #require(host.uid)
-        var ownedRooms: [UUID] = []
-        do {
-            for game in ["yacht", "omok", "cuppong", "alkkagi", "archery"] {
+        // 시간 경기는 지우지 않는다. 각 게임은 별도 익명 계정으로 검증한다.
+        for game in ["yacht", "omok", "cuppong", "alkkagi", "archery"] {
+            let host = SupabaseService(client: makeClient()), guest = SupabaseService(client: makeClient())
+            await host.signIn(); await guest.signIn()
+            let hostUid = try #require(host.uid)
+            var ownedRooms: [UUID] = []
+            do {
                 let room = try await host.createRoom(name: "규칙 호스트", game: game)
                 ownedRooms.append(room.id)
                 let expected = try #require(["yacht": MatchLog.rulesVersion, "omok": Omok.rulesVersion, "cuppong": CupPong.rulesVersion,
                                             "alkkagi": Alkkagi.rulesVersion, "archery": Archery.rulesVersion][game])
                 #expect(try rulesVersion(in: room) == expected)
-                // 현재 버전과 다른 값을 보내 버전 불일치 경로를 확인한다.
                 do {
                     let params: [String: JSONValue] = ["p_code": .string(room.code), "p_name": .string("다른 규칙 게스트"),
                                                        "p_rules_version": .number(Double(expected + 1)), "p_game": .string(game)]
                     let _: MatchRow = try await guest.client.rpc("join_match", params: params).single().execute().value
                     Issue.record("\(game): 호환되지 않는 규칙으로 참가했다")
-                } catch let error as PostgrestError {
-                    #expect(error.message == "rules version mismatch", "다른 오류로 거부됐다: \(error)")
-                }
+                } catch let error as PostgrestError { #expect(error.message == "rules version mismatch") }
                 let untouched = try await host.fetchMatch(id: room.id)
                 #expect(untouched.isWaiting && untouched.guestUid == nil)
+
+                if game != Archery.id {
+                    // 새 방은 아직 대기 중이다. 별도 코드의 구형 방부터 참가·삭제한다.
+                    var generator = SystemRandomNumberGenerator()
+                    var legacyCandidate: MatchRow?
+                    for _ in 0..<5 {
+                        do {
+                            legacyCandidate = try await host.client.from("matches").insert([
+                                "code": JSONValue.string(MatchRow.makeCode(using: &generator)), "host_uid": .string(hostUid.uuidString),
+                                "host_name": .string("구버전 호스트"), "game": .string(game),
+                                "log": game == "yacht" ? .object(["formatVersion": .number(1), "playerCount": .number(2), "events": .array([])])
+                                                          : .object(["moves": .array([])]),
+                            ]).select().single().execute().value
+                            break
+                        } catch let error as PostgrestError where error.code == "23505" { continue }
+                    }
+                    let legacy = try #require(legacyCandidate); ownedRooms.append(legacy.id)
+                    do {
+                        _ = try await guest.joinRoom(code: legacy.code, name: "새 게스트", game: game)
+                        Issue.record("\(game): 새 앱이 기존 구형 방에 참가했다")
+                    } catch SupabaseService.ServiceError.rulesVersionMismatch { }
+                    let preserved = try await host.fetchMatch(id: legacy.id)
+                    #expect(preserved.isWaiting && preserved.guestUid == nil)
+                    #expect(try rulesVersion(in: preserved) == nil)
+                    let oldJoined: MatchRow = try await guest.client.rpc("join_match", params: [
+                        "p_code": legacy.code, "p_name": "구버전 게스트",
+                    ]).single().execute().value
+                    #expect(oldJoined.status == "playing" && oldJoined.guestUid == guest.uid)
+                    #expect(try rulesVersion(in: oldJoined) == nil)
+                    try await host.deleteMatch(id: legacy.id)
+                    ownedRooms.removeLast()
+                }
                 let joined = try await guest.joinRoom(code: room.code, name: "새 게스트", game: game)
                 #expect(joined.status == "playing" && joined.guestUid == guest.uid)
                 do {
@@ -351,43 +392,12 @@ struct SupabaseE2ETests {
                         "log": JSONValue.object(["rulesVersion": .number(expected == 1 ? 2 : 1), "moves": .array([])]),
                     ]).eq("id", value: room.id.uuidString).execute()
                     Issue.record("\(game): 진행 중인 방을 구버전 규칙으로 바꿨다")
-                } catch let error as PostgrestError {
-                    #expect(error.message == "rules version is fixed", "다른 오류로 거부됐다: \(error)")
-                }
+                } catch let error as PostgrestError { #expect(error.message == "rules version is fixed") }
                 #expect(try rulesVersion(in: await host.fetchMatch(id: room.id)) == expected)
-                try await host.deleteMatch(id: room.id)
-                ownedRooms.removeLast()
-
-                // 활쏘기는 이번에 처음 생긴 게임이므로 버전 필드가 없는 구형 방이 없다.
-                if game == Archery.id { continue }
-
-                // 삭제한 테스트 방의 코드만 재사용해 버전 필드가 없는 실제 구형 행을 만든다.
-                let legacy: MatchRow = try await host.client.from("matches").insert([
-                    "code": JSONValue.string(room.code), "host_uid": .string(hostUid.uuidString),
-                    "host_name": .string("구버전 호스트"), "game": .string(game),
-                    "log": game == "yacht" ? .object(["formatVersion": .number(1), "playerCount": .number(2), "events": .array([])])
-                                              : .object(["moves": .array([])]),
-                ]).select().single().execute().value
-                ownedRooms.append(legacy.id)
-                do {
-                    _ = try await guest.joinRoom(code: legacy.code, name: "새 게스트", game: game)
-                    Issue.record("\(game): 새 앱이 기존 구형 방에 참가했다")
-                } catch SupabaseService.ServiceError.rulesVersionMismatch { }
-                let preserved = try await host.fetchMatch(id: legacy.id)
-                #expect(preserved.isWaiting && preserved.guestUid == nil)
-                #expect(try rulesVersion(in: preserved) == nil)
-                let oldJoined: MatchRow = try await guest.client.rpc("join_match", params: [
-                    "p_code": legacy.code, "p_name": "구버전 게스트",
-                ]).single().execute().value
-                #expect(oldJoined.status == "playing" && oldJoined.guestUid == guest.uid)
-                #expect(try rulesVersion(in: oldJoined) == nil)
-                try await host.deleteMatch(id: legacy.id)
-                ownedRooms.removeLast()
+            } catch {
+                for id in ownedRooms { try? await cleanUpRoom(host, id: id) }
+                throw error
             }
-        } catch {
-            // async defer 대신 오류 경로도 정리를 기다린다. 이 테스트가 생성한 UUID만 지운다.
-            for id in ownedRooms { try? await host.deleteMatch(id: id) }
-            throw error
         }
     }
 
@@ -424,8 +434,10 @@ struct SupabaseE2ETests {
                                        record: guestRecord, transport: guestTransport)
         hostSession.reduceMotion = true
         guestSession.reduceMotion = true
-        hostSession.startListening()
-        guestSession.startListening()
+        hostSession.startListening(); guestSession.startListening()
+        hostSession.setOnScreen(true); guestSession.setOnScreen(true)
+        defer { hostSession.stop(); guestSession.stop() }
+        try await waitForScreens { hostSession.clock?.present[0] == true && guestSession.clock?.present[1] == true && hostSession.isLocalTurn }
         try await Task.sleep(for: .seconds(2))   // Realtime 구독이 붙을 시간
 
         #expect(hostSession.isLocalTurn && !guestSession.isLocalTurn)
@@ -488,6 +500,8 @@ struct SupabaseE2ETests {
         let b = GameSession(driver: ConstantDriver(face: 5), stage: DiceStage(library: library), record: guestRecord, transport: tb)
         a.reduceMotion = true; b.reduceMotion = true
         a.startListening(); b.startListening()
+        a.setOnScreen(true); b.setOnScreen(true)
+        try await waitForScreens { a.clock?.present[0] == true && b.clock?.present[1] == true && a.isLocalTurn }
         let deadline = ContinuousClock.now + .seconds(8)
         while !(ta.isSubscribed && (tb.isSubscribed || !realtimeForGuest)), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))
@@ -499,6 +513,7 @@ struct SupabaseE2ETests {
     @Test("호스트의 기록이 게스트의 내 차례가 되기까지 중앙값 1.5초 아래다")
     func 지연() async throws {
         let pair = try await makePair()
+        defer { pair.a.stop(); pair.b.stop() }
         var samples: [Duration] = []
         for turn in 0..<3 {
             await pair.a.send(.roll)
@@ -547,6 +562,7 @@ struct SupabaseE2ETests {
     @Test("옛 갱신은 새 로그를 덮지 못하고 줄이는 갱신은 거절된다")
     func 순서_보호() async throws {
         let pair = try await makePair()
+        defer { pair.a.stop(); pair.b.stop() }
         let id = pair.room.id.uuidString
         try await pair.host.client.from("matches").update(["event_count": 5]).eq("id", value: id).execute()
         let stale = TurnPayload(log: try MatchLog(playerCount: 2).encoded(), eventCount: 2, hints: [],
@@ -564,6 +580,7 @@ struct SupabaseE2ETests {
     @Test("게스트가 재생한 주사위 자세가 호스트와 같다")
     func 자세_재현() async throws {
         let pair = try await makePair()
+        defer { pair.a.stop(); pair.b.stop() }
         await pair.a.send(.roll)
         let deadline = ContinuousClock.now + .seconds(10)
         while pair.b.visibleState.rollsRemaining != 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
@@ -578,6 +595,7 @@ struct SupabaseE2ETests {
     @Test("게스트가 채널에 들어오면 호스트의 opponentPresent가 참이 되고 순간 상태와 이모지 반응이 상대에게 닿는다")
     func 접속() async throws {
         let pair = try await makePair()
+        defer { pair.a.stop(); pair.b.stop() }
         let deadline = ContinuousClock.now + .seconds(8)
         while !(pair.a.opponentPresent && pair.b.opponentPresent), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
@@ -595,6 +613,7 @@ struct SupabaseE2ETests {
     @Test("참가자가 아닌 계정은 비공개 채널을 구독할 수 없다")
     func 낯선_계정_거부() async throws {
         let pair = try await makePair()
+        defer { pair.a.stop(); pair.b.stop() }
         // 거부된 구독은 라이브러리가 다시 시도하므로 한 번만 시도하게 한다
         let stranger = SupabaseService(client: makeClient(maxRetryAttempts: 1))
         await stranger.signIn()
@@ -621,7 +640,8 @@ struct SupabaseE2ETests {
         let guest = SupabaseService(client: makeClient())
         await host.signIn(); await guest.signIn()
         let room = try await host.createRoom(name: "A")
-        let joined = try await guest.joinRoom(code: room.code, name: "B")
+        _ = try await guest.joinRoom(code: room.code, name: "B")
+        let joined = try await openRoom(host: host, guest: guest, id: room.id)
         let refreshed = try await host.fetchMatch(id: room.id)
         let library = try TrajectoryLibrary.bundled()
         let hostUid = try #require(host.uid)
@@ -637,6 +657,9 @@ struct SupabaseE2ETests {
                                        transport: SupabaseTurnTransport(client: guest.client, matchID: room.id, realtimeEnabled: false))
         hostSession.reduceMotion = true; guestSession.reduceMotion = true
         hostSession.startListening(); guestSession.startListening()
+        hostSession.setOnScreen(true); guestSession.setOnScreen(true)
+        defer { hostSession.stop(); guestSession.stop() }
+        try await waitForScreens { hostSession.clock?.present[0] == true && guestSession.clock?.present[1] == true && hostSession.isLocalTurn }
         await hostSession.send(.roll)
         await hostSession.send(.commit(.threes))
         let deadline = ContinuousClock.now + .seconds(12)
@@ -693,7 +716,9 @@ struct SupabaseE2ETests {
                                 participants: seatParticipants(localID: guestUid.uuidString, players: joined.seats(localUid: guestUid)),
                                 log: try MoveLog<Omok>.decoded(from: joined.log), transport: tb)
             a.startListening(); b.startListening()
+            a.setOnScreen(true); b.setOnScreen(true)
             defer { a.stop(); b.stop() }
+            try await waitForScreens { a.clock?.present[0] == true && b.clock?.present[1] == true && a.isLocalTurn }
             let deadline = ContinuousClock.now + .seconds(8)
             while !(ta.isSubscribed && tb.isSubscribed), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(100)) }
             // x·y = 18은 이전 15줄 판에서 둘 수 없었던 19번째 교차점이다.
@@ -730,9 +755,10 @@ struct SupabaseE2ETests {
             let merged = RecordsStore.merge(await host.fetchRecords(players: RecordsStore.playerKeys(playerID: player, uid: hostUid)) ?? [],
                                             as: player)
             #expect(merged.first { $0.game == "omok" }?.wins == 1, "로그인한 뒤 익명으로 둔 판의 승리가 전적에서 빠졌다")
-            try await host.deleteMatch(id: room.id)
+            do { try await host.deleteMatch(id: room.id); Issue.record("끝난 판을 지웠다") }
+            catch SupabaseService.ServiceError.cannotDelete { }
         } catch {
-            try? await host.deleteMatch(id: room.id)
+            try? await cleanUpRoom(host, id: room.id)
             throw error
         }
     }
@@ -758,7 +784,9 @@ struct SupabaseE2ETests {
                                 participants: seatParticipants(localID: guestUid.uuidString, players: joined.seats(localUid: guestUid)),
                                 log: try MoveLog<CupPong>.decoded(from: joined.log), transport: tb)
             a.startListening(); b.startListening()
+            a.setOnScreen(true); b.setOnScreen(true)
             defer { a.stop(); b.stop() }
+            try await waitForScreens { a.clock?.present[0] == true && b.clock?.present[1] == true && a.isLocalTurn }
             let deadline = ContinuousClock.now + .seconds(8)
             while !(ta.isSubscribed && tb.isSubscribed), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(100)) }
             // 양쪽이 한 번씩 짧게 던져 실제 바운드와 차례 이동도 네트워크로 검증한다.
@@ -792,9 +820,9 @@ struct SupabaseE2ETests {
             let replayed = try MoveLog<CupPong>.decoded(from: final.log)
             #expect(replayed == a.log && final.eventCount == 12)
             #expect(replayed.state.lastSimulation == a.state.lastSimulation)
-            try await host.deleteMatch(id: room.id)
+            try await cleanUpRoom(host, id: room.id)
         } catch {
-            try? await host.deleteMatch(id: room.id)
+            try? await cleanUpRoom(host, id: room.id)
             throw error
         }
     }
@@ -820,7 +848,9 @@ struct SupabaseE2ETests {
                                 participants: seatParticipants(localID: guestUid.uuidString, players: joined.seats(localUid: guestUid)),
                                 log: try MoveLog<Alkkagi>.decoded(from: joined.log), transport: tb)
             a.startListening(); b.startListening()
+            a.setOnScreen(true); b.setOnScreen(true)
             defer { a.stop(); b.stop() }
+            try await waitForScreens { a.clock?.present[0] == true && b.clock?.present[1] == true && a.isLocalTurn }
             let deadline = ContinuousClock.now + .seconds(8)
             while !(ta.isSubscribed && tb.isSubscribed), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(100)) }
             for (i, move) in AlkkagiMatchTests.winningMoves().enumerated() {
@@ -849,9 +879,9 @@ struct SupabaseE2ETests {
             #expect(final.status == "finished" && final.winnerSeat == 0 && final.game == "alkkagi")
             let replayed = try MoveLog<Alkkagi>.decoded(from: final.log)
             #expect(replayed == a.log && replayed.state.roundWins == [2, 0])
-            try await host.deleteMatch(id: room.id)
+            try await cleanUpRoom(host, id: room.id)
         } catch {
-            try? await host.deleteMatch(id: room.id)
+            try? await cleanUpRoom(host, id: room.id)
             throw error
         }
     }
@@ -880,6 +910,29 @@ struct SupabaseE2ETests {
         // 호스트는 연결된 플레이어 정책으로도 행을 읽는다
         let refreshed = try await host.fetchMatch(id: room.id)
         #expect(refreshed.guestPlayer == guestPlayer)
-        try await host.deleteMatch(id: room.id)
+        try await cleanUpRoom(host, id: room.id)
     }
+    @Test("진행 중인 시간 경기는 두 참가자의 새 방과 입장과 삭제를 막는다")
+    func 한_번에_한_경기() async throws {
+        let host = SupabaseService(client: makeClient()), guest = SupabaseService(client: makeClient())
+        let third = SupabaseService(client: makeClient())
+        await host.signIn(); await guest.signIn(); await third.signIn()
+        let room = try await host.createRoom(name: "한 경기 A", game: "omok")
+        let waiting = try await third.createRoom(name: "기다림", game: "yacht")
+        _ = try await guest.joinRoom(code: room.code, name: "한 경기 B", game: "omok")
+        for participant in [host, guest] {
+            do { _ = try await participant.createRoom(name: "중복", game: "archery"); Issue.record("진행 중인데 방을 만들었다") }
+            catch SupabaseService.ServiceError.matchInProgress { }
+            do { _ = try await participant.joinRoom(code: waiting.code, name: "중복", game: "yacht"); Issue.record("진행 중인데 다른 방에 들어갔다") }
+            catch SupabaseService.ServiceError.matchInProgress { }
+            do { try await participant.deleteMatch(id: room.id); Issue.record("진행 중인 경기를 지웠다") }
+            catch SupabaseService.ServiceError.cannotDelete { }
+        }
+        #expect(try await host.fetchMatch(id: room.id).status == "playing")
+        try await third.deleteMatch(id: waiting.id)
+        await third.reloadMatches()
+        #expect(!third.myMatches.contains(where: { $0.id == waiting.id }))
+        // 시간 경기는 익명 시험 계정의 기록으로 남긴다. 대기 방만 정리했다.
+    }
+
 }

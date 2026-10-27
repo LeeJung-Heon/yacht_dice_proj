@@ -201,3 +201,50 @@ extension MenuUITests {
         XCTAssertTrue(app.switches["settings.haptics"].exists, "햅틱 토글이 없다")
     }
 }
+
+extension MenuUITests {
+    @MainActor
+    func test_진행_중인_다른_게임만_보이고_같은_시계로_돌아간다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeOnlineMenu", "active"]
+        app.launch()
+        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+        let resume = app.buttons["online.resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertTrue(resume.label.contains("오목"))
+        XCTAssertFalse(app.buttons["online.create"].exists)
+        XCTAssertFalse(app.textFields["online.code"].exists)
+        XCTAssertFalse(app.buttons["online.join"].exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "online.delete.")).count, 0)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "clock-active-menu"; capture.lifetime = .keepAlways; add(capture)
+        resume.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["omok.board"].waitForExistence(timeout: 8))
+        let ring = app.descendants(matching: .any).matching(identifier: "clock.turn.0").firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 5))
+        let seconds = Int((ring.value as? String ?? "").replacingOccurrences(of: "초", with: ""))
+        XCTAssertNotNil(seconds)
+        XCTAssertLessThanOrEqual(seconds ?? 30, 18, "기존 판의 남은 18초를 새로 채웠다")
+    }
+
+    @MainActor
+    func test_이전_방과_기다리는_방은_새_경기_제한으로_세지_않는다() {
+        for scenario in ["legacy", "waiting"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeOnlineMenu", scenario]
+            app.launch()
+            XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+            XCTAssertFalse(app.buttons["online.resume"].waitForExistence(timeout: 1))
+            if scenario == "legacy" {
+                XCTAssertTrue(app.buttons["online.create"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.textFields["online.code"].exists)
+                XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "online.delete.")).count, 1)
+            } else {
+                XCTAssertTrue(app.staticTexts["online.roomCode"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["online.cancelWait"].exists)
+            }
+            app.terminate()
+        }
+    }
+
+}

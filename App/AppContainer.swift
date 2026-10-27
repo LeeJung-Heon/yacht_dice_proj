@@ -89,6 +89,7 @@ final class AppContainer {
         PushRegistration.shared.onOpenMatch = { [weak self] id in
             Task { await self?.openOnlineMatchID(id) }
         }
+        if arguments.contains("-fakeOnlineMenu") { status = .menu(.yacht) }
         if let raw = argument("-fakeOnlineClock"), let game = GameID(rawValue: raw) {
             openFakeOnlineClock(game: game, scenario: argument("-fakeClockScenario") ?? "turn")
         }
