@@ -7,6 +7,7 @@ final class CupPongUITests: XCTestCase {
     func test_컵별_디자인_편집을_열고_게임으로_돌아간다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.buttons["hub.cuppong"].tap()
         let customize = app.buttons["menu.cuppong.customize"]
@@ -21,6 +22,12 @@ final class CupPongUITests: XCTestCase {
         screenshot.name = "Cup customization"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        // 글자가 아닌 민트 단추의 여백을 눌러도 사진 선택기가 열려야 한다.
+        app.buttons["cuppong.customize.photo"]
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.15)).tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
         app.buttons["cuppong.customize.done"].tap()
         XCTAssertTrue(customize.waitForExistence(timeout: 5))
     }
@@ -29,11 +36,13 @@ final class CupPongUITests: XCTestCase {
     func test_로컬_2인_한_번_던지면_결과가_보인다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.buttons["hub.cuppong"].tap()
         app.buttons["menu.cuppong.local"].tap()
         XCTAssertTrue(app.buttons["menu.cuppong.local.start"].waitForExistence(timeout: 5))
         app.buttons["menu.cuppong.local.start"].tap()
+        app.finishOpening(local: true)
         let table = app.descendants(matching: .any)["cuppong.table"]
         XCTAssertTrue(table.waitForExistence(timeout: 10))
         let status = app.staticTexts["header.status"]

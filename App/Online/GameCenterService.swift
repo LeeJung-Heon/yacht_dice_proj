@@ -103,10 +103,17 @@ final class GameCenterService {
         inFlight = nil
     }
 
-    /// 게임별 승수를 리더보드 `wins.<game>`에 올린다. 미로그인이면 아무것도 하지 않는다.
-    func submit(wins: Int, game: GameID) async {
-        guard playerID != nil else { return }
-        try? await authenticator.submitScore(wins, leaderboardID: "wins.\(game.rawValue)")
+    /// 게임별 승수를 리더보드 `wins.<game>`에 올린다. 올라갔으면 참이고, 미로그인이거나 실패했으면 거짓이라
+    /// 부르는 쪽이 다음에 다시 올린다.
+    @discardableResult
+    func submit(wins: Int, game: GameID) async -> Bool {
+        guard playerID != nil else { return false }
+        do {
+            try await authenticator.submitScore(wins, leaderboardID: "wins.\(game.rawValue)")
+            return true
+        } catch {
+            return false
+        }
     }
 
     func presentLeaderboards() {

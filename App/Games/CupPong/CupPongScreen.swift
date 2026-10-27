@@ -9,8 +9,14 @@ struct CupPongScreen: View {
     @State private var opponentDesign = CupPongCustomizationStore()
     @State private var photoSyncMessage: String?
     var onReturn: () -> Void = {}
-    @Environment(\.theme) private var theme
+    @ScaledMetric(relativeTo: .largeTitle) private var nearMissSize = 44
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .cuppong) }
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 아까운 슛의 슬로모션 동안 카메라가 다가가 있는 컵과 "아깝다!" 표시.
+    @State private var slowFocus: Int?
+    @State private var showNearMiss = false
     /// 직전에 받은 끌기 표본. 속도는 이 표본과 새 표본 사이에서만 재므로 손을 멈춘 채 끌면 세기가 붙지 않는다.
     @State private var lastSample: (location: CGPoint, time: Date)?
     /// 마지막 구간에서 잰 초당 이동 거리. 놓을 때 던지는 힘에 반영한다.
@@ -40,7 +46,7 @@ struct CupPongScreen: View {
     /// 판이 끝나면 차례가 없으므로 이긴 좌석을 시점으로 삼아 결과 카드 위에 비워진 삼각형이 남게 한다.
     private var shooter: Int {
         if let frozen { return frozen.shooter }
-        if let seat = CupPong.currentSeat(match.state) { return seat }
+        if let seat = match.currentSeat { return seat }
         if case .win(let seat)? = match.outcome { return seat }
         return match.localSeat ?? 0
     }
@@ -48,12 +54,12 @@ struct CupPongScreen: View {
     /// 화면에 보일 남은 컵 수. 공이 나는 동안에는 던지기 직전의 수다.
     private func remaining(_ seat: Int) -> Int { frozen?.remaining[seat] ?? match.state.remaining(seat: seat) }
     /// 화면에 보일 차례. 공이 나는 동안에는 던진 좌석이다.
-    private var displayedTurn: Int? { frozen?.shooter ?? CupPong.currentSeat(match.state) }
+    private var displayedTurn: Int? { frozen?.shooter ?? match.currentSeat }
     /// 상대가 지금 공을 잡고 조준하는가.
     private var remoteAiming: Bool {
         match.mode.isOnline && !match.isLocalTurn && frozen == nil && match.remoteLive(as: Live.self)?.aiming == true
     }
-    private var mySeat: Int { match.mode.isOnline ? (match.localSeat ?? 0) : shooter }
+    private var mySeat: Int { match.mode.facesOpponent ? (match.localSeat ?? 0) : shooter }
     /// 먼 쪽 삼각형의 주인. 온라인에서 상대가 던지는 동안에는 저 컵이 내 것이다.
     private var targetOwner: String { 1 - shooter == mySeat ? "내 컵" : "상대 컵" }
     /// 날아가는 공이 없고 내 차례면 던지는 자리에 공을 얹어 둔다 — 끌라고 한 그 공이 보여야 한다.
@@ -63,28 +69,55 @@ struct CupPongScreen: View {
     }
 
     // 이모지 키보드가 열려도 판이 줄어들지 않는다 — 판 크기는 던지는 힘(컵퐁)과 터치 좌표가 기대는 값이다.
-    var body: some View { layout.ignoresSafeArea(.keyboard) }
+    var body: some View {
+        layout.ignoresSafeArea(.keyboard)
+            // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
+            .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .clockScreenPresence(match.setOnScreen)
+            .openingLayer(match.opening, seatNames: seatNames)
+            .environment(\.theme, theme)
+    }
 
     private var layout: some View {
         // 세기는 화면 높이로 잰다(테이블 칸 높이가 아니다). 손을 멈춘 채 200~280pt쯤 끌면 컵 자리에 떨어진다.
         GeometryReader { screen in
             ZStack {
-                theme.cupPongBackdrop.ignoresSafeArea()
+                FeltBackground()
                 VStack(spacing: 10) {
                     header
-                    seats
-                    if match.mode.isOnline, !match.isLocalTurn, match.outcome == nil, frozen == nil {
+                    seats.zIndex(1)
+                    if match.currentSeat != nil, match.mode.facesOpponent, !match.isLocalTurn, match.outcome == nil, frozen == nil {
                         // 상대 차례에는 먼 쪽 삼각형이 내 컵이라, 무엇을 보고 있는지 한 줄로 알린다.
                         Text("상대가 내 컵 \(remaining(mySeat))개를 노린다")
                             .font(.caption).foregroundStyle(theme.brass).accessibilityIdentifier("cuppong.owner")
                     }
                     CupPongTableView(cups: targetCups, owner: targetOwner, ball: displayedBall, vanishing: vanishing,
-                                     customization: match.mode.isOnline && 1 - shooter != mySeat ? opponentDesign : .shared)
+                                     customization: match.mode.isOnline && 1 - shooter != mySeat ? opponentDesign : .shared,
+                                     focusedCup: slowFocus, animatesFocus: true)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay(alignment: .bottom) {
+                            // Metal 층을 마스킹하지 않고 정지 띠를 얹어, 잘린 테이블 끝을 펠트에 녹인다.
+                            LinearGradient(stops: [
+                                .init(color: theme.feltShade.opacity(0), location: 0),
+                                .init(color: theme.feltShade, location: 0.92),
+                                .init(color: theme.feltShade, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 40)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
+                        .overlay {
+                            if showNearMiss {
+                                Text("아깝다!")
+                                    .font(.system(size: nearMissSize, weight: .heavy, design: .rounded))
+                                    .foregroundStyle(theme.brass)
+                                    .shadow(color: .black.opacity(0.6), radius: 8, y: 3)
+                                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                                    .allowsHitTesting(false)
+                                    .accessibilityIdentifier("cuppong.nearMiss")
+                            }
+                        }
                         .gesture(dragGesture(height: screen.size.height))
-                        .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
-                        .clipShape(RoundedRectangle(cornerRadius: 22))
-                        .padding(.horizontal, 8)
                     if let photoSyncMessage {
                         Text(photoSyncMessage).font(.caption2).foregroundStyle(theme.ivory).padding(.horizontal, 16)
                     }
@@ -94,7 +127,7 @@ struct CupPongScreen: View {
                     if showDisconnected {
                         Label("연결 끊김 — 재연결 중", systemImage: "wifi.slash").font(.caption.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6).background(theme.ink.opacity(0.85), in: Capsule())
-                            .foregroundStyle(theme.paper).padding(.top, 118).accessibilityIdentifier("online.connection")
+                            .foregroundStyle(theme.table).padding(.top, 118).accessibilityIdentifier("online.connection")
                     }
                 }
                 .overlay(alignment: .top) {
@@ -103,33 +136,36 @@ struct CupPongScreen: View {
                             .foregroundStyle(.white).padding(.top, 48).accessibilityIdentifier("online.error")
                     }
                 }
-                .overlay { if let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
+                .overlay { if match.serverEnd == nil, let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
                 .overlay(alignment: .top) {
-                    if let toast { ScoreToast(text: toast).padding(.top, 118).transition(.move(edge: .top).combined(with: .opacity)) }
+                    if match.serverEnd == nil, let toast { ScoreToast(text: toast).padding(.top, 118).transition(.move(edge: .top).combined(with: .opacity)) }
                 }
             }
             // 훅이 match를 강하게 담으면 match → onRemoteMove → match 고리가 되어, 판을 떠나도 세션이 살아남는다.
-            .task { [weak match, ball = $ball, vanishing = $vanishing] in
+            .task { [weak match, ball = $ball, vanishing = $vanishing, focus = $slowFocus, nearMiss = $showNearMiss, reduceMotion] in
                 guard let match else { return }
                 match.onRemoteMove = { [weak match] shot, _ in
                     guard let match else { return }
-                    _ = await Self.animate(shot: shot, against: match.state.cups[1 - (CupPong.currentSeat(match.state) ?? 0)],
-                                           ball: ball, vanishing: vanishing)
+                    _ = await Self.animate(shot: shot, against: match.state.cups[1 - (match.currentSeat ?? 0)],
+                                           ball: ball, vanishing: vanishing, focus: focus, nearMiss: nearMiss,
+                                           reduceMotion: reduceMotion)
                     // 훅이 돌아오자마자 로그에 수가 붙어 컵이 지워지므로, 옅어진 컵은 여기서 거둔다.
                     vanishing.wrappedValue = nil
                 }
             }
             .task { await syncPhotos() }
+            .onAppear { match.presentsLocalMoves = true }
             .onDisappear {
                 match.onRemoteMove = nil; match.publishLive(Live?.none)
                 disconnectTask?.cancel(); throwTask?.cancel(); throwTask = nil
-                ball = nil; vanishing = nil; frozen = nil; isThrowing = false
+                ball = nil; vanishing = nil; frozen = nil; isThrowing = false; slowFocus = nil; showNearMiss = false
             }
             .onChange(of: match.log.moves.count, initial: true) { _, _ in
                 // 내 던지기는 놓는 순간 판에 들어간다 — 배너는 공이 닿은 뒤에 던지기 Task가 띄운다.
                 guard !isThrowing else { return }
                 announceTurn()
             }
+            .onChange(of: match.log.opening) { _, _ in announceTurn() }
             .onChange(of: match.lastRemoteMove?.id) { _, _ in
                 guard let remote = match.lastRemoteMove, let last = match.state.lastShot else { return }
                 showToast(last.cup == nil ? "\(seatNames[remote.seat]): 빗나감" : "\(seatNames[remote.seat]): 컵 하나!")
@@ -149,18 +185,20 @@ struct CupPongScreen: View {
 
     /// 지금 차례를 배너로 알린다. 판이 끝났으면 알릴 차례가 없다.
     private func announceTurn() {
-        guard match.outcome == nil, let seat = CupPong.currentSeat(match.state) else { return }
+        guard match.outcome == nil, let seat = match.currentSeat else { return }
         if let last = match.state.lastShot, last.cup != nil {
             // 넣은 사람이 한 번 더 던진다. 온라인에서 상대가 넣었으면 내가 "한 번 더!"를 들을 일이 아니다.
-            showBanner(!match.mode.isOnline || match.isLocalTurn ? "한 번 더!" : "\(seatNames[seat]) 한 번 더")
+            showBanner(!match.mode.facesOpponent || match.isLocalTurn ? "한 번 더!" : "\(seatNames[seat]) 한 번 더")
         } else {
             // 로컬 2인은 두 좌석 다 내 것이라 "내 차례"가 아무것도 알려주지 않는다. 이름을 부른다.
-            showBanner(match.mode.isOnline && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
+            showBanner(match.mode.facesOpponent && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
         }
     }
 
     /// 상대의 사진 버전만 주기적으로 확인하고 바뀐 경우에만 이미지를 받는다.
     private func syncPhotos() async {
+        guard !ProcessInfo.processInfo.arguments.contains("-fakeOnlineClock"),
+              !ProcessInfo.processInfo.arguments.contains("-fakeOnlineMenu") else { return }
         guard case .online(let id) = match.mode, let matchID = UUID(uuidString: id) else { return }
         let photos = CupPongPhotoService(service: service)
         var lastRevision: UUID?
@@ -197,12 +235,12 @@ struct CupPongScreen: View {
                 .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
             Spacer()
             VStack(spacing: 2) {
-                Text("컵퐁").font(.system(.title3, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
+                Text("컵퐁").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                 Text("내 컵 \(remaining(mySeat)) · 상대 컵 \(remaining(1 - mySeat))")
                     .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
             }
             Spacer()
-            Text(displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
+            Text(match.opening != nil ? "가위바위보" : displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
                 .font(.caption).foregroundStyle(theme.ivory).lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityIdentifier("header.turn")
             if let reactions = match.reactions {
@@ -212,25 +250,34 @@ struct CupPongScreen: View {
         .padding(.horizontal, 16).padding(.top, 8)
     }
 
-    /// 명패 둘. 현재 차례는 황동, 원격 상대는 접속 점. 숫자는 그 좌석에 남은 컵이다.
+    /// 명패 둘. 현재 차례는 민트, 원격 상대는 접속 점. 숫자는 그 좌석에 남은 컵이다.
     private var seats: some View {
         HStack(spacing: 8) {
             ForEach(0..<2, id: \.self) { seat in
                 let current = displayedTurn == seat
+                let highlighted = current || match.opening?.winningSeat == seat
                 HStack(spacing: 6) {
                     if case .remote = match.participants[seat] {
-                        Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                        Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                            .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))
                             .accessibilityIdentifier("players.presence.\(seat)")
+                            .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
-                    Text(seatNames[seat]).font(.caption).lineLimit(1)
-                    Text("\(remaining(seat))").font(.caption.weight(.semibold)).monospacedDigit()
+                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text("\(remaining(seat))").font(.caption.weight(.heavy)).monospacedDigit()
                 }
-                .foregroundStyle(current ? theme.brassInk : theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(current ? theme.brass : theme.paper))
+                .paperCard(padding: 0, cornerRadius: 18,
+                           fill: highlighted ? theme.brass : theme.leather,
+                           bottom: highlighted ? theme.brassDeep : theme.cardBottom)
+                .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat]), 컵 \(remaining(seat))개\(current ? ", 현재 차례" : "")")
+                .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
+                .openingBubble(match.opening, seat: seat)
             }
         }
         .padding(.horizontal, 16)
@@ -238,19 +285,23 @@ struct CupPongScreen: View {
 
     @ViewBuilder private var actionBar: some View {
         // 결과 카드는 마지막 공이 닿은 뒤에 올린다.
-        if let outcome = match.outcome, frozen == nil {
+        if let outcome = match.outcome, frozen == nil || match.serverEnd != nil {
             VStack(spacing: 10) {
-                Text(resultText(outcome)).font(.system(.title2, design: .serif, weight: .semibold)).foregroundStyle(theme.ink)
+                Text(resultText(outcome)).font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("cuppong.result")
+                ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("cuppong.back")
             }
             .paperCard(padding: 14).padding(.horizontal, 16)
+        } else if match.isComputerThinking {
+            Text("컴퓨터가 생각 중").font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
+                .accessibilityIdentifier("computer.thinking")
         } else if remoteAiming {
             Text("상대가 조준 중").font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
                 .accessibilityIdentifier("cuppong.remoteAiming")
         } else {
-            Text(match.isLocalTurn || frozen != nil ? "공을 위로 끌어 던진다" : "\(seatNames[CupPong.currentSeat(match.state) ?? 0])의 차례를 기다린다")
+            Text(match.isLocalTurn || frozen != nil ? "공을 위로 끌어 던진다" : "\(seatNames[match.currentSeat ?? 0])의 차례를 기다린다")
                 .font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
         }
     }
@@ -286,12 +337,17 @@ struct CupPongScreen: View {
                     defer { isThrowing = false; throwTask = nil }
                     await CupPongThrow.run(
                         play: { await match.play(shot) },
-                        animate: { _ = await Self.animate(shot: shot, against: cups, ball: $ball, vanishing: $vanishing) },
+                        animate: {
+                            _ = await Self.animate(shot: shot, against: cups, ball: $ball, vanishing: $vanishing,
+                                                   focus: $slowFocus, nearMiss: $showNearMiss, reduceMotion: reduceMotion)
+                        },
                         landed: {
                             // 옅어진 컵과 묶음을 함께 거둔다. 따로 거두면 한 프레임 동안 컵이 되살아난다.
                             vanishing = nil
                             frozen = nil
                             announceTurn()
+                            // 컴퓨터는 내 공이 닿은 뒤에 생각한다.
+                            match.didFinishPresenting()
                         },
                         rejected: { showToast("지금은 던질 수 없다") })
                 }
@@ -299,27 +355,44 @@ struct CupPongScreen: View {
     }
 
     private func resultText(_ outcome: Outcome) -> String {
+        if let end = match.serverEnd { return end.title(localSeat: match.localSeat) }
         guard case .win(let seat) = outcome else { return "무승부" }
-        if match.mode.isOnline { return match.localSeat == seat ? "승리!" : "패배" }
+        if match.mode.facesOpponent { return match.localSeat == seat ? "승리!" : "패배" }
         return "\(seatNames[seat]) 승리"
     }
 
     /// 판정과 같은 경로를 실제 시간으로 재생한다. 기기 프레임률이 달라도 충돌 순간과 종료 시각이 같다.
+    /// 아깝게 빗나가는 슛이면 그 구간을 1/4로 늦추고 카메라를 그 컵으로 다가가게 하며 "아깝다!"를 띄운다.
+    /// 소리와 진동은 늦춘 시간에 맞춰 난다. 동작 줄이기면 늦추거나 다가가지 않고 "아깝다!"만 띄운다.
     @MainActor
     private static func animate(shot: CupPong.Shot, against cups: [Bool],
-                                ball: Binding<(x: Int, y: Int, height: CGFloat)?>, vanishing: Binding<Int?>) async -> CupPong.Landing {
+                                ball: Binding<(x: Int, y: Int, height: CGFloat)?>, vanishing: Binding<Int?>,
+                                focus: Binding<Int?>, nearMiss shown: Binding<Bool>, reduceMotion: Bool) async -> CupPong.Landing {
         let simulation = CupPong.simulate(shot, against: cups)
-        let duration = Double(simulation.steps) / Double(CupPong.stepsPerSecond)
+        let nearMiss = CupPongNearMiss.detect(simulation, cups: cups)
+        let slow = reduceMotion ? nil : nearMiss
+        let duration = slow?.wallDuration(totalSteps: simulation.steps) ?? Double(simulation.steps) / Double(CupPong.stepsPerSecond)
         let clock = ContinuousClock()
         let start = clock.now
         var eventIndex = 0
         var lastContactStep = -100
-        defer { ball.wrappedValue = nil }
+        defer {
+            ball.wrappedValue = nil
+            focus.wrappedValue = nil
+            if shown.wrappedValue { withAnimation(.easeOut(duration: 0.25)) { shown.wrappedValue = false } }
+        }
         while !Task.isCancelled {
             let elapsed = start.duration(to: clock.now).components
-            let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+            let wall = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+            let seconds = slow?.simulationSeconds(atWall: wall) ?? wall
             ball.wrappedValue = CupPongGeometry.ballFrame(in: simulation.frames, at: seconds)
             let step = Int(seconds * Double(CupPong.stepsPerSecond))
+            if let nearMiss {
+                let inside = step >= nearMiss.startStep && step <= nearMiss.endStep
+                if shown.wrappedValue != inside { withAnimation(.spring(duration: 0.3)) { shown.wrappedValue = inside } }
+                let target = inside && slow != nil ? nearMiss.cup : nil
+                if focus.wrappedValue != target { focus.wrappedValue = target }
+            }
             while eventIndex < simulation.events.count && simulation.events[eventIndex].step <= step {
                 let event = simulation.events[eventIndex]
                 switch event.kind {
@@ -337,7 +410,7 @@ struct CupPongScreen: View {
                 }
                 eventIndex += 1
             }
-            if seconds >= duration { break }
+            if wall >= duration { break }
             do { try await Task.sleep(for: .milliseconds(8)) } catch { return simulation.landing }
         }
         guard !Task.isCancelled else { return simulation.landing }

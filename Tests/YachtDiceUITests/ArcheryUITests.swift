@@ -1,0 +1,246 @@
+import XCTest
+
+final class ArcheryUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor
+    private func start(bot: Bool = false, reduceMotion: Bool = false, largest: Bool = false, level: String = "easy") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer"]
+        if reduceMotion { app.launchArguments += ["-archeryReduceMotion"] }
+        if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
+        app.launch()
+        let tile = app.buttons["hub.archery"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        tile.tap()
+        if bot {
+            app.buttons["menu.archery.bot"].tap()
+            app.buttons["menu.archery.bot.\(level)"].tap()
+        } else {
+            app.buttons["menu.archery.local"].tap()
+            app.buttons["menu.archery.local.start"].tap()
+        }
+        app.finishOpening(local: !bot)
+        XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor
+    private func shoot(_ app: XCUIApplication) {
+        let bow = app.descendants(matching: .any)["archery.bow"]
+        XCTAssertTrue(bow.waitForExistence(timeout: 12))
+        let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let round = app.staticTexts["header.status"].label
+        let distance: CGFloat = round.hasPrefix("1R") ? 90 : round.hasPrefix("2R") ? 118 : 142
+        from.press(forDuration: 0.12, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    @MainActor
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+    }
+
+    @MainActor
+    func test_조준_과녁과_활은_기본과_큰_글자에서_겹치지_않는다() {
+        for largest in [false, true] {
+            let app = start(largest: largest)
+            let target = app.descendants(matching: .any)["archery.target"]
+            let bow = app.descendants(matching: .any)["archery.bow"]
+            XCTAssertTrue(target.waitForExistence(timeout: 5))
+            capture(app, largest ? "fix-ax5" : "fix-bow")
+            XCTAssertFalse(target.frame.intersects(bow.frame), "과녁 \(target.frame), 활 \(bow.frame)")
+            XCTAssertFalse(app.staticTexts["archery.hint"].frame.intersects(bow.frame))
+            if largest {
+                let held = HeldScreenshot()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { held.take() }
+                let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 45)),
+                           withVelocity: .slow, thenHoldForDuration: 2)
+                if let screenshot = held.get() {
+                    let attachment = XCTAttachment(screenshot: screenshot)
+                    attachment.name = "fix-ax5-aim"; attachment.lifetime = .keepAlways; add(attachment)
+                } else { XCTFail("큰 글자 조준 캡처가 없다") }
+            }
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_검토_라운드별_조준을_캡처한다() throws {
+        let app = start(reduceMotion: true)
+        for turn in 0..<13 {
+            let bow = app.descendants(matching: .any)["archery.bow"]
+            XCTAssertTrue(bow.waitForExistence(timeout: 10))
+            let round = turn / 6 + 1
+            let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let distance: CGFloat = round == 1 ? 90 : round == 2 ? 118 : 142
+            let held = HeldScreenshot()
+            if turn.isMultiple(of: 6) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { held.take() }
+            }
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)),
+                       withVelocity: XCUIGestureVelocity(rawValue: 800), thenHoldForDuration: 2.8)
+            if turn.isMultiple(of: 6) {
+                let screenshot = try XCTUnwrap(held.get(), "당기는 동안의 캡처가 없다")
+                let attachment = XCTAttachment(screenshot: screenshot)
+                attachment.name = "fix-aim-\(round)r"; attachment.lifetime = .keepAlways; add(attachment)
+            }
+            XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
+            if round == 3 { capture(app, "fix-impact-3r") }
+        }
+    }
+
+    @MainActor
+    func test_짧은_발의_지면_탄착을_보인다() {
+        let app = start(reduceMotion: true)
+        let bow = app.descendants(matching: .any)["archery.bow"]
+        let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 20)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.staticTexts["archery.impact"].label, "+0")
+        capture(app, "fix-miss")
+    }
+
+    @MainActor
+    func test_각자_첫_발_안내와_저장_복원() {
+        let app = start(reduceMotion: true)
+        XCTAssertTrue(app.staticTexts["archery.hint"].exists)
+        shoot(app)
+        XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["archery.hint"].exists, "로컬 상대의 첫 발 안내가 없다")
+        shoot(app)
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["archery.hint"].exists)
+        let score = app.descendants(matching: .any)["players.seat.0"].label
+        let round = app.staticTexts["header.status"].label
+        app.terminate()
+        app.launchArguments = ["-noPush", "-noGameCenter", "-archeryReduceMotion"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
+        app.launch()
+        app.buttons["hub.resume"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.descendants(matching: .any)["players.seat.0"].label, score)
+        XCTAssertEqual(app.staticTexts["header.status"].label, round)
+        XCTAssertFalse(app.staticTexts["archery.hint"].exists)
+    }
+
+    @MainActor
+    func test_동작_줄이기는_비행_없이_결과를_보인다() {
+        let app = start(reduceMotion: true)
+        shoot(app)
+        XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 2))
+        XCTAssertNotEqual(app.staticTexts["header.turn"].label, "비행 중")
+        capture(app, "task6-impact")
+    }
+
+    @MainActor
+    func test_컴퓨터_한_판을_완주한다() {
+        completeComputerGame(level: "easy")
+    }
+
+    @MainActor
+    func test_컴퓨터_보통도_뒷_라운드에서_득점한다() {
+        completeComputerGame(level: "normal")
+    }
+
+    @MainActor
+    private func completeComputerGame(level: String) {
+        let app = start(bot: true, reduceMotion: true, level: level)
+        XCTAssertTrue(app.staticTexts["archery.hint"].exists)
+        capture(app, "task6-aim")
+        for _ in 0..<15 {
+            if app.staticTexts["archery.result"].exists { break }
+            shoot(app)
+            let readyOrFinished = NSPredicate { _, _ in
+                app.descendants(matching: .any)["archery.bow"].exists || app.staticTexts["archery.result"].exists
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: readyOrFinished, object: nil)], timeout: 12), .completed)
+        }
+        XCTAssertTrue(app.staticTexts["archery.result"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["archery.hint"].exists)
+        XCTAssertTrue(app.buttons["archery.again"].exists)
+        let laterScore = (2...3).reduce(0) { total, round in
+            total + (Int(app.staticTexts["archery.score.\(round).1"].label) ?? 0)
+        }
+        XCTAssertGreaterThan(laterScore, 0)
+        capture(app, "fix-result-\(level)")
+        app.buttons["archery.again"].tap()
+        XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 5))
+        app.finishOpening()
+        XCTAssertTrue(app.staticTexts["archery.hint"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func test_비행_연출과_점수_반영() {
+        let app = start(bot: true)
+        shoot(app)
+        let flying = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "비행 중"), object: app.staticTexts["header.turn"])
+        XCTAssertEqual(XCTWaiter.wait(for: [flying], timeout: 2), .completed)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "비행 중")).count, 1)
+        capture(app, "fix-flight")
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.descendants(matching: .any)["players.seat.0"].label.contains("남은 2발"))
+        XCTAssertFalse(app.staticTexts["archery.hint"].exists)
+    }
+
+    @MainActor
+    func test_가장_큰_글자에서_머리글_명패_바람이_화면_안이다() {
+        let app = start(largest: true)
+        for identifier in ["archery.header", "players.seat.0", "players.seat.1", "archery.wind"] {
+            let element = app.descendants(matching: .any)[identifier]
+            XCTAssertTrue(element.exists, identifier)
+            XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(element.frame), identifier)
+        }
+        capture(app, "task6-ax5")
+    }
+
+    @MainActor
+    func test_가위바위보를_이긴_컴퓨터가_첫_발을_쏜다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-openingNoTimeout", "-archeryReduceMotion",
+                               "-openingComputerHand", "paper", "-openingComputerChoice", "first"]
+        app.launch()
+        let tile = app.buttons["hub.archery"]
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        tile.tap(); app.buttons["menu.archery.bot"].tap(); app.buttons["menu.archery.bot.easy"].tap()
+        XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 10))
+        app.buttons["opening.hand.rock"].tap()
+        let fired = NSPredicate { _, _ in app.descendants(matching: .any)["players.seat.1"].label.contains("남은 2발") }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: fired, object: nil)], timeout: 10), .completed)
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["players.seat.0"].label.contains("남은 3발"))
+    }
+
+    @MainActor
+    func test_로컬_들판이_열린다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
+        app.launch()
+        let tile = app.buttons["hub.archery"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        if !tile.isHittable { app.swipeUp() }
+        tile.tap()
+        app.buttons["menu.archery.local"].tap()
+        app.buttons["menu.archery.local.start"].tap()
+        app.finishOpening(local: true)
+        XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "task5-scene"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
+/// 제스처 호출이 끝나기 전에 실제 화면을 읽고, 첨부는 테스트 스레드에서 남긴다.
+private final class HeldScreenshot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var screenshot: XCUIScreenshot?
+    @MainActor func take() { let value = XCUIScreen.main.screenshot(); lock.withLock { screenshot = value } }
+    func get() -> XCUIScreenshot? { lock.withLock { screenshot } }
+}

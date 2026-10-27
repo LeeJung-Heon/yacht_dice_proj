@@ -1,0 +1,171 @@
+<h2>가위바위보 — 게임 화면이 열리자마자</h2>
+<p class="subtitle">세 가지 방향을 오목 화면 위에 그렸다. 각 방향은 왼쪽부터 고르기 → 펼치기 → 이긴 사람이 고르기 순서다. 마음에 드는 쪽을 눌러 두고, 섞고 싶은 부분이 있으면 터미널에 말해 달라.</p>
+
+<style>
+  .rps-row { display: flex; gap: 18px; flex-wrap: wrap; margin: 12px 0 6px; }
+  .ph { position: relative; width: 250px; height: 520px; border-radius: 34px; overflow: hidden;
+        background: radial-gradient(120% 80% at 50% 30%, #361511 0%, #1D0A08 60%, #120605 100%);
+        box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 0 0 6px #0c0403;
+        font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; color: #F7F0E8; }
+  .ph .sb { height: 30px; font-size: 11px; font-weight: 700; padding: 10px 22px 0; }
+  .ph .hdr { display: flex; justify-content: space-between; align-items: center; padding: 6px 16px; font-weight: 800; font-size: 15px; }
+  .ph .hdr small { font-size: 10px; color: #82A4ED; font-weight: 800; }
+  .cards { display: flex; gap: 8px; padding: 6px 14px; }
+  .nc { flex: 1; background: #40211C; border-radius: 14px; padding: 8px 10px; font-size: 10px; color: #D8C0B4; position: relative; }
+  .nc b { display: block; font-size: 15px; color: #F7F0E8; }
+  .nc.on { background: #82A4ED; color: #152643; } .nc.on b { color: #152643; }
+  .board { margin: 10px 14px; height: 230px; border-radius: 12px; background:
+           repeating-linear-gradient(0deg, transparent 0 15px, rgba(54,40,28,.55) 15px 16px),
+           repeating-linear-gradient(90deg, transparent 0 15px, rgba(54,40,28,.55) 15px 16px), #C99B5B; }
+  .dim { position: absolute; inset: 0; background: rgba(18,6,5,.62); }
+  .hand { font-size: 46px; line-height: 1; display: inline-block; }
+  .tiles { display: flex; gap: 8px; justify-content: center; }
+  .tile { width: 62px; height: 74px; border-radius: 18px; background: #48251D; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; gap: 4px; font-size: 10px; font-weight: 800; color: #D8C0B4;
+          box-shadow: 0 4px 0 #25100D; }
+  .tile .hand { font-size: 30px; }
+  .tile.pick { background: #82A4ED; color: #152643; transform: translateY(-4px); box-shadow: 0 6px 0 #4F6FAF; }
+  .timer { width: 30px; height: 30px; border-radius: 50%; border: 3px solid #82A4ED; border-right-color: rgba(130,164,237,.25);
+           display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; }
+  .btn { border-radius: 16px; padding: 11px 0; text-align: center; font-weight: 900; font-size: 13px; }
+  .btn.fill { background: #82A4ED; color: #152643; box-shadow: 0 4px 0 #4F6FAF; }
+  .btn.dark { background: #48251D; color: #F7F0E8; box-shadow: 0 4px 0 #25100D; }
+  .btn small { display: block; font-size: 9px; font-weight: 700; opacity: .75; margin-top: 2px; }
+  .badge { display: inline-block; background: #F7F3EA; color: #1D0A08; border-radius: 999px; padding: 5px 14px; font-weight: 900; font-size: 15px; }
+  @keyframes wob { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+  @keyframes pump { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+  @keyframes pumpd { 0%,100% { transform: rotate(180deg) translateY(0); } 50% { transform: rotate(180deg) translateY(-14px); } }
+  @keyframes pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+  .wob { animation: wob .9s ease-in-out infinite; }
+  .popin { animation: pop .5s ease-out both; }
+  .cap { font-size: 12px; color: #8a7a74; margin: 6px 2px 0; width: 250px; text-align: center; }
+
+  /* A: 아래 손 패 */
+  .A .tray { position: absolute; left: 0; right: 0; bottom: 0; background: #2F1511; border-radius: 26px 26px 0 0; padding: 14px 14px 26px; }
+  .A .tray h4 { margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; font-size: 16px; font-weight: 900; }
+  .A .opp { position: absolute; top: 150px; left: 0; right: 0; text-align: center; }
+  .A .bubble { display: inline-flex; width: 64px; height: 64px; border-radius: 50%; background: #48251D; align-items: center; justify-content: center; font-size: 30px; font-weight: 900; color: #D8C0B4; }
+  .A .vs { position: absolute; top: 170px; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 18px; }
+  .A .vs .hand { font-size: 58px; }
+
+  /* B: 마주 보는 주먹 */
+  .B .face { position: absolute; inset: 0; background: radial-gradient(80% 50% at 50% 50%, #48251D 0%, #1D0A08 75%); }
+  .B .top, .B .bot { position: absolute; left: 0; right: 0; text-align: center; }
+  .B .top { top: 70px; } .B .bot { bottom: 120px; }
+  .B .top .hand { transform: rotate(180deg); font-size: 70px; } .B .bot .hand { font-size: 70px; }
+  .B .pumpu { animation: pump .5s ease-in-out infinite; } .B .pumpd { animation: pumpd .5s ease-in-out infinite; }
+  .B .chant { position: absolute; top: 236px; left: 0; right: 0; text-align: center; font-size: 24px; font-weight: 900; letter-spacing: 1px; }
+  .B .chips { position: absolute; bottom: 30px; left: 0; right: 0; display: flex; justify-content: center; gap: 10px; }
+  .B .chip { width: 52px; height: 52px; border-radius: 50%; background: #48251D; display: flex; align-items: center; justify-content: center; font-size: 26px; box-shadow: 0 4px 0 #25100D; }
+  .B .chip.pick { background: #82A4ED; box-shadow: 0 4px 0 #4F6FAF; }
+  .B .who { font-size: 11px; color: #D8C0B4; font-weight: 800; margin-top: 4px; }
+  .B .glow { filter: drop-shadow(0 0 14px rgba(130,164,237,.9)); }
+
+  /* C: 말풍선 */
+  .C .say { position: absolute; top: 46px; right: 8px; background: #F7F3EA; color: #1D0A08; border-radius: 14px; padding: 4px 8px; font-size: 22px; line-height: 1; }
+  .C .say::after { content: ""; position: absolute; bottom: -6px; left: 14px; border: 6px solid transparent; border-top-color: #F7F3EA; border-bottom: 0; }
+  .C .nc { padding-bottom: 30px; }
+  .C .card { position: absolute; left: 22px; right: 22px; top: 210px; background: #2F1511; border-radius: 22px; padding: 14px; text-align: center; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+  .C .card h4 { margin: 0 0 10px; font-size: 15px; font-weight: 900; }
+  .C .tiles .tile { width: 52px; height: 58px; }
+  .C .tiles .tile .hand { font-size: 24px; }
+</style>
+
+<div class="options">
+
+<div class="option" data-choice="A" onclick="toggleSelect(this)">
+  <div class="letter">A</div>
+  <div class="content">
+    <h3>아래 손 패 — 판은 그대로 두고 아래에서 손을 낸다</h3>
+    <p>판 위를 어둡게 덮고 아래 판에서 세 손 중 하나를 누른다. 상대 자리는 물음표가 흔들리다 펼쳐지고, 이긴 쪽 판에 먼저·나중 두 버튼이 올라온다. 가장 익숙하고 빠르다.</p>
+    <div class="rps-row">
+      <div>
+        <div class="ph A"><div class="sb">12:30</div><div class="hdr"><span>‹ 오목</span><small>가위바위보</small></div>
+          <div class="cards"><div class="nc">나<b>민준</b></div><div class="nc">상대<b>서연</b></div></div><div class="board"></div><div class="dim"></div>
+          <div class="opp"><div class="bubble wob">?</div></div>
+          <div class="tray"><h4>가위바위보 <span class="timer">4</span></h4>
+            <div class="tiles"><div class="tile"><span class="hand">✌️</span>가위</div><div class="tile pick"><span class="hand">✊</span>바위</div><div class="tile"><span class="hand">✋</span>보</div></div></div>
+        </div><div class="cap">고르기 — 5초 안에 낸다</div>
+      </div>
+      <div>
+        <div class="ph A"><div class="sb">12:30</div><div class="hdr"><span>‹ 오목</span><small>가위바위보</small></div>
+          <div class="cards"><div class="nc">나<b>민준</b></div><div class="nc">상대<b>서연</b></div></div><div class="board"></div><div class="dim"></div>
+          <div class="vs"><span class="hand popin">✊</span><span class="hand popin" style="animation-delay:.1s">✌️</span></div>
+          <div style="position:absolute;top:262px;left:0;right:0;text-align:center"><span class="badge popin" style="animation-delay:.35s">이겼다!</span></div>
+        </div><div class="cap">펼치기 — 둘이 동시에, 비기면 바로 다시</div>
+      </div>
+      <div>
+        <div class="ph A"><div class="sb">12:30</div><div class="hdr"><span>‹ 오목</span><small>가위바위보</small></div>
+          <div class="cards"><div class="nc on">나<b>민준</b></div><div class="nc">상대<b>서연</b></div></div><div class="board"></div><div class="dim"></div>
+          <div class="vs" style="top:160px"><span class="hand" style="font-size:44px">✊</span></div>
+          <div class="tray"><h4>먼저 할래?</h4>
+            <div style="display:flex;gap:8px"><div class="btn fill" style="flex:1">먼저<small>흑돌</small></div><div class="btn dark" style="flex:1">나중에<small>백돌</small></div></div></div>
+        </div><div class="cap">이긴 사람이 고르기 — 상대 화면엔 “고르는 중”</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="option" data-choice="B" onclick="toggleSelect(this)">
+  <div class="letter">B</div>
+  <div class="content">
+    <h3>마주 보는 주먹 — 화면 전체가 잠깐 가위바위보 판이 된다</h3>
+    <p>위에서 상대 주먹이, 아래에서 내 주먹이 박자에 맞춰 흔들리며 “가위, 바위…”를 외친다. 아래 동그라미로 손을 고르면 “보!”에 둘이 펼쳐지고 이긴 쪽이 빛난다. 가장 놀이 같고, 화면을 한 번 크게 쓴다.</p>
+    <div class="rps-row">
+      <div>
+        <div class="ph B"><div class="face"></div>
+          <div class="top"><span class="hand pumpd">✊</span><div class="who">서연</div></div>
+          <div class="chant">가위, 바위…</div>
+          <div class="bot"><span class="hand pumpu">✊</span><div class="who">나</div></div>
+          <div class="chips"><div class="chip">✌️</div><div class="chip">✊</div><div class="chip pick">✋</div></div>
+        </div><div class="cap">고르기 — 박자 세 번 안에 낸다</div>
+      </div>
+      <div>
+        <div class="ph B"><div class="face"></div>
+          <div class="top"><span class="hand popin">✊</span><div class="who">서연</div></div>
+          <div class="chant popin" style="font-size:34px">보!</div>
+          <div class="bot"><span class="hand popin glow">✋</span><div class="who">나</div></div>
+          <div style="position:absolute;bottom:40px;left:0;right:0;text-align:center"><span class="badge popin" style="animation-delay:.3s">이겼다!</span></div>
+        </div><div class="cap">펼치기 — 이긴 손이 빛난다</div>
+      </div>
+      <div>
+        <div class="ph B"><div class="face"></div>
+          <div class="top" style="top:90px;opacity:.45"><span class="hand">✊</span><div class="who">서연</div></div>
+          <div class="chant" style="top:220px;font-size:20px">먼저 할래?</div>
+          <div style="position:absolute;left:24px;right:24px;bottom:70px;display:flex;flex-direction:column;gap:10px">
+            <div class="btn fill">먼저<small>흑돌</small></div><div class="btn dark">나중에<small>백돌</small></div></div>
+        </div><div class="cap">이긴 사람이 고르기 — 끝나면 판이 드러난다</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="option" data-choice="C" onclick="toggleSelect(this)">
+  <div class="letter">C</div>
+  <div class="content">
+    <h3>말풍선 — 이름 카드가 손을 내고, 가운데 작은 카드에서 고른다</h3>
+    <p>판과 이름 카드를 그대로 보여 주고, 각자의 이름 카드에서 말풍선으로 손이 튀어나온다. 가운데 작은 카드 하나로 끝나서 가장 가볍고, 게임 화면을 벗어난 느낌이 없다.</p>
+    <div class="rps-row">
+      <div>
+        <div class="ph C"><div class="sb">12:30</div><div class="hdr"><span>‹ 오목</span><small>가위바위보</small></div>
+          <div class="cards"><div class="nc">나<b>민준</b></div><div class="nc">상대<b>서연</b><span class="say wob">?</span></div></div><div class="board"></div><div class="dim" style="background:rgba(18,6,5,.4)"></div>
+          <div class="card"><h4>가위바위보</h4><div class="tiles"><div class="tile"><span class="hand">✌️</span>가위</div><div class="tile"><span class="hand">✊</span>바위</div><div class="tile pick"><span class="hand">✋</span>보</div></div></div>
+        </div><div class="cap">고르기 — 상대 말풍선은 물음표</div>
+      </div>
+      <div>
+        <div class="ph C"><div class="sb">12:30</div><div class="hdr"><span>‹ 오목</span><small>가위바위보</small></div>
+          <div class="cards"><div class="nc on">나<b>민준</b><span class="say popin">✋</span></div><div class="nc">상대<b>서연</b><span class="say popin" style="animation-delay:.1s">✊</span></div></div><div class="board"></div><div class="dim" style="background:rgba(18,6,5,.4)"></div>
+          <div class="card" style="top:230px"><span class="badge popin" style="animation-delay:.3s">이겼다!</span></div>
+        </div><div class="cap">펼치기 — 두 말풍선이 동시에 바뀐다</div>
+      </div>
+      <div>
+        <div class="ph C"><div class="sb">12:30</div><div class="hdr"><span>‹ 오목</span><small>가위바위보</small></div>
+          <div class="cards"><div class="nc on">나<b>민준</b><span class="say">✋</span></div><div class="nc">상대<b>서연</b></div></div><div class="board"></div><div class="dim" style="background:rgba(18,6,5,.4)"></div>
+          <div class="card"><h4>먼저 할래?</h4><div style="display:flex;gap:8px"><div class="btn fill" style="flex:1">먼저<small>흑돌</small></div><div class="btn dark" style="flex:1">나중에<small>백돌</small></div></div></div>
+        </div><div class="cap">이긴 사람이 고르기</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>

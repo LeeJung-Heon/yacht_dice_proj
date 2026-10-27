@@ -1,7 +1,7 @@
 import SwiftUI
 import YachtCore
 
-/// 종이 점수표. 이름 … 점선 리더 … 점수.
+/// 어두운 점수표에 이름과 점수를 한 줄씩 나열한다.
 struct ScoreboardView: View {
     let session: GameSession
     /// 보여줄 좌석. nil이면 현재 차례의 좌석이다. 상대 차례에 내 점수판을 보는 데 쓴다.
@@ -26,8 +26,8 @@ struct ScoreboardView: View {
             rule(weight: 2)
             totalRow
         }
-        .font(.system(.subheadline, design: .rounded))
-        .paperCard(padding: 12)
+        .font(.system(.subheadline, design: .rounded, weight: .medium))
+        .paperCard(padding: 12, cornerRadius: 20, fill: theme.scoreboard)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .onChange(of: card.upperBonus) { before, after in
@@ -64,7 +64,7 @@ struct ScoreboardView: View {
                     if let recorded {
                         Text("\(recorded)")
                             .fontWeight(.bold)
-                            .foregroundStyle(theme.ink)
+                            .foregroundStyle(recorded == 0 ? theme.scoreLow : theme.ink)
                             .contentTransition(.numericText())
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: recorded)
                     } else if let preview {
@@ -75,7 +75,7 @@ struct ScoreboardView: View {
                             .padding(.vertical, 2)
                             .background(Capsule().fill(theme.brass))
                     } else {
-                        Text("–").foregroundStyle(theme.inkSecondary)
+                        Text("–").foregroundStyle(theme.scoreLow)
                     }
                 }
                 .monospacedDigit()
@@ -101,7 +101,7 @@ struct ScoreboardView: View {
         let reached = card.upperBonus > 0
         let progress = min(1, Double(card.upperSubtotal) / Double(ScoreCard.upperBonusThreshold))
         return HStack(spacing: 10) {
-            Text("보너스까지").foregroundStyle(theme.inkSecondary)
+            Text("보너스까지").foregroundStyle(theme.scoreLow)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(theme.paperLine)
@@ -115,10 +115,10 @@ struct ScoreboardView: View {
                 Text("+\(card.upperBonus)").foregroundStyle(theme.success).fontWeight(.bold).monospacedDigit()
             } else {
                 Text("\(card.upperSubtotal)/\(ScoreCard.upperBonusThreshold)")
-                    .foregroundStyle(theme.inkSecondary).monospacedDigit()
+                    .foregroundStyle(theme.scoreLow).monospacedDigit()
             }
         }
-        .font(.caption)
+        .font(.caption.weight(.medium))
         .padding(.vertical, 6)
         // .accessibilityElement(children: .combine)이 먼저 와야 한다. 뒤에 두면 식별자가
         // 자식들에게 먼저 붙고, 합쳐진 요소의 식별자는 "scoreboard.subtotal-scoreboard.subtotal"이
@@ -132,10 +132,10 @@ struct ScoreboardView: View {
 
     private var totalRow: some View {
         HStack {
-            Text("Total").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text("Total").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             Spacer()
             Text("\(card.total)")
-                .font(.system(.title3, design: .rounded).weight(.bold))
+                .font(.system(.title3, design: .rounded).weight(.heavy))
                 .foregroundStyle(theme.ink)
                 .monospacedDigit()
                 .contentTransition(.numericText())

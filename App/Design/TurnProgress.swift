@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 12칸 턴 진행 표시. 지난 턴은 황동, 남은 턴은 흐린 상아색.
+/// 지난 턴은 강조색, 남은 턴은 보조 면으로 표시한다.
 struct TurnProgress: View {
     @Environment(\.theme) private var theme
     let current: Int
@@ -10,7 +10,7 @@ struct TurnProgress: View {
         HStack(spacing: 3) {
             ForEach(0..<total, id: \.self) { index in
                 Capsule()
-                    .fill(index < current ? theme.brass : theme.ivory.opacity(0.25))
+                    .fill(index < current ? theme.brass : theme.raised)
                     .frame(height: 4)
             }
         }

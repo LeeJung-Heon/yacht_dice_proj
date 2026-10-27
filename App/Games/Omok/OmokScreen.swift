@@ -5,7 +5,8 @@ import GameCore
 struct OmokScreen: View {
     let match: OnlineMatch<Omok>
     var onReturn: () -> Void = {}
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .omok) }
     @State private var preview: Omok.Move?
     @State private var animating: Omok.Move?
     @State private var turnBanner: String?
@@ -18,21 +19,27 @@ struct OmokScreen: View {
     private var seatNames: [String] { match.participants.map(\.displayName) }
 
     // 이모지 키보드가 열려도 판이 줄어들지 않는다 — 판 크기는 던지는 힘(컵퐁)과 터치 좌표가 기대는 값이다.
-    var body: some View { layout.ignoresSafeArea(.keyboard) }
+    var body: some View {
+        layout.ignoresSafeArea(.keyboard)
+            // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
+            .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .clockScreenPresence(match.setOnScreen)
+            .openingLayer(match.opening, seatNames: seatNames, firstLabels: ("흑돌", "백돌"))
+            .environment(\.theme, theme)
+    }
 
     private var layout: some View {
         ZStack {
-            WoodBackground()
+            FeltBackground()
             VStack(spacing: 8) {
                 header
-                seats
+                seats.zIndex(1)
                 OmokBoardView(state: match.state, preview: boardPreview.move, previewSeat: boardPreview.seat, animating: animating) { move in
                     guard match.isLocalTurn, Omok.canApply(move, to: match.state) else { return }
                     preview = move
                     match.publishLive(move)
                     Haptics.shared.play(.selection)
                 }
-                .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
                 .padding(.horizontal, 4)
                 HStack {
                     Text("19 × 19 · 다섯을 먼저 이으면 승리")
@@ -56,13 +63,13 @@ struct OmokScreen: View {
             }
             .overlay(alignment: .top) {
                 if let error = match.lastTransportError {
-                    Text(error).font(.caption).padding(8).background(.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
+                    Text(error).font(.caption.weight(.medium)).padding(8).background(.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
                         .foregroundStyle(.white).padding(.top, 48).accessibilityIdentifier("online.error")
                 }
             }
-            .overlay { if let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
+            .overlay { if match.serverEnd == nil, let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
             .overlay(alignment: .top) {
-                if let moveToast { ScoreToast(text: moveToast).padding(.top, 118).transition(.move(edge: .top).combined(with: .opacity)) }
+                if match.serverEnd == nil, let moveToast { ScoreToast(text: moveToast).padding(.top, 118).transition(.move(edge: .top).combined(with: .opacity)) }
             }
         }
         .task { [animating = $animating] in
@@ -70,11 +77,11 @@ struct OmokScreen: View {
         }
         // 훅을 남겨 두면 match가 클로저를, 클로저가 화면 상태를 붙잡은 채 판이 접히지 않는다.
         .onDisappear { match.onRemoteMove = nil; match.publishLive(Omok.Move?.none) }
-        .onChange(of: match.log.moves.count, initial: true) { _, _ in
-            preview = nil
-            if match.outcome == nil, let seat = Omok.currentSeat(match.state) {
+        .onChange(of: match.log.moves.count) { _, _ in preview = nil }
+        .onChange(of: match.currentSeat, initial: true) { _, _ in
+            if match.outcome == nil, let seat = match.currentSeat {
                 // 로컬 2인은 두 좌석 다 내 것이라 "내 차례"가 아무것도 알려주지 않는다. 이름을 부른다.
-                showBanner(match.mode.isOnline && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
+                showBanner(match.mode.facesOpponent && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
             }
         }
         .onChange(of: match.lastRemoteMove?.id) { _, _ in
@@ -106,9 +113,9 @@ struct OmokScreen: View {
             }
                 .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
             Spacer()
-            Text("오목").font(.system(.title3, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
+            Text("오목").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
             Spacer()
-            Text("\(match.log.moves.count)수").font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+            Text("\(match.log.moves.count)수").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
             if let reactions = match.reactions {
                 ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
             }
@@ -116,25 +123,34 @@ struct OmokScreen: View {
         .padding(.leading, 4).padding(.trailing, 16)
     }
 
-    /// 명패 둘. 현재 차례는 황동, 원격 상대는 접속 점.
+    /// 명패 둘이다. 현재 차례는 게임 강조색이며 원격 상대는 접속 점을 표시한다.
     private var seats: some View {
         HStack(spacing: 8) {
             ForEach(0..<2, id: \.self) { seat in
-                let current = Omok.currentSeat(match.state) == seat
+                let current = match.currentSeat == seat
+                let highlighted = current || match.opening?.winningSeat == seat
                 HStack(spacing: 6) {
-                    Circle().fill(seat == 0 ? .black : .white).frame(width: 12, height: 12).overlay(Circle().stroke(.black.opacity(0.4)))
+                    Circle().fill(match.state.stone(forSeat: seat) == 1 ? .black : .white).frame(width: 12, height: 12).overlay(Circle().stroke(.black.opacity(0.4)))
                     if case .remote = match.participants[seat] {
-                        Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                        Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                            .overlay(Circle().strokeBorder(highlighted ? theme.brassInk : .clear, lineWidth: 1.5))
                             .accessibilityIdentifier("players.presence.\(seat)")
+                            .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
-                    Text(seatNames[seat]).font(.caption).lineLimit(1)
+                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
                 }
-                .foregroundStyle(current ? theme.brassInk : theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(current ? theme.brass : theme.paper))
+                .paperCard(padding: 0, cornerRadius: 18,
+                           fill: highlighted ? theme.brass : theme.leather,
+                           bottom: highlighted ? theme.brassDeep : theme.cardBottom)
+                .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat])\(current ? ", 현재 차례" : "")")
+                .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
+                .openingBubble(match.opening, seat: seat)
             }
         }
         .padding(.horizontal, 16)
@@ -143,12 +159,16 @@ struct OmokScreen: View {
     @ViewBuilder private var actionBar: some View {
         if let outcome = match.outcome {
             VStack(spacing: 10) {
-                Text(resultText(outcome)).font(.system(.title2, design: .serif, weight: .semibold)).foregroundStyle(theme.ink)
+                Text(resultText(outcome)).font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("omok.result")
+                ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("omok.back")
             }
             .paperCard(padding: 14).padding(.horizontal, 16)
+        } else if match.isComputerThinking {
+            Text("컴퓨터가 생각 중").font(.callout.weight(.medium)).foregroundStyle(theme.ivory)
+                .frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("computer.thinking")
         } else {
             Button {
                 guard let move = preview else { return }
@@ -160,9 +180,11 @@ struct OmokScreen: View {
                 }
             } label: {
                 Text(preview == nil ? "교차점을 탭해 자리를 고른다" : "놓기").frame(maxWidth: .infinity)
-                    .brassButton(prominent: preview != nil)
+                    .brassButton(prominent: preview != nil,
+                                 foreground: preview == nil ? theme.brass : nil,
+                                 disabledOpacity: preview == nil && match.isLocalTurn ? 1 : 0.45)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(OmokPlaceButtonStyle())
             .disabled(preview == nil || !match.isLocalTurn)
             .accessibilityIdentifier("omok.place")
             .padding(.horizontal, 16)
@@ -170,10 +192,11 @@ struct OmokScreen: View {
     }
 
     private func resultText(_ outcome: Outcome) -> String {
+        if let end = match.serverEnd { return end.title(localSeat: match.localSeat) }
         switch outcome {
-        case .draw: "무승부"
+        case .draw: return "무승부"
         case .win(let seat):
-            if match.mode.isOnline { match.localSeat == seat ? "승리!" : "패배" } else { "\(seatNames[seat]) 승리" }
+            if match.mode.facesOpponent { return match.localSeat == seat ? "승리!" : "패배" } else { return "\(seatNames[seat]) 승리" }
         }
     }
 
@@ -196,5 +219,14 @@ struct OmokScreen: View {
     private func showToast(_ text: String) {
         withAnimation { moveToast = text }
         Task { try? await Task.sleep(for: .seconds(2)); withAnimation { if moveToast == text { moveToast = nil } } }
+    }
+}
+
+/// 비활성 안내의 색은 BrassButton에서 정하며 기본 단추 스타일의 추가 흐림은 적용하지 않는다.
+private struct OmokPlaceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

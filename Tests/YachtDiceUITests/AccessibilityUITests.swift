@@ -10,6 +10,40 @@ final class AccessibilityUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
+    func test_AX5에서_액션_버튼이_세로로_쌓이고_화면_안에서_눌린다() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-resetMatch", "-noPush", "-noGameCenter",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launch()
+        app.openYachtMenu()
+        let solo = app.buttons["menu.solo"]
+        XCTAssertTrue(solo.waitForExistence(timeout: 10))
+        solo.tap()
+
+        let roll = app.buttons["action.roll"]
+        XCTAssertTrue(roll.waitForExistence(timeout: 20))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "요트 AX5 액션 바"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+
+        let assist = app.buttons["action.assist"]
+        XCTAssertTrue(assist.exists)
+        XCTAssertGreaterThanOrEqual(roll.frame.minY, assist.frame.maxY,
+                                    "AX5에서는 Roll이 Assist 아래에 놓여야 한다")
+        let screen = app.frame
+        for element in [assist, roll] + (0..<5).map({ app.buttons["action.die.\($0)"] }) {
+            XCTAssertTrue(element.exists)
+            XCTAssertFalse(element.frame.isEmpty)
+            XCTAssertTrue(screen.contains(element.frame), "\(element.identifier)가 화면 밖으로 잘린다: \(element.frame)")
+            // 첫 굴림 전 주사위는 비활성 상태이므로 기하학적 접근 가능성만 검사한다.
+            XCTAssertTrue(element.isHittable, "\(element.identifier)를 화면에서 누를 수 없다")
+        }
+    }
+
+    @MainActor
     func test_접근성_트리가_게임_상태를_말로_전달한다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]

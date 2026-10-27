@@ -26,7 +26,7 @@ struct DieFaceView: View {
                                      startPoint: .top, endPoint: .bottom))
                 .shadow(color: .black.opacity(0.25), radius: isHeld ? 5 : 2, y: isHeld ? 4 : 1)
             RoundedRectangle(cornerRadius: size * 0.2)
-                .strokeBorder(isHeld ? theme.brassInk.opacity(0.6) : Color.black.opacity(0.12), lineWidth: isHeld ? 2 : 1)
+                .strokeBorder(isHeld ? theme.brassInk.opacity(0.6) : Color.black.opacity(0.12), lineWidth: 2)
             GeometryReader { geo in
                 ForEach(Array(Self.pipPoints(for: value).enumerated()), id: \.offset) { _, point in
                     Circle()

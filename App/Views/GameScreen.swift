@@ -7,7 +7,8 @@ struct GameScreen: View {
     let stage: DiceStage
     var onReturnToMenu: () -> Void = {}
 
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .yacht) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     /// 채널이 3초 넘게 끊겨 있을 때만 띠를 보인다. 짧은 재접속은 조용히 지나간다.
@@ -24,19 +25,26 @@ struct GameScreen: View {
     @State private var toastTask: Task<Void, Never>?
 
     // 이모지 키보드가 열려도 판이 줄어들지 않는다 — 판 크기는 던지는 힘(컵퐁)과 터치 좌표가 기대는 값이다.
-    var body: some View { layout.ignoresSafeArea(.keyboard) }
+    var body: some View {
+        layout.ignoresSafeArea(.keyboard)
+            // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
+            .overlay { if let reactions = session.reactions { ReactionOverlay(board: reactions) } }
+            .clockScreenPresence(session.setOnScreen)
+            .openingLayer(session.opening, seatNames: session.participants.map(\.displayName))
+            .environment(\.theme, theme)
+    }
 
     private var layout: some View {
         GeometryReader { geometry in
             ZStack {
-                WoodBackground()
+                FeltBackground()
                 VStack(spacing: 0) {
                     header
                     if session.participants.count > 1 {
                         PlayerStrip(session: session, viewedSeat: viewedSeat) { seat in
                             viewedSeat = seat == session.visibleState.currentPlayer ? nil : seat
                         }
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 8).zIndex(1)
                     }
                     DiceStageView(stage: stage) { slot in
                         Task { await session.send(.toggleHold(slot)) }
@@ -44,11 +52,8 @@ struct GameScreen: View {
                     .frame(height: geometry.size.height * (session.participants.count > 1 ? 0.37 : 0.41))
                     .contentShape(Rectangle())
                     .gesture(throwGesture)
-                    .overlay { if let reactions = session.reactions { ReactionOverlay(board: reactions) } }
-                    .overlay(alignment: .top) { edgeShadow(.top) }
-                    .overlay(alignment: .bottom) { edgeShadow(.bottom) }
                     Group {
-                        if session.visibleState.phase == .finished {
+                        if session.visibleState.phase == .finished || session.serverEnd != nil {
                             GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
                         } else {
                             ActionBarView(session: session)
@@ -84,29 +89,29 @@ struct GameScreen: View {
                 }
             }
             .overlay {
-                if session.pendingHandoff {
+                if session.opening == nil && session.pendingHandoff {
                     HandoffOverlay(playerName: session.currentParticipant.displayName) {
                         session.acknowledgeHandoff()
                     }
                 }
             }
             .overlay {
-                if let turnBanner {
+                if session.serverEnd == nil, let turnBanner {
                     TurnBanner(text: turnBanner)
                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
             }
             .overlay(alignment: .top) {
-                if let scoreToast {
+                if session.serverEnd == nil, let scoreToast {
                     ScoreToast(text: scoreToast)
                         .padding(.top, session.participants.count > 1 ? 118 : 60)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
         }
-        .onChange(of: session.visibleState.currentPlayer, initial: true) { _, seat in
+        .onChange(of: session.currentSeat, initial: true) { _, seat in
             viewedSeat = nil
-            showTurnBanner(for: seat)
+            if let seat { showTurnBanner(for: seat) }
         }
         .onChange(of: session.isConnected, initial: true) { _, connected in
             disconnectTask?.cancel()
@@ -137,7 +142,7 @@ struct GameScreen: View {
 
     /// 2인 이상일 때 턴이 바뀌면 누구 차례인지 1.6초 동안 크게 보여준다. 패스앤플레이는 핸드오프가 대신한다.
     private func showTurnBanner(for seat: Int) {
-        guard session.participants.count > 1, session.visibleState.phase != .finished,
+        guard session.currentSeat != nil, session.participants.count > 1, session.visibleState.phase != .finished,
               !session.pendingHandoff else { return }
         let participant = session.participants[seat]
         let text = participant.isHuman && session.isLocalTurn ? "내 차례" : "\(participant.displayName)의 차례"
@@ -161,15 +166,6 @@ struct GameScreen: View {
         }
     }
 
-    /// 3D 무대와 화면을 이어 붙이는 얇은 그림자.
-    private func edgeShadow(_ edge: Edge) -> some View {
-        LinearGradient(colors: [.black.opacity(0.35), .clear],
-                       startPoint: edge == .top ? .top : .bottom,
-                       endPoint: edge == .top ? .bottom : .top)
-            .frame(height: 14)
-            .allowsHitTesting(false)
-    }
-
     private var header: some View {
         HStack(spacing: 12) {
             Button(action: onReturnToMenu) {
@@ -185,7 +181,7 @@ struct GameScreen: View {
                 // 없어진다.
                 Group {
                     Text("Turn \(session.visibleState.turnIndex)/\(YachtCore.turnCount)")
-                        .font(.system(.headline, design: .rounded))
+                        .font(.system(.headline, design: .rounded, weight: .heavy))
                         .foregroundStyle(theme.ivory)
                         .monospacedDigit()
                 }
@@ -197,12 +193,12 @@ struct GameScreen: View {
                     .frame(width: 120)
             }
             Spacer()
-            if session.visibleState.phase == .finished {
+            if session.visibleState.phase == .finished || session.serverEnd != nil {
                 Text("게임 종료").font(.headline).foregroundStyle(theme.brass)
-            } else if case .bot = session.currentParticipant {
+            } else if session.currentSeat != nil, case .bot = session.currentParticipant {
                 Text("컴퓨터가 생각 중").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
                     .accessibilityIdentifier("header.status")
-            } else if case .remote = session.currentParticipant {
+            } else if session.currentSeat != nil, case .remote = session.currentParticipant {
                 Text("상대 차례").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .accessibilityIdentifier("header.status")
@@ -213,7 +209,6 @@ struct GameScreen: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .leatherPanel()
     }
 
     /// 위로 쓸어올리면 던진다. 좌우 성분으로 궤적 그룹을 고른다.

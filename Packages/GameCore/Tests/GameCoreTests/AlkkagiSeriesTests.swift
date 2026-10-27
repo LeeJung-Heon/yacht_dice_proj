@@ -83,6 +83,22 @@ struct AlkkagiSeriesTests {
         #expect(corners.events.contains { $0.kind == .dropped(.init(seat: 0, stone: 0)) })
     }
 
+    @Test("범퍼는 점퍼처럼 살짝 닿아도 세기 400의 속도로, 세게 들어오면 두 배로 튕겨 내고 접선 속도는 그대로 둔다")
+    func bumperKicks() {
+        #expect(Alkkagi.bumperKick == 12_000)
+        // 범퍼 중심에서 돌로 향하는 법선이 (0, -1)이고 돌은 접선 200, 법선 1000으로 살짝 들어온다.
+        let gentle = Alkkagi.bumperBounce(vx: 200, vy: 1000, nx: 0, ny: -1000)
+        #expect(gentle.vx == 200 && gentle.vy == -12_000)
+        // 법선 9000으로 세게 들어오면 두 배인 18000으로 나간다.
+        let hard = Alkkagi.bumperBounce(vx: 0, vy: 9000, nx: 0, ny: -1000)
+        #expect(hard.vx == 0 && hard.vy == -18_000)
+        let diagonal = Alkkagi.bumperBounce(vx: 600, vy: 0, nx: -600, ny: -800)
+        // 법선 성분 -360(들어옴) → +12000(나감), 접선 성분 480은 그대로다.
+        let normal = (diagonal.vx * -600 + diagonal.vy * -800) / 1000
+        let tangent = (diagonal.vx * 800 + diagonal.vy * -600) / 1000
+        #expect(normal == 12_000 && tangent == 480)
+    }
+
     @Test("중앙 범퍼는 돌을 반사하고 범퍼와 겹치는 배치는 거부한다")
     func centerBumperBounces() {
         let nearBumper = [P(x: 8000, y: 7000)] + Alkkagi.defaultPlacement(seat: 0).dropFirst()
@@ -93,7 +109,9 @@ struct AlkkagiSeriesTests {
                                   roundNumber: 3, roundWins: [1, 1])
         let flick = Alkkagi.Flick(stone: 0, dx: 0, dy: 1000, power: 300)
         let sim = Alkkagi.simulate(state, flick)
-        #expect(sim.final[0][0].map { $0.y < 5000 } == true)
+        // 점퍼처럼 세게 튕겨 시작점 뒤로 날아간다. 판 밖으로 떨어질 만큼 세다.
+        #expect(sim.frames.compactMap { $0.stones[0][0]?.y }.min()! < 5000)
+        #expect(sim.final[0][0] == nil, "세기 300으로 부딪힌 돌이 판 안에 남았다 — 점퍼가 약하다")
         #expect(sim.events.contains { $0.kind == .bumper(.init(seat: 0, stone: 0)) })
         #expect(sim == Alkkagi.simulate(state, flick))
         for seat in 0..<2 { #expect(Alkkagi.placementIsValid(Alkkagi.defaultPlacement(seat: seat), seat: seat, map: .centerBumper)) }

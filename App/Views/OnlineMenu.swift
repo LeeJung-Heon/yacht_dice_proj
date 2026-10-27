@@ -8,7 +8,18 @@ struct OnlineMenu: View {
     /// 이 화면이 만들고 여는 게임. 방을 만들 때 서버 `matches.game`에 그대로 간다.
     let game: GameID
 
-    @Environment(\.theme) private var theme
+    @State private var fixture = OnlineMenuFixture.from(ProcessInfo.processInfo.arguments)
+    private var uid: UUID? { fixture?.uid ?? service.uid }
+    private var rows: [MatchRow] { fixture?.rows ?? service.myMatches }
+    private var cards: [OnlineMenuCard] { uid.map { onlineMenuCards(matches: rows, game: game, uid: $0) } ?? [] }
+    private var activeMatch: MatchRow? {
+        if case .resume(let row) = cards.first { return row }
+        return nil
+    }
+    private var authState: SupabaseService.AuthState { fixture.map { .signedIn(uid: $0.uid) } ?? service.authState }
+
+    private let theme = Theme.felt
+    @ScaledMetric(relativeTo: .largeTitle) private var roomCodeSize = 40
     @State private var nickname = ""
     @State private var codeInput = ""
     @State private var waitingRoom: MatchRow?
@@ -23,24 +34,27 @@ struct OnlineMenu: View {
 
     var body: some View {
         ZStack {
-            WoodBackground()
+            FeltBackground()
             ScrollView {
                 VStack(spacing: 14) {
                     statusRow.paperCard(padding: 14)
 
-                    if case .signedIn = service.authState {
-                        nicknameCard
-                        if let room = waitingRoom {
-                            waitingCard(room)
+                    if case .signedIn = authState {
+                        if let active = activeMatch {
+                            resumeCard(active)
                         } else {
-                            createCard
-                            joinCard
+                            nicknameCard
+                            if let room = waitingRoom { waitingCard(room) }
+                            else {
+                                if cards.contains(.create) { createCard }
+                                if cards.contains(.join) { joinCard }
+                            }
+                            matchesCard
                         }
-                        matchesCard
                     }
 
                     if let message = message ?? container.onlineError {
-                        Text(message).foregroundStyle(.red).font(.footnote).paperCard(padding: 12)
+                        Text(message).foregroundStyle(theme.error).font(.footnote.weight(.medium)).paperCard(padding: 12)
                             .accessibilityIdentifier("online.message")
                     }
                 }
@@ -50,9 +64,15 @@ struct OnlineMenu: View {
                 entryOverlay(entryStatus)
             }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
         .navigationTitle("온라인 대전 · \(game.title)")
         .toolbarBackground(.hidden, for: .navigationBar)
         .task {
+            if fixture != nil {
+                nickname = "나"; resumeWaitingRoomIfAny(); return
+            }
             nickname = service.nickname
             await service.signIn()
             resumeWaitingRoomIfAny()
@@ -61,7 +81,11 @@ struct OnlineMenu: View {
                 await PushRegistration.shared.requestAndRegister(service: service)
             }
         }
-        .refreshable { await service.reloadMatches() }
+        .refreshable { if fixture == nil { await service.reloadMatches() } }
+        .onChange(of: activeMatch?.id) { _, id in
+            if id != nil { waitTask?.cancel(); waitingRoom = nil }
+            else { resumeWaitingRoomIfAny() }
+        }
         .onDisappear { waitTask?.cancel() }
     }
 
@@ -69,19 +93,19 @@ struct OnlineMenu: View {
 
     @ViewBuilder
     private var statusRow: some View {
-        switch service.authState {
+        switch authState {
         case .unknown:
-            Label("서버에 연결하는 중…", systemImage: "hourglass")
+            Label("서버에 연결하는 중…", systemImage: "hourglass").font(.body.weight(.medium))
                 .foregroundStyle(theme.inkSecondary)
                 .accessibilityIdentifier("online.status")
         case .signedIn:
-            Label("연결됨", systemImage: "checkmark.circle")
+            Label("연결됨", systemImage: "checkmark.circle.fill").font(.body.weight(.medium))
                 .foregroundStyle(theme.ink)
                 .accessibilityIdentifier("online.status")
         case .unavailable(let reason):
             VStack(alignment: .leading, spacing: 4) {
-                Label("서버에 연결할 수 없다", systemImage: "exclamationmark.triangle").foregroundStyle(theme.ink)
-                Text(reason).font(.caption).foregroundStyle(theme.inkSecondary)
+                Label("서버에 연결할 수 없다", systemImage: "exclamationmark.triangle.fill").font(.body.weight(.medium)).foregroundStyle(theme.ink)
+                Text(reason).font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             }
             .accessibilityIdentifier("online.status")
         }
@@ -89,13 +113,14 @@ struct OnlineMenu: View {
 
     private var nicknameCard: some View {
         HStack {
-            Text("닉네임").foregroundStyle(theme.inkSecondary)
+            Text("닉네임").font(.body.weight(.medium)).foregroundStyle(theme.inkSecondary)
             TextField("이름", text: $nickname)
+                .font(.body.weight(.medium))
                 .textFieldStyle(.plain)
                 .foregroundStyle(theme.ink)
                 .multilineTextAlignment(.trailing)
                 .submitLabel(.done)
-                .onChange(of: nickname) { _, value in service.nickname = String(value.prefix(20)) }
+                .onChange(of: nickname) { _, value in if fixture == nil { service.nickname = String(value.prefix(20)) } }
                 .accessibilityIdentifier("online.nickname")
         }
         .paperCard(padding: 14)
@@ -103,12 +128,12 @@ struct OnlineMenu: View {
 
     private var createCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("방 만들기").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
-            Text("코드를 상대에게 알려주면 상대가 들어오는 순간 게임이 시작된다.").font(.caption).foregroundStyle(theme.inkSecondary)
+            Text("방 만들기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+            Text("코드를 상대에게 알려주면 상대가 들어오는 순간 게임이 시작된다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             Button {
                 Task { await createRoom() }
             } label: {
-                Label("새 방", systemImage: "plus.circle").frame(maxWidth: .infinity).brassButton(prominent: true)
+                Label("새 방", systemImage: "plus.circle.fill").frame(maxWidth: .infinity).brassButton(prominent: true)
             }
             .buttonStyle(.plain)
             .disabled(busy || trimmedName.isEmpty)
@@ -119,7 +144,7 @@ struct OnlineMenu: View {
 
     private var joinCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("코드로 들어가기").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text("코드로 들어가기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             HStack(spacing: 10) {
                 TextField("6자리 코드", text: $codeInput)
                     .keyboardType(.numberPad)
@@ -143,15 +168,15 @@ struct OnlineMenu: View {
 
     private func waitingCard(_ room: MatchRow) -> some View {
         VStack(spacing: 10) {
-            Text("상대를 기다리는 중").font(.caption).foregroundStyle(theme.inkSecondary)
+            Text("상대를 기다리는 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             Text(room.code)
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-                .tracking(8)
+                .font(.system(size: roomCodeSize, weight: .heavy, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.6)
                 .accessibilityIdentifier("online.roomCode")
                 .accessibilityLabel("방 코드 \(room.code.map(String.init).joined(separator: " "))")
-            Text("이 코드를 상대에게 알려준다. 상대가 들어오면 바로 시작된다.").font(.caption).foregroundStyle(theme.inkSecondary)
+            Text("이 코드를 상대에게 알려준다. 상대가 들어오면 바로 시작된다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             ProgressView().tint(theme.brass)
             Button("방 닫기") {
                 Task { await cancelRoom(room) }
@@ -166,11 +191,14 @@ struct OnlineMenu: View {
 
     private var matchesCard: some View {
         // 대기 방은 위 카드가 보여주므로 목록에는 진행 중인 판만 둔다
-        let playing = service.myMatches.filter { !$0.isWaiting && $0.game == game.rawValue }
+        let playing: [MatchRow] = cards.compactMap { card in
+            if case .match(let row, _) = card { return row }
+            return nil
+        }
         return VStack(alignment: .leading, spacing: 10) {
-            Text("진행 중인 매치").font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text("진행 중인 매치").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             if playing.isEmpty {
-                Text("없음").foregroundStyle(theme.inkSecondary)
+                Text("없음").font(.body.weight(.medium)).foregroundStyle(theme.inkSecondary)
             }
             ForEach(playing, id: \.id) { row in
                 HStack(spacing: 8) {
@@ -179,29 +207,50 @@ struct OnlineMenu: View {
                     } label: {
                         HStack {
                             Text(GameID(rawValue: row.game)?.title ?? row.game)
-                                .font(.caption).foregroundStyle(theme.inkSecondary)
-                            Text(opponentName(of: row)).foregroundStyle(theme.ink)
+                                .font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+                            Text(opponentName(of: row)).font(.body.weight(.medium)).foregroundStyle(theme.ink)
                             Spacer()
                             Text(row.isAbandoned ? "상대가 떠남" : isMyTurn(row) ? "내 차례" : "상대 차례")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(!row.isAbandoned && isMyTurn(row) ? theme.brassInk : theme.inkSecondary)
                                 .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Capsule().fill(!row.isAbandoned && isMyTurn(row) ? theme.brass : theme.paperLine))
+                                .background(Capsule().fill(!row.isAbandoned && isMyTurn(row) ? theme.brass : theme.raised))
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    Button {
-                        Task { try? await service.deleteMatch(id: row.id) }
-                    } label: {
-                        Image(systemName: "trash").foregroundStyle(theme.inkSecondary)
+                    if cards.contains(.match(row, canDelete: true)) {
+                        Button { Task { await delete(row) } } label: {
+                            Image(systemName: "trash.fill").foregroundStyle(theme.inkSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("이 매치 삭제")
+                        .accessibilityIdentifier("online.delete.\(row.id)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("이 매치 삭제")
                 }
             }
         }
         .paperCard(padding: 14)
+    }
+
+    private func resumeCard(_ row: MatchRow) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("진행 중인 경기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+            Text("\(GameID(rawValue: row.game)?.title ?? row.game) · \(opponentName(of: row))")
+                .font(.body.weight(.semibold)).foregroundStyle(theme.ink)
+            Button { open(row) } label: {
+                Text("돌아가기").frame(maxWidth: .infinity).brassButton(prominent: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(GameID(rawValue: row.game)?.title ?? row.game), \(opponentName(of: row)), 돌아가기")
+            .accessibilityIdentifier("online.resume")
+        }.paperCard(padding: 14)
+    }
+
+    private func delete(_ row: MatchRow) async {
+        if fixture != nil { fixture?.rows.removeAll { $0.id == row.id }; return }
+        do { try await service.deleteMatch(id: row.id) }
+        catch { message = error.localizedDescription }
     }
 
     private func entryOverlay(_ text: String) -> some View {
@@ -210,7 +259,7 @@ struct OnlineMenu: View {
             VStack(spacing: 14) {
                 ProgressView().tint(theme.brass).scaleEffect(1.3)
                 Text(text)
-                    .font(.system(.title3, design: .serif, weight: .semibold))
+                    .font(.system(.title3, design: .rounded, weight: .heavy))
                     .foregroundStyle(theme.ink)
                     .multilineTextAlignment(.center)
             }
@@ -224,6 +273,7 @@ struct OnlineMenu: View {
     // MARK: - 동작
 
     private func createRoom() async {
+        guard fixture == nil else { return }
         busy = true
         defer { busy = false }
         message = nil
@@ -239,8 +289,8 @@ struct OnlineMenu: View {
 
     /// 앱을 나갔다 와도 내 대기 방이 있으면 다시 코드를 보여주고 기다린다.
     private func resumeWaitingRoomIfAny() {
-        guard waitingRoom == nil, let uid = service.uid,
-              let room = service.myMatches.first(where: { $0.isWaiting && $0.hostUid == uid && $0.game == game.rawValue })
+        guard activeMatch == nil, waitingRoom == nil, let uid = uid,
+              let room = rows.first(where: { $0.isWaiting && $0.hostUid == uid && $0.game == game.rawValue })
         else { return }
         waitingRoom = room
         waitForGuest(room)
@@ -249,6 +299,7 @@ struct OnlineMenu: View {
     /// 게스트가 들어오면 행이 UPDATE된다. Realtime으로 받되, 연결이 늦거나 끊겼을 때를 대비해 2초마다 한 번씩 직접 읽는다.
     private func waitForGuest(_ room: MatchRow) {
         waitTask?.cancel()
+        guard fixture == nil else { return }
         let client = service.client
         waitTask = Task {
             let idText = room.id.uuidString.lowercased()
@@ -277,7 +328,7 @@ struct OnlineMenu: View {
                     return nil
                 }
                 for await result in group {
-                    if let joined = result {
+                    if let joined = result, !Task.isCancelled, activeMatch == nil {
                         group.cancelAll()
                         await enterGame(joined, announcing: "\(joined.guestName ?? "상대") 입장 — 게임을 시작한다")
                         return
@@ -288,13 +339,17 @@ struct OnlineMenu: View {
     }
 
     private func cancelRoom(_ room: MatchRow) async {
+        if fixture != nil { fixture?.rows.removeAll { $0.id == room.id }; waitingRoom = nil; return }
         waitTask?.cancel()
-        waitingRoom = nil
-        try? await service.deleteMatch(id: room.id)
+        do {
+            try await service.deleteMatch(id: room.id)
+            waitingRoom = nil
+        } catch { message = error.localizedDescription }
         await service.reloadMatches()
     }
 
     private func joinRoom() async {
+        guard fixture == nil else { return }
         busy = true
         defer { busy = false }
         message = nil
@@ -314,6 +369,7 @@ struct OnlineMenu: View {
     private func enterGame(_ row: MatchRow, announcing text: String) async {
         entryStatus = text
         try? await Task.sleep(for: .milliseconds(1100))
+        guard !Task.isCancelled, activeMatch == nil || activeMatch?.id == row.id else { entryStatus = nil; return }
         waitingRoom = nil
         entryStatus = nil
         if !container.openSupabaseMatch(row) {
@@ -322,6 +378,7 @@ struct OnlineMenu: View {
     }
 
     private func open(_ row: MatchRow) {
+        if let fixture { container.openFakeOnlineClock(row: row, localUid: fixture.uid); return }
         if row.isWaiting {
             waitingRoom = row
             waitForGuest(row)
@@ -333,13 +390,13 @@ struct OnlineMenu: View {
     }
 
     private func opponentName(of row: MatchRow) -> String {
-        guard let uid = service.uid else { return "상대" }
+        guard let uid = uid else { return "상대" }
         if row.hostUid == uid { return row.guestName ?? "상대 기다리는 중" }
         return row.hostName
     }
 
     private func isMyTurn(_ row: MatchRow) -> Bool {
-        guard let uid = service.uid, row.guestUid != nil else { return false }
+        guard let uid = uid, row.guestUid != nil else { return false }
         let mySeat = row.hostUid == uid ? 0 : 1
         // 방금 게스트가 들어온 행은 호스트가 아직 한 번도 publish하지 않아 turn_seat이 비어 있다.
         // 그 순간의 차례는 항상 좌석 0(호스트)이다.

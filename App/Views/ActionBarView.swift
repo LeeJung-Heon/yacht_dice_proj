@@ -6,6 +6,8 @@ struct ActionBarView: View {
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var rollBadgeSize = 26.0
 
     private var state: GameState { session.visibleState }
 
@@ -14,15 +16,23 @@ struct ActionBarView: View {
             diceRow
             // 큰 글씨(AX5)에서는 Assist와 Roll이 한 줄에 다 안 들어가고 Roll의
             // 텍스트가 뭉개진다. 안 들어가면 세로로 쌓는다.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    assistToggle
-                    Spacer()
-                    rollButton
-                }
+            if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 10) {
                     assistToggle
                     rollButton
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        assistToggle
+                        Spacer()
+                        rollButton
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        assistToggle
+                        rollButton
+                    }
                 }
             }
         }
@@ -32,7 +42,7 @@ struct ActionBarView: View {
     /// 각 주사위의 keep 상태를 누를 수 있는 주사위 면. 3D 주사위를 직접 만지는 것보다
     /// 정확하고, VoiceOver로도 조작할 수 있다.
     private var diceRow: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             ForEach(0..<YachtCore.diceCount, id: \.self) { index in
                 let value = state.dice[index]
                 let isHeld = state.held.contains(index)
@@ -43,6 +53,18 @@ struct ActionBarView: View {
                         DieFaceView(value: value, isHeld: isHeld, size: 48)
                             .animation(reduceMotion ? nil : .spring(duration: 0.25), value: isHeld)
                         holdCaption(isHeld: isHeld, rolled: value != 0)
+                    }
+                    .frame(maxWidth: .infinity)
+                    // 우물만 기존 여백으로 확장해 액션 바와 점수판의 높이를 유지한다.
+                    .background {
+                        RoundedRectangle(cornerRadius: 20).fill(theme.scoreboard)
+                            .padding(.vertical, -8)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20)
+                            .strokeBorder(isHeld ? theme.brass : theme.paperLine.opacity(0.5), lineWidth: 2)
+                            .padding(.vertical, -8)
+                            .allowsHitTesting(false)
                     }
                 }
                 .buttonStyle(.plain)
@@ -70,12 +92,14 @@ struct ActionBarView: View {
                     .background(Capsule().fill(theme.brass))
             } else {
                 Text(rolled ? "탭하여 고정" : " ")
-                    .font(.caption2)
-                    .foregroundStyle(theme.ivory.opacity(rolled ? 0.45 : 0))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(theme.inkLow.opacity(rolled ? 1 : 0))
                     .padding(.vertical, 2)
             }
         }
         .frame(height: 18)
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
         .accessibilityHidden(true)
     }
 
@@ -85,7 +109,9 @@ struct ActionBarView: View {
         } label: {
             Text("Assist")
                 .font(.footnote.weight(.semibold))
-                .brassButton(prominent: session.assistEnabled)
+                .brassButton(prominent: false)
+                .overlay(RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(session.assistEnabled ? theme.brass : theme.paperLine, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("action.assist")
@@ -106,7 +132,7 @@ struct ActionBarView: View {
                     .font(.subheadline.weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(theme.brass)
-                    .frame(minWidth: 26, minHeight: 26)
+                    .frame(width: rollBadgeSize, height: rollBadgeSize)
                     .background(Circle().fill(theme.brassInk))
                     .contentTransition(.numericText())
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: state.rollsRemaining)

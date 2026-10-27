@@ -6,13 +6,19 @@ public enum Alkkagi: Game {
     public static let id = "alkkagi"
     public static let displayName = "알까기"
     public static let seatCount = 2
+    /// 규칙 4: 중앙 범퍼가 핀볼의 점퍼처럼 튕겨 낸다(`bumperBounce`). 같은 수도 이전 규칙과 결과가 달라 서로 이어 두지 않는다.
+    public static let rulesVersion = 5
+    public static let legacyRulesVersion: Int? = 4
+    /// 범퍼에 닿은 돌이 적어도 이 속도(세기 400으로 튕긴 돌과 같다)로 밀려난다.
+    public static let bumperKick = 12_000
     public static let lines = 17
     public static let spacing = 1000
     public static let boardMax = 16000
     public static let stoneRadius = 400
     public static let stonesPerSeat = 5
     public static let stepsPerSecond = 120
-    /// 스텝 상한. 최대 속력 30000이 마찰 100/스텝에 300스텝 안에 멎고 반발 9/10은 속력을 키우지 못해, 실제로는 닿지 않는 여유다.
+    /// 스텝 상한. 최대 속력 30000이 마찰 100/스텝에 300스텝 안에 멎는다. 범퍼는 속력을 두 배까지 키우지만 범퍼로 돌아오기 전에
+    /// 판 밖으로 떨어지거나 마찰에 크게 줄어, 실제로는 닿지 않는 여유다.
     public static let maxSteps = 600
     public static let frameEvery = 4
     /// 낙하 경계. 중심이 이 밖이면 떨어진 것이다.
@@ -64,7 +70,7 @@ public enum Alkkagi: Game {
             switch self {
             case .classic: "넓은 정사각형 판"
             case .cutCorners: "네 모서리가 비어 있어 돌이 떨어집니다"
-            case .centerBumper: "가운데 범퍼에 닿으면 돌이 튕깁니다"
+            case .centerBumper: "가운데 범퍼에 닿으면 돌이 더 세게 튕겨 나갑니다"
             }
         }
     }
@@ -106,6 +112,7 @@ public enum Alkkagi: Game {
         public var placed: [Bool]
         public var nextSeat: Int?
         public var outcome: Outcome?
+        public var firstSeat: Int
         public var roundNumber: Int
         public var roundWins: [Int]
         public var roundOutcome: Outcome?
@@ -114,17 +121,18 @@ public enum Alkkagi: Game {
 
         /// 두 좌석이 다 놓았으면 튕기는 단계다.
         public var phase: Phase { roundOutcome != nil ? .roundOver : placed.allSatisfy { $0 } ? .play : .setup }
-        public var startingSeat: Int { (roundNumber - 1) % 2 }
+        public var startingSeat: Int { (roundNumber - 1 + firstSeat) % 2 }
         public var map: Map { roundNumber == 1 ? .classic : roundNumber == 2 ? .cutCorners : .centerBumper }
 
         public init(stones: [[Point?]], placed: [Bool] = [true, true], nextSeat: Int?, outcome: Outcome?,
-                    roundNumber: Int = 1, roundWins: [Int] = [0, 0], roundOutcome: Outcome? = nil) {
+                    roundNumber: Int = 1, roundWins: [Int] = [0, 0], roundOutcome: Outcome? = nil, firstSeat: Int = 0) {
+            self.firstSeat = firstSeat
             self.stones = stones; self.placed = placed; self.nextSeat = nextSeat; self.outcome = outcome
             self.roundNumber = roundNumber; self.roundWins = roundWins; self.roundOutcome = roundOutcome
             self.lastSimulation = nil
         }
 
-        enum CodingKeys: String, CodingKey { case stones, placed, nextSeat, outcome, roundNumber, roundWins, roundOutcome }
+        enum CodingKeys: String, CodingKey { case firstSeat, stones, placed, nextSeat, outcome, roundNumber, roundWins, roundOutcome }
 
         /// 재생은 수에서 다시 만드는 것이라 디코드한 상태에는 담기지 않는다.
         public init(from decoder: any Decoder) throws {
@@ -135,11 +143,13 @@ public enum Alkkagi: Game {
                       outcome: try container.decodeIfPresent(Outcome.self, forKey: .outcome),
                       roundNumber: try container.decodeIfPresent(Int.self, forKey: .roundNumber) ?? 1,
                       roundWins: try container.decodeIfPresent([Int].self, forKey: .roundWins) ?? [0, 0],
-                      roundOutcome: try container.decodeIfPresent(Outcome.self, forKey: .roundOutcome))
+                      roundOutcome: try container.decodeIfPresent(Outcome.self, forKey: .roundOutcome),
+                      firstSeat: try container.decodeIfPresent(Int.self, forKey: .firstSeat) ?? 0)
         }
 
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(firstSeat, forKey: .firstSeat)
             try container.encode(stones, forKey: .stones)
             try container.encode(placed, forKey: .placed)
             try container.encodeIfPresent(nextSeat, forKey: .nextSeat)
@@ -152,10 +162,10 @@ public enum Alkkagi: Game {
         public func remaining(seat: Int) -> Int { stones[seat].compactMap { $0 }.count }
     }
 
-    /// 판은 돌 하나 없이 열리고, 좌석 0이 먼저 놓는다.
-    public static func initial() -> State {
+    /// 판은 돌 하나 없이 열리고, 선공 좌석이 먼저 놓는다.
+    public static func initial(_ opening: Opening) -> State {
         let empty = [Point?](repeating: nil, count: stonesPerSeat)
-        return State(stones: [empty, empty], placed: [false, false], nextSeat: 0, outcome: nil)
+        return State(stones: [empty, empty], placed: [false, false], nextSeat: opening.firstSeat, outcome: nil, firstSeat: opening.firstSeat)
     }
 
     /// 가운데 줄(`y = 8000`)을 비워 두 진영이 2000 떨어진다.
@@ -242,7 +252,7 @@ public enum Alkkagi: Game {
             }
             return next
         case .nextRound:
-            var next = initial()
+            var next = initial(Opening(firstSeat: state.firstSeat, seed: 0))
             next.roundNumber = state.roundNumber + (state.roundOutcome == .draw ? 0 : 1)
             next.roundWins = state.roundWins
             next.nextSeat = next.startingSeat
@@ -354,7 +364,7 @@ public enum Alkkagi: Game {
                     bodies[b.seat][b.stone] = bb
                 }
             }
-            // 고정 범퍼와 충돌. 돌끼리의 충돌과 같은 정수 법선, 반발 9/10을 쓴다.
+            // 고정 범퍼와 충돌. 돌끼리의 충돌과 같은 정수 법선을 쓰고, 핀볼의 점퍼처럼 들어온 것보다 세게 튕겨 낸다.
             if state.map == .centerBumper {
                 let reach = bumperRadius + stoneRadius
                 for s in 0..<seatCount { for i in 0..<stonesPerSeat {
@@ -364,10 +374,8 @@ public enum Alkkagi: Game {
                     guard distance < reach else { continue }
                     let nx = distance == 0 ? 1000 : dx * 1000 / distance
                     let ny = distance == 0 ? 0 : dy * 1000 / distance
-                    let normalSpeed = (b.vx * nx + b.vy * ny) / 1000
-                    if normalSpeed < 0 {
-                        b.vx -= nx * normalSpeed * 19 / 10000
-                        b.vy -= ny * normalSpeed * 19 / 10000
+                    if (b.vx * nx + b.vy * ny) / 1000 < 0 {
+                        (b.vx, b.vy) = bumperBounce(vx: b.vx, vy: b.vy, nx: nx, ny: ny)
                         events.append(Event(step: step, kind: .bumper(.init(seat: s, stone: i))))
                     }
                     b.pos.x = boardMax / 2 + nx * (reach + 2) / 1000
@@ -390,6 +398,16 @@ public enum Alkkagi: Game {
         }
         let final = snapshot(bodies)
         return Simulation(frames: frames, events: events, final: final, steps: step)
+    }
+
+    /// 범퍼에 들어오는 돌을 핀볼의 점퍼처럼 튕겨 낸다. 나가는 법선 속도는 들어온 속도의 두 배와 `bumperKick` 가운데
+    /// 큰 쪽이라, 살짝 닿은 돌도 세게 밀려나고 세게 들어온 돌은 더 세게 나간다. 접선 속도는 그대로다.
+    /// 법선 `(nx, ny)`는 범퍼 중심에서 돌로 향하는 1000배 단위 벡터이며, 들어오는 돌이면 법선 속도가 음수다.
+    static func bumperBounce(vx: Int, vy: Int, nx: Int, ny: Int) -> (vx: Int, vy: Int) {
+        let normalSpeed = (vx * nx + vy * ny) / 1000
+        let outgoing = max(-2 * normalSpeed, bumperKick)
+        let change = outgoing - normalSpeed
+        return (vx + nx * change / 1000, vy + ny * change / 1000)
     }
 
     private static func snapshot(_ bodies: [[Body?]]) -> [[Point?]] {

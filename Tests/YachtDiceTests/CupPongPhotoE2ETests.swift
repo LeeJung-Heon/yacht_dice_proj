@@ -34,9 +34,10 @@ struct CupPongPhotoE2ETests {
             let room = try await host.createRoom(name: "사진 호스트", game: "cuppong")
             roomID = room.id
             let joined = try await guest.joinRoom(code: room.code, name: "사진 게스트", game: "cuppong")
-            #expect(try MoveLog<CupPong>.decoded(from: joined.log).state == CupPong.initial())
+            #expect(try MoveLog<CupPong>.decoded(from: joined.log).needsOpening)
+            #expect(joined.opening == .initial)
             let rawLog = try #require(JSONSerialization.jsonObject(with: joined.log) as? [String: Any])
-            #expect(rawLog["rulesVersion"] as? Int == 2)
+            #expect(rawLog["rulesVersion"] as? Int == CupPong.rulesVersion)
             let received = try #require(try await guestPhotos.fetch(owner: uid))
             #expect(received.images.keys.sorted() == ["7"])
             let encoded = try #require(received.images["7"])
@@ -50,10 +51,12 @@ struct CupPongPhotoE2ETests {
             try store.removeImage(for: 7)
             try await hostPhotos.publish(store)
             #expect(try await guestPhotos.fetch(owner: uid)?.images.isEmpty == true)
-            try await host.deleteMatch(id: room.id)
+            // 시간 경기는 보존하고 사진 시험 데이터만 정리한다.
             try await host.client.from("cuppong_designs").delete().eq("owner_uid", value: uid.uuidString).execute()
         } catch {
-            if let roomID { try? await host.deleteMatch(id: roomID) }
+            if let roomID, let row = try? await host.fetchMatch(id: roomID), row.isWaiting {
+                try? await host.deleteMatch(id: roomID)
+            }
             try? await host.client.from("cuppong_designs").delete().eq("owner_uid", value: uid.uuidString).execute()
             throw error
         }

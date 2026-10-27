@@ -19,11 +19,13 @@ final class OmokUITests: XCTestCase {
     func test_로컬_2인_다섯_수로_흑이_이긴다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.buttons["hub.omok"].tap()
         app.buttons["menu.omok.local"].tap()
         XCTAssertTrue(app.buttons["menu.omok.local.start"].waitForExistence(timeout: 5))
         app.buttons["menu.omok.local.start"].tap()
+        app.finishOpening(local: true)
         XCTAssertTrue(app.descendants(matching: .any)["omok.board"].waitForExistence(timeout: 10))
         let board = app.descendants(matching: .any)["omok.board"]
         XCTAssertTrue(board.label.contains("19×19"))
@@ -44,10 +46,33 @@ final class OmokUITests: XCTestCase {
         tap(app, x: 18, y: 18)
         let result = app.staticTexts["omok.result"]
         XCTAssertTrue(result.waitForExistence(timeout: 5))
-        // 로컬 2인 설정은 이름을 "흑"·"백"으로 두므로 이긴 좌석까지 문구가 못 박힌다
-        XCTAssertEqual(result.label, "흑 승리")
+        // 로컬 2인 설정은 이름을 "나"·"상대"로 두므로 이긴 좌석까지 문구가 못 박힌다
+        XCTAssertEqual(result.label, "나 승리")
         XCTAssertFalse(app.buttons["reaction.button"].exists, "끝난 로컬 대전에 이모지 단추가 보인다")
         app.buttons["omok.back"].tap()
         XCTAssertTrue(app.buttons["menu.omok.local"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test_컴퓨터_쉬움과_한_수씩_둔다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
+        app.launch()
+        app.buttons["hub.omok"].tap()
+        let card = app.buttons["menu.omok.bot"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let easy = app.buttons["menu.omok.bot.easy"]
+        XCTAssertTrue(easy.waitForExistence(timeout: 3))
+        easy.tap()
+        app.finishOpening()
+        XCTAssertTrue(app.descendants(matching: .any)["omok.board"].waitForExistence(timeout: 10))
+        tap(app, x: 9, y: 9)
+        let status = app.staticTexts["header.status"]
+        let replied = NSPredicate { _, _ in status.label == "2수" }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: replied, object: nil)], timeout: 5), .completed,
+                       "컴퓨터가 응수하지 않았다: \(status.label)")
+        XCTAssertFalse(app.buttons["reaction.button"].exists, "컴퓨터 대전에 이모지 단추가 보인다")
     }
 }

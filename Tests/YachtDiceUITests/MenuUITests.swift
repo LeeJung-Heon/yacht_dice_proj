@@ -2,12 +2,54 @@ import XCTest
 
 final class MenuUITests: XCTestCase {
 
+    @MainActor
+    func test_활쏘기는_넓은_다섯째_카드로_메뉴를_연다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
+        app.launch()
+        let tile = app.buttons["hub.archery"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(tile.frame.width, app.buttons["hub.yacht"].frame.width * 1.8)
+        if !tile.isHittable { app.swipeUp() }
+        tile.tap()
+        XCTAssertTrue(app.buttons["menu.archery.local"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["menu.archery.online"].exists)
+        app.buttons["menu.back"].tap()
+        XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "fix-hub"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    func test_요트_로컬은_이름_두_칸만_받는다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-openingNoTimeout"]
+        app.launch(); app.openYachtMenu()
+        let local = app.buttons["menu.local"]
+        XCTAssertTrue(local.waitForExistence(timeout: 5))
+        let menu = XCTAttachment(screenshot: app.screenshot())
+        menu.name = "yacht-local-menu"; menu.lifetime = .keepAlways; add(menu)
+        local.tap()
+        XCTAssertTrue(app.textFields["menu.local.name.0"].waitForExistence(timeout: 5))
+        let setup = XCTAttachment(screenshot: app.screenshot())
+        setup.name = "yacht-local-setup"; setup.lifetime = .keepAlways; add(setup)
+        XCTAssertFalse(app.descendants(matching: .any)["menu.local.count.3"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["menu.local.count.4"].exists)
+        XCTAssertEqual(app.textFields.matching(NSPredicate(format: "identifier BEGINSWITH %@", "menu.local.name.")).count, 2)
+        app.buttons["취소"].tap()
+        XCTAssertTrue(local.label.contains("로컬 2인"))
+    }
+
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
     func test_컴퓨터_대전_한_턴() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.openYachtMenu()
 
@@ -17,6 +59,7 @@ final class MenuUITests: XCTestCase {
         let normal = app.buttons["menu.bot.normal"]
         XCTAssertTrue(normal.waitForExistence(timeout: 5))
         normal.tap()
+        app.finishOpening()
 
         // combine된 요소는 타입이 고정되지 않으므로 어느 타입이든 찾는다
         XCTAssertTrue(app.descendants(matching: .any)["players.seat.1"].waitForExistence(timeout: 10), "참가자 띠가 없다")
@@ -40,6 +83,7 @@ final class MenuUITests: XCTestCase {
     func test_로컬_2인_핸드오프() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.openYachtMenu()
 
@@ -49,6 +93,7 @@ final class MenuUITests: XCTestCase {
         let start = app.buttons["menu.local.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.tap()
+        app.finishOpening(local: true)
 
         let roll = app.buttons["action.roll"]
         XCTAssertTrue(roll.waitForHittable(timeout: 10))
@@ -67,6 +112,7 @@ final class MenuUITests: XCTestCase {
     func test_메뉴로_돌아가면_이어하기가_있다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.openYachtMenu()
         let solo = app.buttons["menu.solo"]
@@ -84,6 +130,7 @@ final class MenuUITests: XCTestCase {
     func test_허브에서_오목_메뉴가_열리고_돌아온다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let omok = app.buttons["hub.omok"]
         XCTAssertTrue(omok.waitForExistence(timeout: 10))
@@ -97,6 +144,7 @@ final class MenuUITests: XCTestCase {
     func test_허브에서_컵퐁_메뉴가_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let tile = app.buttons["hub.cuppong"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
@@ -111,6 +159,7 @@ final class MenuUITests: XCTestCase {
     func test_허브에서_알까기_메뉴가_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let tile = app.buttons["hub.alkkagi"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
@@ -127,6 +176,7 @@ extension MenuUITests {
     func test_온라인_대전_화면이_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.openYachtMenu()
         let online = app.buttons["menu.online"]
@@ -142,6 +192,7 @@ extension MenuUITests {
     func test_설정_시트가_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let settings = app.buttons["menu.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -149,4 +200,51 @@ extension MenuUITests {
         XCTAssertTrue(app.switches["settings.sound"].waitForExistence(timeout: 5), "사운드 토글이 없다")
         XCTAssertTrue(app.switches["settings.haptics"].exists, "햅틱 토글이 없다")
     }
+}
+
+extension MenuUITests {
+    @MainActor
+    func test_진행_중인_다른_게임만_보이고_같은_시계로_돌아간다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeOnlineMenu", "active"]
+        app.launch()
+        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+        let resume = app.buttons["online.resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertTrue(resume.label.contains("오목"))
+        XCTAssertFalse(app.buttons["online.create"].exists)
+        XCTAssertFalse(app.textFields["online.code"].exists)
+        XCTAssertFalse(app.buttons["online.join"].exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "online.delete.")).count, 0)
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "clock-active-menu"; capture.lifetime = .keepAlways; add(capture)
+        resume.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["omok.board"].waitForExistence(timeout: 8))
+        let ring = app.descendants(matching: .any).matching(identifier: "clock.turn.0").firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 5))
+        let seconds = Int((ring.value as? String ?? "").replacingOccurrences(of: "초", with: ""))
+        XCTAssertNotNil(seconds)
+        XCTAssertLessThanOrEqual(seconds ?? 30, 18, "기존 판의 남은 18초를 새로 채웠다")
+    }
+
+    @MainActor
+    func test_이전_방과_기다리는_방은_새_경기_제한으로_세지_않는다() {
+        for scenario in ["legacy", "waiting"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeOnlineMenu", scenario]
+            app.launch()
+            XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+            XCTAssertFalse(app.buttons["online.resume"].waitForExistence(timeout: 1))
+            if scenario == "legacy" {
+                XCTAssertTrue(app.buttons["online.create"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.textFields["online.code"].exists)
+                XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "online.delete.")).count, 1)
+            } else {
+                XCTAssertTrue(app.staticTexts["online.roomCode"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["online.cancelWait"].exists)
+            }
+            app.terminate()
+        }
+    }
+
 }

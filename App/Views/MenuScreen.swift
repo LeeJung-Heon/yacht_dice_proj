@@ -5,9 +5,9 @@ import YachtCore
 struct MenuScreen: View {
     let container: AppContainer
 
-    @Environment(\.theme) private var theme
-    @State private var localPlayerCount = 2
-    @State private var localNames = ["플레이어 1", "플레이어 2", "플레이어 3", "플레이어 4"]
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .yacht) }
+    @State private var localNames = ["플레이어 1", "플레이어 2"]
     @State private var showingBotPicker = false
     @State private var showingLocalSetup = false
     @State private var showingOnline = false
@@ -15,7 +15,7 @@ struct MenuScreen: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                WoodBackground()
+                FeltBackground()
                 ScrollView {
                     VStack(spacing: 14) {
                         titleLockup.padding(.top, 8).padding(.bottom, 10)
@@ -54,7 +54,7 @@ struct MenuScreen: View {
                             }
                         }
 
-                        ModeCard(icon: "person.2", title: "로컬 2~4인", subtitle: "한 기기를 번갈아 잡고 겨룬다",
+                        ModeCard(icon: "person.2", title: "로컬 2인", subtitle: "한 기기에서 번갈아 굴린다",
                                  identifier: "menu.local") {
                             showingLocalSetup = true
                         }
@@ -81,6 +81,9 @@ struct MenuScreen: View {
             .navigationDestination(isPresented: $showingOnline) { OnlineMenu(container: container, game: .yacht) }
             .sheet(isPresented: $showingLocalSetup) { localSetup }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
     }
 
     private var titleLockup: some View {
@@ -90,11 +93,10 @@ struct MenuScreen: View {
                 DieFaceView(value: 2, size: 34).rotationEffect(.degrees(8))
             }
             Text("요트 다이스")
-                .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                 .foregroundStyle(theme.ivory)
             Text("YACHT DICE")
                 .font(.caption.weight(.semibold))
-                .tracking(4)
                 .foregroundStyle(theme.brass)
         }
         .accessibilityElement(children: .combine)
@@ -105,11 +107,11 @@ struct MenuScreen: View {
         let turn = saved.log.state.turnIndex
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("진행 중인 판", systemImage: "bookmark.fill").font(.caption).foregroundStyle(theme.brass)
+                Label("진행 중인 판", systemImage: "bookmark.fill").font(.caption.weight(.medium)).foregroundStyle(theme.brass)
                 Spacer()
-                Text("Turn \(turn)/\(YachtCore.turnCount)").font(.caption).foregroundStyle(theme.inkSecondary).monospacedDigit()
+                Text("Turn \(turn)/\(YachtCore.turnCount)").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary).monospacedDigit()
             }
-            Text(saved.mode.title).font(.system(.headline, design: .serif)).foregroundStyle(theme.ink)
+            Text(saved.mode.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             ProgressView(value: Double(turn - 1), total: Double(YachtCore.turnCount)).tint(theme.brass)
             Button {
                 container.resumeSavedGame()
@@ -133,23 +135,19 @@ struct MenuScreen: View {
     private var localSetup: some View {
         NavigationStack {
             Form {
-                Picker("인원", selection: $localPlayerCount) {
-                    ForEach(2...4, id: \.self) { count in
-                        Text("\(count)명").tag(count).accessibilityIdentifier("menu.local.count.\(count)")
-                    }
-                }
-                .pickerStyle(.segmented)
-                ForEach(0..<localPlayerCount, id: \.self) { index in
+                ForEach(localNames.indices, id: \.self) { index in
                     TextField("플레이어 \(index + 1)", text: $localNames[index])
                         .accessibilityIdentifier("menu.local.name.\(index)")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { FeltBackground() }
             .navigationTitle("로컬 대전")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("시작") {
                         showingLocalSetup = false
-                        let names = localNames.prefix(localPlayerCount).map {
+                        let names = localNames.map {
                             $0.trimmingCharacters(in: .whitespaces).isEmpty ? "플레이어" : $0
                         }
                         container.startGame(mode: .passAndPlay(names: Array(names)))

@@ -5,6 +5,7 @@ import Foundation
 public struct GameState: Equatable, Codable, Sendable {
     public private(set) var playerCount: Int
     public private(set) var scorecards: [ScoreCard]
+    public private(set) var firstPlayer: Int
     public private(set) var currentPlayer: Int
     public private(set) var turnIndex: Int
     public private(set) var dice: [Int]
@@ -12,12 +13,14 @@ public struct GameState: Equatable, Codable, Sendable {
     public private(set) var rollsUsed: Int
     public private(set) var phase: Phase
 
-    public init(playerCount: Int = 1) {
+    public init(playerCount: Int = 1, firstPlayer: Int = 0) {
         precondition((1...YachtCore.maxPlayers).contains(playerCount),
                      "플레이어는 1...\(YachtCore.maxPlayers)명이다: \(playerCount)")
+        precondition((0..<playerCount).contains(firstPlayer))
+        self.firstPlayer = firstPlayer
         self.playerCount = playerCount
         self.scorecards = Array(repeating: ScoreCard(), count: playerCount)
-        self.currentPlayer = 0
+        self.currentPlayer = firstPlayer
         self.turnIndex = 1
         self.dice = Array(repeating: 0, count: YachtCore.diceCount)
         self.held = []
@@ -60,7 +63,7 @@ public struct GameState: Equatable, Codable, Sendable {
             next.phase = .awaitingFirstRoll
             next.currentPlayer = (next.currentPlayer + 1) % next.playerCount
             // 모든 플레이어가 이번 턴을 마쳐야 턴 번호가 오른다.
-            if next.currentPlayer == 0 {
+            if next.currentPlayer == next.firstPlayer {
                 next.turnIndex = min(next.turnIndex + 1, YachtCore.turnCount)
             }
 
@@ -141,7 +144,7 @@ public struct GameState: Equatable, Codable, Sendable {
         }
     }
 
-    public static func replaying(_ events: [Event], playerCount: Int) -> GameState {
-        events.reduce(GameState(playerCount: playerCount)) { $0.applying($1) }
+    public static func replaying(_ events: [Event], playerCount: Int, firstPlayer: Int = 0) -> GameState {
+        events.reduce(GameState(playerCount: playerCount, firstPlayer: firstPlayer)) { $0.applying($1) }
     }
 }

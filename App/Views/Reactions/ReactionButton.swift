@@ -13,7 +13,17 @@ struct ReactionButton: View {
         Button { isTyping.toggle() } label: {
             Text("😊").font(.system(size: 17))
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(isTyping ? theme.brass : theme.ivory.opacity(0.15)))
+                .background {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(isTyping ? theme.brassDeep : theme.cardBottom).offset(y: 4)
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(isTyping ? theme.brass : theme.raised)
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(theme.ink.opacity(0.08), lineWidth: 2.5)
+                            .mask(alignment: .top) { Rectangle().frame(height: 10) }
+                    }
+                }
         }
         .buttonStyle(.plain)
         .opacity(canSend ? 1 : 0.4)

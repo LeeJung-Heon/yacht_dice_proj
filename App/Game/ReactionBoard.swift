@@ -20,6 +20,10 @@ final class ReactionBoard {
 
     /// 이보다 긴 글자는 이모지 하나로 보지 않는다. 가장 긴 가족 조합도 이 안에 든다.
     static let maxBytes = 64
+    /// 보내기 간격. 화면을 덮는 물결이 한 번에 하나만 오르게 한다.
+    static let defaultCooldown: Duration = .seconds(3)
+    /// 떠오름이 남는 시간. 물결의 마지막 이모지가 화면 위로 사라질 때까지다.
+    static let defaultBurstDuration: Duration = .milliseconds(3300)
 
     let localSeat: Int
     let remoteSeat: Int
@@ -44,7 +48,7 @@ final class ReactionBoard {
     private var turnChangedAt = Int.min
 
     init(localSeat: Int, remoteSeat: Int, remoteName: String, transport: any TurnTransport,
-         cooldown: Duration = .seconds(1), burstDuration: Duration = .seconds(2)) {
+         cooldown: Duration = ReactionBoard.defaultCooldown, burstDuration: Duration = ReactionBoard.defaultBurstDuration) {
         self.localSeat = localSeat
         self.remoteSeat = remoteSeat
         self.remoteName = remoteName
@@ -127,7 +131,8 @@ final class ReactionBoard {
     private func receive(_ reaction: Reaction) {
         guard Self.isSingleEmoji(reaction.emoji) else { return }
         let now = ContinuousClock.now
-        if let last = lastReceived[remoteSeat], now - last < cooldown { return }
+        // 받는 쪽은 간격의 2/3만 본다. 간격을 지켜 보낸 둘이 망이 흔들려 조금 가깝게 닿아도 버리지 않는다.
+        if let last = lastReceived[remoteSeat], now - last < cooldown * 2 / 3 { return }
         lastReceived[remoteSeat] = now
         show(reaction.emoji, seat: remoteSeat, eventCount: reaction.eventCount)
     }

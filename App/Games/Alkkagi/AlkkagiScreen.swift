@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import GameCore
 
 /// 알까기 한 판. 판이 열리면 먼저 제 진영에 돌 다섯을 놓고, 그다음부터는
@@ -8,11 +9,20 @@ import GameCore
 struct AlkkagiScreen: View {
     let match: OnlineMatch<Alkkagi>
     var onReturn: () -> Void = {}
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .alkkagi) }
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// 잡은 돌과 손가락의 격자 위치. 배치 중에는 초안의 돌을, 튕길 때는 판 위의 돌을 가리킨다.
     @State private var grabbed: Int?
     @State private var finger: Alkkagi.Point?
+    /// 배치 좌석이나 단계가 바뀌면 이전 단계에서 시작한 모든 접촉을 무효로 한다.
+    @State private var inputGeneration = 0
+    /// 회전은 이 화면에만 남는다. 연속 각도로 그려 360도를 넘어도 스냅이 거꾸로 돌지 않는다.
+    @State private var rotationDegrees = 0.0
+    @State private var rotationStart: Double?
+    @State private var snappedTurns = 0
+    @State private var isSnapping = false
     /// 확정하기 전의 배치와 그 임자. 좌석을 함께 들어 앞 좌석의 초안이 다음 좌석의 돌로 보이지 않는다.
     @State private var draft: (seat: Int, points: [Alkkagi.Point])?
     /// 한 기기에서 좌석이 넘어간 직후에는 "배치 완료"를 잠근다. 두 번 두드린 손가락이 다음 사람 몫까지 놓아 버린다.
@@ -65,7 +75,7 @@ struct AlkkagiScreen: View {
         return Self.interpolated(replay.sim, elapsedSteps: elapsed)
     }
     /// 지금 놓아야 하는 좌석. 배치가 끝났으면 nil이다.
-    private var placingSeat: Int? { match.state.phase == .setup ? Alkkagi.currentSeat(match.state) : nil }
+    private var placingSeat: Int? { match.state.phase == .setup ? match.currentSeat : nil }
     /// 내가 놓을 차례인가.
     private var isMyPlacement: Bool { placingSeat == mySeat && match.isLocalTurn }
     /// 그릴 내 배치. 초안이 내 것이 아니면(아직 없거나 앞 좌석의 것이면) 기본 배치가 보인다.
@@ -111,24 +121,27 @@ struct AlkkagiScreen: View {
     }
 
     /// 화면이 보이는 차례. 수는 재생을 기다리지 않고 먼저 들어가므로, 재생 중에는 튕긴 좌석을 그대로 든다.
-    private var displayedSeat: Int? { playing != nil ? replayingSeat : Alkkagi.currentSeat(match.state) }
+    private var displayedSeat: Int? { playing != nil ? replayingSeat : match.currentSeat }
     private func displayedRemaining(seat: Int) -> Int { displayedStones[seat].compactMap { $0 }.count }
     /// 판이 끝나면 차례가 없어 좌석을 잃는다. 로컬은 보이는 좌석을, 끝난 뒤에는 이긴 좌석을 시점으로 삼아 "내 돌"이 뒤바뀌지 않게 한다.
     private var mySeat: Int {
-        if match.mode.isOnline { return match.localSeat ?? 0 }
+        if match.mode.facesOpponent { return match.localSeat ?? 0 }
         if let seat = displayedSeat { return seat }
         if case .win(let seat)? = match.outcome { return seat }
         return 0
     }
     /// 온라인의 좌석 1은 내 돌이 아래에 오게 판을 돌린다.
-    private var flipped: Bool { match.mode.isOnline && match.localSeat == 1 }
+    private var baseQuarterTurns: Int {
+        AlkkagiGeometry.baseQuarterTurns(isOnline: match.mode.isOnline, localSeat: match.localSeat)
+    }
+    private var quarterTurns: Int { ((baseQuarterTurns - snappedTurns) % 4 + 4) % 4 }
     /// 띠와 토스트가 뜨는 높이. 머리글 한 줄(8 + 22)과 명패(28), 그 사이 간격 둘(10)을 더한 값이라 명패 바로 아래다.
     private let topStripInset: CGFloat = 78
 
     /// 잡은 돌에서 손가락까지가 당김이다. 놓으면 반대 방향으로 날아간다.
     private var pull: (from: Alkkagi.Point, to: Alkkagi.Point)? {
         guard match.state.phase == .play, let grabbed, let finger,
-              let seat = Alkkagi.currentSeat(match.state), let from = match.state.stones[seat][grabbed] else { return nil }
+              let seat = match.currentSeat, let from = match.state.stones[seat][grabbed] else { return nil }
         return (from, finger)
     }
     /// 화면에 그리는 당김. 최대를 넘긴 만큼은 잘라 내 힘이 1000에 묶인 뒤로는 선도 자라지 않는다.
@@ -145,31 +158,59 @@ struct AlkkagiScreen: View {
     }
 
     // 이모지 키보드가 열려도 판이 줄어들지 않는다 — 판 크기는 던지는 힘(컵퐁)과 터치 좌표가 기대는 값이다.
-    var body: some View { layout.ignoresSafeArea(.keyboard) }
+    var body: some View {
+        layout.ignoresSafeArea(.keyboard)
+            // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
+            .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .clockScreenPresence(match.setOnScreen)
+            .openingLayer(match.opening, seatNames: seatNames)
+            .environment(\.theme, theme)
+    }
 
     private var layout: some View {
         ZStack {
-            WoodBackground()
+            FeltBackground()
             VStack(spacing: 8) {
                 header
-                seats
+                seats.zIndex(1)
                 GeometryReader { proxy in
-                    // 시계는 재생 중에만 돈다 — 그동안은 화면 주사율마다 불려 프레임 사이를 이어 그리고,
-                    // 멎으면 여느 뷰처럼 상태가 바뀔 때만 다시 그린다.
-                    // 상대가 끄는 손끝을 잇는 동안에도 돈다.
-                    TimelineView(.animation(paused: replay == nil && remoteTrack == nil)) { context in
-                        AlkkagiBoardView(stones: renderedStones(at: context.date), flipped: flipped, pull: boardPull(at: context.date),
-                                         preview: boardPreview(at: context.date), highlight: grabbed ?? remoteAim(at: context.date)?.stone,
-                                         highlightSeat: displayedSeat ?? 0,
-                                         homeShade: placingSeat.map { Alkkagi.homeRange(seat: $0) },
-                                         dragging: draggingDraft ?? remoteDragging(at: context.date),
-                                         map: match.state.map)
-                            .contentShape(Rectangle())
-                            .gesture(dragGesture(size: proxy.size))
+                    ZStack {
+                        // 재생 시계 밖의 받침에 그림자를 둔다. 사용자 회전 뒤에도 그림자는 화면 아래로 드리운다.
+                        AlkkagiBoardShape(map: match.state.map)
+                            .fill(Color(red: 0.33, green: 0.20, blue: 0.10))
+                            .rotationEffect(.degrees(rotationDegrees))
+                            .shadow(color: .black.opacity(0.45), radius: 8, y: 5)
+                            .accessibilityHidden(true)
+                        // 시계는 재생 중에만 돈다 — 그동안은 화면 주사율마다 불려 프레임 사이를 이어 그리고,
+                        // 멎으면 여느 뷰처럼 상태가 바뀔 때만 다시 그린다.
+                        // 상대가 끄는 손끝을 잇는 동안에도 돈다.
+                        TimelineView(.animation(paused: replay == nil && remoteTrack == nil)) { context in
+                            AlkkagiBoardView(stones: renderedStones(at: context.date), flipped: baseQuarterTurns == 2,
+                                             pull: boardPull(at: context.date),
+                                             preview: boardPreview(at: context.date), highlight: grabbed ?? remoteAim(at: context.date)?.stone,
+                                             highlightSeat: displayedSeat ?? 0,
+                                             homeShade: placingSeat.map { Alkkagi.homeRange(seat: $0) },
+                                             dragging: draggingDraft ?? remoteDragging(at: context.date),
+                                             map: match.state.map)
+                                // 기본 방향은 좌표로 뒤집고 사용자 회전만 그림에 적용한다. 입력면은 고정한다.
+                                .rotationEffect(.degrees(rotationDegrees))
+                                .accessibilityValue("회전 \(quarterTurns * 90)°")
+                                .overlay {
+                                    AlkkagiBoardInput(
+                                        enabled: !isSnapping && scenePhase == .active,
+                                        generation: inputGeneration,
+                                        onChanged: { dragChanged($0, size: proxy.size) },
+                                        onEnded: { dragEnded($0, size: proxy.size) },
+                                        onCancelled: cancelDrag,
+                                        onRotationChanged: rotateBoard,
+                                        onRotationEnded: snapRotation
+                                    )
+                                    .accessibilityHidden(true)
+                                }
+                        }
                     }
                 }
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
                 .padding(.horizontal, 4)
                 actionBar
                 Spacer(minLength: 0)
@@ -183,16 +224,17 @@ struct AlkkagiScreen: View {
             }
             .overlay(alignment: .top) {
                 if let error = match.lastTransportError {
-                    Text(error).font(.caption).padding(8).background(.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
+                    Text(error).font(.caption.weight(.medium)).padding(8).background(.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
                         .foregroundStyle(.white).padding(.top, 48).accessibilityIdentifier("online.error")
                 }
             }
-            .overlay { if let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
+            .overlay { if match.serverEnd == nil, let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
             .overlay(alignment: .top) {
-                if let toast { ScoreToast(text: toast).padding(.top, topStripInset).transition(.move(edge: .top).combined(with: .opacity)) }
+                if match.serverEnd == nil, let toast { ScoreToast(text: toast).padding(.top, topStripInset).transition(.move(edge: .top).combined(with: .opacity)) }
             }
         }
         // 훅이 match를 강하게 담으면 match → onRemoteMove → match 고리가 되어, 판을 떠나도 세션이 살아남는다.
+        .onAppear { match.presentsLocalMoves = true }
         .task { [weak match, replay = $replay, playing = $playing, isPlaying = $isPlaying, replayingSeat = $replayingSeat] in
             guard let match else { return }
             match.onRemoteMove = { [weak match] move, _ in
@@ -207,7 +249,7 @@ struct AlkkagiScreen: View {
                 // 배치는 재생할 움직임이 없다.
                 guard case .flick(let flick) = move else { return }
                 // 훅은 수가 로그에 붙기 전에 불리므로 여기의 state는 수 전 배치다 — apply와 같은 재생이 나오고 좌석도 튕긴 쪽이다.
-                let seat = Alkkagi.currentSeat(match.state) ?? 0
+                let seat = match.currentSeat ?? 0
                 let sim = Alkkagi.simulate(match.state, flick)
                 await Self.replay(sim, seat: seat, from: .now, replay: replay, playing: playing,
                                   isPlaying: isPlaying, replayingSeat: replayingSeat)
@@ -229,6 +271,7 @@ struct AlkkagiScreen: View {
             announceTurn()
         }
         // 내 배치 차례가 열리면 기본 배치를 한 번 보인다. 상대 수의 재생이 끝나 차례가 실제로 열린 뒤라야 보내진다.
+        .onChange(of: match.log.opening) { _, _ in announceTurn() }
         .onChange(of: isMyPlacement, initial: true) { _, mine in
             if mine { match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: nil)) }
         }
@@ -236,8 +279,9 @@ struct AlkkagiScreen: View {
         .onChange(of: placingSeat, initial: true) { old, seat in
             // 내가 놓을 차례가 되면 기본 배치에서 시작한다 — 로컬 2인은 좌석이 넘어갈 때마다 다시 채운다.
             if let seat, seat == mySeat { draft = (seat, Alkkagi.defaultPlacement(seat: seat)) }
+            if old != seat { invalidateBoardInput() }
             // 한 기기에서 좌석이 바뀐 순간에는 배너가 뜨는 동안 단추를 잠근다. 온라인은 손이 하나라 잠글 것이 없다.
-            guard old != seat, seat != nil, !match.mode.isOnline else { return }
+            guard old != seat, seat != nil, !match.mode.facesOpponent else { return }
             placeLockTask?.cancel()
             placeLocked = true
             placeLockTask = Task {
@@ -246,6 +290,7 @@ struct AlkkagiScreen: View {
                 placeLocked = false
             }
         }
+        .onChange(of: match.state.phase) { _, _ in invalidateBoardInput() }
         .onChange(of: match.lastRemoteMove?.id) { _, _ in
             guard let remote = match.lastRemoteMove, let sim = match.state.lastSimulation else { return }
             // 튕긴 사람이 제 돌을 떨어뜨린 것은 세지 않는다 — 몇 개를 앗겼는지만 알린다.
@@ -260,7 +305,11 @@ struct AlkkagiScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await match.resync() } }
             // 끌던 손이 앱을 떠난 뒤에도 상대 화면에 멈춰 남지 않게 거둔다.
-            else { match.publishLive(AlkkagiLive?.none) }
+            else {
+                cancelDrag()
+                snapRotation()
+                match.publishLive(AlkkagiLive?.none)
+            }
         }
     }
 
@@ -289,12 +338,12 @@ struct AlkkagiScreen: View {
         HStack(spacing: 10) {
             Button(action: onReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
                 .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
-            Text("알까기").font(.system(.headline, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
+            Text("알까기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
             Spacer(minLength: 4)
             Text(statusText)
-                .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
             Text(turnText)
-                .font(.caption).foregroundStyle(theme.ivory).minimumScaleFactor(0.8).accessibilityIdentifier("header.turn")
+                .font(.caption.weight(.medium)).foregroundStyle(theme.ivory).minimumScaleFactor(0.8).accessibilityIdentifier("header.turn")
             if let reactions = match.reactions {
                 ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
             }
@@ -308,33 +357,48 @@ struct AlkkagiScreen: View {
     }
 
     private var turnText: String {
+        if match.opening != nil { return "가위바위보" }
         if match.state.phase == .roundOver, !isPlaying { return match.outcome == nil ? "라운드 끝" : "경기 끝" }
         guard let seat = displayedSeat else { return "끝" }
         return match.state.phase == .setup ? "\(seatNames[seat]) 배치" : "\(seatNames[seat]) 차례"
     }
 
-    /// 명패 둘. 한 줄 높이 28pt이고 현재 차례는 황동, 원격 상대는 접속 점. 숫자는 그 좌석에 남은 돌이다.
+    /// 명패 둘은 한 줄 높이 28pt이다. 현재 차례는 게임 강조색이며 원격 상대는 접속 점을 표시한다. 숫자는 그 좌석에 남은 돌이다.
     private var seats: some View {
         HStack(spacing: 8) {
             ForEach(0..<2, id: \.self) { seat in
                 let current = displayedSeat == seat
-                HStack(spacing: 6) {
+                let highlighted = current || match.opening?.winningSeat == seat
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+                layout {
+                    HStack(spacing: 6) {
                     if case .remote = match.participants[seat] {
-                        Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                        Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                            .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))
                             .accessibilityIdentifier("players.presence.\(seat)")
+                            .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
-                    Text(seatNames[seat]).font(.caption).lineLimit(1)
-                    Text("\(match.state.roundWins[seat])승").font(.caption.weight(.semibold)).monospacedDigit()
+                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
+                    }
+                    HStack(spacing: 3) {
+                    Text("\(match.state.roundWins[seat])승").font(.caption.weight(.heavy)).monospacedDigit()
                         .accessibilityIdentifier("alkkagi.score.\(seat)")
-                    Text("· 돌 \(displayedRemaining(seat: seat))").font(.caption2).monospacedDigit()
+                    Text("· 돌 \(displayedRemaining(seat: seat))").font(.caption2.weight(.heavy)).monospacedDigit()
+                    }
                 }
-                .foregroundStyle(current ? theme.brassInk : theme.ink)
+                .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 0)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 28)
-                .background(RoundedRectangle(cornerRadius: 8).fill(current ? theme.brass : theme.paper))
+                .paperCard(padding: 0, cornerRadius: 18,
+                           fill: highlighted ? theme.brass : theme.leather,
+                           bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat]), \(match.state.roundWins[seat])승, 돌 \(displayedRemaining(seat: seat))개\(current ? ", 현재 차례" : "")")
+                .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
+                .openingBubble(match.opening, seat: seat)
             }
         }
         .padding(.horizontal, 16)
@@ -342,11 +406,12 @@ struct AlkkagiScreen: View {
 
     @ViewBuilder private var actionBar: some View {
         // 결과 카드는 재생이 끝난 뒤에 올린다 — 마지막 돌이 아직 굴러가는데 승패부터 뜨면 김이 샌다.
-        if let outcome = match.outcome, playing == nil {
+        if let outcome = match.outcome, playing == nil || match.serverEnd != nil {
             VStack(spacing: 10) {
                 Text("\(resultText(outcome)) · \(match.state.roundWins[0]):\(match.state.roundWins[1])")
-                    .font(.system(.title2, design: .serif, weight: .semibold)).foregroundStyle(theme.ink)
+                    .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("alkkagi.result")
+                ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("alkkagi.back")
             }
@@ -356,7 +421,7 @@ struct AlkkagiScreen: View {
                 Text(result == .draw ? "무승부 · 같은 맵에서 다시 시작" : "\(match.state.roundNumber)라운드 \(resultText(result))")
                     .font(.headline).foregroundStyle(theme.ink).accessibilityIdentifier("alkkagi.roundResult")
                 Text("3판 2선승 · 먼저 2승을 얻으면 승리")
-                    .font(.caption).foregroundStyle(theme.inkSecondary)
+                    .font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                 Button(action: advanceRound) {
                     Text(match.isLocalTurn ? (result == .draw ? "라운드 다시 시작" : "다음 라운드") : "상대가 다음 라운드를 준비하는 중")
                         .frame(maxWidth: .infinity).brassButton(prominent: true)
@@ -367,16 +432,18 @@ struct AlkkagiScreen: View {
             .paperCard(padding: 12).padding(.horizontal, 12)
         } else if let placingSeat {
             VStack(spacing: 8) {
-                Text(match.state.map.guide).font(.caption2).foregroundStyle(theme.brass)
+                Text(match.state.map.guide).font(.caption2.weight(.medium)).foregroundStyle(theme.brass)
                 Text(isMyPlacement ? "내 돌을 진영 안에 놓으세요 · 먼저 2승하면 승리" : "\(seatNames[placingSeat])이(가) 돌을 놓는 중")
-                    .font(.caption).foregroundStyle(theme.ivory)
+                    .font(.caption.weight(.medium)).foregroundStyle(theme.ivory)
                 Button(action: placeDraft) { Text("배치 완료").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).disabled(!canPlace).accessibilityIdentifier("alkkagi.placeDone")
             }
             .padding(.horizontal, 16).padding(.bottom, 8)
         } else {
-            Text(displayedSeat == mySeat ? "내 돌을 당겨 놓는다" : "\(seatNames[displayedSeat ?? 0])의 차례를 기다린다")
-                .font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
+            Text(match.isComputerThinking ? "컴퓨터가 생각 중"
+                 : displayedSeat == mySeat ? "내 돌을 당겨 놓는다" : "\(seatNames[displayedSeat ?? 0])의 차례를 기다린다")
+                .font(.caption.weight(.medium)).foregroundStyle(theme.ivory).padding(.bottom, 8)
+                .accessibilityIdentifier(match.isComputerThinking ? "computer.thinking" : "alkkagi.hint")
         }
     }
 
@@ -388,88 +455,132 @@ struct AlkkagiScreen: View {
     private func advanceRound() {
         guard match.isLocalTurn, !isPlaying, !advancingRound else { return }
         advancingRound = true
-        grabbed = nil; finger = nil; draft = nil
+        invalidateBoardInput()
+        draft = nil
         turnBanner = nil; toast = nil
         Task {
             if await match.play(.nextRound) == false { showToast("다음 라운드를 시작할 수 없어요") }
+            match.didFinishPresenting()
             advancingRound = false
         }
     }
 
     private func placeDraft() {
         let points = myDraft
+        // 판 밖의 단추를 누른 순간 잡던 돌을 놓아, 상태 갱신보다 늦게 온 손끝도 발사로 쓰지 않는다.
+        invalidateBoardInput()
         // 좌석이 넘어간 뒤에 눌린 늦은 탭은 규칙이 거절한다 — 화면은 그 사실만 알린다.
-        Task { if await match.play(.setup(points)) == false { showToast("지금은 놓을 수 없다") } }
+        Task {
+            if await match.play(.setup(points)) == false { showToast("지금은 놓을 수 없다") }
+            match.didFinishPresenting()
+        }
     }
 
     /// 손끝이 하는 일은 단계가 가른다 — 배치에서는 초안의 돌을 옮기고, 튕길 때는 새총을 당긴다.
-    private func dragGesture(size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                guard match.state.phase == .play else { return setupDragChanged(value, size: size) }
-                guard match.isLocalTurn, !isPlaying, let seat = Alkkagi.currentSeat(match.state) else { return }
-                if grabbed == nil {
-                    grabbed = AlkkagiGeometry.stone(at: value.startLocation, stones: match.state.stones[seat], in: size, flipped: flipped)
-                }
-                guard let grabbed else { return }
-                let point = AlkkagiGeometry.point(at: value.location, in: size, flipped: flipped)
-                finger = point
-                match.publishLive(AlkkagiLive.pull(stone: grabbed, to: point))
-            }
-            .onEnded { value in
-                guard match.state.phase == .play else { return setupDragEnded(value, size: size) }
-                match.publishLive(AlkkagiLive?.none)
-                defer { grabbed = nil; finger = nil }
-                guard match.isLocalTurn, !isPlaying, let grabbed, let seat = Alkkagi.currentSeat(match.state),
-                      let from = match.state.stones[seat][grabbed] else { return }
-                // 점선이 그리던 그 점에서 힘을 얻는다 — 마지막으로 본 손가락과 놓은 자리가 어긋나도 본 대로 날아간다.
-                let to = finger ?? AlkkagiGeometry.point(at: value.location, in: size, flipped: flipped)
-                guard let flick = AlkkagiGeometry.flick(stone: grabbed, from: from, to: to) else { return }
-                let sim = Alkkagi.simulate(match.state, flick)
-                // 잠금은 Task를 만들기 전에 건다. 그 사이에 두 번째 당김이 들어오면 돌이 두 번 날아간다.
-                isPlaying = true
-                replayingSeat = seat
-                // 수는 재생을 기다리지 않고 먼저 판에 넣는다 — 상대가 내 애니메이션(길어야 1.5초)을 기다릴 일이 아니다.
-                // 첫 프레임을 미리 그려 두었으니 play가 상태를 바꾸어도 튕기기 전 배치가 비치지 않는다.
-                playing = sim.frames.first?.stones
-                // 시계는 여기서 시작한다 — 소리를 내는 Task와 그림이 같은 시각을 셈해 둘이 어긋나지 않는다.
-                let start = Date.now
-                replay = Replay(sim: sim, seat: seat, start: start)
-                Task {
-                    async let animation: Void = Self.replay(sim, seat: seat, from: start, replay: $replay,
-                                                            playing: $playing, isPlaying: $isPlaying,
-                                                            replayingSeat: $replayingSeat)
-                    let played = await match.play(.flick(flick))
-                    if !played { showToast("지금은 튕길 수 없다") }
-                    await animation
-                    // 돌이 멎은 뒤에 다음 차례를 알린다 — 로그가 붙던 때는 재생 중이라 배너를 미뤘다.
-                    announceTurn()
-                }
-            }
+    private func dragChanged(_ value: AlkkagiBoardDrag, size: CGSize) {
+        guard rotationStart == nil, !isSnapping else { return }
+        guard match.state.phase == .play else { return setupDragChanged(value, size: size) }
+        guard match.isLocalTurn, !isPlaying, let seat = match.currentSeat else { return }
+        if grabbed == nil {
+            grabbed = AlkkagiGeometry.stone(at: value.startLocation, stones: match.state.stones[seat], in: size, quarterTurns: quarterTurns)
+        }
+        guard let grabbed else { return }
+        let point = AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns)
+        finger = point
+        match.publishLive(AlkkagiLive.pull(stone: grabbed, to: point))
+    }
+
+    private func dragEnded(_ value: AlkkagiBoardDrag, size: CGSize) {
+        guard rotationStart == nil, !isSnapping else { return cancelDrag() }
+        guard match.state.phase == .play else { return setupDragEnded(value, size: size) }
+        match.publishLive(AlkkagiLive?.none)
+        defer { grabbed = nil; finger = nil }
+        guard match.isLocalTurn, !isPlaying, let grabbed, let seat = match.currentSeat,
+              let from = match.state.stones[seat][grabbed] else { return }
+        // 점선이 그리던 그 점에서 힘을 얻는다 — 마지막으로 본 손가락과 놓은 자리가 어긋나도 본 대로 날아간다.
+        let to = finger ?? AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns)
+        guard let flick = AlkkagiGeometry.flick(stone: grabbed, from: from, to: to) else { return }
+        let sim = Alkkagi.simulate(match.state, flick)
+        // 잠금은 Task를 만들기 전에 건다. 그 사이에 두 번째 당김이 들어오면 돌이 두 번 날아간다.
+        isPlaying = true
+        replayingSeat = seat
+        // 수는 재생을 기다리지 않고 먼저 판에 넣는다 — 상대가 내 애니메이션(길어야 1.5초)을 기다릴 일이 아니다.
+        // 첫 프레임을 미리 그려 두었으니 play가 상태를 바꾸어도 튕기기 전 배치가 비치지 않는다.
+        playing = sim.frames.first?.stones
+        // 시계는 여기서 시작한다 — 소리를 내는 Task와 그림이 같은 시각을 셈해 둘이 어긋나지 않는다.
+        let start = Date.now
+        replay = Replay(sim: sim, seat: seat, start: start)
+        Task {
+            async let animation: Void = Self.replay(sim, seat: seat, from: start, replay: $replay,
+                                                    playing: $playing, isPlaying: $isPlaying,
+                                                    replayingSeat: $replayingSeat)
+            let played = await match.play(.flick(flick))
+            if !played { showToast("지금은 튕길 수 없다") }
+            await animation
+            // 돌이 멎은 뒤에 다음 차례를 알린다 — 로그가 붙던 때는 재생 중이라 배너를 미뤘다.
+            announceTurn()
+            // 컴퓨터는 내 돌이 멎은 뒤에 생각한다.
+            match.didFinishPresenting()
+        }
+    }
+
+    /// 둘째 손가락부터는 돌을 놓고, 온라인에도 확정하지 않은 조준을 거둔다.
+    private func cancelDrag() {
+        grabbed = nil
+        finger = nil
+        if isMyPlacement { match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: nil)) }
+        else { match.publishLive(AlkkagiLive?.none) }
+    }
+
+    private func invalidateBoardInput() {
+        cancelDrag()
+        snapRotation()
+        inputGeneration += 1
+    }
+
+    private func rotateBoard(_ degrees: Double) {
+        guard !isSnapping else { return }
+        if rotationStart == nil { rotationStart = rotationDegrees }
+        rotationDegrees = (rotationStart ?? rotationDegrees) + degrees
+    }
+
+    /// 화면의 연속 각도를 가까운 사분 방향에 맞춘 뒤에만 새 당김을 받는다.
+    private func snapRotation() {
+        guard rotationStart != nil else { return }
+        rotationStart = nil
+        let turns = Int((rotationDegrees / 90).rounded())
+        isSnapping = true
+        Haptics.shared.play(.selection)
+        withAnimation(.easeOut(duration: 0.18), completionCriteria: .logicallyComplete) {
+            rotationDegrees = Double(turns * 90)
+        } completion: {
+            snappedTurns = turns
+            isSnapping = false
+        }
     }
 
     /// 배치 중의 끌기. 내 초안의 돌을 잡아 손끝을 따라다니게 한다.
-    private func setupDragChanged(_ value: DragGesture.Value, size: CGSize) {
+    private func setupDragChanged(_ value: AlkkagiBoardDrag, size: CGSize) {
         guard isMyPlacement else { return }
         if grabbed == nil {
             grabbed = AlkkagiGeometry.stone(at: value.startLocation, stones: myDraft.map { Optional($0) },
-                                            in: size, flipped: flipped)
+                                            in: size, quarterTurns: quarterTurns)
         }
         guard let grabbed else { return }
-        let point = AlkkagiGeometry.point(at: value.location, in: size, flipped: flipped)
+        let point = AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns)
         finger = point
         match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: .init(stone: grabbed, at: point)))
     }
 
     /// 놓는 순간 가장 가까운 교차점에 붙인다. 진영을 벗어나거나 다른 돌에 닿는 자리면 그 돌만 있던 자리로 되돌아간다.
-    private func setupDragEnded(_ value: DragGesture.Value, size: CGSize) {
+    private func setupDragEnded(_ value: AlkkagiBoardDrag, size: CGSize) {
         // 놓은 결과(받아들여졌든 되돌아갔든)를 마지막으로 보인다. defer라 초안을 바꾼 뒤에 보낸다.
         defer {
             grabbed = nil; finger = nil
             if isMyPlacement { match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: nil)) }
         }
         guard isMyPlacement, let grabbed else { return }
-        let to = AlkkagiGeometry.snap(finger ?? AlkkagiGeometry.point(at: value.location, in: size, flipped: flipped))
+        let to = AlkkagiGeometry.snap(finger ?? AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns))
         var next = myDraft
         next[grabbed] = to
         guard Alkkagi.placementIsValid(next, seat: mySeat, map: match.state.map) else { return }
@@ -477,8 +588,9 @@ struct AlkkagiScreen: View {
     }
 
     private func resultText(_ outcome: Outcome) -> String {
+        if let end = match.serverEnd { return end.title(localSeat: match.localSeat) }
         guard case .win(let seat) = outcome else { return "무승부" }
-        if match.mode.isOnline { return match.localSeat == seat ? "승리!" : "패배" }
+        if match.mode.facesOpponent { return match.localSeat == seat ? "승리!" : "패배" }
         return "\(seatNames[seat]) 승리"
     }
 
@@ -562,11 +674,11 @@ struct AlkkagiScreen: View {
     /// 지금 차례를 배너로 알린다. 판이 끝났으면 알릴 차례가 없다.
     private func announceTurn() {
         guard match.outcome == nil, match.state.phase != .roundOver,
-              let seat = Alkkagi.currentSeat(match.state) else { return }
+              let seat = match.currentSeat else { return }
         // 배치는 누가 놓을 차례인지가 전부라 온라인에서도 이름을 부른다.
         guard match.state.phase == .play else { return showBanner("\(seatNames[seat]) 배치") }
         // 로컬 2인은 두 좌석 다 내 것이라 "내 차례"가 아무것도 알려주지 않는다. 이름을 부른다.
-        showBanner(match.mode.isOnline && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
+        showBanner(match.mode.facesOpponent && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
     }
 
     private func showBanner(_ text: String) {
@@ -577,5 +689,161 @@ struct AlkkagiScreen: View {
     private func showToast(_ text: String) {
         withAnimation { toast = text }
         Task { try? await Task.sleep(for: .seconds(2)); withAnimation { if toast == text { toast = nil } } }
+    }
+}
+
+/// 두 손가락·비활성화·단계 변경으로 취소한 접촉은 전부 끝나야 다시 돌을 잡을 수 있다.
+struct AlkkagiTouchSession {
+    private(set) var allowsDrag = false
+    private(set) var allowsRotation = false
+    private var hasTouches = false
+    private var generation: Int?
+
+    mutating func begin(touches: Int, enabled: Bool) {
+        if !hasTouches {
+            allowsDrag = enabled
+            allowsRotation = enabled
+        }
+        hasTouches = touches > 0
+        if touches > 1 { suppressDrag() }
+    }
+
+    mutating func suppressDrag() { allowsDrag = false }
+
+    /// 단계가 달라진 뒤 남은 손가락은 모두 떼기 전까지 새 조준이나 회전으로 이어지지 않는다.
+    mutating func update(enabled: Bool, generation: Int) {
+        if let previous = self.generation, previous != generation { updateEnabled(false) }
+        self.generation = generation
+        updateEnabled(enabled)
+    }
+
+    mutating func updateEnabled(_ enabled: Bool) {
+        guard !enabled else { return }
+        allowsDrag = false
+        allowsRotation = false
+    }
+
+    mutating func end(remaining: Int) {
+        guard remaining == 0 else { return }
+        hasTouches = false
+        allowsDrag = false
+        allowsRotation = false
+    }
+}
+
+/// 고정된 입력면의 좌표다. 그리는 판만 돌려 손끝을 두 번 역회전하지 않는다.
+private struct AlkkagiBoardDrag {
+    let startLocation: CGPoint
+    let location: CGPoint
+}
+
+/// 한 손가락은 돌을 당기고 둘은 판을 돌린다. 둘째 접촉부터 모든 손가락을 뗄 때까지 발사를 막는다.
+private struct AlkkagiBoardInput: UIViewRepresentable {
+    var enabled: Bool
+    var generation: Int
+    var onChanged: (AlkkagiBoardDrag) -> Void
+    var onEnded: (AlkkagiBoardDrag) -> Void
+    var onCancelled: () -> Void
+    var onRotationChanged: (Double) -> Void
+    var onRotationEnded: () -> Void
+
+    func makeUIView(context: Context) -> InputView { InputView(input: self) }
+    func updateUIView(_ view: InputView, context: Context) {
+        view.input = self
+        view.update(enabled: enabled, generation: generation)
+    }
+
+    final class InputView: UIView {
+        var input: AlkkagiBoardInput
+        private var activeTouches: Set<UITouch> = []
+        private var primary: UITouch?
+        private var startLocation: CGPoint = .zero
+        private var session = AlkkagiTouchSession()
+        private var rotating = false
+
+        init(input: AlkkagiBoardInput) {
+            self.input = input
+            super.init(frame: .zero)
+            session.update(enabled: input.enabled, generation: input.generation)
+            isMultipleTouchEnabled = true
+            let rotation = UIRotationGestureRecognizer(target: self, action: #selector(rotated))
+            rotation.cancelsTouchesInView = false
+            rotation.delaysTouchesBegan = false
+            rotation.delaysTouchesEnded = false
+            addGestureRecognizer(rotation)
+        }
+
+        required init?(coder: NSCoder) { fatalError("코드에서만 만드는 판 입력면이다") }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            activeTouches.formUnion(touches)
+            // 돌을 잡던 세션이면 상태를 잠그기 전에 조준 취소를 알린다.
+            if activeTouches.count > 1 { cancelDrag() }
+            session.begin(touches: activeTouches.count, enabled: input.enabled)
+            if session.allowsDrag, let touch = touches.first {
+                primary = touch
+                startLocation = touch.location(in: self)
+                input.onChanged(.init(startLocation: startLocation, location: startLocation))
+            }
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard session.allowsDrag, let primary, touches.contains(primary) else { return }
+            // 판 안에서 시작한 손가락은 판 밖까지 계속 받는다. 가장자리 돌을 아래 여유로 당길 수 있다.
+            input.onChanged(.init(startLocation: startLocation, location: primary.location(in: self)))
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            if session.allowsDrag, let primary, touches.contains(primary) {
+                input.onEnded(.init(startLocation: startLocation, location: primary.location(in: self)))
+            }
+            finish(touches)
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            cancelDrag()
+            session.updateEnabled(false)
+            if rotating {
+                rotating = false
+                input.onRotationEnded()
+            }
+            finish(touches)
+        }
+
+        private func cancelDrag() {
+            if session.allowsDrag { input.onCancelled() }
+            session.suppressDrag()
+            primary = nil
+        }
+
+        func update(enabled: Bool, generation: Int) {
+            session.update(enabled: enabled, generation: generation)
+            if !session.allowsDrag { primary = nil }
+            if !session.allowsRotation { rotating = false }
+        }
+
+        private func finish(_ touches: Set<UITouch>) {
+            activeTouches.subtract(touches)
+            session.end(remaining: activeTouches.count)
+            if activeTouches.isEmpty { primary = nil }
+        }
+
+        @objc private func rotated(_ recognizer: UIRotationGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed:
+                guard session.allowsRotation else { return }
+                cancelDrag()
+                rotating = true
+                input.onRotationChanged(Double(recognizer.rotation) * 180 / .pi)
+            case .ended, .cancelled, .failed:
+                guard rotating else { return }
+                rotating = false
+                if recognizer.state == .ended {
+                    input.onRotationChanged(Double(recognizer.rotation) * 180 / .pi)
+                }
+                input.onRotationEnded()
+            default: break
+            }
+        }
     }
 }

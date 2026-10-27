@@ -44,11 +44,17 @@ enum GameMode: Codable, Equatable, Sendable {
         if case .online = self { true } else { false }
     }
 
+    /// 이 기기의 사람 하나가 다른 쪽(온라인 상대나 컴퓨터)과 겨루는가. 결과 문구·차례 배너·시점을 가른다.
+    var facesOpponent: Bool {
+        if case .versusBot = self { return true }
+        return isOnline
+    }
+
     var title: String {
         switch self {
         case .solo: "혼자 연습"
         case .versusBot(let difficulty): "컴퓨터 대전 · \(difficulty.displayName)"
-        case .passAndPlay(let names): "\(names.count)인 대전"
+        case .passAndPlay: "로컬 대전"
         case .online: "온라인 대전"
         }
     }
@@ -72,7 +78,7 @@ struct MatchRecord: Codable, Equatable, Sendable {
         let participants = mode.participants
         precondition(!participants.isEmpty, "참가자가 없는 모드로는 기록을 만들 수 없다: \(mode)")
         self.init(game: "yacht", mode: mode, participants: participants,
-                  log: MatchLog(playerCount: participants.count), moveLog: nil)
+                  log: participants.count > 1 ? .awaitingOpening(playerCount: participants.count) : MatchLog(playerCount: 1), moveLog: nil)
     }
 
     init(mode: GameMode, participants: [Participant], log: MatchLog) {

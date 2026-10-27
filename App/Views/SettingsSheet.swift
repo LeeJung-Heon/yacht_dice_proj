@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsSheet: View {
-    @Environment(\.theme) private var theme
+    private let theme = Theme.felt
     @Environment(\.dismiss) private var dismiss
     @AppStorage(FeedbackSettings.soundKey) private var soundEnabled = true
     @AppStorage(FeedbackSettings.hapticsKey) private var hapticsEnabled = true
@@ -9,14 +9,14 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                WoodBackground()
+                FeltBackground()
                 VStack(spacing: 12) {
                     Toggle(isOn: $soundEnabled) {
-                        Label("사운드", systemImage: "speaker.wave.2")
+                        Label("사운드", systemImage: "speaker.wave.2.fill").font(.body.weight(.medium))
                     }
                     .accessibilityIdentifier("settings.sound")
                     Toggle(isOn: $hapticsEnabled) {
-                        Label("햅틱", systemImage: "hand.tap")
+                        Label("햅틱", systemImage: "hand.tap.fill").font(.body.weight(.medium))
                     }
                     .accessibilityIdentifier("settings.haptics")
                 }
@@ -34,6 +34,9 @@ struct SettingsSheet: View {
                 }
             }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
         .presentationDetents([.medium])
     }
 }

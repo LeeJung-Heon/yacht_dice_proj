@@ -38,18 +38,33 @@ final class CupPongScene {
         }
     }
 
-    func focus(on cup: Int?) {
+    /// 지금 카메라가 다가가 있는 컵. 화면은 공이 움직일 때마다 이것을 다시 부르므로, 같은 값이면 카메라를 다시 움직이지 않는다.
+    private var appliedFocus: Int?? = .none
+
+    /// 컵 하나에 다가가거나(nil이면) 플레이 시점으로 돌아간다. 아까운 슛의 슬로모션은 0.35초에 걸쳐 부드럽게 다가간다.
+    func focus(on cup: Int?, animated: Bool = false) {
+        guard appliedFocus != .some(cup) else { return }
+        appliedFocus = .some(cup)
+        let target = Entity()
         if let cup, CupPong.cupCenters.indices.contains(cup) {
             let center = CupPong.cupCenters[cup]
             let p = Self.position(x: center.x, y: center.y)
-            camera.look(at: p + [0, 0.042, 0], from: p + [0.015, 0.15, 0.24], relativeTo: nil)
+            target.look(at: p + [0, 0.042, 0], from: p + [0.015, 0.15, 0.24], relativeTo: nil)
         } else {
-            setPlayCamera()
+            target.look(at: Self.playLookAt, from: Self.playEye, relativeTo: nil)
+        }
+        if animated {
+            _ = camera.move(to: target.transform, relativeTo: nil, duration: 0.35, timingFunction: .easeInOut)
+        } else {
+            camera.transform = target.transform
         }
     }
 
+    private static let playLookAt: SIMD3<Float> = [0, 0.005, -0.62]
+    private static let playEye: SIMD3<Float> = [0, 1.15, 0.40]
+
     private func setPlayCamera() {
-        camera.look(at: [0, 0.005, -0.62], from: [0, 1.15, 0.40], relativeTo: nil)
+        camera.look(at: Self.playLookAt, from: Self.playEye, relativeTo: nil)
     }
 
     private func buildTable() {
@@ -80,8 +95,12 @@ final class CupPongScene {
                 root.addChild(bolt)
             }
         }
-        box("floor", size: [20, 0.015, 20], at: [0, -0.4, 0],
-            material: CupPongMaterials.base(UIColor(red: 0.033, green: 0.047, blue: 0.042, alpha: 1), roughness: 0.95))
+        // 넓은 불투명 바닥 대신 다리 아래에서 투명하게 사라지는 그림자만 남긴다.
+        let tableShadow = ModelEntity(mesh: .generatePlane(width: 1.05, depth: 1.5),
+                                      materials: [SceneMaterials.boardContactShadow])
+        tableShadow.name = "tableContactShadow"
+        tableShadow.position = [0, -0.4, -0.6]
+        root.addChild(tableShadow)
     }
 
     private func buildCups() {

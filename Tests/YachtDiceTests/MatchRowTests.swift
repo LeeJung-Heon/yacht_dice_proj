@@ -41,6 +41,20 @@ struct MatchRowTests {
         #expect(decoded.isWaiting)
     }
 
+    @Test("목록에서 읽히지 않는 행만 빠지고 나머지 방은 남는다")
+    func 목록_한_행_실패() throws {
+        func json(_ code: String, eventCount: String) -> String {
+            """
+            {"id":"\(UUID().uuidString.lowercased())","code":"\(code)","host_uid":"\(host.uuidString.lowercased())",
+             "guest_uid":null,"host_name":"h","guest_name":null,"log":{"formatVersion":1,"playerCount":2,"events":[]},
+             "event_count":\(eventCount),"status":"waiting","totals":null}
+            """
+        }
+        let list = "[\(json("000001", eventCount: "0")),\(json("000002", eventCount: "\"x\"")),\(json("000003", eventCount: "0"))]"
+        let decoded = try JSONDecoder().decode(SupabaseService.LossyMatchRows.self, from: Data(list.utf8))
+        #expect(decoded.rows.map(\.code) == ["000001", "000003"])
+    }
+
     @Test("행의 log는 원문 JSON이고 요트 행만 요트 로그로 읽힌다")
     func 원문_로그() throws {
         // MatchLog는 formatVersion도 요구하므로(YachtCore) 요트로 읽히려면 로그가 그 모양을 갖춰야 한다.
@@ -67,6 +81,18 @@ struct MatchRowTests {
         let legacy = try JSONDecoder().decode(MatchRow.self, from: Data(text.replacingOccurrences(of: ",\"game\":\"omok\",\"host_player\":\"G:1\",\"guest_player\":null,\"winner_seat\":null", with: "").utf8))
         #expect(legacy.game == "yacht" && legacy.hostPlayer == nil)
         #expect(String(data: row.log, encoding: .utf8) == "{\"moves\":[]}")
+    }
+
+    @Test func 가위바위보_상태를_읽고_이전_행은_nil이다() throws {
+        let old = try row(guest: guest)
+        #expect(old.opening == nil)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+        json["opening"] = ["round": 1, "thrown": [true, true], "last": ["round": 1, "hands": [0, 2]],
+                           "winner": 0, "firstSeat": 1, "seed": 4294967295]
+        let decoded = try JSONDecoder().decode(MatchRow.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.opening?.firstSeat == 1 && decoded.opening?.seed == UInt32.max)
+        #expect(decoded.opening?.last?.hands == [0, 2])
+        #expect(try JSONDecoder().decode(MatchRow.self, from: JSONEncoder().encode(decoded)).opening == decoded.opening)
     }
 
     @Test("방 코드는 6자리 숫자다")

@@ -7,32 +7,56 @@ struct YachtDiceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ThemedRoot {
-                switch container.status {
-                case .hub:
-                    HubScreen(container: container)
-                case .menu(.yacht):
-                    MenuScreen(container: container)
-                case .menu(.omok):
-                    OmokMenu(container: container)
-                case .menu(.cuppong):
-                    CupPongMenu(container: container)
-                case .menu(.alkkagi):
-                    AlkkagiMenu(container: container)
-                case .playingOmok(let match):
-                    OmokScreen(match: match, onReturn: { container.returnToMenu() })
-                case .playingCupPong(let match):
-                    CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
-                case .playingAlkkagi(let match):
-                    AlkkagiScreen(match: match, onReturn: { container.returnToMenu() })
-                case .playing(let session):
-                    if let stage = container.currentStage {
-                        GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() })
+            AppRootContent(container: container)
+        }
+    }
+}
+
+/// 컨테이너의 현재 판을 화면에 연결한다. 같은 종류의 새 판으로도 바로 바뀔 수 있다.
+struct AppRootContent: View {
+    let container: AppContainer
+
+    var body: some View {
+        ThemedRoot {
+            switch container.status {
+            case .hub:
+                HubScreen(container: container)
+            case .menu(.yacht):
+                MenuScreen(container: container)
+            case .menu(.omok):
+                OmokMenu(container: container)
+            case .menu(.cuppong):
+                CupPongMenu(container: container)
+            case .menu(.alkkagi):
+                AlkkagiMenu(container: container)
+            case .menu(.archery):
+                ArcheryMenu(container: container)
+            case .playingArchery(let match):
+                ArcheryScreen(match: match, onReturn: { container.returnToMenu() }, onAgain: {
+                    switch match.mode {
+                    case .versusBot(let difficulty): container.startArcheryBot(difficulty)
+                    case .passAndPlay(let names): container.startArcheryLocal(names: names)
+                    default: container.returnToMenu()
                     }
-                case .failed(let message):
-                    ContentUnavailableView("시작할 수 없습니다", systemImage: "exclamationmark.triangle",
-                                           description: Text(message))
+                })
+                    .id(ObjectIdentifier(match))
+            case .playingOmok(let match):
+                OmokScreen(match: match, onReturn: { container.returnToMenu() })
+                    .id(ObjectIdentifier(match))
+            case .playingCupPong(let match):
+                CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
+                    .id(ObjectIdentifier(match))
+            case .playingAlkkagi(let match):
+                AlkkagiScreen(match: match, onReturn: { container.returnToMenu() })
+                    .id(ObjectIdentifier(match))
+            case .playing(let session):
+                if let stage = container.currentStage {
+                    GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() })
+                        .id(ObjectIdentifier(session))
                 }
+            case .failed(let message):
+                ContentUnavailableView("시작할 수 없습니다", systemImage: "exclamationmark.triangle",
+                                       description: Text(message))
             }
         }
     }

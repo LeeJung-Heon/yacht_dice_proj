@@ -27,7 +27,7 @@ final class RecordsStore {
     private let gameCenter: GameCenterService
     private(set) var records: [RecordRow] = []
     private(set) var recent: [RecentMatch] = []
-    /// 게임별로 리더보드에 마지막으로 올린 승수. 같은 값을 되풀이해 올리지 않는다.
+    /// 게임별로 리더보드에 마지막으로 올라간 승수. 같은 값을 되풀이해 올리지 않고, 실패한 값은 기록하지 않아 다음에 다시 올린다.
     private var submittedWins: [String: Int] = [:]
 
     init(service: SupabaseService, gameCenter: GameCenterService) {
@@ -84,18 +84,17 @@ final class RecordsStore {
         let keys = Self.playerKeys(playerID: gameCenter.playerID, uid: uid)
         if let rows = await service.fetchRecords(players: keys) { records = Self.merge(rows, as: me) }
         if let rows = await service.fetchFinished() { recent = Self.summarize(rows: rows, me: me, myUid: uid) }
-        guard gameCenter.playerID != nil else { return }
-        for row in records {
-            guard let game = GameID(rawValue: row.game), shouldSubmit(wins: row.wins, for: row.game) else { continue }
-            await gameCenter.submit(wins: row.wins, game: game)
-        }
+        await submitWins(records)
     }
 
-    /// 이 승수를 리더보드에 올려야 하는가. 올릴 값이면 참을 주고 올린 것으로 기억한다.
-    func shouldSubmit(wins: Int, for game: String) -> Bool {
-        guard submittedWins[game] != wins else { return false }
-        submittedWins[game] = wins
-        return true
+    /// 게임별 승수를 Game Center 리더보드에 올린다. 미로그인이면 아무것도 하지 않고, 이미 올라간 승수는 건너뛰며,
+    /// 망이 끊기는 등으로 실패한 승수는 올라간 것으로 치지 않아 다음에 허브로 돌아올 때 다시 올린다.
+    func submitWins(_ rows: [RecordRow]) async {
+        guard gameCenter.playerID != nil else { return }
+        for row in rows {
+            guard let game = GameID(rawValue: row.game), submittedWins[row.game] != row.wins else { continue }
+            if await gameCenter.submit(wins: row.wins, game: game) { submittedWins[row.game] = row.wins }
+        }
     }
 
     /// 끝난 행에서 내 좌석을 찾아 상대 이름과 승패를 뽑는다. 내 자리가 없는 행은 버린다.

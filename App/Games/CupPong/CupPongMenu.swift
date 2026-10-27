@@ -2,7 +2,8 @@ import SwiftUI
 
 struct CupPongMenu: View {
     let container: AppContainer
-    @Environment(\.theme) private var theme
+    @Environment(\.theme) private var inheritedTheme
+    private var theme: Theme { inheritedTheme.accented(for: .cuppong) }
     @State private var names = ["나", "상대"]
     @State private var showingLocalSetup = false
     @State private var showingOnline = false
@@ -11,12 +12,12 @@ struct CupPongMenu: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                WoodBackground()
+                FeltBackground()
                 ScrollView {
                     VStack(spacing: 14) {
                         VStack(spacing: 6) {
-                            Text("컵퐁").font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(theme.ivory)
-                            Text("컵 열 개 · 넣으면 한 번 더").font(.caption.weight(.semibold)).tracking(2).foregroundStyle(theme.brass)
+                            Text("컵퐁").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
+                            Text("컵 열 개 · 넣으면 한 번 더").font(.caption.weight(.semibold)).foregroundStyle(theme.brass)
                         }.padding(.top, 8).padding(.bottom, 10)
                         ModeCard(icon: "photo.on.rectangle.angled", title: "나만의 컵", subtitle: "컵마다 사진을 넣고 친구와 공유한다", identifier: "menu.cuppong.customize") {
                             showingCustomization = true
@@ -29,6 +30,7 @@ struct CupPongMenu: View {
                         ModeCard(icon: "person.2", title: "로컬 2인", subtitle: "한 기기에서 번갈아 던진다", identifier: "menu.cuppong.local") {
                             showingLocalSetup = true
                         }
+                        ComputerModeCard(game: .cuppong) { container.startCupPongBot($0) }
                         ModeCard(icon: "network", title: "온라인 대전", subtitle: "방 코드로 친구와 겨룬다", identifier: "menu.cuppong.online") {
                             showingOnline = true
                         }
@@ -50,6 +52,8 @@ struct CupPongMenu: View {
                         TextField("나", text: $names[0]).accessibilityIdentifier("menu.cuppong.name.0")
                         TextField("상대", text: $names[1]).accessibilityIdentifier("menu.cuppong.name.1")
                     }
+                    .scrollContentBackground(.hidden)
+                    .background { FeltBackground() }
                     .navigationTitle("로컬 2인")
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -63,5 +67,8 @@ struct CupPongMenu: View {
                 }
             }
         }
+        .environment(\.theme, theme)
+        .tint(theme.brass)
+        .preferredColorScheme(.dark)
     }
 }

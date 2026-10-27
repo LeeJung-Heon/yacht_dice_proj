@@ -3,7 +3,7 @@ import RealityKit
 import simd
 import DiceTrajectory
 
-/// 트레이·테이블·주사위 엔티티를 조립한다. 재질은 `SceneMaterials`, 조명은 `SceneLighting`이 맡는다.
+/// 트레이·접지 그림자·주사위 엔티티를 조립한다. 재질은 `SceneMaterials`, 조명은 `SceneLighting`이 맡는다.
 /// 물리 컴포넌트를 붙이지 않는다 — 재생은 키프레임 구동이고, 물리는 베이커에만 있다.
 ///
 /// 치수는 전부 `TrayGeometry`에서 온다. 눈에 보이는 모양(모서리 라운드, 선반 인레이)은
@@ -13,13 +13,13 @@ enum DiceSceneBuilder {
 
     static func makeRoot() -> Entity {
         let root = Entity()
-        root.addChild(makeTable())
+        root.addChild(makeTrayShadow())
         root.addChild(makeTray())
         for die in makeDice() { root.addChild(die) }
 
         let lighting = SceneLighting.makeRig()
         root.addChild(lighting)
-        // IBL은 광원 엔티티(ibl)에 붙이고, 수신은 비출 대상(table/tray/dice)의
+        // IBL은 광원 엔티티(ibl)에 붙이고, 수신은 비출 대상(tray/dice)의
         // 공통 조상인 root에 붙여 광원 엔티티를 가리키게 한다. 둘 다 같은 leaf
         // 엔티티에 붙이면 광원이 자기 자신만 비추고 눈에 보이는 지오메트리는
         // 아무것도 이 IBL을 받지 못한다 (리뷰에서 지적됨).
@@ -59,11 +59,13 @@ enum DiceSceneBuilder {
         [Float(slot - 2) * TrayGeometry.dieSize * 1.6, TrayGeometry.dieSize / 2, 0]
     }
 
-    private static func makeTable() -> Entity {
-        let entity = ModelEntity(mesh: .generatePlane(width: 1.2, depth: 1.2),
-                                 materials: [SceneMaterials.walnut(along: .u, tone: 0.55, tiling: 5)])
-        entity.name = "table"
-        entity.position = [0, -TrayGeometry.wallThickness, 0]
+    private static func makeTrayShadow() -> Entity {
+        let width = TrayGeometry.trayInner.x + 2 * TrayGeometry.wallThickness + 0.04
+        let depth = TrayGeometry.trayInner.z + 2 * TrayGeometry.wallThickness + 0.04
+        let entity = ModelEntity(mesh: .generatePlane(width: width, depth: depth),
+                                 materials: [SceneMaterials.boardContactShadow])
+        entity.name = "trayContactShadow"
+        entity.position = [0, -TrayGeometry.wallThickness - 0.0005, 0]
         return entity
     }
 

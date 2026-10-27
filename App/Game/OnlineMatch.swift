@@ -11,7 +11,23 @@ final class OnlineMatch<G: Game> {
     let participants: [Participant]
     private(set) var log: MoveLog<G>
     var state: G.State { log.state }
-    var outcome: Outcome? { G.outcome(state) }
+    private(set) var opening: OpeningSession?
+    var currentSeat: Int? { log.needsOpening || openingConflict || serverEnd != nil ? nil : G.currentSeat(state) }
+    var outcome: Outcome? {
+        if let end = serverEnd { return end.winnerSeat.map { .win(seat: $0) } ?? .draw }
+        return G.outcome(state)
+    }
+    private let clockSession: MatchClockSession
+    private let substitute: (@Sendable (G.State) -> G.Move)?
+    var clock: MatchClock? { clockSession.clock }
+    var serverEnd: ServerEnd? { clockSession.serverEnd }
+    func turnCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.turnCountdown(for: seat) }
+    func awayCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.awayCountdown(for: seat) }
+    func setOnScreen(_ value: Bool) {
+        clockSession.setOnScreen(value)
+        opening?.setOnlineActive(value && clockSession.acceptsInput)
+    }
+
 
     /// 원격 재생 중이면 참. 입력을 잠근다.
     private(set) var isReplaying = false
@@ -28,6 +44,26 @@ final class OnlineMatch<G: Game> {
     private(set) var lastRemoteMove: RemoteMove?
     /// 이모지 반응. 온라인이고 원격 좌석이 있을 때만 있다.
     let reactions: ReactionBoard?
+
+    /// 컴퓨터 상대. 앉은 좌석, 생각하는 척하는 시간(초), 지금 상태에서 수를 고르는 함수를 든다.
+    /// 수 고르기는 메인 액터 밖에서 돌므로 상태만 받아 수를 돌려주는 순수 함수여야 한다.
+    struct Computer: Sendable {
+        let seat: Int
+        let thinking: ClosedRange<Double>
+        /// 그 판에서 생각하기 전에 더 쉬는 초. 알까기 라운드 결과처럼 사람이 읽을 시간이 필요한 판에 쓴다.
+        var pause: @Sendable (G.State) -> Double = { _ in 0 }
+        let choose: @Sendable (G.State) -> G.Move
+    }
+    private let computer: Computer?
+    /// 컴퓨터가 생각하는 중이면 참. 화면은 "컴퓨터가 생각 중"을 보인다.
+    private(set) var isComputerThinking = false
+    /// 참이면 화면이 사람의 수를 연출한 뒤 `didFinishPresenting()`을 부르고, 컴퓨터는 그때부터 생각한다.
+    /// 컵퐁 던지기와 알까기 튕김은 수가 먼저 기록되고 연출이 뒤따르기 때문이다.
+    var presentsLocalMoves = false
+    /// 연출 알림을 기다리는 가장 긴 시간. 화면이 알리지 못해도 컴퓨터가 멈춰 있지 않게 한다.
+    var presentationTimeout: Duration = .seconds(8)
+    private var awaitingPresentation = false
+    private var computerTask: Task<Void, Never>?
     /// 상대가 지금 하고 있는 것(확정 전의 손놀림). 게임별 JSON이며, 내 로그와 같은 수 위의 것이고 재생 중이 아닐 때만 있다.
     /// 상대 수가 오면 그 전의 손놀림은 수가 맞지 않아 저절로 사라지고, 같은 좌석이 이어 두며 먼저 보낸 다음 수의 손놀림은
     /// 재생이 끝나 로그가 따라잡으면 그때 보인다.
@@ -47,6 +83,8 @@ final class OnlineMatch<G: Game> {
     private var didNotifyFinished = false
 
     private let transport: (any TurnTransport)?
+    private var openingConflict = false
+    private var openingTask: Task<Void, Never>?
     private var listenTask: Task<Void, Never>?
     private var presenceTask: Task<Void, Never>?
     private var connectionTask: Task<Void, Never>?
@@ -71,12 +109,18 @@ final class OnlineMatch<G: Game> {
     /// 보내기 사슬의 끝. 앞의 보내기가 끝난 뒤 이어 보내야 손을 뗀 nil이 앞선 당김보다 먼저 닿지 않는다.
     private var liveSendChain: Task<Void, Never>?
 
-    init(game: G.Type, mode: GameMode, participants: [Participant], log: MoveLog<G>, transport: (any TurnTransport)?) {
+    init(game: G.Type, mode: GameMode, participants: [Participant], log: MoveLog<G>, transport: (any TurnTransport)?,
+         computer: Computer? = nil, openingTiming: OpeningTiming = .standard,
+         forcedHand: Hand? = nil, forcedChoice: Bool? = nil,
+         substitute: (@Sendable (G.State) -> G.Move)? = nil, clockTiming: ClockTiming = .init()) {
         precondition(participants.count == G.seatCount)
         self.mode = mode
         self.participants = participants
         self.log = log
         self.transport = transport
+        self.computer = computer
+        self.substitute = substitute
+        clockSession = MatchClockSession(transport: transport, localSeat: participants.firstIndex(where: \.isHuman), timing: clockTiming)
         if let transport, let mine = participants.firstIndex(where: \.isHuman),
            let theirs = participants.firstIndex(where: { if case .remote = $0 { true } else { false } }) {
             reactions = ReactionBoard(localSeat: mine, remoteSeat: theirs, remoteName: participants[theirs].displayName,
@@ -84,7 +128,66 @@ final class OnlineMatch<G: Game> {
         } else {
             reactions = nil
         }
+        if log.needsOpening {
+            let mode: OpeningSession.Mode
+            if let transport, let seat = participants.firstIndex(where: \.isHuman) {
+                mode = .online(localSeat: seat, transport: transport)
+            } else {
+                mode = computer.map { .computer(seat: $0.seat, forcedHand: forcedHand, forcedChoice: forcedChoice) } ?? .passAndPlay
+            }
+            let session = OpeningSession(seatNames: participants.map(\.displayName), mode: mode, timing: openingTiming)
+            opening = session
+            session.onDecided = { [weak self] opening in _ = self?.applyOpening(opening) }
+            session.onError = { [weak self] error in self?.lastTransportError = error }
+        }
+        clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
+        clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
+        clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
         noteTurn()
+    }
+
+    private func receiveServerEnd() {
+        opening?.stop(); opening = nil
+        computerTask?.cancel(); computerTask = nil
+        replayTask?.cancel(); replayTask = nil
+        isComputerThinking = false; remoteFrame = nil
+        withdrawLive(); noteTurn(); notifyFinishedIfNeeded()
+    }
+
+    private func substituteTurn(_ turn: Int) async {
+        guard let substitute, isLocalTurn, turn == log.moves.count, clockSession.isOnScreen else { return }
+        let snapshot = state
+        let move = await Task.detached { substitute(snapshot) }.value
+        guard serverEnd == nil, isLocalTurn, turn == log.moves.count, clockSession.isOnScreen, G.canApply(move, to: state) else { return }
+        isReplaying = true
+        defer { isReplaying = false }
+        await onRemoteMove?(move, nil)
+        guard serverEnd == nil, turn == log.moves.count, clockSession.acceptsInput else { return }
+        withdrawLive(); log.append(move); noteTurn(); notifyLogChanged()
+        await publish()
+        notifyFinishedIfNeeded()
+    }
+
+    @discardableResult
+    private func applyOpening(_ value: Opening) -> Bool {
+        guard !openingConflict, serverEnd == nil else { return false }
+        if let existing = log.opening {
+            guard existing == value else { return rejectOpening() }
+            return true
+        }
+        guard log.open(value) else { return rejectOpening() }
+        opening?.resolve(value); opening?.stop(); opening = nil
+        noteTurn()
+        notifyLogChanged()
+        scheduleComputer()
+        return true
+    }
+
+    private func rejectOpening() -> Bool {
+        openingConflict = true
+        lastTransportError = "상대의 선공이 내 기록과 어긋난다"
+        opening?.stop()
+        return false
     }
 
     /// 이모지를 보낸다. 로컬 대전이거나 판정·간격에 걸리면 거짓.
@@ -95,17 +198,19 @@ final class OnlineMatch<G: Game> {
 
     /// 반응 배지가 차례를 따라 사라지도록 지금 차례와 수를 알린다. 로그가 바뀔 때마다 부른다.
     private func noteTurn() {
-        reactions?.noteTurn(G.currentSeat(state), eventCount: log.moves.count)
+        reactions?.noteTurn(currentSeat, eventCount: log.moves.count)
+        clockSession.noteTurn(eventCount: log.moves.count, seat: currentSeat, turnID: log.moves.count)
     }
 
     /// 온라인이면 내 좌석, 로컬이면 지금 둘 좌석.
     var localSeat: Int? {
-        if transport == nil { return G.currentSeat(state) }
+        if computer != nil { return participants.firstIndex(where: \.isHuman) }
+        if transport == nil { return currentSeat }
         return participants.firstIndex(where: \.isHuman)
     }
 
     var isLocalTurn: Bool {
-        guard !isReplaying, let seat = G.currentSeat(state), let mine = localSeat else { return false }
+        guard clockSession.acceptsInput, !isReplaying, let seat = currentSeat, let mine = localSeat else { return false }
         return seat == mine
     }
 
@@ -121,7 +226,61 @@ final class OnlineMatch<G: Game> {
         notifyLogChanged()
         await publish()
         notifyFinishedIfNeeded()
+        if computer != nil {
+            if presentsLocalMoves { awaitingPresentation = true }
+            scheduleComputer()
+        }
         return true
+    }
+
+    // MARK: 컴퓨터
+
+    /// 판을 열거나 이어할 때 부른다. 컴퓨터 차례면 바로 생각을 시작한다.
+    func startComputer() { opening?.start(); scheduleComputer() }
+
+    /// 화면이 사람의 수 연출을 마쳤다. 컴퓨터는 이때부터 생각한다.
+    func didFinishPresenting() { awaitingPresentation = false }
+
+    private func scheduleComputer() {
+        guard let computer, computerTask == nil, outcome == nil, currentSeat == computer.seat else { return }
+        // 사람의 수를 그리는 동안은 아직 생각하지 않으므로, 연출을 기다릴 때는 그 뒤에 표시한다.
+        isComputerThinking = !awaitingPresentation
+        computerTask = Task { [weak self] in await self?.runComputer(computer) }
+    }
+
+    /// 컴퓨터 차례가 이어지는 동안(컵퐁 명중, 알까기 라운드 진행) 생각하고 둔다. 접히면 고른 수를 버린다.
+    private func runComputer(_ computer: Computer) async {
+        defer { computerTask = nil; isComputerThinking = false }
+        while !Task.isCancelled, outcome == nil, currentSeat == computer.seat {
+            let deadline = ContinuousClock.now + presentationTimeout
+            while awaitingPresentation, ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            awaitingPresentation = false
+            isComputerThinking = true
+            let snapshot = state
+            let choosing = Task.detached(priority: .userInitiated) { computer.choose(snapshot) }
+            try? await Task.sleep(for: .seconds(computer.pause(snapshot) + Double.random(in: computer.thinking)))
+            let move = await choosing.value
+            guard !Task.isCancelled, currentSeat == computer.seat, G.canApply(move, to: state) else { return }
+            isComputerThinking = false
+            await playComputer(move, seat: computer.seat)
+        }
+    }
+
+    /// 컴퓨터의 수를 원격 수와 같은 길로 그린 뒤 판에 넣는다. 그리는 동안은 입력을 잠근다.
+    /// 그리는 중에 접히면(화면을 떠나면) 수를 버린다 — 메뉴가 이미 읽어 간 저장본과 판이 어긋나지 않게 한다.
+    private func playComputer(_ move: G.Move, seat: Int) async {
+        isReplaying = true
+        await onRemoteMove?(move, nil)
+        guard !Task.isCancelled else { isReplaying = false; return }
+        log.append(move)
+        noteTurn()
+        lastRemoteMove = RemoteMove(seat: seat, move: move)
+        // 재생 중 상태로 저장을 보도록 isReplaying을 내리기 전에 알린다.
+        notifyLogChanged()
+        isReplaying = false
+        notifyFinishedIfNeeded()
     }
 
     /// 판이 끝났다고 한 번만 알린다. 서버에 결과를 올린 뒤에 부른다.
@@ -206,23 +365,31 @@ final class OnlineMatch<G: Game> {
     }
 
     private func publish() async {
-        guard let transport else { return }
+        guard let transport, serverEnd == nil else { return }
         do {
             let finished = outcome != nil
             var winner: Int? = nil
             if case .win(let seat) = outcome { winner = seat }
             try await transport.publish(TurnPayload(log: try log.encoded(), eventCount: log.moves.count, hints: hints,
-                                                    turnSeat: G.currentSeat(state), winnerSeat: winner, finished: finished))
-            lastTransportError = nil
+                                                    turnSeat: currentSeat, winnerSeat: winner, finished: finished))
+            if serverEnd == nil { lastTransportError = nil }
         } catch {
-            lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다"
+            if serverEnd == nil { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다" }
         }
     }
 
     /// 스트림에 이미 쌓여 있던 값은 취소된 Task에도 그대로 배달되므로, 루프마다 취소를 먼저 본다.
     func startListening() {
         guard let transport, listenTask == nil else { return }
+        clockSession.start()
         reactions?.start()
+        opening?.start()
+        openingTask = Task { [weak self] in
+            for await status in transport.openingStatus {
+                guard !Task.isCancelled, let self else { return }
+                if let value = status.decision { self.applyOpening(value) }
+            }
+        }
         listenTask = Task { [weak self] in
             for await update in transport.incoming {
                 if Task.isCancelled { return }
@@ -241,6 +408,7 @@ final class OnlineMatch<G: Game> {
                 if Task.isCancelled { return }
                 guard let self else { return }
                 self.opponentPresent = remoteID.map { present.contains($0) } ?? !present.isEmpty
+                self.opening?.opponentPresent = self.opponentPresent && self.isConnected
                 // 떠난 상대의 손놀림은 그대로 멈춰 남지 않게 거둔다.
                 if !self.opponentPresent { self.remoteFrame = nil }
             }
@@ -250,6 +418,7 @@ final class OnlineMatch<G: Game> {
                 if Task.isCancelled { return }
                 guard let self else { return }
                 self.isConnected = connected
+                self.opening?.opponentPresent = self.opponentPresent && connected
                 if !connected { self.remoteFrame = nil }
             }
         }
@@ -267,9 +436,14 @@ final class OnlineMatch<G: Game> {
     /// 이 판을 접는다. 화면을 떠난 세션이 계속 수신·재생하며 살아 있지 않도록 컨테이너가 부른다.
     /// 다시 `startListening()`을 부르면 처음처럼 새 루프가 뜬다.
     func stop() {
+        clockSession.stop()
+        opening?.stop()
+        openingTask?.cancel(); openingTask = nil
         // 끌던 손놀림이 상대 화면에 멈춰 남지 않게 먼저 거둔다. 보내기 사슬은 끊지 않는다.
         withdrawLive()
         reactions?.stop()
+        computerTask?.cancel(); computerTask = nil
+        isComputerThinking = false
         listenTask?.cancel(); listenTask = nil
         presenceTask?.cancel(); presenceTask = nil
         connectionTask?.cancel(); connectionTask = nil
@@ -287,6 +461,10 @@ final class OnlineMatch<G: Game> {
             lastTransportError = "상대의 기록을 읽을 수 없다"
             return
         }
+        guard !openingConflict, serverEnd == nil else { return }
+        guard theirs.rulesVersion == log.rulesVersion else { _ = rejectOpening(); return }
+        if let value = theirs.opening, !applyOpening(value) { return }
+        guard !log.needsOpening else { return }
         let mine = log.moves
         guard theirs.moves.count > mine.count, Array(theirs.moves.prefix(mine.count)) == mine else {
             if theirs.moves.count > mine.count { lastTransportError = "상대의 기록이 내 기록과 어긋난다" }
@@ -303,18 +481,19 @@ final class OnlineMatch<G: Game> {
         defer { if appended { notifyLogChanged() } }
         for (offset, move) in theirs.moves.dropFirst(mine.count).enumerated() {
             // 상대가 보낸 수는 상대 좌석의 것이어야 한다. 내 좌석 차례의 수가 오면 조작이다.
-            guard let seat = G.currentSeat(state), seat != localSeat, G.canApply(move, to: state) else {
+            guard let seat = currentSeat, seat != localSeat, G.canApply(move, to: state) else {
                 lastTransportError = "상대가 보낸 수가 규칙에 맞지 않는다"
                 return
             }
             let hint = hints.first { $0.event == mine.count + offset }
             await onRemoteMove?(move, hint)
+            guard !openingConflict, serverEnd == nil else { return }
             log.append(move)
             noteTurn()
             appended = true
             lastRemoteMove = RemoteMove(seat: seat, move: move)
         }
-        lastTransportError = nil
+        if serverEnd == nil { lastTransportError = nil }
     }
 
     /// 테스트용: 도착한 로그를 전부 재생할 때까지 기다린다(최대 2초).

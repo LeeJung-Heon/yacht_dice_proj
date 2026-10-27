@@ -8,6 +8,66 @@ struct AlkkagiGeometryTests {
     typealias P = Alkkagi.Point
     let size = CGSize(width: 390, height: 390)
 
+    @Test("온라인 두 번째 좌석만 자기 진영이 화면 아래로 온다")
+    func 기본_방향은_온라인_좌석을_따른다() {
+        let cases: [(online: Bool, seat: Int?, turns: Int)] = [
+            (true, 1, 2), (true, 0, 0), (true, nil, 0),
+            (false, 1, 0), (false, 0, 0), (false, nil, 0)
+        ]
+        for item in cases {
+            let turns = AlkkagiGeometry.baseQuarterTurns(isOnline: item.online, localSeat: item.seat)
+            #expect(turns == item.turns)
+            let black = AlkkagiGeometry.project(P(x: 8000, y: 3000), in: size, flipped: turns == 2)
+            let white = AlkkagiGeometry.project(P(x: 8000, y: 13000), in: size, flipped: turns == 2)
+            #expect(item.turns == 2 ? white.y > black.y : black.y > white.y)
+        }
+    }
+
+    @Test("네 방향에서 판 안팎의 좌표가 정확히 왕복한다", arguments: 0..<4)
+    func 사분_회전_왕복(quarterTurns: Int) {
+        for size in [size, CGSize(width: 430, height: 600)] {
+            for point in [P(x: 0, y: 0), P(x: 16000, y: 16000), P(x: 6500, y: 9100),
+                          P(x: -3200, y: 8000), P(x: 8000, y: 19200)] {
+                let screen = AlkkagiGeometry.project(point, in: size, quarterTurns: quarterTurns)
+                #expect(AlkkagiGeometry.point(at: screen, in: size, quarterTurns: quarterTurns) == point)
+            }
+        }
+    }
+
+    @Test("왼쪽 가장자리가 한 번 돌면 아래로 세 번 돌면 위로 간다")
+    func 가장자리_회전_방향() {
+        let left = P(x: 0, y: 8000)
+        let bottom = AlkkagiGeometry.project(left, in: size, quarterTurns: 1)
+        let top = AlkkagiGeometry.project(left, in: size, quarterTurns: 3)
+        #expect(abs(bottom.x - 195) < 0.001 && bottom.y > 380)
+        #expect(abs(top.x - 195) < 0.001 && top.y < 10)
+        // 아래쪽 화면 밖으로 당긴 손끝도 판의 왼쪽 바깥 좌표로 읽는다.
+        let outside = AlkkagiGeometry.point(at: CGPoint(x: 195, y: 450), in: size, quarterTurns: 1)
+        #expect(outside.x < -2000 && outside.y == 8000)
+    }
+
+    @Test("두 번 돌린 투영은 기존 온라인 뒤집기와 같다")
+    func 기존_뒤집기_유지() {
+        for point in [P(x: 0, y: 0), P(x: 16000, y: 16000), P(x: 6500, y: 9100)] {
+            let old = AlkkagiGeometry.project(point, in: size, flipped: true)
+            #expect(AlkkagiGeometry.project(point, in: size, quarterTurns: 2) == old)
+            #expect(AlkkagiGeometry.point(at: old, in: size, quarterTurns: 2) == point)
+        }
+    }
+
+    @Test("회전한 돌을 잡고 화면 아래로 당겨도 판 안쪽으로 튕긴다")
+    func 회전한_돌_당김() throws {
+        let origin = P(x: 0, y: 8000)
+        let stones: [P?] = [origin, P(x: 8000, y: 8000), nil]
+        // 390pt 판의 왼쪽 끝 돌은 반시계 90도 뒤 화면 아래 중앙에 온다.
+        let start = CGPoint(x: 195, y: 390 - 390 * 400 / 16800)
+        #expect(AlkkagiGeometry.stone(at: start, stones: stones, in: size, quarterTurns: 1) == 0)
+        let finger = AlkkagiGeometry.point(at: CGPoint(x: 195, y: start.y + 390 * 3200 / 16800),
+                                          in: size, quarterTurns: 1)
+        let flick = try #require(AlkkagiGeometry.flick(stone: 0, from: origin, to: finger))
+        #expect(flick.dx == 1000 && flick.dy == 0 && flick.power == 1000)
+    }
+
     @Test("격자와 화면이 왕복하고 뒤집으면 대칭이다")
     func 왕복() {
         for p in [P(x: 0, y: 0), P(x: 16000, y: 16000), P(x: 14000, y: 2000), P(x: 6500, y: 9100)] {
@@ -112,5 +172,79 @@ struct AlkkagiGeometryTests {
         let state = Alkkagi.standardStart()
         #expect(AlkkagiGeometry.preview(state: state, flick: .init(stone: 0, dx: 0, dy: 1000, power: 1)).isEmpty)
         #expect(AlkkagiGeometry.preview(state: state, flick: .init(stone: 0, dx: 0, dy: 0, power: 500)).isEmpty)
+    }
+}
+
+@Suite("알까기 터치 세션")
+struct AlkkagiBoardInputTests {
+    @Test("배치가 끝난 세대의 손가락은 활성 상태에서도 튕기거나 회전할 수 없다")
+    func 세대가_바뀌면_기존_접촉_전체를_무효화한다() {
+        var session = AlkkagiTouchSession()
+        session.update(enabled: true, generation: 0)
+        session.begin(touches: 1, enabled: true)
+        #expect(session.allowsDrag && session.allowsRotation)
+
+        // 판 밖의 배치 완료가 눌려도 판의 입력면은 계속 활성 상태다.
+        session.update(enabled: true, generation: 1)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+        session.begin(touches: 2, enabled: true)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+        session.end(remaining: 1)
+        session.update(enabled: true, generation: 1)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+
+        session.end(remaining: 0)
+        session.begin(touches: 1, enabled: true)
+        #expect(session.allowsDrag && session.allowsRotation)
+    }
+
+    @Test("같은 세대로 화면만 갱신하면 진행 중인 조준을 유지한다")
+    func 같은_세대_갱신은_조준을_유지한다() {
+        var session = AlkkagiTouchSession()
+        session.update(enabled: true, generation: 4)
+        session.begin(touches: 1, enabled: true)
+        session.update(enabled: true, generation: 4)
+        #expect(session.allowsDrag && session.allowsRotation)
+    }
+
+    @Test("둘째 손가락 뒤에는 마지막 손가락을 뗄 때까지 튕길 수 없다")
+    func 두_손가락_취소() {
+        var session = AlkkagiTouchSession()
+        session.begin(touches: 1, enabled: true)
+        #expect(session.allowsDrag)
+        session.begin(touches: 2, enabled: true)
+        #expect(!session.allowsDrag && session.allowsRotation)
+        session.end(remaining: 1)
+        #expect(!session.allowsDrag)
+        session.end(remaining: 0)
+        session.begin(touches: 1, enabled: true)
+        #expect(session.allowsDrag)
+    }
+
+    @Test("앱 비활성화 뒤 늦은 터치나 재활성화가 같은 조준을 되살리지 않는다")
+    func 비활성화_취소() {
+        var session = AlkkagiTouchSession()
+        session.begin(touches: 1, enabled: true)
+        session.updateEnabled(false)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+        session.updateEnabled(true)
+        session.begin(touches: 2, enabled: true)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+        session.end(remaining: 1)
+        #expect(!session.allowsDrag)
+        session.end(remaining: 0)
+        session.begin(touches: 1, enabled: true)
+        #expect(session.allowsDrag && session.allowsRotation)
+    }
+
+    @Test("스냅 중 닿은 손가락은 스냅이 끝나도 새 입력이 되지 않는다")
+    func 스냅_중_시작한_접촉() {
+        var session = AlkkagiTouchSession()
+        session.begin(touches: 1, enabled: false)
+        session.updateEnabled(true)
+        #expect(!session.allowsDrag && !session.allowsRotation)
+        session.end(remaining: 0)
+        session.begin(touches: 1, enabled: true)
+        #expect(session.allowsDrag)
     }
 }
