@@ -45,6 +45,11 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
         Task { await upsertIfReady() }
     }
 
+    /// 로그인으로 uid가 바뀌면 이 기기의 토큰을 새 계정에 다시 올린다.
+    func accountChanged() async {
+        await upsertIfReady()
+    }
+
     func didFailToRegister(_ error: any Error) {
         lastError = "\(error)"
     }

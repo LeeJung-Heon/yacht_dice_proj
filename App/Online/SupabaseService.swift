@@ -12,6 +12,8 @@ final class SupabaseService {
     enum AuthState: Equatable {
         case unknown
         case signedIn(uid: UUID)
+        /// 세션이 없다. 새 앱은 익명 세션을 새로 만들지 않으므로 로그인하기 전의 기본 상태다.
+        case signedOut
         case unavailable(String)
     }
 
@@ -21,6 +23,12 @@ final class SupabaseService {
     /// `link_profile`로 이 uid에 이어 둔 gamePlayerID. 서버는 이어지지 않은 플레이어를 좌석에 적는 것을
     /// 거부하므로, 방을 만들거나 들어갈 때 보내는 값은 로그인 여부가 아니라 이 값으로 가른다.
     private(set) var linkedPlayer: String?
+    /// 지금 세션이 예전 앱이 만든 익명 세션인지. 익명 세션은 온라인 대전에 쓰지 않고 기록 옮기기에만 쓴다.
+    private(set) var isAnonymousSession = false
+    /// 로그인한 계정의 프로필. 익명이거나 로그아웃이면 nil.
+    private(set) var account: Account?
+    /// Apple 로그인 직후 옮기기를 끝내지 못했을 때 다음 복원에서 다시 낼 표.
+    static let pendingTransferKey = "account.pendingTransfer"
 
     static let nicknameKey = "online.nickname"
 
@@ -39,19 +47,89 @@ final class SupabaseService {
         return nil
     }
 
-    /// 익명 로그인. 이미 세션이 있으면 그것을 쓴다.
+    /// Sign in with Apple로 로그인한 계정 세션인지.
+    var isAccount: Bool { uid != nil && !isAnonymousSession }
+
+    /// 익명 로그인. 이미 세션이 있으면 그것을 쓴다. 새 앱 화면은 부르지 않고, 익명 길을 시험하는 E2E가 쓴다.
     func signIn() async {
         do {
             if let session = try? await client.auth.session {
-                authState = .signedIn(uid: session.user.id)
+                adopt(session.user)
             } else {
                 let session = try await client.auth.signInAnonymously()
-                authState = .signedIn(uid: session.user.id)
+                adopt(session.user)
             }
             await reloadMatches()
         } catch {
             authState = .unavailable("로그인 실패: \(error.localizedDescription)")
         }
+    }
+
+    /// 저장된 세션을 되살린다. 세션이 없으면 익명 세션을 만들지 않고 `.signedOut`으로 둔다.
+    func restoreSession() async {
+        guard let session = try? await client.auth.session else {
+            authState = .signedOut; isAnonymousSession = false; account = nil
+            return
+        }
+        adopt(session.user)
+        if isAccount {
+            account = try? await client.rpc("ensure_account").execute().value
+            if let token = UserDefaults.standard.string(forKey: Self.pendingTransferKey).flatMap(UUID.init) {
+                _ = await completeTransfer(token)
+            }
+        }
+        await reloadMatches()
+    }
+
+    /// Apple이 준 ID 토큰으로 로그인한다. 이 기기에 익명 세션이 있으면 그 기록을 새 계정으로 옮기고 옮긴 수를 돌려준다.
+    func signInWithApple(idToken: String, rawNonce: String) async throws -> TransferSummary? {
+        var ticket: UUID?
+        if isAnonymousSession, uid != nil {
+            ticket = try? await client.rpc("begin_account_transfer").execute().value
+            if let ticket { UserDefaults.standard.set(ticket.uuidString, forKey: Self.pendingTransferKey) }
+        }
+        do {
+            let session = try await client.auth.signInWithIdToken(
+                credentials: .init(provider: .apple, idToken: idToken, nonce: rawNonce))
+            adopt(session.user)
+            account = try await client.rpc("ensure_account").execute().value
+        } catch { throw Self.mappedError(error) }
+        var summary: TransferSummary?
+        if let ticket { summary = await completeTransfer(ticket) }
+        await reloadMatches()
+        return summary
+    }
+
+    /// 표를 내 익명 기록을 옮긴다. 성공하거나 표가 더는 쓸 수 없으면 보관한 표를 지운다.
+    private func completeTransfer(_ ticket: UUID) async -> TransferSummary? {
+        do {
+            let summary: TransferSummary = try await client.rpc("complete_account_transfer", params: ["p_token": ticket]).execute().value
+            UserDefaults.standard.removeObject(forKey: Self.pendingTransferKey)
+            return summary
+        } catch let error as PostgrestError where error.message == "transfer invalid" {
+            UserDefaults.standard.removeObject(forKey: Self.pendingTransferKey)
+            return nil
+        } catch {
+            return nil
+        }
+    }
+
+    /// 닉네임을 정하거나 바꾼다. 번호는 서버가 처음 한 번 정한다.
+    func setNickname(_ nickname: String) async throws {
+        do {
+            account = try await client.rpc("set_nickname", params: ["p_nickname": nickname]).execute().value
+        } catch { throw Self.mappedError(error) }
+    }
+
+    func signOut() async {
+        try? await client.auth.signOut()
+        authState = .signedOut; isAnonymousSession = false; account = nil; linkedPlayer = nil; myMatches = []
+    }
+
+    private func adopt(_ user: User) {
+        authState = .signedIn(uid: user.id)
+        isAnonymousSession = user.isAnonymous
+        if user.isAnonymous { account = nil }
     }
 
     /// 방을 만든다. 호스트는 대기 방을 하나만 가지므로 먼저 이전 대기 방을 지우고, 코드가 겹치면 다시 뽑는다.
@@ -87,9 +165,16 @@ final class SupabaseService {
         } catch { throw Self.mappedError(error) }
     }
 
-    private static func mappedError(_ error: any Error) -> any Error {
+    nonisolated static func mappedError(_ error: any Error) -> any Error {
         guard let error = error as? PostgrestError else { return error }
         switch error.message {
+        case "account required": return ServiceError.accountRequired
+        case "nickname required": return ServiceError.nicknameRequired
+        case "invalid nickname": return ServiceError.invalidNickname
+        case "banned nickname": return ServiceError.bannedNickname
+        case "nickname cooldown": return ServiceError.nicknameCooldown
+        case "nickname taken": return ServiceError.nicknameTaken
+        case "nickname full": return ServiceError.nicknameFull
         case "match in progress": return ServiceError.matchInProgress
         case "match cannot be deleted": return ServiceError.cannotDelete
         case "rules version mismatch": return ServiceError.rulesVersionMismatch
@@ -155,6 +240,11 @@ final class SupabaseService {
         try? await client.from("records").select().in("player", values: players).execute().value
     }
 
+    /// 계정 기준 전적. 읽지 못했으면 nil.
+    func fetchAccountRecords(uid: UUID) async -> [AccountRecordRow]? {
+        try? await client.from("account_records").select().eq("uid", value: uid.uuidString).execute().value
+    }
+
     /// 끝난 내 매치를 최근 순으로. RLS가 내가 낀 행만 보여준다. 읽지 못했으면 nil.
     func fetchFinished(limit: Int = 10) async -> [MatchRow]? {
         try? await client.from("matches").select().eq("status", value: "finished")
@@ -203,8 +293,16 @@ final class SupabaseService {
 
     enum ServiceError: LocalizedError {
         case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch, matchInProgress, cannotDelete
+        case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
         var errorDescription: String? {
             switch self {
+            case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
+            case .nicknameRequired: "닉네임을 먼저 정해 주세요"
+            case .invalidNickname: "닉네임은 한글·영문·숫자 2–10자다"
+            case .bannedNickname: "쓸 수 없는 닉네임이다"
+            case .nicknameCooldown: "닉네임은 하루에 한 번 바꿀 수 있다"
+            case .nicknameTaken: "이 닉네임은 지금 번호로 쓸 수 없다"
+            case .nicknameFull: "이 닉네임은 더 만들 수 없다"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."
             case .cannotDelete: "시작된 경기나 끝난 경기는 지울 수 없습니다."
             case .notSignedIn: "로그인되지 않았다"

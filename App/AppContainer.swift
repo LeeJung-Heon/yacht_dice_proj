@@ -99,14 +99,31 @@ final class AppContainer {
     /// Game Center 로그인은 선택이라 실패해도 나머지는 그대로 돈다.
     func bootstrap() async {
         if !bootstrapped {
-            await supabase.signIn()
+            await supabase.restoreSession()
             if !skipGameCenter { await gameCenter.authenticate() }
-            if let id = gameCenter.playerID, let name = gameCenter.displayName {
-                await supabase.upsertProfile(player: id, name: name)
-                if supabase.nickname.isEmpty { supabase.nickname = name }
-            }
+            await linkGameCenterIfAccount()
             bootstrapped = true
         }
+        await records.reload()
+    }
+
+    /// Game Center 식별자는 계정에만 잇는다. 익명 세션에 새로 이으면 나중에 계정으로 옮길 수 없는 연결이 생긴다.
+    private func linkGameCenterIfAccount() async {
+        guard supabase.isAccount, let id = gameCenter.playerID, let name = gameCenter.displayName else { return }
+        await supabase.upsertProfile(player: id, name: name)
+    }
+
+    /// Apple 로그인을 마친다. 이 기기의 익명 기록을 옮기고, 푸시 토큰·Game Center 연결·전적을 새 계정으로 맞춘다.
+    func completeAppleSignIn(idToken: String, rawNonce: String) async throws -> TransferSummary? {
+        let summary = try await supabase.signInWithApple(idToken: idToken, rawNonce: rawNonce)
+        await PushRegistration.shared.accountChanged()
+        await linkGameCenterIfAccount()
+        await records.reload()
+        return summary
+    }
+
+    func signOut() async {
+        await supabase.signOut()
         await records.reload()
     }
 
@@ -142,7 +159,7 @@ final class AppContainer {
         if case .playingCupPong(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingAlkkagi(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingArchery(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
-        await supabase.signIn()
+        if supabase.uid == nil { await supabase.restoreSession() }
         guard let row = try? await supabase.fetchMatch(id: id) else {
             onlineError = "매치를 읽지 못했다"
             return

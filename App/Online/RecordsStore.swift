@@ -80,11 +80,30 @@ final class RecordsStore {
     /// 허브에 돌아올 때마다 부른다. 읽지 못한 쪽은 이미 보여주던 값을 그대로 둔다 —
     /// 잠깐 망이 끊겼다고 전적이 사라진 것처럼 보이면 안 된다.
     func reload() async {
-        guard let me, let uid = service.uid else { return }
-        let keys = Self.playerKeys(playerID: gameCenter.playerID, uid: uid)
-        if let rows = await service.fetchRecords(players: keys) { records = Self.merge(rows, as: me) }
-        if let rows = await service.fetchFinished() { recent = Self.summarize(rows: rows, me: me, myUid: uid) }
+        switch Self.recordSource(uid: service.uid, isAccount: service.isAccount, playerID: gameCenter.playerID) {
+        case .none:
+            records = []; recent = []
+            return
+        case .account(let uid):
+            if let rows = await service.fetchAccountRecords(uid: uid) {
+                records = Self.merge(rows.map(\.recordRow), as: uid.uuidString.lowercased())
+            }
+        case .legacy(let keys):
+            if let me, let rows = await service.fetchRecords(players: keys) { records = Self.merge(rows, as: me) }
+        }
+        if let me, let uid = service.uid, let rows = await service.fetchFinished() {
+            recent = Self.summarize(rows: rows, me: me, myUid: uid)
+        }
         await submitWins(records)
+    }
+
+    /// 전적을 어디서 읽을지. 계정은 `account_records`를 uid로, 예전 앱이 남긴 익명 세션은 예전 `records` 키로 읽고,
+    /// 로그아웃이면 온라인 전적이 없다.
+    enum RecordSource: Equatable { case account(UUID), legacy([String]), none }
+
+    nonisolated static func recordSource(uid: UUID?, isAccount: Bool, playerID: String?) -> RecordSource {
+        guard let uid else { return .none }
+        return isAccount ? .account(uid) : .legacy(playerKeys(playerID: playerID, uid: uid))
     }
 
     /// 게임별 승수를 Game Center 리더보드에 올린다. 미로그인이면 아무것도 하지 않고, 이미 올라간 승수는 건너뛰며,

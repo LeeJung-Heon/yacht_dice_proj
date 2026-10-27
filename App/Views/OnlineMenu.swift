@@ -74,7 +74,7 @@ struct OnlineMenu: View {
                 nickname = "나"; resumeWaitingRoomIfAny(); return
             }
             nickname = service.nickname
-            await service.signIn()
+            await service.restoreSession()
             resumeWaitingRoomIfAny()
             // 상대가 턴을 끝내면 앱이 닫혀 있어도 알림이 오도록 이 기기를 등록한다
             if service.uid != nil, !ProcessInfo.processInfo.arguments.contains("-noPush") {
@@ -101,6 +101,10 @@ struct OnlineMenu: View {
         case .signedIn:
             Label("연결됨", systemImage: "checkmark.circle.fill").font(.body.weight(.medium))
                 .foregroundStyle(theme.ink)
+                .accessibilityIdentifier("online.status")
+        case .signedOut:
+            Label("로그인이 필요하다", systemImage: "person.crop.circle.badge.exclamationmark").font(.body.weight(.medium))
+                .foregroundStyle(theme.inkSecondary)
                 .accessibilityIdentifier("online.status")
         case .unavailable(let reason):
             VStack(alignment: .leading, spacing: 4) {
