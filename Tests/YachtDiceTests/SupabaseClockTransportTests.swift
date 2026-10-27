@@ -103,4 +103,38 @@ struct SupabaseClockTransportTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(ClockHTTP.state.all.filter { $0.httpMethod == "PATCH" }.count == 1)
     }
+
+    @Test func 요트_총점은_수와_함께_올리고_없으면_열을_건드리지_않는다() async throws {
+        for totals in [[12, 7], nil] as [[Int]?] {
+            ClockHTTP.state.reset(Data("{}".utf8))
+            let t = transport()
+            let sending = Task {
+                try? await t.publish(.init(log: Data("{}".utf8), eventCount: 1, hints: [], turnSeat: 1, winnerSeat: nil,
+                                           finished: false, totals: totals))
+            }
+            await wait { ClockHTTP.state.all.contains { $0.httpMethod == "PATCH" } }
+            let patch = try #require(ClockHTTP.state.all.first { $0.httpMethod == "PATCH" })
+            let data = try #require(Self.body(of: patch))
+            let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(body["totals"] as? [Int] == totals)
+            #expect(body.keys.contains("totals") == (totals != nil))
+            var r = try row(); r.status = "finished"; r.winnerSeat = 1; r.endReason = "timeout"
+            r.clock?.end = .init(reason: .timeout, winner: 1)
+            t.receive(r)
+            await sending.value
+        }
+    }
+
+    private static func body(of request: URLRequest) -> Data? {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open(); defer { stream.close() }
+        var data = Data(); var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
 }

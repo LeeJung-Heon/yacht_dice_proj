@@ -38,4 +38,14 @@ struct ClockBadgeTests {
         #expect(void.title(localSeat: 0) == "무효")
         #expect(ServerEnd(reason: .timeout, winnerSeat: 1).title(localSeat: 0) == "패배")
     }
+
+    @Test func 서버가_끝낸_동점은_무승부다() {
+        for reason in [MatchClock.Reason.timeout, .away] {
+            let draw = ServerEnd(reason: reason, winnerSeat: nil)
+            #expect(draw.isDraw)
+            #expect(draw.title(localSeat: 0) == "무승부")
+            #expect(draw.message(localSeat: 1) == "점수가 같은 채 끝나 비겼다")
+        }
+        #expect(!ServerEnd(reason: .void, winnerSeat: nil).isDraw)
+    }
 }

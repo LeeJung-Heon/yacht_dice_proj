@@ -452,7 +452,8 @@ final class GameSession {
             if let best = totals.max(), totals.filter({ $0 == best }).count == 1 { winner = totals.firstIndex(of: best) }
         }
         return TurnPayload(log: try record.log.encoded(), eventCount: record.log.events.count, hints: throwHints,
-                           turnSeat: turnSeat, winnerSeat: winner, finished: finished)
+                           turnSeat: turnSeat, winnerSeat: winner, finished: finished,
+                           totals: visibleState.scorecards.map(\.total))
     }
 
     /// 굴림을 담은 payload. 아직 착지하지 않아 `record`에 없는 굴림과 힌트를 덧붙여 싼다. 온라인이 아니면 nil.
@@ -465,7 +466,8 @@ final class GameSession {
             return nil
         }
         return TurnPayload(log: encoded, eventCount: log.events.count, hints: throwHints + [hint],
-                           turnSeat: visibleState.currentPlayer, winnerSeat: nil, finished: false)
+                           turnSeat: visibleState.currentPlayer, winnerSeat: nil, finished: false,
+                           totals: visibleState.scorecards.map(\.total))
     }
 
     /// 미리 싼 payload를 올린다. 싸는 일은 부르기 전에 끝나 있어 연출과 동시에 돌려도 상태를 읽지 않는다.

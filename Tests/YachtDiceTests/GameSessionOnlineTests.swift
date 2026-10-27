@@ -233,6 +233,7 @@ struct GameSessionOnlineTests {
         #expect(transport.lastPayload?.finished == true)
         #expect(transport.lastPayload?.turnSeat == nil)
         #expect(transport.lastPayload?.winnerSeat == 0)
+        #expect(transport.lastPayload?.totals == totals)
     }
 
     @Test("stop() 뒤에는 상대가 올린 갱신을 재생하지 않는다")

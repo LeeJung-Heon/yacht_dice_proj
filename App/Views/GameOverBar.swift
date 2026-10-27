@@ -8,12 +8,15 @@ struct GameOverBar: View {
 
     @Environment(\.theme) private var theme
 
+    /// 무효나 서버가 끝낸 동점은 순위 없이 점수만 보인다.
+    private var unranked: Bool { session.serverEnd.map { $0.reason == .void || $0.isDraw } ?? false }
+
     private var ranking: [(index: Int, total: Int)] {
         session.visibleState.scorecards.enumerated()
             .map { (index: $0.offset, total: $0.element.total) }
             .sorted {
                 if let end = session.serverEnd {
-                    if end.reason == .void { return $0.index < $1.index }
+                    if unranked { return $0.index < $1.index }
                     return $0.index == end.winnerSeat && $1.index != end.winnerSeat
                 }
                 return $0.total > $1.total
@@ -43,7 +46,7 @@ struct GameOverBar: View {
                 VStack(spacing: 6) {
                     ForEach(Array(ranking.enumerated()), id: \.offset) { place, entry in
                         HStack(spacing: 8) {
-                            if session.serverEnd?.reason == .void {
+                            if unranked {
                                 EmptyView()
                             } else if place == 0 {
                                 Image(systemName: "trophy.fill").foregroundStyle(theme.brass)
@@ -56,8 +59,8 @@ struct GameOverBar: View {
                                 .fontWeight(.heavy)
                         }
                         .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier(session.serverEnd?.reason == .void ? "result.score.\(entry.index)" : "result.rank.\(place)")
-                        .accessibilityLabel("\(session.serverEnd?.reason == .void ? "" : "\(place + 1)위 ")\(session.participants[entry.index].displayName) \(entry.total)점")
+                        .accessibilityIdentifier(unranked ? "result.score.\(entry.index)" : "result.rank.\(place)")
+                        .accessibilityLabel("\(unranked ? "" : "\(place + 1)위 ")\(session.participants[entry.index].displayName) \(entry.total)점")
                     }
                 }
                 .font(.system(.subheadline, design: .rounded, weight: .semibold))

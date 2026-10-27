@@ -300,7 +300,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         }
         try await send(TurnUpdate(log: payload.log, hints: payload.hints, eventCount: payload.eventCount,
                                   status: payload.finished ? "finished" : "playing",
-                                  turnSeat: payload.turnSeat, winnerSeat: payload.winnerSeat))
+                                  turnSeat: payload.turnSeat, winnerSeat: payload.winnerSeat, totals: payload.totals))
     }
 
     func sendReaction(_ reaction: Reaction) async {
@@ -392,8 +392,9 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         let status: String
         let turnSeat: Int?
         let winnerSeat: Int?
+        let totals: [Int]?
         enum CodingKeys: String, CodingKey {
-            case log, status
+            case log, status, totals
             case hints = "throws"
             case eventCount = "event_count"
             case turnSeat = "turn_seat"
@@ -407,6 +408,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
             try container.encode(status, forKey: .status)
             try container.encode(turnSeat, forKey: .turnSeat)   // nil이면 null로 지운다
             try container.encode(winnerSeat, forKey: .winnerSeat)
+            try container.encodeIfPresent(totals, forKey: .totals)   // 요트만 쓴다
         }
     }
 }

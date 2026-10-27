@@ -23,12 +23,16 @@ private extension Duration {
 }
 
 extension ServerEnd {
+    /// 무효가 아닌데 승자가 없으면 서버가 끝낸 요트가 동점인 경우다.
+    var isDraw: Bool { reason != .void && winnerSeat == nil }
     func title(localSeat: Int?) -> String {
         if reason == .void { return "무효" }
+        if isDraw { return "무승부" }
         return winnerSeat == localSeat ? "승리!" : "패배"
     }
     func message(localSeat: Int?) -> String {
-        switch reason {
+        if isDraw { return "점수가 같은 채 끝나 비겼다" }
+        return switch reason {
         case .timeout: winnerSeat == localSeat ? "상대가 시간을 넘겨 이겼다" : "시간 초과로 졌다"
         case .away: winnerSeat == localSeat ? "상대가 돌아오지 않아 이겼다" : "돌아오지 않아 졌다"
         case .void: "무효가 된 경기다"

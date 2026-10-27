@@ -190,12 +190,22 @@ $$;
 create trigger matches_guard_clock before insert or update on public.matches for each row execute function public.matches_guard_clock();
 revoke execute on function public.matches_guard_clock() from public, anon, authenticated;
 
+-- 요트를 서버가 시간 초과나 나감으로 끝낼 때 두 사람의 총점이 같으면 무승부다(사용자 결정). 총점은 앱이 쓴 값을 믿는다.
+create or replace function public.clock_settle(p_clock jsonb, p_game text, p_totals integer[])
+returns jsonb language sql immutable set search_path = '' as $$
+  select case when p_game = 'yacht' and p_clock -> 'end' ->> 'reason' in ('timeout', 'away')
+                   and array_length(p_totals, 1) = 2 and p_totals[1] = p_totals[2]
+              then jsonb_set(p_clock, '{end,winner}', 'null'::jsonb) else p_clock end;
+$$;
+revoke execute on function public.clock_settle(jsonb, text, integer[]) from public, anon, authenticated;
+
 create or replace function public.clock_store(p_match uuid, p_clock jsonb)
 returns void language plpgsql security definer set search_path = '' as $$
 declare m public.matches; reason text := p_clock -> 'end' ->> 'reason';
 begin
   select * into m from public.matches where id = p_match for update;
   if m.status <> 'playing' or m.clock is null then return; end if;
+  p_clock := public.clock_settle(p_clock, m.game, m.totals);
   -- 살아 있음만 바뀐 경우에는 matches를 쓰지 않아 브로드캐스트가 늘지 않는다.
   if (m.clock - 'seen') is not distinct from (p_clock - 'seen') then return; end if;
   perform set_config('yacht.clock', 'on', true);
@@ -236,6 +246,7 @@ begin
       -- 요트의 굴림·고정도 첫 수다. 차례 주인이 그대로이면 마감은 새로 채우지 않는다.
       c := c || '{"started":true}'::jsonb;
     end if;
+    c := public.clock_settle(c, new.game, new.totals);
     reason := c -> 'end' ->> 'reason';
     if reason is not null then
       new.status := case when reason = 'void' then 'abandoned' else 'finished' end;

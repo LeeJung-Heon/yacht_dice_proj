@@ -12,6 +12,8 @@ struct TurnPayload: Sendable, Equatable {
     /// 끝났을 때의 승자. 무승부나 진행 중이면 nil.
     let winnerSeat: Int?
     let finished: Bool
+    /// 요트의 좌석별 총점. 서버가 시간으로 끝낼 때 동점이면 무승부로 적는 데 쓴다. 다른 게임은 nil.
+    var totals: [Int]? = nil
 }
 
 /// 상대에게서 온 것.
