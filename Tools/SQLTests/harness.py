@@ -70,3 +70,53 @@ def run_tests(namespace):
             print(f'FAIL {name}')
             traceback.print_exc()
     sys.exit(1 if failed else 0)
+
+
+# --- 경기 도우미 ---------------------------------------------------------------
+import random
+
+
+def code():
+    return f'{random.randint(0, 999999):06d}'
+
+
+def account_user(nickname):
+    """닉네임을 정한 계정 사용자."""
+    uid = new_user()
+    as_user(uid, 'select public.ensure_account();')
+    as_user(uid, f"select public.set_nickname('{nickname}');")
+    return uid
+
+
+def open_room(host, game='omok', version=3, anonymous=None, room_code=None):
+    """방장이 대기 방을 만든다. anonymous가 None이면 auth.users의 값을 따른다."""
+    if anonymous is None:
+        anonymous = sql(f"select is_anonymous from auth.users where id = '{host}'") == 't'
+    room_code = room_code or code()
+    log = ('{"formatVersion":1,"rulesVersion":2,"playerCount":2,"events":[]}' if game == 'yacht'
+           else f'{{"rulesVersion":{version},"moves":[]}}')
+    mid = as_user(host, f"""insert into public.matches(code, host_uid, host_name, game, log, opening)
+        values ('{room_code}', '{host}', '방장', '{game}', '{log}', '{{"round":1,"thrown":[false,false]}}') returning id;""",
+                  anonymous=anonymous)
+    return mid, room_code
+
+
+def join(guest, room_code, game='omok', version=3, anonymous=None):
+    if anonymous is None:
+        anonymous = sql(f"select is_anonymous from auth.users where id = '{guest}'") == 't'
+    v = 2 if game == 'yacht' else version
+    return err(guest, f"select 1 from public.join_match('{room_code}', '손님', null, {v}, '{game}');", anonymous=anonymous)
+
+
+def start_play(mid, host, guest):
+    """양쪽이 화면에 있고 방장이 바위, 손님이 가위를 내 방장이 먼저 둔다."""
+    for u in (host, guest):
+        anon = sql(f"select is_anonymous from auth.users where id = '{u}'") == 't'
+        as_user(u, f"select public.match_presence('{mid}', true);", anonymous=anon)
+    ha = sql(f"select is_anonymous from auth.users where id = '{host}'") == 't'
+    ga = sql(f"select is_anonymous from auth.users where id = '{guest}'") == 't'
+    as_user(host, f"select public.rps_throw('{mid}', 0::smallint);", anonymous=ha)
+    as_user(guest, f"select public.rps_throw('{mid}', 2::smallint);", anonymous=ga)
+    as_user(host, f"select public.rps_choose('{mid}', true);", anonymous=ha)
+    m = row('matches', f"id = '{mid}'")
+    assert m['turn_seat'] == 0 and m['clock']['phase'] == 'play', m
