@@ -168,6 +168,9 @@ struct ArcheryScreen: View {
             let center = CGPoint(x: geometry.size.width / 2, y: target.maxY + 66 * scale + 14)
             ZStack(alignment: .top) {
                 ArcheryFieldView(scene: scene)
+                if phase == .aim {
+                    ArcheryWindView(wind: wind, target: target, reduceMotion: reduceMotion, active: scenePhase == .active)
+                }
                 if ready {
                     Color.clear.frame(width: target.width, height: target.height)
                         .position(x: target.midX, y: target.midY)
@@ -237,26 +240,31 @@ struct ArcheryScreen: View {
     }
 
     private func bow(center: CGPoint, fieldSize: CGSize, scale: CGFloat) -> some View {
-        let pull = CGSize(width: aim.translation.width * scale, height: aim.translation.height * scale)
-        let handle = center
-        let finger = CGPoint(x: handle.x + pull.width, y: handle.y + pull.height)
+        let geometry = ArcheryBowGeometry(anchor: center, pull: aim.isDragging ? aim.translation : .zero, scale: scale)
+        let finger = geometry.nock
         return ZStack {
             Canvas { context, _ in
-                let upper = CGPoint(x: handle.x + 17 * scale, y: handle.y - 66 * scale)
-                let lower = CGPoint(x: handle.x - 17 * scale, y: handle.y + 66 * scale)
-                var wood = Path(); wood.move(to: upper)
-                wood.addCurve(to: lower, control1: CGPoint(x: handle.x - 70 * scale,y: handle.y - 65 * scale),
-                              control2: CGPoint(x: handle.x - 70 * scale,y: handle.y + 55 * scale))
+                var wood = Path(); wood.move(to: geometry.limbStart)
+                wood.addQuadCurve(to: geometry.handle, control: geometry.controlStart)
+                wood.addQuadCurve(to: geometry.limbEnd, control: geometry.controlEnd)
                 context.stroke(wood, with: .color(theme.brassDeep), style: StrokeStyle(lineWidth: 11 * scale, lineCap: .round))
                 context.stroke(wood, with: .color(theme.brass), style: StrokeStyle(lineWidth: 6 * scale, lineCap: .round))
-                var string = Path(); string.move(to: upper); string.addLine(to: finger); string.addLine(to: lower)
+                var string = Path(); string.move(to: geometry.limbStart); string.addLine(to: finger); string.addLine(to: geometry.limbEnd)
                 context.stroke(string, with: .color(theme.ivory.opacity(0.85)), lineWidth: 1.7)
-                if aim.isDragging {
-                    var line = Path(); line.move(to: handle); line.addLine(to: finger)
-                    context.stroke(line, with: .color(theme.brass), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    context.fill(Path(ellipseIn: CGRect(x: finger.x - 12,y: finger.y - 12,width:24,height:24)), with: .color(theme.brass))
+                var arrow = Path(); arrow.move(to: finger); arrow.addLine(to: geometry.tip)
+                let forward = geometry.direction
+                for side: CGFloat in [-1, 1] {
+                    arrow.move(to: geometry.tip)
+                    arrow.addLine(to: CGPoint(x: geometry.tip.x - (forward.dx * 8 + forward.dy * side * 4) * scale,
+                                             y: geometry.tip.y - (forward.dy * 8 - forward.dx * side * 4) * scale))
                 }
-                context.fill(Path(ellipseIn: CGRect(x: handle.x - 7,y: handle.y - 7,width:14,height:14)), with: .color(theme.ivory))
+                context.stroke(arrow, with: .color(theme.ivory), style: StrokeStyle(lineWidth: 2 * scale, lineCap: .round))
+                if aim.isDragging {
+                    context.fill(Path(ellipseIn: CGRect(x: finger.x - 10 * scale, y: finger.y - 10 * scale,
+                                                       width: 20 * scale, height: 20 * scale)), with: .color(theme.brass))
+                }
+                context.fill(Path(ellipseIn: CGRect(x: center.x - 5 * scale, y: center.y - 5 * scale,
+                                                   width: 10 * scale, height: 10 * scale)), with: .color(theme.ivory))
             }.allowsHitTesting(false).accessibilityHidden(true)
             if aim.isDragging {
                 Text("\((aim.shot.power + 5) / 10)%")

@@ -24,6 +24,7 @@ final class ArcheryUITests: XCTestCase {
         }
         app.finishOpening(local: !bot)
         XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.otherElements["archery.wind.flag"].waitForExistence(timeout: 3))
         return app
     }
 
@@ -71,7 +72,7 @@ final class ArcheryUITests: XCTestCase {
 
     @MainActor
     func test_검토_라운드별_조준을_캡처한다() throws {
-        let app = start(reduceMotion: true)
+        let app = start()
         for turn in 0..<13 {
             let bow = app.descendants(matching: .any)["archery.bow"]
             XCTAssertTrue(bow.waitForExistence(timeout: 10))
