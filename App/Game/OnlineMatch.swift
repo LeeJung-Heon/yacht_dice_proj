@@ -11,6 +11,8 @@ final class OnlineMatch<G: Game> {
     let participants: [Participant]
     private(set) var log: MoveLog<G>
     var state: G.State { log.state }
+    private(set) var opening: OpeningSession?
+    var currentSeat: Int? { log.needsOpening ? nil : G.currentSeat(state) }
     var outcome: Outcome? { G.outcome(state) }
 
     /// 원격 재생 중이면 참. 입력을 잠근다.
@@ -92,7 +94,8 @@ final class OnlineMatch<G: Game> {
     private var liveSendChain: Task<Void, Never>?
 
     init(game: G.Type, mode: GameMode, participants: [Participant], log: MoveLog<G>, transport: (any TurnTransport)?,
-         computer: Computer? = nil) {
+         computer: Computer? = nil, openingTiming: OpeningTiming = .standard,
+         forcedHand: Hand? = nil, forcedChoice: Bool? = nil) {
         precondition(participants.count == G.seatCount)
         self.mode = mode
         self.participants = participants
@@ -106,7 +109,21 @@ final class OnlineMatch<G: Game> {
         } else {
             reactions = nil
         }
+        if log.needsOpening, transport == nil {
+            let mode: OpeningSession.Mode = computer.map { .computer(seat: $0.seat, forcedHand: forcedHand, forcedChoice: forcedChoice) } ?? .passAndPlay
+            let session = OpeningSession(seatNames: participants.map(\.displayName), mode: mode, timing: openingTiming)
+            opening = session
+            session.onDecided = { [weak self] opening in self?.applyOpening(opening) }
+        }
         noteTurn()
+    }
+
+    private func applyOpening(_ value: Opening) {
+        guard log.open(value) else { return }
+        noteTurn()
+        notifyLogChanged()
+        opening = nil
+        scheduleComputer()
     }
 
     /// 이모지를 보낸다. 로컬 대전이거나 판정·간격에 걸리면 거짓.
@@ -117,18 +134,18 @@ final class OnlineMatch<G: Game> {
 
     /// 반응 배지가 차례를 따라 사라지도록 지금 차례와 수를 알린다. 로그가 바뀔 때마다 부른다.
     private func noteTurn() {
-        reactions?.noteTurn(G.currentSeat(state), eventCount: log.moves.count)
+        reactions?.noteTurn(currentSeat, eventCount: log.moves.count)
     }
 
     /// 온라인이면 내 좌석, 로컬이면 지금 둘 좌석.
     var localSeat: Int? {
         if computer != nil { return participants.firstIndex(where: \.isHuman) }
-        if transport == nil { return G.currentSeat(state) }
+        if transport == nil { return currentSeat }
         return participants.firstIndex(where: \.isHuman)
     }
 
     var isLocalTurn: Bool {
-        guard !isReplaying, let seat = G.currentSeat(state), let mine = localSeat else { return false }
+        guard !isReplaying, let seat = currentSeat, let mine = localSeat else { return false }
         return seat == mine
     }
 
@@ -154,13 +171,13 @@ final class OnlineMatch<G: Game> {
     // MARK: 컴퓨터
 
     /// 판을 열거나 이어할 때 부른다. 컴퓨터 차례면 바로 생각을 시작한다.
-    func startComputer() { scheduleComputer() }
+    func startComputer() { opening?.start(); scheduleComputer() }
 
     /// 화면이 사람의 수 연출을 마쳤다. 컴퓨터는 이때부터 생각한다.
     func didFinishPresenting() { awaitingPresentation = false }
 
     private func scheduleComputer() {
-        guard let computer, computerTask == nil, outcome == nil, G.currentSeat(state) == computer.seat else { return }
+        guard let computer, computerTask == nil, outcome == nil, currentSeat == computer.seat else { return }
         // 사람의 수를 그리는 동안은 아직 생각하지 않으므로, 연출을 기다릴 때는 그 뒤에 표시한다.
         isComputerThinking = !awaitingPresentation
         computerTask = Task { [weak self] in await self?.runComputer(computer) }
@@ -169,7 +186,7 @@ final class OnlineMatch<G: Game> {
     /// 컴퓨터 차례가 이어지는 동안(컵퐁 명중, 알까기 라운드 진행) 생각하고 둔다. 접히면 고른 수를 버린다.
     private func runComputer(_ computer: Computer) async {
         defer { computerTask = nil; isComputerThinking = false }
-        while !Task.isCancelled, outcome == nil, G.currentSeat(state) == computer.seat {
+        while !Task.isCancelled, outcome == nil, currentSeat == computer.seat {
             let deadline = ContinuousClock.now + presentationTimeout
             while awaitingPresentation, ContinuousClock.now < deadline, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(20))
@@ -180,7 +197,7 @@ final class OnlineMatch<G: Game> {
             let choosing = Task.detached(priority: .userInitiated) { computer.choose(snapshot) }
             try? await Task.sleep(for: .seconds(computer.pause(snapshot) + Double.random(in: computer.thinking)))
             let move = await choosing.value
-            guard !Task.isCancelled, G.currentSeat(state) == computer.seat, G.canApply(move, to: state) else { return }
+            guard !Task.isCancelled, currentSeat == computer.seat, G.canApply(move, to: state) else { return }
             isComputerThinking = false
             await playComputer(move, seat: computer.seat)
         }
@@ -289,7 +306,7 @@ final class OnlineMatch<G: Game> {
             var winner: Int? = nil
             if case .win(let seat) = outcome { winner = seat }
             try await transport.publish(TurnPayload(log: try log.encoded(), eventCount: log.moves.count, hints: hints,
-                                                    turnSeat: G.currentSeat(state), winnerSeat: winner, finished: finished))
+                                                    turnSeat: currentSeat, winnerSeat: winner, finished: finished))
             lastTransportError = nil
         } catch {
             lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다"
@@ -344,6 +361,7 @@ final class OnlineMatch<G: Game> {
     /// 이 판을 접는다. 화면을 떠난 세션이 계속 수신·재생하며 살아 있지 않도록 컨테이너가 부른다.
     /// 다시 `startListening()`을 부르면 처음처럼 새 루프가 뜬다.
     func stop() {
+        opening?.stop()
         // 끌던 손놀림이 상대 화면에 멈춰 남지 않게 먼저 거둔다. 보내기 사슬은 끊지 않는다.
         withdrawLive()
         reactions?.stop()
@@ -382,7 +400,7 @@ final class OnlineMatch<G: Game> {
         defer { if appended { notifyLogChanged() } }
         for (offset, move) in theirs.moves.dropFirst(mine.count).enumerated() {
             // 상대가 보낸 수는 상대 좌석의 것이어야 한다. 내 좌석 차례의 수가 오면 조작이다.
-            guard let seat = G.currentSeat(state), seat != localSeat, G.canApply(move, to: state) else {
+            guard let seat = currentSeat, seat != localSeat, G.canApply(move, to: state) else {
                 lastTransportError = "상대가 보낸 수가 규칙에 맞지 않는다"
                 return
             }

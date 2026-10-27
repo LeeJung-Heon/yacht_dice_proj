@@ -247,7 +247,7 @@ struct GameSessionParticipantTests {
     private func makeSession(mode: GameMode, face: Int = 3) throws -> GameSession {
         let session = GameSession(driver: ConstantDriver(face: face),
                                   stage: DiceStage(library: try TrajectoryLibrary.bundled()),
-                                  record: MatchRecord(mode: mode))
+                                  record: MatchRecord(mode: mode, participants: mode.participants, log: MatchLog(playerCount: mode.participants.count)))
         session.reduceMotion = true
         return session
     }
@@ -334,6 +334,7 @@ struct GameSessionParticipantTests {
     @Test("복원한 판의 현재 차례가 봇이면 바로 봇이 둔다")
     func 복원_봇_차례() async throws {
         var record = MatchRecord(mode: .versusBot(.normal))
+        record.log.open(.init(firstSeat: 0, seed: 0))
         record.log.append(.rolled([3, 3, 3, 3, 3]))
         record.log.append(.committed(.threes, 15))
         record.log.append(.turnAdvanced)

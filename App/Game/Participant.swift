@@ -78,7 +78,7 @@ struct MatchRecord: Codable, Equatable, Sendable {
         let participants = mode.participants
         precondition(!participants.isEmpty, "참가자가 없는 모드로는 기록을 만들 수 없다: \(mode)")
         self.init(game: "yacht", mode: mode, participants: participants,
-                  log: MatchLog(playerCount: participants.count), moveLog: nil)
+                  log: participants.count > 1 ? .awaitingOpening(playerCount: participants.count) : MatchLog(playerCount: 1), moveLog: nil)
     }
 
     init(mode: GameMode, participants: [Participant], log: MatchLog) {

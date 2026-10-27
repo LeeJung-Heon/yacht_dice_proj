@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import YachtCore
+import GameCore
 import YachtBot
 import DiceTrajectory
 import simd
@@ -18,6 +19,11 @@ final class GameSession {
     private let driver: any MatchDriver
     private let stage: DiceStage
     private(set) var record: MatchRecord
+    private(set) var opening: OpeningSession?
+    private let openingTiming: OpeningTiming
+    private let forcedHand: Hand?
+    private let forcedChoice: Bool?
+    var currentSeat: Int? { record.log.needsOpening || visibleState.phase == .finished ? nil : visibleState.currentPlayer }
 
     /// 뷰가 보는 상태. 연출이 끝난 뒤에만 갱신된다.
     private(set) var visibleState: GameState
@@ -73,9 +79,11 @@ final class GameSession {
     private(set) var isConnected = true
 
     init(driver: any MatchDriver, stage: DiceStage, record: MatchRecord,
-         transport: (any TurnTransport)? = nil) {
+         transport: (any TurnTransport)? = nil, openingTiming: OpeningTiming = .standard,
+         forcedHand: Hand? = nil, forcedChoice: Bool? = nil) {
         precondition(record.participants.count == record.log.playerCount,
                      "참가자 \(record.participants.count)명과 로그의 \(record.log.playerCount)명이 다르다")
+        self.openingTiming = openingTiming; self.forcedHand = forcedHand; self.forcedChoice = forcedChoice
         self.driver = driver
         self.stage = stage
         self.record = record
@@ -89,7 +97,27 @@ final class GameSession {
         } else {
             reactions = nil
         }
+        prepareOpening()
         noteTurn()
+    }
+
+    private func prepareOpening() {
+        opening?.stop(); opening = nil
+        guard record.log.needsOpening, transport == nil else { return }
+        let mode: OpeningSession.Mode
+        if let seat = participants.firstIndex(where: { if case .bot = $0 { true } else { false } }) {
+            mode = .computer(seat: seat, forcedHand: forcedHand, forcedChoice: forcedChoice)
+        } else { mode = .passAndPlay }
+        let session = OpeningSession(seatNames: participants.map(\.displayName), mode: mode, timing: openingTiming)
+        opening = session
+        session.onDecided = { [weak self] value in
+            guard let self, self.record.log.open(.init(firstSeat: value.firstSeat, seed: value.seed)) else { return }
+            self.visibleState = self.record.log.state
+            self.noteTurn()
+            self.onLogChanged?(self.record)
+            self.opening = nil
+            self.scheduleTurnOwner(announceHandoff: false)
+        }
     }
 
     /// 이모지를 보낸다. 온라인이 아니거나 판정·간격에 걸리면 거짓.
@@ -100,7 +128,7 @@ final class GameSession {
 
     /// 반응 배지가 차례를 따라 사라지도록 지금 차례와 이벤트 수를 알린다. 보이는 상태가 바뀔 때마다 부른다.
     private func noteTurn() {
-        reactions?.noteTurn(visibleState.phase == .finished ? nil : visibleState.currentPlayer,
+        reactions?.noteTurn(currentSeat,
                             eventCount: record.log.events.count)
     }
 
@@ -115,7 +143,7 @@ final class GameSession {
 
     /// 이 기기의 사람이 지금 입력할 수 있는가.
     var isLocalTurn: Bool {
-        guard visibleState.phase != .finished, !pendingHandoff else { return false }
+        guard !record.log.needsOpening, visibleState.phase != .finished, !pendingHandoff else { return false }
         return currentParticipant.isHuman
     }
 
@@ -134,6 +162,7 @@ final class GameSession {
 
     /// 복원 직후 현재 차례의 주인에게 진행을 넘긴다. 봇이면 바로 둔다.
     func resumeTurnOwner() {
+        opening?.start()
         scheduleTurnOwner(announceHandoff: false)
     }
 
@@ -211,8 +240,10 @@ final class GameSession {
     func startNewGame() {
         guard !isBusy, visibleState.phase == .finished else { return }
         record = MatchRecord(mode: record.mode, participants: record.participants,
-                             log: MatchLog(playerCount: record.participants.count))
+                             log: record.participants.count > 1 ? .awaitingOpening(playerCount: record.participants.count) : MatchLog(playerCount: 1))
         visibleState = record.log.state
+        prepareOpening()
+        opening?.start()
         noteTurn()
         nextThrowDirection = nil
         pendingHandoff = false
@@ -236,7 +267,7 @@ final class GameSession {
 
     /// 출처를 가리지 않는 실제 실행 경로. 봇도 여기로 들어온다.
     private func perform(_ intent: Intent) async {
-        guard !isBusy, visibleState.allows(intent) else {
+        guard !record.log.needsOpening, !isBusy, visibleState.allows(intent) else {
             // 굴리지 못하고 되돌아가면 이번 스와이프의 방향은 버린다.
             // 제스처는 조건 없이 방향을 설정하는데, 여기서 소비하지 않고 반려하면
             // 연출 중에 왼쪽으로 쓸어넘긴 방향이 "다음" 굴림에 뒤늦게 적용된다.
@@ -287,6 +318,7 @@ final class GameSession {
     /// 이 판을 접는다. 화면을 떠난 세션이 계속 수신·재생하며 살아 있지 않도록 컨테이너가 부른다.
     /// 다시 `startListening()`을 부르면 처음처럼 새 루프가 뜬다.
     func stop() {
+        opening?.stop()
         reactions?.stop()
         listenTask?.cancel(); listenTask = nil
         presenceTask?.cancel(); presenceTask = nil
@@ -447,7 +479,7 @@ final class GameSession {
     /// - 사람 (2인 이상): 기기를 넘기도록 핸드오프를 띄운다.
     /// - 원격: P3에서 채운다.
     private func scheduleTurnOwner(announceHandoff: Bool) {
-        guard visibleState.phase != .finished else { return }
+        guard !record.log.needsOpening, visibleState.phase != .finished else { return }
         switch currentParticipant {
         case .bot(let difficulty):
             botTask = Task { [weak self] in await self?.runBotTurn(difficulty) }

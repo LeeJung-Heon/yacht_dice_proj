@@ -33,6 +33,7 @@ struct MatchStoreTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         var record = MatchRecord(mode: .versusBot(.hard))
+        record.log.open(.init(firstSeat: 0, seed: 0))
         record.log.append(.rolled([6, 6, 6, 6, 6]))
         record.log.append(.committed(.yacht, 50))
         try store.save(record)

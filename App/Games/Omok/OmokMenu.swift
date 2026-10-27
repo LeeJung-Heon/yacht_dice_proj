@@ -4,7 +4,7 @@ struct OmokMenu: View {
     let container: AppContainer
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .omok) }
-    @State private var names = ["흑", "백"]
+    @State private var names = ["나", "상대"]
     @State private var showingLocalSetup = false
     @State private var showingOnline = false
 

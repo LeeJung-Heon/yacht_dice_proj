@@ -10,6 +10,15 @@ import YachtBot
 @Suite("앱 컨테이너")
 @MainActor
 struct AppContainerTests {
+    private func finishOpening(_ opening: OpeningSession?) async throws {
+        let s = try #require(opening)
+        s.pick(.rock); s.acknowledgeHandoff(); s.pick(.scissors)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !s.choosingHere, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(s.choosingHere)
+        s.choose(first: true)
+    }
+
     @Test("활쏘기 컴퓨터 판은 씨앗을 저장하고 첫 발 전에도 이어할 수 있다")
     func 활쏘기_컴퓨터() throws {
         let (container, dir) = try makeContainer()
@@ -17,7 +26,7 @@ struct AppContainerTests {
         container.startArcheryBot(.easy)
         guard case .playingArchery(let match) = container.status else { Issue.record("활쏘기가 아니다"); return }
         #expect(container.currentGame == .archery)
-        #expect(match.state.seed != nil)
+        #expect(match.log.needsOpening && match.opening != nil && !match.isLocalTurn)
         #expect(match.state.firstSeat == 0)
         #expect(match.participants == [.human(name: "나"), .bot(.easy)])
         let saved = try #require(MatchStore(directory: dir).load())
@@ -26,7 +35,7 @@ struct AppContainerTests {
         container.resumeSavedGame()
         guard case .playingArchery(let resumed) = container.status else { Issue.record("이어하기 실패"); return }
         #expect(resumed.state == match.state)
-        #expect(resumed !== match)
+        #expect(resumed !== match && resumed.opening?.thrown == [false, false])
     }
 
     @Test("활쏘기 로컬 판은 한 발 뒤 점수와 차례를 복원한다")
@@ -35,6 +44,7 @@ struct AppContainerTests {
         defer { container.returnToHub(); try? FileManager.default.removeItem(at: dir) }
         container.startArcheryLocal(names: ["갑", "을"])
         guard case .playingArchery(let match) = container.status else { Issue.record("활쏘기가 아니다"); return }
+        try await finishOpening(match.opening)
         let ok = await match.play(.shoot(.init(yaw: 0, pitch: 800, power: 450, holdMillis: 1000)))
         #expect(ok)
         container.returnToMenu()
@@ -55,14 +65,14 @@ struct AppContainerTests {
 
     private func makeContainer() throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
-        return (AppContainer(store: store, arguments: []), directory)
+        return (AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"]), directory)
     }
 
     @Test("저장된 판이 없으면 허브에서 시작한다")
     func 허브_시작() throws {
         let (store, directory) = try makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let container = AppContainer(store: store, arguments: [])
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"])
         guard case .hub = container.status else { Issue.record("허브가 아니다: \(container.status)"); return }
         #expect(container.savedRecord == nil)
     }
@@ -84,6 +94,7 @@ struct AppContainerTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         container.startOmokLocal(names: ["갑", "을"])
         guard case .playingOmok(let match) = container.status else { Issue.record("오목이 아니다"); return }
+        try await finishOpening(match.opening)
         let played = await match.play(Omok.Move(x: 7, y: 7))
         #expect(played)
         let saved = try #require(MatchStore(directory: dir).load())
@@ -103,7 +114,7 @@ struct AppContainerTests {
         let 깨진_로그 = Data(#"{"rulesVersion":2,"moves":[{"x":7,"y":7},{"x":7,"y":7}]}"#.utf8)
         try store.save(MatchRecord(game: Omok.id, mode: .passAndPlay(names: ["갑", "을"]),
                                    participants: [.human(name: "갑"), .human(name: "을")], moveLog: 깨진_로그))
-        let container = AppContainer(store: store, arguments: [])
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"])
         #expect(container.savedRecord != nil, "저장은 읽혀야 한다")
         container.resumeSavedGame()
         guard case .hub = container.status else { Issue.record("허브가 아니다: \(container.status)"); return }
@@ -115,7 +126,7 @@ struct AppContainerTests {
     func 게임_시작() async throws {
         let (store, directory) = try makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let container = AppContainer(store: store, arguments: [])
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"])
         container.startGame(mode: .versusBot(.easy))
         guard case .playing(let session) = container.status else { Issue.record("게임이 아니다"); return }
         #expect(session.participants == [.human(name: "나"), .bot(.easy)])
@@ -129,10 +140,11 @@ struct AppContainerTests {
         let (store, directory) = try makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }
         var record = MatchRecord(mode: .passAndPlay(names: ["A", "B"]))
+        record.log.open(.init(firstSeat: 0, seed: 0))
         record.log.append(.rolled([1, 2, 3, 4, 5]))
         try store.save(record)
 
-        let container = AppContainer(store: store, arguments: [])
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"])
         #expect(container.savedRecord?.mode == .passAndPlay(names: ["A", "B"]))
         container.resumeSavedGame()
         guard case .playing(let session) = container.status else { Issue.record("게임이 아니다"); return }
@@ -153,7 +165,7 @@ struct AppContainerTests {
     func 메뉴_복귀() async throws {
         let (store, directory) = try makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let container = AppContainer(store: store, arguments: [])
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"])
         container.startGame(mode: .solo)
         guard case .playing(let session) = container.status else { Issue.record("게임이 아니다"); return }
         session.reduceMotion = true
@@ -169,6 +181,7 @@ struct AppContainerTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         container.startCupPongLocal(names: ["갑", "을"])
         guard case .playingCupPong(let match) = container.status else { Issue.record("컵퐁이 아니다"); return }
+        try await finishOpening(match.opening)
         let ok = await match.play(CupPong.Shot(dx: 0, power: 350)); #expect(ok)
         let saved = try #require(MatchStore(directory: dir).load())
         #expect(saved.game == "cuppong")
@@ -185,6 +198,7 @@ struct AppContainerTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         container.startAlkkagiLocal(names: ["갑", "을"])
         guard case .playingAlkkagi(let match) = container.status else { Issue.record("알까기가 아니다"); return }
+        try await finishOpening(match.opening)
         // 배치 두 수를 먼저 두어야 튕길 수 있다.
         for seat in 0..<2 { let 배치 = await match.play(.setup(Alkkagi.defaultPlacement(seat: seat))); #expect(배치, "\(seat) 배치") }
         let ok = await match.play(.flick(Alkkagi.Flick(stone: 0, dx: 0, dy: 1000, power: 1000))); #expect(ok)
