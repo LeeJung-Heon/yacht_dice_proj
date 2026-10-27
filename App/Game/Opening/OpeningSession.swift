@@ -31,6 +31,7 @@ final class OpeningSession {
     private(set) var countdown: Countdown?
     var opponentPresent = false { didSet { if isOnline { updateOnlineClock() } } }
     var onError: (@MainActor (String) -> Void)?
+    private var onlineActive = true
     private var onlineStatus: OpeningStatus?
     private var revealedRound = 0
     private var requestInFlight = false
@@ -59,12 +60,12 @@ final class OpeningSession {
     }
     var pickingSeat: Int? {
         guard running, !requestInFlight, case .picking = phase,
-              !isOnline || onlineStatus != nil else { return nil }
+              !isOnline || (onlineActive && onlineStatus != nil) else { return nil }
         if let seat = localSeat { return thrown[seat] ? nil : seat }
         return thrown.firstIndex(of: false)
     }
     var choosingHere: Bool {
-        guard running, !requestInFlight, case .choosing(let winner) = phase else { return false }
+        guard running, !requestInFlight, !isOnline || onlineActive, case .choosing(let winner) = phase else { return false }
         return localSeat == nil || localSeat == winner
     }
     /// 고르기로 넘어간 뒤에도 두 말풍선은 공개된 손을 유지한다.
@@ -74,6 +75,12 @@ final class OpeningSession {
         case .choosing: return hands.compactMap { $0 }
         default: return nil
         }
+    }
+
+    func setOnlineActive(_ value: Bool) {
+        guard isOnline, onlineActive != value else { return }
+        onlineActive = value
+        updateOnlineClock()
     }
 
     func start() {

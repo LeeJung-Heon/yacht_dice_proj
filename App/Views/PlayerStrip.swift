@@ -28,11 +28,12 @@ struct PlayerStrip: View {
                         if case .remote = participant {
                             // 같은 채널에 있으면 초록, 없으면 회색
                             Circle()
-                                .fill(session.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5))
+                                .fill((session.clock?.present[index] ?? session.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5))
                                 .frame(width: 7, height: 7)
                                 .overlay(Circle().strokeBorder(isCurrent ? theme.brassInk : .clear, lineWidth: 1.5))
                                 .accessibilityIdentifier("players.presence.\(index)")
-                                .accessibilityLabel(session.opponentPresent ? "접속 중" : "자리 비움")
+                                .accessibilityLabel((session.clock?.present[index] ?? session.opponentPresent) ? "접속 중" : "자리 비움")
+                                .awayBadge(session.awayCountdown(for: index), seat: index)
                         }
                         Text(participant.displayName).font(.caption.weight(.semibold)).lineLimit(1)
                     }
@@ -55,8 +56,9 @@ struct PlayerStrip: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("players.seat.\(index)")
-                .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant))")
+                .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))")
                 .accessibilityHint("탭하면 이 사람의 점수판을 본다")
+                .clockRing(session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(session.reactions?.badge(for: index)?.emoji, seat: index)
                 .openingBubble(session.opening, seat: index)
             }
@@ -64,8 +66,8 @@ struct PlayerStrip: View {
         .padding(.horizontal, 16)
     }
 
-    private func presenceLabel(for participant: Participant) -> String {
+    private func presenceLabel(for participant: Participant, seat: Int) -> String {
         guard case .remote = participant else { return "" }
-        return session.opponentPresent ? ", 접속 중" : ", 자리 비움"
+        return (session.clock?.present[seat] ?? session.opponentPresent) ? ", 접속 중" : ", 자리 비움"
     }
 }

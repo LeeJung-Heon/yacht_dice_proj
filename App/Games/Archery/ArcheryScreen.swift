@@ -50,7 +50,7 @@ struct ArcheryScreen: View {
         VStack(spacing: 12) {
             header
             seats.zIndex(1)
-            if match.outcome != nil && phase == .aim {
+            if match.outcome != nil && (phase == .aim || match.serverEnd != nil) {
                 ScrollView { resultCard.padding(.horizontal, 16).padding(.bottom, 16) }
             } else {
                 if let scene { field(scene: scene) } else { Color.clear }
@@ -60,7 +60,8 @@ struct ArcheryScreen: View {
         .background { FeltBackground() }
         .ignoresSafeArea(.keyboard)
         .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
-        .openingLayer(match.opening, seatNames: names)
+        .clockScreenPresence(match.setOnScreen)
+            .openingLayer(match.opening, seatNames: names)
         .environment(\.theme, theme)
         .onAppear {
             if scene == nil { scene = makeScene() }
@@ -133,8 +134,9 @@ struct ArcheryScreen: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
                         if case .remote = match.participants[seat] {
-                            Circle().fill(match.opponentPresent ? theme.success : theme.inkSecondary)
+                            Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? theme.success : theme.inkSecondary)
                                 .frame(width: 7, height: 7).overlay(Circle().stroke(current ? theme.brassInk : theme.table, lineWidth: 1.5))
+                            .awayBadge(match.awayCountdown(for: seat), seat: seat)
                         }
                         Text(names[seat]).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     }
@@ -145,6 +147,7 @@ struct ArcheryScreen: View {
                     Text(displayedRound <= 3 ? "남은 \(remaining)발" : "연장")
                         .font(.caption2.weight(.medium))
                 }
+                .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .paperCard(padding: typeSize.isAccessibilitySize ? 10 : 12, cornerRadius: 18,
@@ -152,6 +155,7 @@ struct ArcheryScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(names[seat]), \(display.totals[seat])점, 남은 \(remaining)발\(current ? ", 현재 차례" : "")")
                 .accessibilityIdentifier("players.seat.\(seat)")
+                .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)
             }
@@ -380,6 +384,7 @@ struct ArcheryScreen: View {
         VStack(spacing: 20) {
             Text(resultTitle).font(.system(.title2, design: .rounded, weight: .heavy))
                 .accessibilityIdentifier("archery.result")
+            ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
             HStack(spacing: 20) {
                 Text("\(match.state.totals[0])").foregroundStyle(theme.brass)
                 Text(":").foregroundStyle(theme.inkSecondary)
@@ -417,6 +422,7 @@ struct ArcheryScreen: View {
     }
 
     private var resultTitle: String {
+        if let end = match.serverEnd { return end.title(localSeat: match.localSeat) }
         guard case .win(let seat) = match.outcome else { return "무승부" }
         if match.mode.facesOpponent { return seat == match.localSeat ? "내가 이겼어요" : "상대가 이겼어요" }
         return "\(names[seat]) 승리"

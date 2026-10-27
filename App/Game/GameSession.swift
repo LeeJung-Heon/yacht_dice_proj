@@ -31,7 +31,10 @@ final class GameSession {
     private var clockTurnID: Int { visibleState.turnIndex * participants.count + visibleState.currentPlayer }
     func turnCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.turnCountdown(for: seat) }
     func awayCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.awayCountdown(for: seat) }
-    func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
+    func setOnScreen(_ value: Bool) {
+        clockSession.setOnScreen(value)
+        opening?.setOnlineActive(value && clockSession.acceptsInput)
+    }
 
     /// 뷰가 보는 상태. 연출이 끝난 뒤에만 갱신된다.
     private(set) var visibleState: GameState
@@ -109,6 +112,7 @@ final class GameSession {
             reactions = nil
         }
         clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
+        clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
         clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
         prepareOpening()
         noteTurn()
@@ -203,7 +207,7 @@ final class GameSession {
 
     /// 이 기기의 사람이 지금 입력할 수 있는가.
     var isLocalTurn: Bool {
-        guard currentSeat != nil, visibleState.phase != .finished, !pendingHandoff else { return false }
+        guard clockSession.acceptsInput, currentSeat != nil, visibleState.phase != .finished, !pendingHandoff else { return false }
         return currentParticipant.isHuman
     }
 

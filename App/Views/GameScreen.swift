@@ -29,6 +29,7 @@ struct GameScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = session.reactions { ReactionOverlay(board: reactions) } }
+            .clockScreenPresence(session.setOnScreen)
             .openingLayer(session.opening, seatNames: session.participants.map(\.displayName))
             .environment(\.theme, theme)
     }
@@ -52,7 +53,7 @@ struct GameScreen: View {
                     .contentShape(Rectangle())
                     .gesture(throwGesture)
                     Group {
-                        if session.visibleState.phase == .finished {
+                        if session.visibleState.phase == .finished || session.serverEnd != nil {
                             GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
                         } else {
                             ActionBarView(session: session)
@@ -95,13 +96,13 @@ struct GameScreen: View {
                 }
             }
             .overlay {
-                if let turnBanner {
+                if session.serverEnd == nil, let turnBanner {
                     TurnBanner(text: turnBanner)
                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
             }
             .overlay(alignment: .top) {
-                if let scoreToast {
+                if session.serverEnd == nil, let scoreToast {
                     ScoreToast(text: scoreToast)
                         .padding(.top, session.participants.count > 1 ? 118 : 60)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -192,7 +193,7 @@ struct GameScreen: View {
                     .frame(width: 120)
             }
             Spacer()
-            if session.visibleState.phase == .finished {
+            if session.visibleState.phase == .finished || session.serverEnd != nil {
                 Text("게임 종료").font(.headline).foregroundStyle(theme.brass)
             } else if session.currentSeat != nil, case .bot = session.currentParticipant {
                 Text("컴퓨터가 생각 중").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))

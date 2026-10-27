@@ -12,6 +12,7 @@ struct AlkkagiScreen: View {
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .alkkagi) }
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// 잡은 돌과 손가락의 격자 위치. 배치 중에는 초안의 돌을, 튕길 때는 판 위의 돌을 가리킨다.
     @State private var grabbed: Int?
     @State private var finger: Alkkagi.Point?
@@ -161,6 +162,7 @@ struct AlkkagiScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .clockScreenPresence(match.setOnScreen)
             .openingLayer(match.opening, seatNames: seatNames)
             .environment(\.theme, theme)
     }
@@ -226,9 +228,9 @@ struct AlkkagiScreen: View {
                         .foregroundStyle(.white).padding(.top, 48).accessibilityIdentifier("online.error")
                 }
             }
-            .overlay { if let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
+            .overlay { if match.serverEnd == nil, let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
             .overlay(alignment: .top) {
-                if let toast { ScoreToast(text: toast).padding(.top, topStripInset).transition(.move(edge: .top).combined(with: .opacity)) }
+                if match.serverEnd == nil, let toast { ScoreToast(text: toast).padding(.top, topStripInset).transition(.move(edge: .top).combined(with: .opacity)) }
             }
         }
         // 훅이 match를 강하게 담으면 match → onRemoteMove → match 고리가 되어, 판을 떠나도 세션이 살아남는다.
@@ -367,17 +369,25 @@ struct AlkkagiScreen: View {
             ForEach(0..<2, id: \.self) { seat in
                 let current = displayedSeat == seat
                 let highlighted = current || match.opening?.winningSeat == seat
-                HStack(spacing: 6) {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+                layout {
+                    HStack(spacing: 6) {
                     if case .remote = match.participants[seat] {
-                        Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                        Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
                             .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))
                             .accessibilityIdentifier("players.presence.\(seat)")
+                            .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
+                    }
+                    HStack(spacing: 3) {
                     Text("\(match.state.roundWins[seat])승").font(.caption.weight(.heavy)).monospacedDigit()
                         .accessibilityIdentifier("alkkagi.score.\(seat)")
                     Text("· 돌 \(displayedRemaining(seat: seat))").font(.caption2.weight(.heavy)).monospacedDigit()
+                    }
                 }
+                .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 0)
+                .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 28)
                 .paperCard(padding: 0, cornerRadius: 18,
@@ -386,6 +396,7 @@ struct AlkkagiScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat]), \(match.state.roundWins[seat])승, 돌 \(displayedRemaining(seat: seat))개\(current ? ", 현재 차례" : "")")
+                .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)
             }
@@ -395,11 +406,12 @@ struct AlkkagiScreen: View {
 
     @ViewBuilder private var actionBar: some View {
         // 결과 카드는 재생이 끝난 뒤에 올린다 — 마지막 돌이 아직 굴러가는데 승패부터 뜨면 김이 샌다.
-        if let outcome = match.outcome, playing == nil {
+        if let outcome = match.outcome, playing == nil || match.serverEnd != nil {
             VStack(spacing: 10) {
                 Text("\(resultText(outcome)) · \(match.state.roundWins[0]):\(match.state.roundWins[1])")
                     .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("alkkagi.result")
+                ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("alkkagi.back")
             }
@@ -576,6 +588,7 @@ struct AlkkagiScreen: View {
     }
 
     private func resultText(_ outcome: Outcome) -> String {
+        if let end = match.serverEnd { return end.title(localSeat: match.localSeat) }
         guard case .win(let seat) = outcome else { return "무승부" }
         if match.mode.facesOpponent { return match.localSeat == seat ? "승리!" : "패배" }
         return "\(seatNames[seat]) 승리"

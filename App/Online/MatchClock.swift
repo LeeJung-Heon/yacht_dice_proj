@@ -95,6 +95,7 @@ struct ClockUpdate: Equatable, Sendable {
     var sentAt: Date? = nil
     var receivedAt: Date? = nil
     var receivedInstant: ContinuousClock.Instant? = nil
+    var sentInstant: ContinuousClock.Instant? = nil
     var endReason: MatchClock.Reason? = nil
 
     var serverEnd: ServerEnd? {

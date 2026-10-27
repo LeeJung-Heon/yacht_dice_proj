@@ -33,7 +33,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     func reportPresence(_ present: Bool) async { await requestClock("match_presence", present: present) }
     func tick() async { await requestClock("match_tick") }
     private func requestClock(_ rpc: String, present: Bool? = nil) async {
-        let sent = Date()
+        let sent = Date(), sentInstant = ContinuousClock.now
         var params: [String: JSONValue] = ["p_match": .string(matchID.uuidString)]
         if let present { params["p_present"] = .bool(present) }
         do {
@@ -43,7 +43,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
             let update = ClockUpdate(clock: clock, status: response.status, winnerSeat: response.winnerSeat,
                                      serverNow: try ClockDate.parse(response.now), eventCount: response.eventCount,
                                      revision: try response.revision.map(ClockDate.parse), sentAt: sent, receivedAt: received,
-                                     receivedInstant: instant)
+                                     receivedInstant: instant, sentInstant: sentInstant)
             receiveClock(update)
         } catch {
             // 잠깐의 통신 실패로 결과를 바꾸지 않는다. 다음 접속 알림과 폴링이 다시 읽는다.

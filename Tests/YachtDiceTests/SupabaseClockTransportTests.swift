@@ -82,6 +82,7 @@ struct SupabaseClockTransportTests {
         await t.reportPresence(false); await t.tick()
         await wait { !received.isEmpty }
         #expect(received.last?.serverNow != nil && received.last?.sentAt != nil && received.last?.receivedAt != nil)
+        #expect(received.last?.sentInstant != nil && received.last?.receivedInstant != nil)
         #expect(ClockHTTP.state.all.map { $0.url!.lastPathComponent }.prefix(2) == ["match_presence", "match_tick"])
     }
 

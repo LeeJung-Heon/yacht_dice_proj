@@ -217,4 +217,76 @@ struct OnlineMatchClockTests {
         #expect(t.reports == [true, false])
     }
 
+    @Test func 화면_복귀는_멈춘_시계의_새_표본_전까지_옛_마감으로_대신_두지_않는다() async throws {
+        let (t, _) = InMemoryTurnTransport.pair(); let m = omok(t); defer { m.stop() }
+        emit(try clock(after: 10), to: t)
+        await wait { m.turnCountdown(for: 0) != nil }
+        m.setOnScreen(false)
+        let stale = try clock(after: -10)
+        emit(stale, to: t)
+        await wait { m.clock?.deadline == stale.deadline }
+        m.setOnScreen(true)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(m.log.moves.isEmpty && m.turnCountdown(for: 0) == nil)
+        // 새 브로드캐스트도 서버 현재 시각이 없는 옛 진행 상태면 복귀 확인이 아니다.
+        t.emitClock(.init(clock: stale, status: "playing", winnerSeat: nil, serverNow: nil,
+                         eventCount: 0, revision: Date()))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(m.log.moves.isEmpty)
+        emit(try clock(after: 10), to: t)
+        await wait { m.turnCountdown(for: 0) != nil }
+        #expect(m.log.moves.isEmpty)
+        emit(try clock(), to: t)
+        await wait { m.log.moves.count == 1 }
+    }
+
+    @Test func 복귀_전에_시작한_RPC가_늦게_와도_새_접속_확인으로_쓰지_않는다() async throws {
+        let (t, _) = InMemoryTurnTransport.pair(); let m = omok(t); defer { m.stop() }
+        emit(try clock(after: 10), to: t)
+        await wait { m.turnCountdown(for: 0) != nil }
+        let oldRequest = ContinuousClock.now
+        m.setOnScreen(false); m.setOnScreen(true)
+        t.emitClock(.init(clock: try clock(after: -10), status: "playing", winnerSeat: nil, serverNow: Date(),
+                         eventCount: 0, revision: Date(), receivedInstant: .now, sentInstant: oldRequest))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(m.log.moves.isEmpty && !m.isLocalTurn && m.turnCountdown(for: 0) == nil)
+        t.emitClock(.init(clock: try clock(after: 10), status: "playing", winnerSeat: nil, serverNow: Date(),
+                         eventCount: 0, revision: Date(), receivedInstant: .now, sentInstant: .now))
+        await wait { m.isLocalTurn && m.turnCountdown(for: 0) != nil }
+        #expect(m.log.moves.isEmpty)
+    }
+
+    @Test func 시간_경기의_수동_입력도_서버_시각과_내_접속이_확인된_뒤에_연다() async throws {
+        let (t, _) = InMemoryTurnTransport.pair(); let m = omok(t); defer { m.stop() }
+        var c = try clock(after: 10)
+        t.emitClock(.init(clock: c, status: "playing", winnerSeat: nil, serverNow: nil))
+        await wait { m.clock != nil }
+        #expect(!m.isLocalTurn)
+        #expect(!(await m.play(.init(x: 0, y: 0))))
+        c.present[0] = false; c.deadline = nil; c.leftMs = 10000; c.awaySince[0] = Date()
+        emit(c, to: t); await wait { m.clock?.present[0] == false }
+        #expect(!m.isLocalTurn)
+        c = try clock(after: 10); emit(c, to: t)
+        await wait { m.isLocalTurn }
+        #expect(await m.play(.init(x: 0, y: 0)))
+    }
+
+    @Test func 요트의_수동_굴림도_접속_확인_전에는_잠근다() async throws {
+        let (t, _) = InMemoryTurnTransport.pair()
+        let m = GameSession(driver: LocalDriver(), stage: DiceStage(library: try TrajectoryLibrary.bundled()),
+                            record: .init(mode: .online(matchID: "yacht-presence"), participants: participants,
+                                          log: .init(playerCount: 2)), transport: t)
+        m.startListening(); m.setOnScreen(true); defer { m.stop() }
+        var c = try clock(after: 10)
+        t.emitClock(.init(clock: c, status: "playing", winnerSeat: nil, serverNow: nil))
+        await wait { m.clock != nil }
+        #expect(!m.isLocalTurn)
+        c.present[0] = false; c.deadline = nil; c.leftMs = 10000; c.awaySince[0] = Date()
+        emit(c, to: t); await wait { m.clock?.present[0] == false }
+        #expect(!m.isLocalTurn)
+        emit(try clock(after: 10), to: t)
+        await wait { m.isLocalTurn }
+        #expect(m.record.log.events.isEmpty)
+    }
+
 }

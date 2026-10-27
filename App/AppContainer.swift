@@ -89,6 +89,9 @@ final class AppContainer {
         PushRegistration.shared.onOpenMatch = { [weak self] id in
             Task { await self?.openOnlineMatchID(id) }
         }
+        if let raw = argument("-fakeOnlineClock"), let game = GameID(rawValue: raw) {
+            openFakeOnlineClock(game: game, scenario: argument("-fakeClockScenario") ?? "turn")
+        }
     }
 
     /// 허브가 뜰 때마다 부른다. 로그인과 신원 잇기는 처음 한 번뿐이고, 전적만 매번 다시 읽는다.

@@ -210,6 +210,54 @@ struct OnlineOpeningTests {
         #expect(session.countdown.map { $0.deadline > .now } == true)
     }
 
+    @Test func 화면을_떠난_동안_오목과_요트의_손을_내지_않는다() async throws {
+        var fast = timing; fast.pick = .milliseconds(250); fast.timeoutsEnabled = true
+        for yacht in [false, true] {
+            let (ta, _) = InMemoryTurnTransport.pair()
+            let match = OnlineMatch(game: Omok.self, mode: .online(matchID: "away"), participants: players(0),
+                                    log: .awaitingOpening(), transport: yacht ? nil : ta, openingTiming: fast)
+            let game = try GameSession(driver: LocalDriver(), stage: DiceStage(library: TrajectoryLibrary.bundled()),
+                                       record: MatchRecord(mode: .online(matchID: "away"), participants: players(0),
+                                                           log: .awaitingOpening(playerCount: 2)),
+                                       transport: yacht ? ta : nil, openingTiming: fast)
+            defer { match.stop(); game.stop() }
+            let session: OpeningSession
+            if yacht {
+                game.startListening(); game.resumeTurnOwner(); game.setOnScreen(true)
+                session = try #require(game.opening)
+            } else {
+                match.startListening(); match.startComputer(); match.setOnScreen(true)
+                session = try #require(match.opening)
+            }
+            await wait { session.countdown != nil }
+            if yacht { game.setOnScreen(false) } else { match.setOnScreen(false) }
+            session.pick(.rock)
+            try await Task.sleep(for: .milliseconds(320))
+            #expect(session.thrown == [false, false] && session.countdown == nil && session.pickingSeat == nil)
+            if yacht { game.setOnScreen(true) } else { match.setOnScreen(true) }
+            await wait { session.thrown[0] }
+        }
+    }
+
+    @Test func 화면을_떠난_승자는_선공을_자동으로_고르지_않는다() async throws {
+        let (ta, tb) = InMemoryTurnTransport.pair()
+        var fast = timing; fast.choose = .milliseconds(250); fast.timeoutsEnabled = true
+        let match = OnlineMatch(game: Omok.self, mode: .online(matchID: "away"), participants: players(0),
+                                log: .awaitingOpening(), transport: ta, openingTiming: fast)
+        match.startListening(); match.startComputer(); match.setOnScreen(true)
+        defer { match.stop() }
+        let session = try #require(match.opening)
+        await wait { session.pickingSeat == 0 }
+        session.pick(.rock); _ = try await tb.throwHand(.scissors)
+        await wait { session.choosingHere }
+        match.setOnScreen(false); session.choose(first: false)
+        try await Task.sleep(for: .milliseconds(320))
+        #expect(match.log.needsOpening && !session.choosingHere && session.countdown == nil)
+        match.setOnScreen(true)
+        await wait { !match.log.needsOpening }
+        #expect(match.log.opening?.firstSeat == 0)
+    }
+
     @Test func 두_요트도_같은_첫_사람으로_굴린다() async throws {
         let (ta, tb) = InMemoryTurnTransport.pair(seed: 123)
         func make(_ seat: Int, _ transport: any TurnTransport) throws -> GameSession {

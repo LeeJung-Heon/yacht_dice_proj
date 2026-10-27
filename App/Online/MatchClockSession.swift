@@ -12,11 +12,22 @@ final class MatchClockSession {
     private(set) var serverEnd: ServerEnd?
     private(set) var isOnScreen = false
     var onSubstitute: (@MainActor (Int) async -> Void)?
+    var onInputAvailability: (@MainActor (Bool) -> Void)?
     var onEnd: (@MainActor () -> Void)?
     private let transport: (any TurnTransport)?
     private let localSeat: Int?
     private let timing: ClockTiming
     private var serverTime = ServerTime()
+    private var awaitingResumeClock = false
+    private var resumedAt: ContinuousClock.Instant?
+
+    /// 잠깐 나간 동안 서버가 멈춘 시계를 옛 마감으로 쓰지 않는다.
+    var acceptsInput: Bool {
+        guard let clock else { return true } // 시간 제한 없는 이전 방·로컬 판
+        guard isOnScreen, !awaitingResumeClock, serverTime.isSynchronized,
+              let localSeat, clock.present.indices.contains(localSeat) else { return false }
+        return clock.present[localSeat]
+    }
     private var update: ClockUpdate?
     private var eventCount = 0
     private var currentSeat: Int?
@@ -51,6 +62,8 @@ final class MatchClockSession {
     func setOnScreen(_ value: Bool) {
         guard transport != nil, value != isOnScreen else { return }
         isOnScreen = value
+        if !value { awaitingResumeClock = true; resumedAt = nil }
+        else if awaitingResumeClock { resumedAt = .now }
         heartbeatTask?.cancel(); heartbeatTask = nil
         enqueuePresence(value && serverEnd == nil)
         if value, serverEnd == nil {
@@ -83,6 +96,11 @@ final class MatchClockSession {
     private func receive(_ update: ClockUpdate) {
         guard serverEnd == nil else { return }
         if let now = update.serverNow {
+            // 운영 전송은 단조 발신 시각을 준다. 대역 전송은 방금 흘린 표본을 쓴다.
+            if awaitingResumeClock, isOnScreen, let resumedAt,
+               (update.sentInstant ?? update.receivedInstant ?? .now) >= resumedAt {
+                awaitingResumeClock = false
+            }
             let received = update.receivedAt ?? Date()
             serverTime.observe(serverNow: now, sentAt: update.sentAt ?? received, receivedAt: received,
                                receivedInstant: update.receivedInstant ?? .now)
@@ -101,20 +119,21 @@ final class MatchClockSession {
         reschedule()
     }
     func turnCountdown(for seat: Int) -> OpeningSession.Countdown? {
-        guard serverEnd == nil, serverTime.isSynchronized, let clock, clock.phase == .play, clock.actors.contains(seat),
+        guard serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, clock.phase == .play, clock.actors.contains(seat),
               clock.present.indices.contains(seat), clock.present[seat], let deadline = clock.deadline else { return nil }
         return .init(deadline: serverTime.instant(for: deadline), total: .milliseconds(clock.limitMs))
     }
     func awayCountdown(for seat: Int) -> OpeningSession.Countdown? {
-        guard serverEnd == nil, serverTime.isSynchronized, let clock, clock.actors.contains(seat), clock.present.indices.contains(seat),
+        guard serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, clock.actors.contains(seat), clock.present.indices.contains(seat),
               !clock.present[seat], let since = clock.awaySince[seat] else { return nil }
         let deadline = since.addingTimeInterval(Double(max(0, 300000 - clock.awayUsedMs[seat])) / 1000)
         return .init(deadline: serverTime.instant(for: deadline), total: .seconds(300))
     }
     private func reschedule() {
+        if clock != nil { onInputAvailability?(serverEnd == nil && acceptsInput) }
         wakeTask?.cancel(); wakeTask = nil
         tickTask?.cancel(); tickTask = nil
-        guard isOnScreen, serverEnd == nil, serverTime.isSynchronized, let clock, let transport else { return }
+        guard isOnScreen, serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, let transport else { return }
         let countMatches = update?.eventCount.map { $0 == eventCount } ?? true
         if !substituting, countMatches, clock.phase == .play, currentSeat == localSeat,
            let seat = localSeat, clock.actors == [seat], clock.present[seat], let deadline = clock.deadline,

@@ -73,6 +73,7 @@ struct CupPongScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .clockScreenPresence(match.setOnScreen)
             .openingLayer(match.opening, seatNames: seatNames)
             .environment(\.theme, theme)
     }
@@ -135,9 +136,9 @@ struct CupPongScreen: View {
                             .foregroundStyle(.white).padding(.top, 48).accessibilityIdentifier("online.error")
                     }
                 }
-                .overlay { if let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
+                .overlay { if match.serverEnd == nil, let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
                 .overlay(alignment: .top) {
-                    if let toast { ScoreToast(text: toast).padding(.top, 118).transition(.move(edge: .top).combined(with: .opacity)) }
+                    if match.serverEnd == nil, let toast { ScoreToast(text: toast).padding(.top, 118).transition(.move(edge: .top).combined(with: .opacity)) }
                 }
             }
             // 훅이 match를 강하게 담으면 match → onRemoteMove → match 고리가 되어, 판을 떠나도 세션이 살아남는다.
@@ -196,6 +197,7 @@ struct CupPongScreen: View {
 
     /// 상대의 사진 버전만 주기적으로 확인하고 바뀐 경우에만 이미지를 받는다.
     private func syncPhotos() async {
+        guard !ProcessInfo.processInfo.arguments.contains("-fakeOnlineClock") else { return }
         guard case .online(let id) = match.mode, let matchID = UUID(uuidString: id) else { return }
         let photos = CupPongPhotoService(service: service)
         var lastRevision: UUID?
@@ -255,13 +257,15 @@ struct CupPongScreen: View {
                 let highlighted = current || match.opening?.winningSeat == seat
                 HStack(spacing: 6) {
                     if case .remote = match.participants[seat] {
-                        Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                        Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
                             .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))
                             .accessibilityIdentifier("players.presence.\(seat)")
+                            .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
                     Text("\(remaining(seat))").font(.caption.weight(.heavy)).monospacedDigit()
                 }
+                .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                 .paperCard(padding: 0, cornerRadius: 18,
@@ -270,6 +274,7 @@ struct CupPongScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat]), 컵 \(remaining(seat))개\(current ? ", 현재 차례" : "")")
+                .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)
             }
@@ -279,10 +284,11 @@ struct CupPongScreen: View {
 
     @ViewBuilder private var actionBar: some View {
         // 결과 카드는 마지막 공이 닿은 뒤에 올린다.
-        if let outcome = match.outcome, frozen == nil {
+        if let outcome = match.outcome, frozen == nil || match.serverEnd != nil {
             VStack(spacing: 10) {
                 Text(resultText(outcome)).font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("cuppong.result")
+                ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("cuppong.back")
             }
@@ -348,6 +354,7 @@ struct CupPongScreen: View {
     }
 
     private func resultText(_ outcome: Outcome) -> String {
+        if let end = match.serverEnd { return end.title(localSeat: match.localSeat) }
         guard case .win(let seat) = outcome else { return "무승부" }
         if match.mode.facesOpponent { return match.localSeat == seat ? "승리!" : "패배" }
         return "\(seatNames[seat]) 승리"

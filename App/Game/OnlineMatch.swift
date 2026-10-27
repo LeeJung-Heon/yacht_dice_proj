@@ -23,7 +23,10 @@ final class OnlineMatch<G: Game> {
     var serverEnd: ServerEnd? { clockSession.serverEnd }
     func turnCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.turnCountdown(for: seat) }
     func awayCountdown(for seat: Int) -> OpeningSession.Countdown? { clockSession.awayCountdown(for: seat) }
-    func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
+    func setOnScreen(_ value: Bool) {
+        clockSession.setOnScreen(value)
+        opening?.setOnlineActive(value && clockSession.acceptsInput)
+    }
 
 
     /// 원격 재생 중이면 참. 입력을 잠근다.
@@ -138,6 +141,7 @@ final class OnlineMatch<G: Game> {
             session.onError = { [weak self] error in self?.lastTransportError = error }
         }
         clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
+        clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
         clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
         noteTurn()
     }
@@ -206,7 +210,7 @@ final class OnlineMatch<G: Game> {
     }
 
     var isLocalTurn: Bool {
-        guard !isReplaying, let seat = currentSeat, let mine = localSeat else { return false }
+        guard clockSession.acceptsInput, !isReplaying, let seat = currentSeat, let mine = localSeat else { return false }
         return seat == mine
     }
 

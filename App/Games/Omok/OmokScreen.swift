@@ -23,6 +23,7 @@ struct OmokScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .clockScreenPresence(match.setOnScreen)
             .openingLayer(match.opening, seatNames: seatNames, firstLabels: ("흑돌", "백돌"))
             .environment(\.theme, theme)
     }
@@ -66,9 +67,9 @@ struct OmokScreen: View {
                         .foregroundStyle(.white).padding(.top, 48).accessibilityIdentifier("online.error")
                 }
             }
-            .overlay { if let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
+            .overlay { if match.serverEnd == nil, let turnBanner { TurnBanner(text: turnBanner).transition(.scale(scale: 0.9).combined(with: .opacity)) } }
             .overlay(alignment: .top) {
-                if let moveToast { ScoreToast(text: moveToast).padding(.top, 118).transition(.move(edge: .top).combined(with: .opacity)) }
+                if match.serverEnd == nil, let moveToast { ScoreToast(text: moveToast).padding(.top, 118).transition(.move(edge: .top).combined(with: .opacity)) }
             }
         }
         .task { [animating = $animating] in
@@ -131,19 +132,23 @@ struct OmokScreen: View {
                 HStack(spacing: 6) {
                     Circle().fill(match.state.stone(forSeat: seat) == 1 ? .black : .white).frame(width: 12, height: 12).overlay(Circle().stroke(.black.opacity(0.4)))
                     if case .remote = match.participants[seat] {
-                        Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                        Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
                             .overlay(Circle().strokeBorder(highlighted ? theme.brassInk : .clear, lineWidth: 1.5))
                             .accessibilityIdentifier("players.presence.\(seat)")
+                            .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
                 }
+                .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                 .paperCard(padding: 0, cornerRadius: 18,
                            fill: highlighted ? theme.brass : theme.leather,
                            bottom: highlighted ? theme.brassDeep : theme.cardBottom)
+                .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat])\(current ? ", 현재 차례" : "")")
+                .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)
             }
@@ -156,6 +161,7 @@ struct OmokScreen: View {
             VStack(spacing: 10) {
                 Text(resultText(outcome)).font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("omok.result")
+                ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("omok.back")
             }
@@ -186,10 +192,11 @@ struct OmokScreen: View {
     }
 
     private func resultText(_ outcome: Outcome) -> String {
+        if let end = match.serverEnd { return end.title(localSeat: match.localSeat) }
         switch outcome {
-        case .draw: "무승부"
+        case .draw: return "무승부"
         case .win(let seat):
-            if match.mode.facesOpponent { match.localSeat == seat ? "승리!" : "패배" } else { "\(seatNames[seat]) 승리" }
+            if match.mode.facesOpponent { return match.localSeat == seat ? "승리!" : "패배" } else { return "\(seatNames[seat]) 승리" }
         }
     }
 
