@@ -10,6 +10,7 @@ final class ArcheryScene {
     private let target = Entity()
     private let arrow = Entity()
     private var prediction: Archery.Impact?
+    private var predictedGround: Archery.Frame?
     private var meters: Float = 20
 
     init() {
@@ -31,10 +32,12 @@ final class ArcheryScene {
     func showAim(elevatedTarget: Bool = false) {
         setCamera(fieldOfView: 35, eye: [0, 1.65, 0], at: [0, 1.5 - (elevatedTarget ? meters * 0.064 : 0), -meters])
         arrow.isEnabled = false
-        prediction = nil
+        prediction = nil; predictedGround = nil
     }
 
-    func showPrediction(_ impact: Archery.Impact?) { prediction = impact }
+    func showPrediction(_ impact: Archery.Impact?, ground: Archery.Frame? = nil) {
+        prediction = impact; predictedGround = ground
+    }
 
     /// 카메라의 실제 위치·회전·화각으로 SwiftUI의 점 좌표에 투영한다.
     private func project(_ position: SIMD3<Float>, in size: CGSize) -> CGPoint? {
@@ -48,8 +51,13 @@ final class ArcheryScene {
     }
 
     func predictionPoint(in size: CGSize) -> CGPoint? {
-        guard let prediction else { return nil }
-        return project([Float(prediction.x) / 1000, 1.5 + Float(prediction.y) / 1000, -meters], in: size)
+        if let prediction {
+            return project([Float(prediction.x) / 1000, 1.5 + Float(prediction.y) / 1000, -meters], in: size)
+        }
+        if let ground = predictedGround {
+            return project([Float(ground.x) / 1000, Float(ground.y) / 1000, -Float(ground.z) / 1000], in: size)
+        }
+        return nil
     }
 
     func targetRect(in size: CGSize) -> CGRect {
@@ -59,7 +67,7 @@ final class ArcheryScene {
     }
 
     func follow(_ frame: Archery.Frame) {
-        prediction = nil
+        prediction = nil; predictedGround = nil
         arrow.isEnabled = true
         let p = SIMD3<Float>(Float(frame.x) / 1000, Float(frame.y) / 1000, -Float(frame.z) / 1000)
         let velocity = SIMD3<Float>(Float(frame.dx), Float(frame.dy), -Float(frame.dz))
@@ -70,7 +78,7 @@ final class ArcheryScene {
     }
 
     func showImpact(_ impact: Archery.Impact?, terminal: Archery.Frame? = nil) {
-        prediction = nil
+        prediction = nil; predictedGround = nil
         arrow.isEnabled = impact != nil || terminal != nil
         if let impact {
             let offset = SIMD3<Float>(Float(impact.x) / 1000, Float(impact.y) / 1000, 0)

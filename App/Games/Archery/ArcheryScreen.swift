@@ -11,9 +11,8 @@ struct ArcheryScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     private let theme = Theme.felt.accented(for: .archery)
-    private let aimMemory = ArcheryAimMemory()
     @State private var scene: ArcheryScene?
-    @State private var aim = ArcheryAimSession(round: 1, markerShownThisShot: false)
+    @State private var aim = ArcheryAimSession(round: 1)
     @State private var phase: Phase = .aim
     @State private var presented: Archery.State?
     @State private var impactPoints = 0
@@ -182,10 +181,13 @@ struct ArcheryScreen: View {
                         Circle().stroke(theme.ivory, lineWidth: 3)
                         Circle().fill(theme.brass).frame(width: 4, height: 4)
                     }
-                    .frame(width: 14, height: 14).position(point)
+                    .frame(width: 16, height: 16)
+                    .position(x: min(max(point.x, 12), geometry.size.width - 12),
+                              y: min(max(point.y, 12), geometry.size.height - 12))
+                    .zIndex(3)
                     .allowsHitTesting(false)
-                    .accessibilityElement(children: .ignore).accessibilityLabel("예상 탄착점")
-                    .accessibilityIdentifier("archery.prediction")
+                    .accessibilityElement(children: .ignore).accessibilityLabel("조준점")
+                    .accessibilityIdentifier("archery.aimpoint")
                 }
                 LinearGradient(colors: [theme.table, theme.table.opacity(0)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 25).allowsHitTesting(false)
@@ -236,10 +238,7 @@ struct ArcheryScreen: View {
 
     private func bow(center: CGPoint, fieldSize: CGSize, scale: CGFloat) -> some View {
         let pull = CGSize(width: aim.translation.width * scale, height: aim.translation.height * scale)
-        let drift = Archery.sway(seed: match.state.seed ?? 0, turn: match.state.turnIndex, holdMillis: aim.shot.holdMillis)
-        let projection = fieldSize.height / (2 * tan(35 * .pi / 360)) / CGFloat(Archery.distance(round: match.state.round))
-        let sway = CGSize(width: CGFloat(drift.x) * projection, height: -CGFloat(drift.y) * projection)
-        let handle = CGPoint(x: center.x + sway.width, y: center.y + sway.height)
+        let handle = center
         let finger = CGPoint(x: handle.x + pull.width, y: handle.y + pull.height)
         return ZStack {
             Canvas { context, _ in
@@ -282,13 +281,10 @@ struct ArcheryScreen: View {
                 guard ready else { return }
                 if !aim.isDragging {
                     guard hypot(value.startLocation.x - center.x, value.startLocation.y - center.y) <= 65 * scale else { return }
-                    aim.begin(at: value.startLocation)
+                    aim.begin(at: value.location, anchor: center, scale: scale)
                     match.publishLive(aim.live)
-                    if match.state.round == 2, let seed = match.state.seed {
-                        aimMemory.markShown(seed: seed, turn: match.state.turnIndex, seat: match.state.nextSeat)
-                    }
                     aimClock?.cancel()
-                    // 당기는 동안만 시간을 갱신해 멈춘 손에도 1초 제한과 흔들림이 적용된다.
+                    // 당기는 동안만 시간을 갱신해 멈춘 손에도 조준점의 흔들림이 적용된다.
                     aimClock = Task {
                         while !Task.isCancelled && aim.isDragging {
                             try? await Task.sleep(for: .milliseconds(50))
@@ -298,15 +294,13 @@ struct ArcheryScreen: View {
                         }
                     }
                 }
-                aim.drag(to: CGPoint(x: value.startLocation.x + value.translation.width / scale,
-                                     y: value.startLocation.y + value.translation.height / scale))
+                aim.drag(to: value.location)
                 updatePrediction()
             }
             .onEnded { value in
                 guard ready, aim.isDragging, let scene else { return }
                 aimClock?.cancel()
-                aim.drag(to: CGPoint(x: value.startLocation.x + value.translation.width / scale,
-                                     y: value.startLocation.y + value.translation.height / scale))
+                aim.drag(to: value.location)
                 let shot = aim.end()
                 match.publishLive(aim.live)
                 scene.showPrediction(nil)
@@ -326,15 +320,14 @@ struct ArcheryScreen: View {
     }
 
     private func updatePrediction() {
-        scene?.showPrediction(aim.markerVisible ? Archery.predictedImpact(aim.shot, round: match.state.round, wind: wind) : nil)
+        let prediction = aim.prediction(seed: match.state.seed ?? 0, turn: match.state.turnIndex)
+        scene?.showPrediction(prediction.impact, ground: prediction.ground)
     }
 
     private func resetAim() {
         aimClock?.cancel()
         let state = match.state
-        let used = aimMemory.wasShown(seed: state.seed ?? 0, turn: state.turnIndex, seat: state.nextSeat)
-        aim = ArcheryAimSession(round: state.round, markerShownThisShot: used)
-        if match.outcome != nil, let seed = state.seed { aimMemory.clear(seed: seed) }
+        aim = ArcheryAimSession(round: state.round)
         scene?.setRound(match.state.round)
         scene?.showAim(elevatedTarget: typeSize.isAccessibilitySize)
     }

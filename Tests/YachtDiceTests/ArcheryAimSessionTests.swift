@@ -5,9 +5,9 @@ import GameCore
 
 @Suite("활쏘기 당김")
 struct ArcheryAimSessionTests {
-    @Test("입력과 주기 갱신은 같은 단조 시계를 사용해 2R 예상점을 즉시 만료시키지 않는다")
+    @Test("입력과 주기 갱신은 같은 단조 시계를 사용한다")
     func sharedMonotonicClock() {
-        var aim = ArcheryAimSession(round: 2, markerShownThisShot: false)
+        var aim = ArcheryAimSession(round: 2)
         aim.begin(at: .zero)
         aim.drag(to: CGPoint(x: 0, y: 118))
         aim.tick()
@@ -19,7 +19,7 @@ struct ArcheryAimSessionTests {
 
     @Test("실제 당김 시간은 최소 거리를 넘은 순간부터 센다")
     func holdBeginsAfterMinimumPull() {
-        var aim = ArcheryAimSession(round: 2, markerShownThisShot: false)
+        var aim = ArcheryAimSession(round: 2)
         aim.begin(at: .zero, time: 10)
         aim.drag(to: CGPoint(x: 0, y: 13), time: 12)
         #expect(aim.shot.holdMillis == 0)
@@ -42,7 +42,7 @@ struct ArcheryAimSessionTests {
         }))
         var total = 0
         for seed in UInt32(0)..<100 {
-            var aim = ArcheryAimSession(round: round, markerShownThisShot: false)
+            var aim = ArcheryAimSession(round: round)
             aim.begin(at: .zero, time: 0)
             aim.drag(to: CGPoint(x: 0, y: 14), time: 0.1)
             aim.drag(to: CGPoint(x: 0, y: center + Int(seed % 3) - 1), time: 0.3)
@@ -56,72 +56,74 @@ struct ArcheryAimSessionTests {
         #expect(total >= 500, "\(round)R, \(center)pt 부근 평균 \(Double(total) / 100)점")
     }
 
-    @Test("메뉴를 거쳐 같은 발을 열어도 보조 표시 사용 기록이 남는다")
-    func markerMemory() throws {
-        let suite = "archery-marker-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let memory = ArcheryAimMemory(defaults: defaults)
-        #expect(!memory.wasShown(seed: 7, turn: 6, seat: 1))
-        memory.markShown(seed: 7, turn: 6, seat: 1)
-        let reopened = ArcheryAimMemory(defaults: defaults)
-        #expect(reopened.wasShown(seed: 7, turn: 6, seat: 1))
-        #expect(!reopened.wasShown(seed: 7, turn: 7, seat: 0))
-        #expect(!reopened.wasShown(seed: 8, turn: 6, seat: 1))
-        reopened.clear(seed: 7)
-        #expect(!reopened.wasShown(seed: 7, turn: 6, seat: 1))
-    }
-
-    @Test("1R 표시는 당기는 내내 보이고 놓으면 사라진다")
-    func firstRound() {
-        var aim = ArcheryAimSession(round: 1, markerShownThisShot: false)
+    @Test("모든 라운드와 연장에서 오래 당겨도 조준점을 보인다", arguments: [1, 2, 3, 4, 12])
+    func everyRound(round: Int) {
+        var aim = ArcheryAimSession(round: round)
         aim.begin(at: .zero, time: 10)
-        aim.drag(to: CGPoint(x: 0, y: 90), time: 20)
+        aim.drag(to: CGPoint(x: 0, y: 142), time: 10)
+        aim.tick(time: 14)
         #expect(aim.markerVisible)
-        let shot = aim.end(time: 21)
-        #expect(shot?.holdMillis == 1000)
+        _ = aim.end(time: 14)
         #expect(!aim.markerVisible)
     }
 
-    @Test("2R 표시는 첫 당김 1초만 보이고 취소하거나 복원해도 충전되지 않는다")
-    func once() {
-        var aim = ArcheryAimSession(round: 2, markerShownThisShot: false)
-        aim.begin(at: .zero, time: 10)
-        aim.drag(to: CGPoint(x: 0, y: 14), time: 10)
-        aim.drag(to: CGPoint(x: 0, y: 3), time: 10.9)
+    @Test("취소하거나 같은 발을 다시 열어도 조준점을 보인다")
+    func retryMarker() {
+        var aim = ArcheryAimSession(round: 2)
+        aim.begin(at: .zero, time: 0)
+        aim.cancel()
+        aim.begin(at: .zero, time: 1)
         #expect(aim.markerVisible)
-        aim.drag(to: CGPoint(x: 0, y: 3), time: 11.01)
-        #expect(!aim.markerVisible)
-        let canceled = aim.end(time: 11.1)
-        #expect(canceled == nil && aim.canceled && aim.markerShownThisShot)
-        aim.begin(at: .zero, time: 12)
-        #expect(!aim.markerVisible)
-        var restored = ArcheryAimSession(round: 2, markerShownThisShot: aim.markerShownThisShot)
-        restored.begin(at: .zero, time: 13)
-        #expect(!restored.markerVisible)
+        var reopened = ArcheryAimSession(round: 2)
+        reopened.begin(at: .zero, time: 2)
+        #expect(reopened.markerVisible)
     }
 
-    @Test("첫 1초 안에 취소해도 두 번째 당김에는 보조 표시가 없다")
-    func immediateCancel() {
-        var aim = ArcheryAimSession(round: 2, markerShownThisShot: false)
-        aim.begin(at: .zero, time: 0)
-        _ = aim.end(time: 0.1)
-        aim.begin(at: .zero, time: 0.2)
-        #expect(!aim.markerVisible)
+    @Test("첫 접촉이 빗나가도 당김점에서 손가락까지 재고 큰 글자 배율을 적용한다", arguments: [CGFloat(1), CGFloat(0.5)])
+    func fixedAnchor(scale: CGFloat) {
+        var aim = ArcheryAimSession(round: 2)
+        let anchor = CGPoint(x: 200, y: 300)
+        aim.begin(at: CGPoint(x: 200 + 20 * scale, y: 300 + 30 * scale), anchor: anchor, scale: scale, time: 1)
+        #expect(aim.translation == CGSize(width: 20, height: 30))
+        aim.drag(to: CGPoint(x: 200 - 10 * scale, y: 300 + 100 * scale), time: 2)
+        #expect(aim.translation == CGSize(width: -10, height: 100))
+        #expect(aim.origin == anchor)
+        #expect(aim.shot.yaw == 40 && aim.shot.pitch == 400)
     }
 
-    @Test("3R과 연장에는 예상점이 없다", arguments: [3, 4, 12])
-    func noMarker(round: Int) {
-        var aim = ArcheryAimSession(round: round, markerShownThisShot: false)
+    @Test("흔들림은 무풍 조준점에만 더하고 당김점과 발사 입력은 움직이지 않는다")
+    func swayOnlyOnMarker() throws {
+        var aim = ArcheryAimSession(round: 3)
         aim.begin(at: .zero, time: 0)
-        aim.drag(to: CGPoint(x: 10, y: 100), time: 0.5)
-        #expect(!aim.markerVisible)
+        aim.drag(to: CGPoint(x: 0, y: 142), time: 0)
+        let steady = try #require(aim.prediction(seed: 7, turn: 12).impact)
+        let calm = Archery.predictedImpact(aim.shot, round: 3, wind: .init(x: 0, z: 0))
+        #expect(steady == calm)
+        aim.tick(time: 4)
+        let drift = Archery.sway(seed: 7, turn: 12, holdMillis: 4000)
+        let moving = try #require(aim.prediction(seed: 7, turn: 12).impact)
+        #expect(moving.x - steady.x == drift.x && moving.y - steady.y == drift.y)
+        #expect(moving != steady)
+        #expect(aim.origin == .zero && aim.translation == CGSize(width: 0, height: 142))
+        #expect(aim.shot.yaw == 0 && aim.shot.pitch == 568 && aim.shot.power == 947)
+    }
+
+    @Test("과녁에 못 닿는 당김은 무풍 낙하지점을 남긴다")
+    func shortPullGround() throws {
+        var aim = ArcheryAimSession(round: 3)
+        aim.begin(at: .zero, time: 0)
+        aim.drag(to: CGPoint(x: 0, y: 20), time: 0)
+        let prediction = aim.prediction(seed: 1, turn: 12)
+        #expect(prediction.impact == nil)
+        let ground = try #require(prediction.ground)
+        #expect(ground.y == 0 && ground.z > 0 && ground.z < 60000)
+        #expect(aim.markerVisible)
     }
 
     @Test("아래 오른쪽 당김은 위 왼쪽 조준이며 세기와 선 길이는 최대에서 묶인다")
     func directionAndClamp() throws {
-        var aim = ArcheryAimSession(round: 1, markerShownThisShot: false)
-        aim.begin(at: CGPoint(x: 200, y: 300), time: 1)
+        var aim = ArcheryAimSession(round: 1)
+        aim.begin(at: CGPoint(x: 200, y: 300), anchor: CGPoint(x: 200, y: 300), time: 1)
         aim.drag(to: CGPoint(x: 500, y: 700), time: 1.4)
         #expect(abs(hypot(aim.translation.width, aim.translation.height) - 150) < 0.01)
         let fired = aim.end(time: 2.25)
@@ -133,7 +135,7 @@ struct ArcheryAimSessionTests {
 
     @Test("최소 당김 전이나 시작 전에는 발사하지 않고 비정상 좌표를 거부한다")
     func cancel() {
-        var aim = ArcheryAimSession(round: 1, markerShownThisShot: false)
+        var aim = ArcheryAimSession(round: 1)
         #expect(aim.end(time: 1) == nil)
         aim.begin(at: .zero, time: 2)
         aim.drag(to: CGPoint(x: 5, y: 5), time: 2.2)
