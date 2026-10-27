@@ -2,6 +2,9 @@
 alter table public.matches add column if not exists clock jsonb;
 alter table public.matches add column if not exists end_reason text
   check (end_reason in ('timeout', 'away', 'void'));
+-- 좌석 밖 차례는 시계 배열을 엉뚱하게 읽고 승자 좌석 검사를 깨 쓸기 전체를 멈추므로, 새로 쓰는 값부터 막는다.
+alter table public.matches add constraint matches_turn_seat_check
+  check (turn_seat is null or turn_seat in (0, 1)) not valid;
 create table public.match_presence (
   match_id uuid not null references public.matches(id) on delete cascade,
   seat smallint not null check (seat in (0, 1)),
@@ -48,7 +51,8 @@ begin
           c := jsonb_set(c, array['awaySince', s::text], 'null');
         end if;
         if c -> 'actors' @> jsonb_build_array(s) then
-          if c ->> 'phase' = 'play' then
+          -- 혼자 두는 차례는 가위바위보에서도 남은 시간을 이어 받는다. 마감 직전에 나갔다 돌아와 새 시간을 받지 못한다.
+          if jsonb_array_length(c -> 'actors') = 1 then
             left_ms := coalesce((c ->> 'leftMs')::bigint, (c ->> 'limitMs')::bigint);
             c := c || jsonb_build_object('deadline', p_now + interval '1 millisecond' * left_ms, 'leftMs', null);
           elsif c ->> 'deadline' is null then
@@ -57,7 +61,7 @@ begin
         end if;
       elsif c -> 'actors' @> jsonb_build_array(s) then
         c := jsonb_set(c, array['awaySince', s::text], to_jsonb(p_now));
-        if c ->> 'phase' = 'play' then
+        if jsonb_array_length(c -> 'actors') = 1 then
           deadline := (c ->> 'deadline')::timestamptz;
           left_ms := greatest(0, floor(extract(epoch from (deadline - p_now)) * 1000)::bigint);
           c := c || jsonb_build_object('leftMs', left_ms, 'deadline', null);
@@ -94,7 +98,7 @@ begin
         c := c || jsonb_build_object('deadline', p_now + interval '1 millisecond' * limit_ms);
       else
         if c -> 'awaySince' ->> actor is null then c := jsonb_set(c, array['awaySince', actor::text], to_jsonb(p_now)); end if;
-        if c ->> 'phase' = 'play' then c := c || jsonb_build_object('leftMs', limit_ms); end if;
+        if jsonb_array_length(actors) = 1 then c := c || jsonb_build_object('leftMs', limit_ms); end if;
       end if;
     end loop;
   elsif kind = 'tick' then
@@ -174,8 +178,9 @@ begin
   else
     if old.clock is not null and old.status = 'abandoned' then raise exception 'match is over'; end if;
     if current_setting('yacht.clock', true) is distinct from 'on' then
+      -- 시계가 붙은 판은 앱이 끝냄으로만 상태를 바꾼다. 대기로 되돌려 지우거나 한 경기 제한을 피하지 못한다.
       if new.clock is distinct from old.clock or new.end_reason is distinct from old.end_reason
-         or (old.clock is not null and new.status = 'abandoned')
+         or (old.clock is not null and new.status is distinct from old.status and new.status <> 'finished')
          or (new.opening is not null and old.status = 'waiting' and new.status = 'playing') then raise exception 'clock is server-owned'; end if;
     end if;
   end if;
@@ -206,14 +211,23 @@ revoke execute on function public.clock_store(uuid, jsonb) from public, anon, au
 
 create or replace function public.matches_tick_turn()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare c jsonb; reason text;
+declare c jsonb; reason text; mover integer;
 begin
   if old.clock is null or old.opening ->> 'firstSeat' is null or old.status <> 'playing'
      or current_setting('yacht.clock', true) = 'on' then return new; end if;
+  -- 차례가 빈 진행 판은 마감도 몫 소진도 없어 영원히 남으므로, 끝내는 쓰기만 차례를 비운다.
+  if new.status = 'playing' and new.turn_seat is null then raise exception 'turn seat required'; end if;
   if new.turn_seat is distinct from old.turn_seat or (new.game <> 'yacht' and new.event_count > old.event_count)
      or new.event_count > old.event_count or new.status = 'finished' then
     -- 쓸기가 늦어져도 이미 지난 세 번째 마감이나 몫 소진을 뒤늦은 수로 피하지 못한다.
     c := public.clock_step(old.clock, jsonb_build_object('type', 'tick', 'seen', public.clock_seen(old.id)), now()) -> 'clock';
+    -- 차례 주인이 직접 둔 수는 접속 소식이기도 하다. 심장 박동 하나를 놓쳐 나감으로 보인 사이의 수를 놓친 수로 세지 않는다.
+    mover := case (select auth.uid()) when old.host_uid then 0 when old.guest_uid then 1 end;
+    if c ->> 'end' is null and mover is not null and c -> 'actors' @> jsonb_build_array(mover) then
+      insert into public.match_presence(match_id, seat, seen_at) values (old.id, mover, now())
+        on conflict (match_id, seat) do update set seen_at = excluded.seen_at;
+      c := public.clock_step(c, jsonb_build_object('type', 'presence', 'seat', mover, 'present', true), now()) -> 'clock';
+    end if;
     if new.turn_seat is distinct from old.turn_seat or new.game <> 'yacht' or new.status = 'finished' then
       c := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play',
         'actors', case when new.turn_seat is null then '[]'::jsonb else jsonb_build_array(new.turn_seat) end,
@@ -339,7 +353,7 @@ $$;
 revoke execute on function public.rps_choose_as(uuid, boolean, smallint, timestamptz) from public, anon, authenticated;
 
 -- 같은 참가자의 동시 입장도 한 경기만 허용한다. 좌석 둘을 같은 순서로 잠근다.
-create or replace function public.ensure_match_available(p_uids uuid[], p_exclude uuid default null)
+create or replace function public.ensure_match_available(p_uids uuid[], p_exclude uuid default null, p_self uuid default null)
 returns void language plpgsql security definer set search_path = '' as $$
 declare person uuid;
 begin
@@ -350,11 +364,18 @@ begin
               where m.status = 'playing' and m.clock is not null
                 and (p_exclude is null or m.id <> p_exclude)
                 and (m.host_uid = any(p_uids) or m.guest_uid = any(p_uids))) then
+    -- 바쁜 쪽이 방을 연 사람뿐이면 들어오는 사람에게는 그 방이 없는 것과 같다.
+    if p_self is not null and not exists (select 1 from public.matches m
+              where m.status = 'playing' and m.clock is not null
+                and (p_exclude is null or m.id <> p_exclude)
+                and (m.host_uid = p_self or m.guest_uid = p_self)) then
+      raise exception 'room not found';
+    end if;
     raise exception 'match in progress';
   end if;
 end;
 $$;
-revoke execute on function public.ensure_match_available(uuid[], uuid) from public, anon, authenticated;
+revoke execute on function public.ensure_match_available(uuid[], uuid, uuid) from public, anon, authenticated;
 
 create or replace function public.join_match(
   p_code text, p_name text, p_player text default null,
@@ -395,7 +416,11 @@ begin
   if p_rules_version is distinct from v_rules_version then
     raise exception 'rules version mismatch';
   end if;
-  perform public.ensure_match_available(array[m.host_uid, v_uid], m.id);
+  perform public.ensure_match_available(array[m.host_uid, v_uid], m.id, v_uid);
+  -- 들어온 사람이 열어 둔 대기 방은 닫는다. 남겨 두면 그 방에 들어오는 사람이 엉뚱한 오류를 받는다.
+  -- 같은 순간 그 방에 들어오려고 잠근 요청과 교착하지 않도록 잠긴 방은 건너뛴다. 남은 방은 위 확인이 방 없음으로 돌려보낸다.
+  delete from public.matches where id in (
+    select id from public.matches where host_uid = v_uid and status = 'waiting' and id <> m.id for update skip locked);
   perform set_config('yacht.clock', 'on', true);
   update public.matches
      set clock = case when opening is not null then public.clock_step(null,
@@ -536,7 +561,14 @@ begin
         or ((m.clock -> 'present' ->> s)::boolean and coalesce(greatest((m.clock -> 'seen' ->> s)::timestamptz,
           (seen ->> s)::timestamptz) + interval '25 seconds' <= now(), false));
     end loop;
-    if due then perform public.clock_tick_as(m.id, now()); end if;
+    -- 한 판의 오류가 같은 쓸기에서 처리한 다른 판까지 되돌리지 않도록 판마다 따로 묶는다.
+    if due then
+      begin
+        perform public.clock_tick_as(m.id, now());
+      exception when others then
+        raise warning 'clock_sweep %: %', m.id, sqlerrm;
+      end;
+    end if;
   end loop;
 end;
 $$;
@@ -575,6 +607,8 @@ create trigger matches_guard_active before insert or update on public.matches
 create or replace function public.matches_guard_delete()
 returns trigger language plpgsql set search_path = '' as $$
 begin
+  -- 계정 삭제가 이어 지우는 행은 막지 않는다. 앱의 직접 삭제만 대기·무효 방으로 제한한다.
+  if pg_trigger_depth() > 1 then return old; end if;
   if old.status = 'finished' or (old.status = 'playing' and old.clock is not null) then
     raise exception 'match cannot be deleted';
   end if;

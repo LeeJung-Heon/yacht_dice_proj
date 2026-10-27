@@ -178,12 +178,27 @@ final class SupabaseService {
     /// 아무 일이 없는 죽은 줄이 된다 — 좌석 uid가 나인 행만 고른다.
     func reloadMatches() async {
         guard let uid else { return }
-        let rows: [MatchRow]? = try? await client.from("matches").select()
+        let rows: LossyMatchRows? = try? await client.from("matches").select()
             .neq("status", value: "finished")
             .or("host_uid.eq.\(uid.uuidString),guest_uid.eq.\(uid.uuidString)")
             .order("updated_at", ascending: false)
             .execute().value
-        myMatches = rows ?? []
+        myMatches = rows?.rows ?? []
+    }
+
+    /// 읽히지 않는 행 하나 때문에 이어 둘 방 목록 전체가 비지 않도록 그 행만 건너뛴다.
+    struct LossyMatchRows: Decodable {
+        let rows: [MatchRow]
+        init(from decoder: any Decoder) throws {
+            var container = try decoder.unkeyedContainer()
+            var rows: [MatchRow] = []
+            while !container.isAtEnd {
+                if let row = try? container.decode(MatchRow.self) { rows.append(row) }
+                else if (try? container.decode(Skipped.self)) == nil { break }
+            }
+            self.rows = rows
+        }
+        private struct Skipped: Decodable {}
     }
 
     enum ServiceError: LocalizedError {

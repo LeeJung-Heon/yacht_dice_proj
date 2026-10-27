@@ -41,6 +41,20 @@ struct MatchRowTests {
         #expect(decoded.isWaiting)
     }
 
+    @Test("목록에서 읽히지 않는 행만 빠지고 나머지 방은 남는다")
+    func 목록_한_행_실패() throws {
+        func json(_ code: String, eventCount: String) -> String {
+            """
+            {"id":"\(UUID().uuidString.lowercased())","code":"\(code)","host_uid":"\(host.uuidString.lowercased())",
+             "guest_uid":null,"host_name":"h","guest_name":null,"log":{"formatVersion":1,"playerCount":2,"events":[]},
+             "event_count":\(eventCount),"status":"waiting","totals":null}
+            """
+        }
+        let list = "[\(json("000001", eventCount: "0")),\(json("000002", eventCount: "\"x\"")),\(json("000003", eventCount: "0"))]"
+        let decoded = try JSONDecoder().decode(SupabaseService.LossyMatchRows.self, from: Data(list.utf8))
+        #expect(decoded.rows.map(\.code) == ["000001", "000003"])
+    }
+
     @Test("행의 log는 원문 JSON이고 요트 행만 요트 로그로 읽힌다")
     func 원문_로그() throws {
         // MatchLog는 formatVersion도 요구하므로(YachtCore) 요트로 읽히려면 로그가 그 모양을 갖춰야 한다.
