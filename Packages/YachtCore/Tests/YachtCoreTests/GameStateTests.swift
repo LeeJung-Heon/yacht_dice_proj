@@ -3,6 +3,25 @@ import Testing
 
 @Suite("게임 상태")
 struct GameStateTests {
+    @Test func 좌석_1이_먼저_굴리고_한바퀴마다_턴이_오른다() {
+        var state = GameState(playerCount: 2, firstPlayer: 1)
+        var events: [Event] = []
+        for (turn, category) in ScoreCategory.allCases.enumerated() {
+            for seat in [1, 0] {
+                #expect(state.currentPlayer == seat && state.turnIndex == turn + 1)
+                let dice = [1, 2, 3, 4, 5]
+                let end: Event = turn == 11 && seat == 0 ? .gameEnded : .turnAdvanced
+                for event: Event in [.rolled(dice), .committed(category, category.score(dice)), end] {
+                    #expect(state.canApply(event))
+                    state = state.applying(event)
+                    events.append(event)
+                }
+            }
+        }
+        #expect(state.phase == .finished && state.isAllScored)
+        #expect(state == GameState.replaying(events, playerCount: 2, firstPlayer: 1))
+    }
+
 
     @Test("초기 상태는 1턴, 굴림 전이다")
     func 초기상태() {
