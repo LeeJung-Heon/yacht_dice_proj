@@ -5,6 +5,8 @@ public enum CupPong: Game {
     public static let id = "cuppong"
     public static let displayName = "컵퐁"
     public static let seatCount = 2
+    public static let rulesVersion = 3
+    public static let legacyRulesVersion: Int? = 2
     public static let cupCount = 10
     /// 테이블은 x가 -1000…1000, y가 0…3000(던지는 쪽이 0)이다.
     public static let tableHalfWidth = 1000
@@ -50,9 +52,9 @@ public enum CupPong: Game {
         public func remaining(seat: Int) -> Int { cups[seat].filter { $0 }.count }
     }
 
-    public static func initial() -> State {
+    public static func initial(_ opening: Opening) -> State {
         State(cups: Array(repeating: Array(repeating: true, count: cupCount), count: seatCount),
-              nextSeat: 0, lastShot: nil, outcome: nil)
+              nextSeat: opening.firstSeat, lastShot: nil, outcome: nil)
     }
 
     public static func canApply(_ move: Shot, to state: State) -> Bool {

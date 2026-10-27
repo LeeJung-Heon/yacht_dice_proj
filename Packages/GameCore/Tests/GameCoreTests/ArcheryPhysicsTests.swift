@@ -107,7 +107,7 @@ struct ArcheryPhysicsTests {
 
     @Test("적용한 수의 결과는 같은 씨앗의 비행 결과이고 예상점에는 손떨림이 없다")
     func resolve() throws {
-        let state = Archery.apply(.start(seed: 7, firstSeat: 0), to: Archery.initial())
+        let state = Archery.initial(Opening(firstSeat: 0, seed: 7))
         let shot = try centered()
         let result = Archery.resolve(shot, in: state)
         let next = Archery.apply(.shoot(shot), to: state)

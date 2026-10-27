@@ -63,10 +63,10 @@ struct OmokBoardView: View {
                 // 아직 로그에 없는 원격 수. 지금 둘 좌석의 색으로 그린다.
                 if let animating, state.stone(x: animating.x, y: animating.y) == 0 {
                     drawStone(context, at: OmokGeometry.point(of: animating, in: size), radius: c * 0.45 * 1.25,
-                              black: Omok.currentSeat(state) == 0, alpha: 1)
+                              black: state.stone(forSeat: Omok.currentSeat(state) ?? 0) == 1, alpha: 1)
                 }
                 if let preview, state.stone(x: preview.x, y: preview.y) == 0 {
-                    drawStone(context, at: OmokGeometry.point(of: preview, in: size), radius: c * 0.45, black: previewSeat == 0, alpha: 0.45)
+                    drawStone(context, at: OmokGeometry.point(of: preview, in: size), radius: c * 0.45, black: state.stone(forSeat: previewSeat) == 1, alpha: 0.45)
                 }
                 if let last = state.lastMove {
                     let p = OmokGeometry.point(of: last, in: size)

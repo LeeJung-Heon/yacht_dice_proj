@@ -8,8 +8,7 @@ import GameBots
 @MainActor
 struct OnlineMatchArcheryTests {
     private func log() -> MoveLog<Archery> {
-        var log = MoveLog<Archery>()
-        log.append(.start(seed: 7, firstSeat: 0))
+        let log = MoveLog<Archery>(opening: Opening(firstSeat: 0, seed: 7))
         return log
     }
 

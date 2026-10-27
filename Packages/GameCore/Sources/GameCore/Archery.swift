@@ -3,7 +3,7 @@ public enum Archery: Game {
     public static let id = "archery"
     public static let displayName = "활쏘기"
     public static let seatCount = 2
-    public static let rulesVersion = 1
+    public static let rulesVersion = 2
 
     public struct Shot: Codable, Equatable, Sendable {
         public let yaw: Int
@@ -16,7 +16,6 @@ public enum Archery: Game {
     }
 
     public enum Move: Codable, Equatable, Sendable {
-        case start(seed: UInt32, firstSeat: Int)
         case shoot(Shot)
     }
 
@@ -62,7 +61,13 @@ public enum Archery: Game {
         }
     }
 
-    public static func initial() -> State { State() }
+    public static func initial(_ opening: Opening) -> State {
+        var state = State()
+        state.seed = opening.seed
+        state.firstSeat = opening.firstSeat
+        state.nextSeat = opening.firstSeat
+        return state
+    }
     public static func currentSeat(_ state: State) -> Int? {
         state.seed == nil || state.outcome != nil ? nil : state.nextSeat
     }
@@ -70,8 +75,6 @@ public enum Archery: Game {
 
     public static func canApply(_ move: Move, to state: State) -> Bool {
         switch move {
-        case .start(_, let firstSeat):
-            return state.seed == nil && (0..<2).contains(firstSeat)
         case .shoot(let shot):
             return state.seed != nil && state.outcome == nil && valid(shot)
         }
@@ -85,10 +88,6 @@ public enum Archery: Game {
     public static func apply(_ move: Move, to state: State) -> State {
         guard canApply(move, to: state) else { return state }
         switch move {
-        case .start(let seed, let firstSeat):
-            var next = state
-            next.seed = seed; next.firstSeat = firstSeat; next.nextSeat = firstSeat
-            return next
         case .shoot(let shot):
             return record(impact: resolve(shot, in: state).flight.impact, shot: shot, in: state)
         }

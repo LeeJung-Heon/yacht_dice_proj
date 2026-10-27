@@ -4,6 +4,14 @@ import GameCore
 
 @Suite("오목 컴퓨터")
 struct OmokBotTests {
+    @Test func 좌석_1이_흑인_판에서도_이기는_수를_고른다() {
+        var state = Omok.initial(Opening(firstSeat: 1, seed: 0))
+        for x in 5...8 { state.cells[9 * Omok.size + x] = 1 }
+        var random = SplitMix(seed: 1)
+        let move = OmokBot.move(for: state, level: .hard, using: &random)
+        #expect(Omok.apply(move, to: state).outcome == .win(seat: 1))
+    }
+
     private typealias M = Omok.Move
 
     private func board(black: [(Int, Int)], white: [(Int, Int)], next: Int) -> Omok.State {

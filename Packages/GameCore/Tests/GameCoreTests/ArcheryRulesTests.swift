@@ -6,22 +6,18 @@ import Testing
 struct ArcheryRulesTests {
     private let shot = Archery.Shot(yaw: 0, pitch: 500, power: 600, holdMillis: 1000)
 
-    @Test("시작은 첫 수에 한 번이고 시작 전과 끝난 뒤에는 쏠 수 없다")
+    @Test("여는 수가 씨앗과 선공을 정하고 잘못된 발은 거부한다")
     func start() {
-        let empty = Archery.initial()
-        #expect(!Archery.canApply(.shoot(shot), to: empty))
-        #expect(!Archery.canApply(.start(seed: 7, firstSeat: 2), to: empty))
-        let state = Archery.apply(.start(seed: 7, firstSeat: 0), to: empty)
-        #expect(!Archery.canApply(.start(seed: 9, firstSeat: 0), to: state))
+        let state = Archery.initial(Opening(firstSeat: 1, seed: 42))
+        #expect(state.seed == 42 && state.nextSeat == 1 && state.firstSeat == 1)
         #expect(Archery.canApply(.shoot(shot), to: state))
         #expect(!Archery.canApply(.shoot(.init(yaw: Int.max, pitch: 0, power: 500, holdMillis: 0)), to: state))
-        #expect(Archery.id == "archery")
-        #expect(Archery.rulesVersion == 1)
+        #expect(Archery.rulesVersion == 2)
     }
 
     @Test("한 발마다 교대하고 라운드마다 선공을 바꾸며 9발 합계로 승부한다", arguments: [0, 1])
     func regulation(firstSeat: Int) {
-        var state = Archery.apply(.start(seed: 7, firstSeat: firstSeat), to: Archery.initial())
+        var state = Archery.initial(Opening(firstSeat: firstSeat, seed: 7))
         var turns: [Int] = []
         for _ in 0..<18 {
             let seat = state.nextSeat
@@ -76,7 +72,7 @@ struct ArcheryRulesTests {
     }
 
     private func tied(firstSeat: Int = 0) -> Archery.State {
-        var state = Archery.apply(.start(seed: 7, firstSeat: firstSeat), to: Archery.initial())
+        var state = Archery.initial(Opening(firstSeat: firstSeat, seed: 7))
         for _ in 0..<18 { state = Archery.record(impact: .init(x: 0, y: 0), shot: shot, in: state) }
         return state
     }
@@ -113,10 +109,9 @@ struct ArcheryRulesTests {
 
     @Test("로그를 다시 읽으면 씨앗과 점수와 차례가 같다")
     func replay() throws {
-        var log = MoveLog<Archery>()
-        let started = log.append(.start(seed: 19, firstSeat: 1))
+        var log = MoveLog<Archery>(opening: Opening(firstSeat: 1, seed: 19))
         let fired = log.append(.shoot(shot))
-        #expect(started && fired)
+        #expect(fired)
         let restored = try JSONDecoder().decode(MoveLog<Archery>.self, from: JSONEncoder().encode(log))
         #expect(restored.state == log.state)
         #expect(restored.state.turnIndex == 1)

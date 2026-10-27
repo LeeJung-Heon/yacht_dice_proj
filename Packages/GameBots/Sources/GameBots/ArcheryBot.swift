@@ -4,7 +4,7 @@ import GameCore
 public enum ArcheryBot {
     public static func move(for state: Archery.State, level: BotLevel,
                             using random: inout some RandomNumberGenerator) -> Archery.Move {
-        guard let seed = state.seed else { return .start(seed: UInt32(truncatingIfNeeded: random.next()), firstSeat: 0) }
+        let seed = state.seed ?? 0
         let wind = Archery.wind(seed: seed, round: state.round, turn: state.turnIndex)
         let fraction: Int
         let spread: Int

@@ -96,8 +96,7 @@ final class SupabaseService {
         case CupPong.id: data = try MoveLog<CupPong>().encoded()
         case Alkkagi.id: data = try MoveLog<Alkkagi>().encoded()
         case Archery.id:
-            var log = MoveLog<Archery>()
-            log.append(.start(seed: UInt32.random(in: .min ... .max), firstSeat: 0))
+            let log = MoveLog<Archery>(opening: Opening(firstSeat: 0, seed: UInt32.random(in: .min ... .max)))
             data = try log.encoded()
         default: throw ServiceError.unsupportedGame
         }

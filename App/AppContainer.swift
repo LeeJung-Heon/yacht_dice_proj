@@ -278,10 +278,9 @@ final class AppContainer {
         return true
     }
 
-    /// 첫 수에 씨앗과 선공을 담아 첫 발 전에도 같은 판을 복원한다.
+    /// 여는 수에 씨앗과 선공을 담아 첫 발 전에도 같은 판을 복원한다.
     private func newArcheryLog() -> MoveLog<Archery> {
-        var log = MoveLog<Archery>()
-        log.append(.start(seed: UInt32.random(in: .min ... .max), firstSeat: 0))
+        let log = MoveLog<Archery>(opening: Opening(firstSeat: 0, seed: UInt32.random(in: .min ... .max)))
         return log
     }
 

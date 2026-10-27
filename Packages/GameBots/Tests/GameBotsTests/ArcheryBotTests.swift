@@ -9,7 +9,7 @@ struct ArcheryBotTests {
         var hits = [0, 0, 0], points = [0, 0, 0]
         for seed in UInt32(0)..<100 {
             var random = SplitMix(seed: UInt64(seed) + 19_264)
-            var state = Archery.apply(.start(seed: seed, firstSeat: 0), to: Archery.initial())
+            var state = Archery.initial(Opening(firstSeat: 0, seed: seed))
             for turn in 0..<18 {
                 state = Archery.apply(ArcheryBot.move(for: state, level: level, using: &random), to: state)
                 let score = state.lastResult?.points ?? 0
@@ -27,7 +27,7 @@ struct ArcheryBotTests {
     @Test("모든 단계는 모든 라운드에 합법적으로 쏘고 판을 끝낸다", arguments: BotLevel.allCases)
     func legal(level: BotLevel) {
         var random = SplitMix(seed: 12)
-        var state = Archery.apply(.start(seed: 12, firstSeat: 0), to: Archery.initial())
+        var state = Archery.initial(Opening(firstSeat: 0, seed: 12))
         for _ in 0..<100 where state.outcome == nil {
             let move = ArcheryBot.move(for: state, level: level, using: &random)
             #expect(Archery.canApply(move, to: state))
@@ -43,7 +43,7 @@ struct ArcheryBotTests {
         var wins = 0
         for seed in UInt32(0)..<30 {
             var random = SplitMix(seed: UInt64(seed) + 2026)
-            var state = Archery.apply(.start(seed: seed, firstSeat: Int(seed % 2)), to: Archery.initial())
+            var state = Archery.initial(Opening(firstSeat: Int(seed % 2), seed: seed))
             for _ in 0..<100 where state.outcome == nil {
                 let level = state.nextSeat == 0 ? stronger : weaker
                 state = Archery.apply(ArcheryBot.move(for: state, level: level, using: &random), to: state)
@@ -61,7 +61,7 @@ struct ArcheryBotTests {
             var total = 0
             for seed in UInt32(0)..<30 {
                 var random = SplitMix(seed: UInt64(seed) + 600)
-                var state = Archery.apply(.start(seed: seed, firstSeat: 0), to: Archery.initial())
+                var state = Archery.initial(Opening(firstSeat: 0, seed: seed))
                 for _ in 0..<18 {
                     state = Archery.apply(ArcheryBot.move(for: state, level: level, using: &random), to: state)
                 }

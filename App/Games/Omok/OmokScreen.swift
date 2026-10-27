@@ -127,7 +127,7 @@ struct OmokScreen: View {
             ForEach(0..<2, id: \.self) { seat in
                 let current = Omok.currentSeat(match.state) == seat
                 HStack(spacing: 6) {
-                    Circle().fill(seat == 0 ? .black : .white).frame(width: 12, height: 12).overlay(Circle().stroke(.black.opacity(0.4)))
+                    Circle().fill(match.state.stone(forSeat: seat) == 1 ? .black : .white).frame(width: 12, height: 12).overlay(Circle().stroke(.black.opacity(0.4)))
                     if case .remote = match.participants[seat] {
                         Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
                             .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))

@@ -5,7 +5,7 @@ public enum OmokBot {
     public static func move(for state: Omok.State, level: BotLevel, using random: inout some RandomNumberGenerator) -> Omok.Move {
         let center = Omok.Move(x: Omok.size / 2, y: Omok.size / 2)
         guard let seat = state.nextSeat else { return center }
-        let me = UInt8(seat + 1), them = UInt8(2 - seat)
+        let me = state.stone(forSeat: seat), them = state.stone(forSeat: 1 - seat)
         let candidates = candidates(in: state)
         guard !candidates.isEmpty else { return center }
 

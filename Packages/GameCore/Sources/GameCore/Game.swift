@@ -16,7 +16,8 @@ public protocol Game {
     static var seatCount: Int { get }
     /// 판 크기·물리·라운드 규칙이 바뀌면 올린다. 서로 다른 버전의 수는 재생하지 않는다.
     static var rulesVersion: Int { get }
-    static func initial() -> State
+    static var legacyRulesVersion: Int? { get }
+    static func initial(_ opening: Opening) -> State
     static func canApply(_ move: Move, to state: State) -> Bool
     static func apply(_ move: Move, to state: State) -> State
     /// 다음에 둘 좌석. 끝났으면 nil.
@@ -26,6 +27,8 @@ public protocol Game {
 
 public extension Game {
     static var rulesVersion: Int { 2 }
+    static var legacyRulesVersion: Int? { nil }
+    static func initial() -> State { initial(.standard) }
 }
 
 public struct RulesVersionError: LocalizedError, Equatable, Sendable {

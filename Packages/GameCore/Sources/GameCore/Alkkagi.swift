@@ -7,7 +7,8 @@ public enum Alkkagi: Game {
     public static let displayName = "알까기"
     public static let seatCount = 2
     /// 규칙 4: 중앙 범퍼가 핀볼의 점퍼처럼 튕겨 낸다(`bumperBounce`). 같은 수도 이전 규칙과 결과가 달라 서로 이어 두지 않는다.
-    public static let rulesVersion = 4
+    public static let rulesVersion = 5
+    public static let legacyRulesVersion: Int? = 4
     /// 범퍼에 닿은 돌이 적어도 이 속도(세기 400으로 튕긴 돌과 같다)로 밀려난다.
     public static let bumperKick = 12_000
     public static let lines = 17
@@ -111,6 +112,7 @@ public enum Alkkagi: Game {
         public var placed: [Bool]
         public var nextSeat: Int?
         public var outcome: Outcome?
+        public var firstSeat: Int
         public var roundNumber: Int
         public var roundWins: [Int]
         public var roundOutcome: Outcome?
@@ -119,17 +121,18 @@ public enum Alkkagi: Game {
 
         /// 두 좌석이 다 놓았으면 튕기는 단계다.
         public var phase: Phase { roundOutcome != nil ? .roundOver : placed.allSatisfy { $0 } ? .play : .setup }
-        public var startingSeat: Int { (roundNumber - 1) % 2 }
+        public var startingSeat: Int { (roundNumber - 1 + firstSeat) % 2 }
         public var map: Map { roundNumber == 1 ? .classic : roundNumber == 2 ? .cutCorners : .centerBumper }
 
         public init(stones: [[Point?]], placed: [Bool] = [true, true], nextSeat: Int?, outcome: Outcome?,
-                    roundNumber: Int = 1, roundWins: [Int] = [0, 0], roundOutcome: Outcome? = nil) {
+                    roundNumber: Int = 1, roundWins: [Int] = [0, 0], roundOutcome: Outcome? = nil, firstSeat: Int = 0) {
+            self.firstSeat = firstSeat
             self.stones = stones; self.placed = placed; self.nextSeat = nextSeat; self.outcome = outcome
             self.roundNumber = roundNumber; self.roundWins = roundWins; self.roundOutcome = roundOutcome
             self.lastSimulation = nil
         }
 
-        enum CodingKeys: String, CodingKey { case stones, placed, nextSeat, outcome, roundNumber, roundWins, roundOutcome }
+        enum CodingKeys: String, CodingKey { case firstSeat, stones, placed, nextSeat, outcome, roundNumber, roundWins, roundOutcome }
 
         /// 재생은 수에서 다시 만드는 것이라 디코드한 상태에는 담기지 않는다.
         public init(from decoder: any Decoder) throws {
@@ -140,11 +143,13 @@ public enum Alkkagi: Game {
                       outcome: try container.decodeIfPresent(Outcome.self, forKey: .outcome),
                       roundNumber: try container.decodeIfPresent(Int.self, forKey: .roundNumber) ?? 1,
                       roundWins: try container.decodeIfPresent([Int].self, forKey: .roundWins) ?? [0, 0],
-                      roundOutcome: try container.decodeIfPresent(Outcome.self, forKey: .roundOutcome))
+                      roundOutcome: try container.decodeIfPresent(Outcome.self, forKey: .roundOutcome),
+                      firstSeat: try container.decodeIfPresent(Int.self, forKey: .firstSeat) ?? 0)
         }
 
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(firstSeat, forKey: .firstSeat)
             try container.encode(stones, forKey: .stones)
             try container.encode(placed, forKey: .placed)
             try container.encodeIfPresent(nextSeat, forKey: .nextSeat)
@@ -157,10 +162,10 @@ public enum Alkkagi: Game {
         public func remaining(seat: Int) -> Int { stones[seat].compactMap { $0 }.count }
     }
 
-    /// 판은 돌 하나 없이 열리고, 좌석 0이 먼저 놓는다.
-    public static func initial() -> State {
+    /// 판은 돌 하나 없이 열리고, 선공 좌석이 먼저 놓는다.
+    public static func initial(_ opening: Opening) -> State {
         let empty = [Point?](repeating: nil, count: stonesPerSeat)
-        return State(stones: [empty, empty], placed: [false, false], nextSeat: 0, outcome: nil)
+        return State(stones: [empty, empty], placed: [false, false], nextSeat: opening.firstSeat, outcome: nil, firstSeat: opening.firstSeat)
     }
 
     /// 가운데 줄(`y = 8000`)을 비워 두 진영이 2000 떨어진다.
@@ -247,7 +252,7 @@ public enum Alkkagi: Game {
             }
             return next
         case .nextRound:
-            var next = initial()
+            var next = initial(Opening(firstSeat: state.firstSeat, seed: 0))
             next.roundNumber = state.roundNumber + (state.roundOutcome == .draw ? 0 : 1)
             next.roundWins = state.roundWins
             next.nextSeat = next.startingSeat

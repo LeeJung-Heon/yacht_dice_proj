@@ -1,10 +1,12 @@
 import Foundation
 
-/// 19×19 오목. 흑(좌석 0)이 먼저, 5개 이상 이으면 승리, 금수 없음, 판이 차면 무승부.
+/// 19×19 오목. 흑이 먼저, 5개 이상 이으면 승리, 금수 없음, 판이 차면 무승부.
 public enum Omok: Game {
     public static let id = "omok"
     public static let displayName = "오목"
     public static let seatCount = 2
+    public static let rulesVersion = 3
+    public static let legacyRulesVersion: Int? = 2
     public static let size = 19
 
     public struct Move: Codable, Equatable, Sendable {
@@ -15,15 +17,17 @@ public enum Omok: Game {
 
     public struct State: Codable, Equatable, Sendable {
         /// 0 빈칸, 1 흑, 2 백. 인덱스는 y * size + x.
+        public var firstSeat: Int
         public var cells: [UInt8]
         public var nextSeat: Int?
         public var lastMove: Move?
         public var outcome: Outcome?
+        public func stone(forSeat seat: Int) -> UInt8 { seat == firstSeat ? 1 : 2 }
         public func stone(x: Int, y: Int) -> UInt8 { cells[y * Omok.size + x] }
     }
 
-    public static func initial() -> State {
-        State(cells: Array(repeating: 0, count: size * size), nextSeat: 0, lastMove: nil, outcome: nil)
+    public static func initial(_ opening: Opening) -> State {
+        State(firstSeat: opening.firstSeat, cells: Array(repeating: 0, count: size * size), nextSeat: opening.firstSeat, lastMove: nil, outcome: nil)
     }
 
     public static func canApply(_ move: Move, to state: State) -> Bool {
@@ -34,7 +38,7 @@ public enum Omok: Game {
     public static func apply(_ move: Move, to state: State) -> State {
         guard canApply(move, to: state), let seat = state.nextSeat else { return state }
         var next = state
-        let stone = UInt8(seat + 1)
+        let stone = state.stone(forSeat: seat)
         next.cells[move.y * size + move.x] = stone
         next.lastMove = move
         if longestLine(through: move, stone: stone, in: next) >= 5 {
