@@ -1,0 +1,72 @@
+"""로컬 PostgreSQL 위에서 Supabase 마이그레이션을 시험하는 도구. run.sh가 띄운 서버에만 붙는다(운영 접속 없음)."""
+import json, os, subprocess, sys, traceback, uuid
+
+PSQL = [os.environ['PG_BIN'] + '/psql', '-XAtq', '-h', os.environ['PG_SOCK'], '-p', os.environ['PG_PORT'],
+        '-U', 'postgres', '-v', 'ON_ERROR_STOP=1']
+DB = None
+# 클라이언트 메시지와 인코딩도 고정해 출력이 늘 UTF-8 영어다.
+ENV = {**os.environ, 'LC_ALL': 'C', 'LANG': 'C', 'PGCLIENTENCODING': 'UTF8'}
+
+
+def fresh(name):
+    """템플릿에서 새 DB를 만들어 이후 호출의 대상으로 삼는다."""
+    global DB
+    subprocess.run(PSQL + ['-d', 'postgres', '-c', f'drop database if exists {name}'], capture_output=True)
+    r = subprocess.run(PSQL + ['-d', 'postgres', '-c', f'create database {name} template base'], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    DB = name
+
+
+def sql(q, ok=True):
+    r = subprocess.run(PSQL + ['-d', DB], input=q.encode(), capture_output=True, env=ENV)
+    r.stdout = r.stdout.decode('utf-8', 'replace'); r.stderr = r.stderr.decode('utf-8', 'replace')
+    if ok and r.returncode:
+        raise RuntimeError(r.stderr.strip())
+    return r.stdout.strip() if ok else r
+
+
+def claims(uid, anonymous):
+    return json.dumps({'sub': str(uid), 'role': 'authenticated', 'is_anonymous': anonymous})
+
+
+def as_user(uid, q, anonymous=False, ok=True):
+    """운영 PostgREST처럼 authenticated 역할과 JWT 내용을 설정한 채 실행한다."""
+    prefix = f"select set_config('request.jwt.claims', '{claims(uid, anonymous)}', false);\nset role authenticated;\n"
+    r = sql(prefix + q, ok)
+    if ok:
+        return r.splitlines()[-1] if r else ''
+    return r
+
+
+def err(uid, q, anonymous=False):
+    """성공하면 'OK', 실패하면 첫 오류 줄."""
+    r = as_user(uid, q, anonymous, ok=False)
+    return (r.stderr.strip().splitlines() or ['OK'])[0] if r.returncode else 'OK'
+
+
+def new_user(anonymous=False):
+    uid = str(uuid.uuid4())
+    sql(f"insert into auth.users(id, is_anonymous) values ('{uid}', {str(anonymous).lower()});")
+    return uid
+
+
+def row(table, where):
+    out = sql(f"select row_to_json(t) from public.{table} t where {where}")
+    return json.loads(out) if out else None
+
+
+def run_tests(namespace):
+    """이 모듈의 test_* 함수를 각자 새 DB에서 돌린다. 실패가 있으면 1로 끝낸다."""
+    failed = 0
+    tests = [(n, f) for n, f in namespace.items() if n.startswith('test_') and callable(f)]
+    # 한글 시험 이름은 63바이트 이름 제한에서 글자 중간이 잘리므로 DB 이름은 번호로 둔다.
+    for index, (name, fn) in enumerate(tests):
+        fresh(f't{index}')
+        try:
+            fn()
+            print(f'PASS {name}')
+        except Exception:
+            failed += 1
+            print(f'FAIL {name}')
+            traceback.print_exc()
+    sys.exit(1 if failed else 0)
