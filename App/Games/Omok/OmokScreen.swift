@@ -23,6 +23,7 @@ struct OmokScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .openingLayer(match.opening, seatNames: seatNames, firstLabels: ("흑돌", "백돌"))
             .environment(\.theme, theme)
     }
 
@@ -31,7 +32,7 @@ struct OmokScreen: View {
             FeltBackground()
             VStack(spacing: 8) {
                 header
-                seats
+                seats.zIndex(1)
                 OmokBoardView(state: match.state, preview: boardPreview.move, previewSeat: boardPreview.seat, animating: animating) { move in
                     guard match.isLocalTurn, Omok.canApply(move, to: match.state) else { return }
                     preview = move
@@ -75,9 +76,9 @@ struct OmokScreen: View {
         }
         // 훅을 남겨 두면 match가 클로저를, 클로저가 화면 상태를 붙잡은 채 판이 접히지 않는다.
         .onDisappear { match.onRemoteMove = nil; match.publishLive(Omok.Move?.none) }
-        .onChange(of: match.log.moves.count, initial: true) { _, _ in
-            preview = nil
-            if match.outcome == nil, let seat = Omok.currentSeat(match.state) {
+        .onChange(of: match.log.moves.count) { _, _ in preview = nil }
+        .onChange(of: match.currentSeat, initial: true) { _, _ in
+            if match.outcome == nil, let seat = match.currentSeat {
                 // 로컬 2인은 두 좌석 다 내 것이라 "내 차례"가 아무것도 알려주지 않는다. 이름을 부른다.
                 showBanner(match.mode.facesOpponent && match.isLocalTurn ? "내 차례" : "\(seatNames[seat]) 차례")
             }
@@ -125,24 +126,26 @@ struct OmokScreen: View {
     private var seats: some View {
         HStack(spacing: 8) {
             ForEach(0..<2, id: \.self) { seat in
-                let current = Omok.currentSeat(match.state) == seat
+                let current = match.currentSeat == seat
+                let highlighted = current || match.opening?.winningSeat == seat
                 HStack(spacing: 6) {
                     Circle().fill(match.state.stone(forSeat: seat) == 1 ? .black : .white).frame(width: 12, height: 12).overlay(Circle().stroke(.black.opacity(0.4)))
                     if case .remote = match.participants[seat] {
                         Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
-                            .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))
+                            .overlay(Circle().strokeBorder(highlighted ? theme.brassInk : .clear, lineWidth: 1.5))
                             .accessibilityIdentifier("players.presence.\(seat)")
                     }
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
                 }
-                .foregroundStyle(current ? theme.brassInk : theme.ink)
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                 .paperCard(padding: 0, cornerRadius: 18,
-                           fill: current ? theme.brass : theme.leather,
-                           bottom: current ? theme.brassDeep : theme.cardBottom)
+                           fill: highlighted ? theme.brass : theme.leather,
+                           bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat])\(current ? ", 현재 차례" : "")")
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
+                .openingBubble(match.opening, seat: seat)
             }
         }
         .padding(.horizontal, 16)
