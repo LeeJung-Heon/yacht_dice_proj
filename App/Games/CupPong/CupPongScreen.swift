@@ -46,7 +46,7 @@ struct CupPongScreen: View {
     /// 판이 끝나면 차례가 없으므로 이긴 좌석을 시점으로 삼아 결과 카드 위에 비워진 삼각형이 남게 한다.
     private var shooter: Int {
         if let frozen { return frozen.shooter }
-        if let seat = CupPong.currentSeat(match.state) { return seat }
+        if let seat = match.currentSeat { return seat }
         if case .win(let seat)? = match.outcome { return seat }
         return match.localSeat ?? 0
     }
@@ -54,7 +54,7 @@ struct CupPongScreen: View {
     /// 화면에 보일 남은 컵 수. 공이 나는 동안에는 던지기 직전의 수다.
     private func remaining(_ seat: Int) -> Int { frozen?.remaining[seat] ?? match.state.remaining(seat: seat) }
     /// 화면에 보일 차례. 공이 나는 동안에는 던진 좌석이다.
-    private var displayedTurn: Int? { frozen?.shooter ?? CupPong.currentSeat(match.state) }
+    private var displayedTurn: Int? { frozen?.shooter ?? match.currentSeat }
     /// 상대가 지금 공을 잡고 조준하는가.
     private var remoteAiming: Bool {
         match.mode.isOnline && !match.isLocalTurn && frozen == nil && match.remoteLive(as: Live.self)?.aiming == true
@@ -73,6 +73,7 @@ struct CupPongScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .openingLayer(match.opening, seatNames: seatNames)
             .environment(\.theme, theme)
     }
 
@@ -83,8 +84,8 @@ struct CupPongScreen: View {
                 FeltBackground()
                 VStack(spacing: 10) {
                     header
-                    seats
-                    if match.mode.facesOpponent, !match.isLocalTurn, match.outcome == nil, frozen == nil {
+                    seats.zIndex(1)
+                    if match.currentSeat != nil, match.mode.facesOpponent, !match.isLocalTurn, match.outcome == nil, frozen == nil {
                         // 상대 차례에는 먼 쪽 삼각형이 내 컵이라, 무엇을 보고 있는지 한 줄로 알린다.
                         Text("상대가 내 컵 \(remaining(mySeat))개를 노린다")
                             .font(.caption).foregroundStyle(theme.brass).accessibilityIdentifier("cuppong.owner")
@@ -144,7 +145,7 @@ struct CupPongScreen: View {
                 guard let match else { return }
                 match.onRemoteMove = { [weak match] shot, _ in
                     guard let match else { return }
-                    _ = await Self.animate(shot: shot, against: match.state.cups[1 - (CupPong.currentSeat(match.state) ?? 0)],
+                    _ = await Self.animate(shot: shot, against: match.state.cups[1 - (match.currentSeat ?? 0)],
                                            ball: ball, vanishing: vanishing, focus: focus, nearMiss: nearMiss,
                                            reduceMotion: reduceMotion)
                     // 훅이 돌아오자마자 로그에 수가 붙어 컵이 지워지므로, 옅어진 컵은 여기서 거둔다.
@@ -163,6 +164,7 @@ struct CupPongScreen: View {
                 guard !isThrowing else { return }
                 announceTurn()
             }
+            .onChange(of: match.log.opening) { _, _ in announceTurn() }
             .onChange(of: match.lastRemoteMove?.id) { _, _ in
                 guard let remote = match.lastRemoteMove, let last = match.state.lastShot else { return }
                 showToast(last.cup == nil ? "\(seatNames[remote.seat]): 빗나감" : "\(seatNames[remote.seat]): 컵 하나!")
@@ -182,7 +184,7 @@ struct CupPongScreen: View {
 
     /// 지금 차례를 배너로 알린다. 판이 끝났으면 알릴 차례가 없다.
     private func announceTurn() {
-        guard match.outcome == nil, let seat = CupPong.currentSeat(match.state) else { return }
+        guard match.outcome == nil, let seat = match.currentSeat else { return }
         if let last = match.state.lastShot, last.cup != nil {
             // 넣은 사람이 한 번 더 던진다. 온라인에서 상대가 넣었으면 내가 "한 번 더!"를 들을 일이 아니다.
             showBanner(!match.mode.facesOpponent || match.isLocalTurn ? "한 번 더!" : "\(seatNames[seat]) 한 번 더")
@@ -235,7 +237,7 @@ struct CupPongScreen: View {
                     .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
             }
             Spacer()
-            Text(displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
+            Text(match.opening != nil ? "가위바위보" : displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
                 .font(.caption).foregroundStyle(theme.ivory).lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityIdentifier("header.turn")
             if let reactions = match.reactions {
@@ -250,6 +252,7 @@ struct CupPongScreen: View {
         HStack(spacing: 8) {
             ForEach(0..<2, id: \.self) { seat in
                 let current = displayedTurn == seat
+                let highlighted = current || match.opening?.winningSeat == seat
                 HStack(spacing: 6) {
                     if case .remote = match.participants[seat] {
                         Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
@@ -259,14 +262,16 @@ struct CupPongScreen: View {
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
                     Text("\(remaining(seat))").font(.caption.weight(.heavy)).monospacedDigit()
                 }
-                .foregroundStyle(current ? theme.brassInk : theme.ink)
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                 .paperCard(padding: 0, cornerRadius: 18,
-                           fill: current ? theme.brass : theme.leather,
-                           bottom: current ? theme.brassDeep : theme.cardBottom)
+                           fill: highlighted ? theme.brass : theme.leather,
+                           bottom: highlighted ? theme.brassDeep : theme.cardBottom)
+                .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat]), 컵 \(remaining(seat))개\(current ? ", 현재 차례" : "")")
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
+                .openingBubble(match.opening, seat: seat)
             }
         }
         .padding(.horizontal, 16)
@@ -289,7 +294,7 @@ struct CupPongScreen: View {
             Text("상대가 조준 중").font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
                 .accessibilityIdentifier("cuppong.remoteAiming")
         } else {
-            Text(match.isLocalTurn || frozen != nil ? "공을 위로 끌어 던진다" : "\(seatNames[CupPong.currentSeat(match.state) ?? 0])의 차례를 기다린다")
+            Text(match.isLocalTurn || frozen != nil ? "공을 위로 끌어 던진다" : "\(seatNames[match.currentSeat ?? 0])의 차례를 기다린다")
                 .font(.caption).foregroundStyle(theme.ivory).padding(.bottom, 8)
         }
     }

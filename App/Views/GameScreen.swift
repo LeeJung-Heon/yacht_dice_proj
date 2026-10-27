@@ -29,6 +29,7 @@ struct GameScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = session.reactions { ReactionOverlay(board: reactions) } }
+            .openingLayer(session.opening, seatNames: session.participants.map(\.displayName))
             .environment(\.theme, theme)
     }
 
@@ -42,7 +43,7 @@ struct GameScreen: View {
                         PlayerStrip(session: session, viewedSeat: viewedSeat) { seat in
                             viewedSeat = seat == session.visibleState.currentPlayer ? nil : seat
                         }
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 8).zIndex(1)
                     }
                     DiceStageView(stage: stage) { slot in
                         Task { await session.send(.toggleHold(slot)) }
@@ -87,7 +88,7 @@ struct GameScreen: View {
                 }
             }
             .overlay {
-                if session.pendingHandoff {
+                if session.opening == nil && session.pendingHandoff {
                     HandoffOverlay(playerName: session.currentParticipant.displayName) {
                         session.acknowledgeHandoff()
                     }
@@ -107,9 +108,9 @@ struct GameScreen: View {
                 }
             }
         }
-        .onChange(of: session.visibleState.currentPlayer, initial: true) { _, seat in
+        .onChange(of: session.currentSeat, initial: true) { _, seat in
             viewedSeat = nil
-            showTurnBanner(for: seat)
+            if let seat { showTurnBanner(for: seat) }
         }
         .onChange(of: session.isConnected, initial: true) { _, connected in
             disconnectTask?.cancel()
@@ -140,7 +141,7 @@ struct GameScreen: View {
 
     /// 2인 이상일 때 턴이 바뀌면 누구 차례인지 1.6초 동안 크게 보여준다. 패스앤플레이는 핸드오프가 대신한다.
     private func showTurnBanner(for seat: Int) {
-        guard session.participants.count > 1, session.visibleState.phase != .finished,
+        guard session.currentSeat != nil, session.participants.count > 1, session.visibleState.phase != .finished,
               !session.pendingHandoff else { return }
         let participant = session.participants[seat]
         let text = participant.isHuman && session.isLocalTurn ? "내 차례" : "\(participant.displayName)의 차례"
@@ -193,10 +194,10 @@ struct GameScreen: View {
             Spacer()
             if session.visibleState.phase == .finished {
                 Text("게임 종료").font(.headline).foregroundStyle(theme.brass)
-            } else if case .bot = session.currentParticipant {
+            } else if session.currentSeat != nil, case .bot = session.currentParticipant {
                 Text("컴퓨터가 생각 중").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
                     .accessibilityIdentifier("header.status")
-            } else if case .remote = session.currentParticipant {
+            } else if session.currentSeat != nil, case .remote = session.currentParticipant {
                 Text("상대 차례").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .accessibilityIdentifier("header.status")

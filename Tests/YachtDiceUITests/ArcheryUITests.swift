@@ -9,6 +9,7 @@ final class ArcheryUITests: XCTestCase {
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer"]
         if reduceMotion { app.launchArguments += ["-archeryReduceMotion"] }
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let tile = app.buttons["hub.archery"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
@@ -21,6 +22,7 @@ final class ArcheryUITests: XCTestCase {
             app.buttons["menu.archery.local"].tap()
             app.buttons["menu.archery.local.start"].tap()
         }
+        app.finishOpening(local: !bot)
         XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
         return app
     }
@@ -118,6 +120,7 @@ final class ArcheryUITests: XCTestCase {
         let round = app.staticTexts["header.status"].label
         app.terminate()
         app.launchArguments = ["-noPush", "-noGameCenter", "-archeryReduceMotion"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.buttons["hub.resume"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 10))
@@ -167,6 +170,8 @@ final class ArcheryUITests: XCTestCase {
         XCTAssertGreaterThan(laterScore, 0)
         capture(app, "fix-result-\(level)")
         app.buttons["archery.again"].tap()
+        XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 5))
+        app.finishOpening()
         XCTAssertTrue(app.staticTexts["archery.hint"].waitForExistence(timeout: 8))
     }
 
@@ -195,9 +200,27 @@ final class ArcheryUITests: XCTestCase {
     }
 
     @MainActor
+    func test_가위바위보를_이긴_컴퓨터가_첫_발을_쏜다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-openingNoTimeout", "-archeryReduceMotion",
+                               "-openingComputerHand", "paper", "-openingComputerChoice", "first"]
+        app.launch()
+        let tile = app.buttons["hub.archery"]
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        tile.tap(); app.buttons["menu.archery.bot"].tap(); app.buttons["menu.archery.bot.easy"].tap()
+        XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 10))
+        app.buttons["opening.hand.rock"].tap()
+        let fired = NSPredicate { _, _ in app.descendants(matching: .any)["players.seat.1"].label.contains("남은 2발") }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: fired, object: nil)], timeout: 10), .completed)
+        XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["players.seat.0"].label.contains("남은 3발"))
+    }
+
+    @MainActor
     func test_로컬_들판이_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let tile = app.buttons["hub.archery"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
@@ -205,6 +228,7 @@ final class ArcheryUITests: XCTestCase {
         tile.tap()
         app.buttons["menu.archery.local"].tap()
         app.buttons["menu.archery.local.start"].tap()
+        app.finishOpening(local: true)
         XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "task5-scene"

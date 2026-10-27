@@ -74,7 +74,7 @@ struct AlkkagiScreen: View {
         return Self.interpolated(replay.sim, elapsedSteps: elapsed)
     }
     /// 지금 놓아야 하는 좌석. 배치가 끝났으면 nil이다.
-    private var placingSeat: Int? { match.state.phase == .setup ? Alkkagi.currentSeat(match.state) : nil }
+    private var placingSeat: Int? { match.state.phase == .setup ? match.currentSeat : nil }
     /// 내가 놓을 차례인가.
     private var isMyPlacement: Bool { placingSeat == mySeat && match.isLocalTurn }
     /// 그릴 내 배치. 초안이 내 것이 아니면(아직 없거나 앞 좌석의 것이면) 기본 배치가 보인다.
@@ -120,7 +120,7 @@ struct AlkkagiScreen: View {
     }
 
     /// 화면이 보이는 차례. 수는 재생을 기다리지 않고 먼저 들어가므로, 재생 중에는 튕긴 좌석을 그대로 든다.
-    private var displayedSeat: Int? { playing != nil ? replayingSeat : Alkkagi.currentSeat(match.state) }
+    private var displayedSeat: Int? { playing != nil ? replayingSeat : match.currentSeat }
     private func displayedRemaining(seat: Int) -> Int { displayedStones[seat].compactMap { $0 }.count }
     /// 판이 끝나면 차례가 없어 좌석을 잃는다. 로컬은 보이는 좌석을, 끝난 뒤에는 이긴 좌석을 시점으로 삼아 "내 돌"이 뒤바뀌지 않게 한다.
     private var mySeat: Int {
@@ -140,7 +140,7 @@ struct AlkkagiScreen: View {
     /// 잡은 돌에서 손가락까지가 당김이다. 놓으면 반대 방향으로 날아간다.
     private var pull: (from: Alkkagi.Point, to: Alkkagi.Point)? {
         guard match.state.phase == .play, let grabbed, let finger,
-              let seat = Alkkagi.currentSeat(match.state), let from = match.state.stones[seat][grabbed] else { return nil }
+              let seat = match.currentSeat, let from = match.state.stones[seat][grabbed] else { return nil }
         return (from, finger)
     }
     /// 화면에 그리는 당김. 최대를 넘긴 만큼은 잘라 내 힘이 1000에 묶인 뒤로는 선도 자라지 않는다.
@@ -161,6 +161,7 @@ struct AlkkagiScreen: View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
             .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .openingLayer(match.opening, seatNames: seatNames)
             .environment(\.theme, theme)
     }
 
@@ -169,7 +170,7 @@ struct AlkkagiScreen: View {
             FeltBackground()
             VStack(spacing: 8) {
                 header
-                seats
+                seats.zIndex(1)
                 GeometryReader { proxy in
                     ZStack {
                         // 재생 시계 밖의 받침에 그림자를 둔다. 사용자 회전 뒤에도 그림자는 화면 아래로 드리운다.
@@ -246,7 +247,7 @@ struct AlkkagiScreen: View {
                 // 배치는 재생할 움직임이 없다.
                 guard case .flick(let flick) = move else { return }
                 // 훅은 수가 로그에 붙기 전에 불리므로 여기의 state는 수 전 배치다 — apply와 같은 재생이 나오고 좌석도 튕긴 쪽이다.
-                let seat = Alkkagi.currentSeat(match.state) ?? 0
+                let seat = match.currentSeat ?? 0
                 let sim = Alkkagi.simulate(match.state, flick)
                 await Self.replay(sim, seat: seat, from: .now, replay: replay, playing: playing,
                                   isPlaying: isPlaying, replayingSeat: replayingSeat)
@@ -268,6 +269,7 @@ struct AlkkagiScreen: View {
             announceTurn()
         }
         // 내 배치 차례가 열리면 기본 배치를 한 번 보인다. 상대 수의 재생이 끝나 차례가 실제로 열린 뒤라야 보내진다.
+        .onChange(of: match.log.opening) { _, _ in announceTurn() }
         .onChange(of: isMyPlacement, initial: true) { _, mine in
             if mine { match.publishLive(AlkkagiLive.setup(draft: myDraft, dragging: nil)) }
         }
@@ -353,6 +355,7 @@ struct AlkkagiScreen: View {
     }
 
     private var turnText: String {
+        if match.opening != nil { return "가위바위보" }
         if match.state.phase == .roundOver, !isPlaying { return match.outcome == nil ? "라운드 끝" : "경기 끝" }
         guard let seat = displayedSeat else { return "끝" }
         return match.state.phase == .setup ? "\(seatNames[seat]) 배치" : "\(seatNames[seat]) 차례"
@@ -363,6 +366,7 @@ struct AlkkagiScreen: View {
         HStack(spacing: 8) {
             ForEach(0..<2, id: \.self) { seat in
                 let current = displayedSeat == seat
+                let highlighted = current || match.opening?.winningSeat == seat
                 HStack(spacing: 6) {
                     if case .remote = match.participants[seat] {
                         Circle().fill(match.opponentPresent ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
@@ -374,15 +378,16 @@ struct AlkkagiScreen: View {
                         .accessibilityIdentifier("alkkagi.score.\(seat)")
                     Text("· 돌 \(displayedRemaining(seat: seat))").font(.caption2.weight(.heavy)).monospacedDigit()
                 }
-                .foregroundStyle(current ? theme.brassInk : theme.ink)
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 28)
                 .paperCard(padding: 0, cornerRadius: 18,
-                           fill: current ? theme.brass : theme.leather,
-                           bottom: current ? theme.brassDeep : theme.cardBottom)
+                           fill: highlighted ? theme.brass : theme.leather,
+                           bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .accessibilityLabel("\(seatNames[seat]), \(match.state.roundWins[seat])승, 돌 \(displayedRemaining(seat: seat))개\(current ? ", 현재 차례" : "")")
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
+                .openingBubble(match.opening, seat: seat)
             }
         }
         .padding(.horizontal, 16)
@@ -463,7 +468,7 @@ struct AlkkagiScreen: View {
     private func dragChanged(_ value: AlkkagiBoardDrag, size: CGSize) {
         guard rotationStart == nil, !isSnapping else { return }
         guard match.state.phase == .play else { return setupDragChanged(value, size: size) }
-        guard match.isLocalTurn, !isPlaying, let seat = Alkkagi.currentSeat(match.state) else { return }
+        guard match.isLocalTurn, !isPlaying, let seat = match.currentSeat else { return }
         if grabbed == nil {
             grabbed = AlkkagiGeometry.stone(at: value.startLocation, stones: match.state.stones[seat], in: size, quarterTurns: quarterTurns)
         }
@@ -478,7 +483,7 @@ struct AlkkagiScreen: View {
         guard match.state.phase == .play else { return setupDragEnded(value, size: size) }
         match.publishLive(AlkkagiLive?.none)
         defer { grabbed = nil; finger = nil }
-        guard match.isLocalTurn, !isPlaying, let grabbed, let seat = Alkkagi.currentSeat(match.state),
+        guard match.isLocalTurn, !isPlaying, let grabbed, let seat = match.currentSeat,
               let from = match.state.stones[seat][grabbed] else { return }
         // 점선이 그리던 그 점에서 힘을 얻는다 — 마지막으로 본 손가락과 놓은 자리가 어긋나도 본 대로 날아간다.
         let to = finger ?? AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns)
@@ -656,7 +661,7 @@ struct AlkkagiScreen: View {
     /// 지금 차례를 배너로 알린다. 판이 끝났으면 알릴 차례가 없다.
     private func announceTurn() {
         guard match.outcome == nil, match.state.phase != .roundOver,
-              let seat = Alkkagi.currentSeat(match.state) else { return }
+              let seat = match.currentSeat else { return }
         // 배치는 누가 놓을 차례인지가 전부라 온라인에서도 이름을 부른다.
         guard match.state.phase == .play else { return showBanner("\(seatNames[seat]) 배치") }
         // 로컬 2인은 두 좌석 다 내 것이라 "내 차례"가 아무것도 알려주지 않는다. 이름을 부른다.

@@ -7,11 +7,13 @@ final class AlkkagiUITests: XCTestCase {
     func test_로컬_2인_돌을_당겨_놓으면_차례가_바뀐다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.buttons["hub.alkkagi"].tap()
         app.buttons["menu.alkkagi.local"].tap()
         XCTAssertTrue(app.buttons["menu.alkkagi.local.start"].waitForExistence(timeout: 5))
         app.buttons["menu.alkkagi.local.start"].tap()
+        app.finishOpening(local: true)
         let board = app.descendants(matching: .any)["alkkagi.board"]
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         XCTAssertGreaterThan(board.frame.width, app.frame.width * 0.96, "17줄 판이 화면 폭을 충분히 써야 한다")
@@ -111,11 +113,13 @@ final class AlkkagiUITests: XCTestCase {
     private func launchLocalMatch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.buttons["hub.alkkagi"].tap()
         app.buttons["menu.alkkagi.local"].tap()
         XCTAssertTrue(app.buttons["menu.alkkagi.local.start"].waitForExistence(timeout: 5))
         app.buttons["menu.alkkagi.local.start"].tap()
+        app.finishOpening(local: true)
         XCTAssertTrue(app.descendants(matching: .any)["alkkagi.board"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["alkkagi.placeDone"].waitForExistence(timeout: 5))
         XCTAssertEqual(wait(until: { !app.descendants(matching: .any)["turn.banner"].exists }), .completed)

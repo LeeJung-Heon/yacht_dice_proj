@@ -15,9 +15,10 @@ struct PlayerStrip: View {
             ForEach(session.participants.indices, id: \.self) { index in
                 let participant = session.participants[index]
                 let total = session.visibleState.scorecards[index].total
-                let isCurrent = session.visibleState.currentPlayer == index
+                let isCurrent = session.currentSeat == index
                     && session.visibleState.phase != .finished
-                let isViewed = (viewedSeat ?? session.visibleState.currentPlayer) == index
+                let highlighted = isCurrent || session.opening?.winningSeat == index
+                let isViewed = session.currentSeat != nil && (viewedSeat ?? session.visibleState.currentPlayer) == index
                 Button {
                     onSelect(index)
                 } label: {
@@ -40,12 +41,12 @@ struct PlayerStrip: View {
                         .monospacedDigit()
                         .contentTransition(.numericText())
                 }
-                .foregroundStyle(isCurrent ? theme.brassInk : theme.ink)
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
                 .paperCard(padding: 0, cornerRadius: 18,
-                           fill: isCurrent ? theme.brass : theme.leather,
-                           bottom: isCurrent ? theme.brassDeep : theme.cardBottom)
+                           fill: highlighted ? theme.brass : theme.leather,
+                           bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 // 점수판에 펼쳐 놓은 좌석은 테두리를 두껍게
                 .overlay(RoundedRectangle(cornerRadius: 18)
                     .strokeBorder(isViewed ? theme.brass : theme.paperLine, lineWidth: isViewed ? 2.5 : 2))
@@ -57,6 +58,7 @@ struct PlayerStrip: View {
                 .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant))")
                 .accessibilityHint("탭하면 이 사람의 점수판을 본다")
                 .reactionBadge(session.reactions?.badge(for: index)?.emoji, seat: index)
+                .openingBubble(session.opening, seat: index)
             }
         }
         .padding(.horizontal, 16)

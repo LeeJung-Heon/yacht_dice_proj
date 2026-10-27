@@ -6,6 +6,7 @@ final class MenuUITests: XCTestCase {
     func test_활쏘기는_넓은_다섯째_카드로_메뉴를_연다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let tile = app.buttons["hub.archery"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
@@ -28,6 +29,7 @@ final class MenuUITests: XCTestCase {
     func test_컴퓨터_대전_한_턴() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.openYachtMenu()
 
@@ -37,6 +39,7 @@ final class MenuUITests: XCTestCase {
         let normal = app.buttons["menu.bot.normal"]
         XCTAssertTrue(normal.waitForExistence(timeout: 5))
         normal.tap()
+        app.finishOpening()
 
         // combine된 요소는 타입이 고정되지 않으므로 어느 타입이든 찾는다
         XCTAssertTrue(app.descendants(matching: .any)["players.seat.1"].waitForExistence(timeout: 10), "참가자 띠가 없다")
@@ -60,6 +63,7 @@ final class MenuUITests: XCTestCase {
     func test_로컬_2인_핸드오프() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.openYachtMenu()
 
@@ -69,6 +73,7 @@ final class MenuUITests: XCTestCase {
         let start = app.buttons["menu.local.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.tap()
+        app.finishOpening(local: true)
 
         let roll = app.buttons["action.roll"]
         XCTAssertTrue(roll.waitForHittable(timeout: 10))
@@ -87,6 +92,7 @@ final class MenuUITests: XCTestCase {
     func test_메뉴로_돌아가면_이어하기가_있다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.openYachtMenu()
         let solo = app.buttons["menu.solo"]
@@ -104,6 +110,7 @@ final class MenuUITests: XCTestCase {
     func test_허브에서_오목_메뉴가_열리고_돌아온다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let omok = app.buttons["hub.omok"]
         XCTAssertTrue(omok.waitForExistence(timeout: 10))
@@ -117,6 +124,7 @@ final class MenuUITests: XCTestCase {
     func test_허브에서_컵퐁_메뉴가_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let tile = app.buttons["hub.cuppong"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
@@ -131,6 +139,7 @@ final class MenuUITests: XCTestCase {
     func test_허브에서_알까기_메뉴가_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let tile = app.buttons["hub.alkkagi"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
@@ -147,6 +156,7 @@ extension MenuUITests {
     func test_온라인_대전_화면이_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.openYachtMenu()
         let online = app.buttons["menu.online"]
@@ -162,6 +172,7 @@ extension MenuUITests {
     func test_설정_시트가_열린다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let settings = app.buttons["menu.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))

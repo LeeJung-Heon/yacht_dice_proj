@@ -6,6 +6,29 @@ final class FullGameUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
+    func test_2인_완주_뒤_새_게임은_다시_가위바위보를_연다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-openingNoTimeout"]
+        app.launch(); app.openYachtMenu()
+        app.buttons["menu.local"].tap(); app.buttons["menu.local.start"].tap()
+        app.finishOpening(local: true)
+        let categories = ["aces", "deuces", "threes", "fours", "fives", "sixes", "choice", "fourOfAKind", "fullHouse", "smallStraight", "largeStraight", "yacht"]
+        for category in categories {
+            for _ in 0..<2 {
+                if app.buttons["handoff.start"].exists { app.buttons["handoff.start"].tap() }
+                let roll = app.buttons["action.roll"]
+                XCTAssertTrue(roll.waitForHittable(timeout: 15)); roll.tap()
+                let row = app.buttons["scoreboard.row.\(category)"]
+                XCTAssertTrue(row.waitForHittable(timeout: 15)); row.tap()
+            }
+        }
+        XCTAssertTrue(app.buttons["action.newGame"].waitForHittable(timeout: 10))
+        app.buttons["action.newGame"].tap()
+        XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["action.roll"].isEnabled)
+    }
+
     /// 12턴을 끝까지 진행한다. P1 완료 기준의 첫 번째 항목이다.
     @MainActor
     func test_12턴을_완주한다() {

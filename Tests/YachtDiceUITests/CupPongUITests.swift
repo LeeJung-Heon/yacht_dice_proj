@@ -7,6 +7,7 @@ final class CupPongUITests: XCTestCase {
     func test_컵별_디자인_편집을_열고_게임으로_돌아간다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.buttons["hub.cuppong"].tap()
         let customize = app.buttons["menu.cuppong.customize"]
@@ -35,11 +36,13 @@ final class CupPongUITests: XCTestCase {
     func test_로컬_2인_한_번_던지면_결과가_보인다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         app.buttons["hub.cuppong"].tap()
         app.buttons["menu.cuppong.local"].tap()
         XCTAssertTrue(app.buttons["menu.cuppong.local.start"].waitForExistence(timeout: 5))
         app.buttons["menu.cuppong.local.start"].tap()
+        app.finishOpening(local: true)
         let table = app.descendants(matching: .any)["cuppong.table"]
         XCTAssertTrue(table.waitForExistence(timeout: 10))
         let status = app.staticTexts["header.status"]

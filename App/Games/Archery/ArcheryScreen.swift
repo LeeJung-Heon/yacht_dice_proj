@@ -36,6 +36,7 @@ struct ArcheryScreen: View {
     private var displayedRound: Int { phase == .impact ? (display.lastResult?.round ?? display.round) : display.round }
     private var roundLabel: String { displayedRound <= 3 ? "\(displayedRound)R" : "연장 \(displayedRound - 3)" }
     private var turnName: String {
+        if match.opening != nil { return "가위바위보" }
         if phase == .flight { return "비행 중" }
         if phase == .impact { return "과녁 결과" }
         if match.outcome != nil { return "판 종료" }
@@ -48,7 +49,7 @@ struct ArcheryScreen: View {
     var body: some View {
         VStack(spacing: 12) {
             header
-            seats
+            seats.zIndex(1)
             if match.outcome != nil && phase == .aim {
                 ScrollView { resultCard.padding(.horizontal, 16).padding(.bottom, 16) }
             } else {
@@ -57,9 +58,10 @@ struct ArcheryScreen: View {
             }
         }
         .background { FeltBackground() }
-        .environment(\.theme, theme)
         .ignoresSafeArea(.keyboard)
         .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+        .openingLayer(match.opening, seatNames: names)
+        .environment(\.theme, theme)
         .onAppear {
             if scene == nil { scene = makeScene() }
             resetAim()
@@ -78,6 +80,7 @@ struct ArcheryScreen: View {
             match.presentsLocalMoves = false
             match.didFinishPresenting()
         }
+        .onChange(of: match.log.opening) { _, _ in resetAim() }
         .onChange(of: match.state.turnIndex) { _, _ in
             if phase == .aim { resetAim() }
         }
@@ -123,8 +126,9 @@ struct ArcheryScreen: View {
     private var seats: some View {
         HStack(spacing: 10) {
             ForEach(0..<2, id: \.self) { seat in
-                let current = match.outcome == nil || phase != .aim
-                    ? (phase == .impact ? display.lastResult?.seat == seat : display.nextSeat == seat) : false
+                let current = match.currentSeat != nil && (match.outcome == nil || phase != .aim)
+                    && (phase == .impact ? display.lastResult?.seat == seat : display.nextSeat == seat)
+                let highlighted = current || match.opening?.winningSeat == seat
                 let remaining = displayedRound <= 3 ? max(0, 3 - display.roundScores[displayedRound - 1][seat].count) : 0
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
@@ -141,14 +145,15 @@ struct ArcheryScreen: View {
                     Text(displayedRound <= 3 ? "남은 \(remaining)발" : "연장")
                         .font(.caption2.weight(.medium))
                 }
-                .foregroundStyle(current ? theme.brassInk : theme.ink)
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .paperCard(padding: typeSize.isAccessibilitySize ? 10 : 12, cornerRadius: 18,
-                           fill: current ? theme.brass : theme.leather, bottom: current ? theme.brassDeep : theme.cardBottom)
+                           fill: highlighted ? theme.brass : theme.leather, bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(names[seat]), \(display.totals[seat])점, 남은 \(remaining)발\(current ? ", 현재 차례" : "")")
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
+                .openingBubble(match.opening, seat: seat)
             }
         }.padding(.horizontal, 16)
     }
