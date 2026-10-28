@@ -33,7 +33,7 @@ struct NicknameSheet: View {
                     .disabled(busy || text.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("nickname.save")
                 }
-                .paperCard(padding: 20)
+                .paperCard(ConcentricCards.button(inset: 20))
                 .padding(16)
                 .frame(maxHeight: .infinity, alignment: .top)
             }

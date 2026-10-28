@@ -59,7 +59,7 @@ struct OpeningOverlay: View {
                                 Text(hand.title).font(.caption.weight(.bold))
                             }
                             .frame(maxWidth: .infinity, minHeight: 76)
-                            .paperCard(padding: 8, cornerRadius: 18, fill: theme.raised)
+                            .paperCard(padding: 8, cornerRadius: ConcentricCards.opening.innerRadius, fill: theme.raised)
                         }
                         .buttonStyle(.plain)
                         .disabled(session.pickingSeat == nil)
@@ -95,8 +95,9 @@ struct OpeningOverlay: View {
             }
         }
         .foregroundStyle(theme.ink)
-        .padding(.vertical, 6)
-        .paperCard(padding: 20, cornerRadius: 26)
+        // 아래 모서리의 손 카드·단추와 동심이 되게 옆·아래 여백을 같게 두고, 제목 위쪽만 조금 더 띄운다.
+        .padding(.top, ConcentricCards.openingTitleExtra)
+        .paperCard(ConcentricCards.opening)
     }
 
     private func choice(first: Bool, title: String, detail: String?) -> some View {

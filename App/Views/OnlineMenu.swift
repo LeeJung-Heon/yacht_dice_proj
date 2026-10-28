@@ -164,7 +164,7 @@ struct OnlineMenu: View {
             .disabled(busy)
             .accessibilityIdentifier("online.create")
         }
-        .paperCard(padding: 14)
+        .paperCard(ConcentricCards.button(inset: 14))
     }
 
     private var joinCard: some View {
@@ -188,7 +188,8 @@ struct OnlineMenu: View {
                 .accessibilityIdentifier("online.join")
             }
         }
-        .paperCard(padding: 14)
+        // 들어가기 단추가 오른쪽 아래 모서리를 차지한다.
+        .paperCard(ConcentricCards.button(inset: 14))
     }
 
     private func waitingCard(_ room: MatchRow) -> some View {
@@ -269,7 +270,7 @@ struct OnlineMenu: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(GameID(rawValue: row.game)?.title ?? row.game), \(opponentName(of: row)), 돌아가기")
             .accessibilityIdentifier("online.resume")
-        }.paperCard(padding: 14)
+        }.paperCard(ConcentricCards.button(inset: 14))
     }
 
     private func delete(_ row: MatchRow) async {

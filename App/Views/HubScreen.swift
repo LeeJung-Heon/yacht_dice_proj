@@ -60,7 +60,7 @@ struct HubScreen: View {
                                         Text(game.isAvailable ? game.subtitle : "준비 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                                     }
                                     .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
-                                    .paperCard(padding: 16, cornerRadius: 22)
+                                    .paperCard(ConcentricCards.hub)
                                     .opacity(game.isAvailable ? 1 : 0.55)
                                 }
                                 .buttonStyle(.plain)
@@ -82,7 +82,7 @@ struct HubScreen: View {
                                     .foregroundStyle(theme.inkSecondary).accessibilityHidden(true)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .paperCard(padding: 16, cornerRadius: 22)
+                            .paperCard(ConcentricCards.hub)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("hub.archery").accessibilityLabel(GameID.archery.title)
@@ -116,17 +116,18 @@ struct HubScreen: View {
         .tint(theme.brass)
     }
 
+    /// 타일 왼쪽 위 모서리를 차지하므로 밑층·면·빛줄 모두 타일과 동심인 반지름을 쓴다.
     private func gameBadge(_ game: GameID) -> some View {
         Image(systemName: game.filledIcon)
             .font(.system(size: 28, weight: .heavy))
             .foregroundStyle(GameAccent.of(game).ink.color)
             .frame(width: 48, height: 48)
             .background {
-                RoundedRectangle(cornerRadius: 15)
+                RoundedRectangle(cornerRadius: ConcentricCards.hub.innerRadius)
                     .fill(GameAccent.of(game).deep.color).offset(y: 3)
-                RoundedRectangle(cornerRadius: 15)
+                RoundedRectangle(cornerRadius: ConcentricCards.hub.innerRadius)
                     .fill(GameAccent.of(game).fill.color)
-                RoundedRectangle(cornerRadius: 15)
+                RoundedRectangle(cornerRadius: ConcentricCards.hub.innerRadius)
                     .strokeBorder(theme.ink.opacity(0.2), lineWidth: 2.5)
                     .mask(alignment: .top) { Rectangle().frame(height: 12) }
             }
