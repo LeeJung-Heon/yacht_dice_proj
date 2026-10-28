@@ -8,7 +8,7 @@ struct BalanceChip: View {
     var body: some View {
         NavigationLink(value: WalletRoute.wallet) {
             HStack(spacing: 5) {
-                Image(systemName: "wonsign.circle.fill").foregroundStyle(theme.brass).accessibilityHidden(true)
+                Text("🪙").accessibilityHidden(true)
                 Text(Won.text(balance)).monospacedDigit()
             }
             .font(.caption.weight(.heavy))

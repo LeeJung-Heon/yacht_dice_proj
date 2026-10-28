@@ -154,6 +154,7 @@ final class AppContainer {
 
     /// 끝난 온라인 판의 결과를 지갑에 보고하고 결과 카드가 볼 돈을 읽는다. 로컬 판은 그냥 지나간다.
     func trackMoney<G: Game>(_ match: OnlineMatch<G>) async {
+        if case .versusBot = match.mode, roomGame != nil { await rooms.finishBot(); return }
         if case .versusBot = match.mode {
             let human = match.participants.firstIndex(where: \.isHuman) ?? 0
             await wallet.finishComputerGame(won: match.outcome == .win(seat: human))
@@ -169,6 +170,7 @@ final class AppContainer {
     }
 
     func trackMoney(_ session: GameSession) async {
+        if case .versusBot = session.record.mode, roomGame != nil { await rooms.finishBot(); return }
         if case .versusBot = session.record.mode {
             let human = session.participants.firstIndex(where: \.isHuman) ?? 0
             await wallet.finishComputerGame(won: session.visibleState.phase == .finished && session.winnerSeat == human)
@@ -198,10 +200,38 @@ final class AppContainer {
     /// 지금 계정의 uid. 고정 대기실 화면에서는 고정 uid다.
     var myUid: UUID? { fixtureRooms ? FixtureRoomBackend.me : supabase.uid }
 
-    /// 대기실의 방장이 시작을 누른다. 판을 여는 일은 작업 9에서 잇는다.
+    /// 대기실에서 연 판의 게임. 판이 끝나거나 메뉴로 나가면 같은 대기실로 돌아온다.
+    private(set) var roomGame: GameID?
+
+    /// 대기실의 방장이 시작을 누른다. 사람끼리면 서버가 연 판을, 컴퓨터가 앉았으면 돈 없는 로컬 컴퓨터 판을 연다.
     func startRoom() async throws {
-        guard let room = rooms.room else { return }
-        _ = try await rooms.start(log: try SupabaseService.initialLog(for: room.game))
+        guard let room = rooms.room, let game = GameID(rawValue: room.game) else { return }
+        switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game)) {
+        case .match(let row)?:
+            roomGame = game
+            if !openSupabaseMatch(row) { roomGame = nil }
+        case .bot(let level)?:
+            roomGame = game
+            startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
+        case nil: break
+        }
+    }
+
+    /// 손님 쪽: 방장이 시작해 방에 판이 생기면 그 판을 연다.
+    func followRoomMatch() async {
+        guard let room = rooms.room, room.isPlaying, let id = room.currentMatch, let game = GameID(rawValue: room.game),
+              (try? await supabase.fetchMatch(id: id)).map({ row in roomGame = game; return openSupabaseMatch(row) }) == true
+        else { return }
+    }
+
+    private func startRoomBotGame(_ game: GameID, level: BotDifficulty) {
+        switch game {
+        case .yacht: startGame(mode: .versusBot(level))
+        case .omok: startOmokBot(level)
+        case .cuppong: startCupPongBot(level)
+        case .alkkagi: startAlkkagiBot(level)
+        case .archery: startArcheryBot(level)
+        }
     }
 
     /// 게임 메뉴의 "온라인"이 연다. 로그인과 닉네임은 로비가 묻는다.
@@ -240,7 +270,7 @@ final class AppContainer {
     func startGame(mode: GameMode) {
         try? store.clear()
         savedRecord = nil
-        if case .versusBot(let difficulty) = mode { Task { await wallet.beginComputerGame(game: "yacht", level: difficulty) } }
+        if case .versusBot(let difficulty) = mode, roomGame == nil { Task { await wallet.beginComputerGame(game: "yacht", level: difficulty) } }
         launch(MatchRecord(mode: mode))
     }
 
@@ -266,6 +296,16 @@ final class AppContainer {
 
     func returnToMenu() {
         let game = currentGame ?? .yacht
+        // 대기실에서 연 판이면 같은 대기실로 돌아간다. 컴퓨터 판을 도중에 나가도 방은 대기로 돌린다.
+        if let roomGame, rooms.room != nil {
+            stopCurrentGame()
+            self.roomGame = nil
+            // 컴퓨터 판은 대기실에 매인 판이라 메뉴의 이어하기로 남기지 않는다.
+            if rooms.room?.currentMatch == nil { try? store.clear(); savedRecord = nil }
+            if rooms.room?.isPlaying == true, rooms.room?.currentMatch == nil { Task { await rooms.finishBot() } }
+            status = .room(roomGame)
+            return
+        }
         stopCurrentGame()
         savedRecord = store.load()
         status = .menu(game)
@@ -302,7 +342,7 @@ final class AppContainer {
         savedRecord = nil
         let record = MatchRecord(game: G.id, mode: .versusBot(difficulty), participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? MoveLog<G>.awaitingOpening().encoded()) ?? Data())
-        Task { await wallet.beginComputerGame(game: G.id, level: difficulty) }
+        if roomGame == nil { Task { await wallet.beginComputerGame(game: G.id, level: difficulty) } }
         if !launch(record) { discardSavedGame() }
     }
 
@@ -427,7 +467,7 @@ final class AppContainer {
         let record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
                                  participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
-        Task { await wallet.beginComputerGame(game: Archery.id, level: difficulty) }
+        if roomGame == nil { Task { await wallet.beginComputerGame(game: Archery.id, level: difficulty) } }
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 

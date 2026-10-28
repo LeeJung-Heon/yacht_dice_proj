@@ -109,6 +109,27 @@ struct AppContainerTests {
         return (MatchStore(directory: directory), directory)
     }
 
+    @Test("대기실에서 연 컴퓨터 판은 지갑 표를 받지 않고 메뉴로 나가면 같은 대기실로 돌아온다")
+    func 대기실_컴퓨터_판() async throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeRoom", "host", "-fakeWallet"])
+        container.wallet.defaults.removeObject(forKey: "wallet.botTicket")
+        await container.rooms.resume(FixtureRoomBackend.roomID)
+        try await Task.sleep(for: .seconds(1.7)) // 고정 상대가 준비 완료가 될 때까지
+        await container.rooms.refreshRoom()
+        try await container.startRoom()
+        guard case .playing = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(container.wallet.defaults.data(forKey: "wallet.botTicket") == nil, "대기실 컴퓨터 판이 보상 표를 받았다")
+        container.returnToMenu()
+        guard case .room(.yacht) = container.status else { Issue.record("대기실로 돌아오지 않았다: \(container.status)"); return }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while container.rooms.room?.status != "waiting", ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(container.rooms.room?.status == "waiting")
+        #expect(container.savedRecord == nil && store.load() == nil, "대기실 컴퓨터 판이 메뉴의 이어하기로 남았다")
+    }
+
     private func makeContainer() throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
         return (AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"]), directory)

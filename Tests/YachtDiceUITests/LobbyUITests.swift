@@ -194,4 +194,31 @@ final class LobbyUITests: XCTestCase {
         for id in ["room.leave", "room.stake", "room.start"] { XCTAssertTrue(onScreen(app, app.buttons[id]), id) }
         capture(app, "room-ax5")
     }
+
+
+    // MARK: - 시작과 돌아오기
+
+    @MainActor
+    func test_방장이_시작하면_판이_열리고_메뉴로_나가면_같은_대기실로_돌아온다() {
+        let app = launch(["-fakeRoom", "host"])
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)], timeout: 8)
+        start.tap()
+        XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 10), "판이 열리지 않았다")
+        app.finishOpening()
+        XCTAssertTrue(app.buttons["header.menu"].waitForHittable(timeout: 8)); app.buttons["header.menu"].tap()
+        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8), "같은 대기실로 돌아오지 않았다")
+        XCTAssertTrue(app.buttons["room.start"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test_허브_잔액_칩은_코인으로_보인다() {
+        let app = launch([])
+        let chip = app.buttons["hub.balance"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        XCTAssertTrue(chip.label.hasPrefix("잔액"), chip.label)
+        // 칩은 VoiceOver가 한 덩어리로 읽으므로 코인 모양은 캡처로 본다.
+        capture(app, "hub-coin")
+    }
 }
