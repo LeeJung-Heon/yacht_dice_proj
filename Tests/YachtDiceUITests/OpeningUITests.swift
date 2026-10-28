@@ -166,7 +166,9 @@ final class OpeningUITests: XCTestCase {
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-openingNoTimeout", "-openingComputerHand", "scissors",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch(); app.openYachtMenu()
-        app.buttons["menu.bot"].tap(); app.buttons["menu.bot.easy"].tap()
+        // 난이도 단추가 펼쳐지는 동안 누르면 탭이 빗나간다. 사람처럼 단추가 보인 뒤에 누른다.
+        app.buttons["menu.bot"].tap()
+        XCTAssertTrue(app.buttons["menu.bot.easy"].waitForHittable(timeout: 5)); app.buttons["menu.bot.easy"].tap()
         XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 10))
         capture(app, "yacht-ax5-picking")
         for hand in ["rock", "paper", "scissors"] {
