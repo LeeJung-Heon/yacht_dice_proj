@@ -50,3 +50,10 @@ struct BotReward: Decodable, Equatable, Sendable {
     let cap: Int
     let balance: Int
 }
+
+/// 판이 끝났을 때 이 앱이 자기 게임 로직으로 본 결과. 행은 끝났는데 로컬 판이 아직이면 `.unfinished`다.
+enum LocalOutcome: Equatable, Sendable {
+    case win(seat: Int)
+    case draw
+    case unfinished
+}

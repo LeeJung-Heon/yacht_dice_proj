@@ -163,4 +163,31 @@ final class WalletUITests: XCTestCase {
         XCTAssertTrue(onScreen(app, small))
         capture(app, "wallet-stake-ax5")
     }
+
+
+    // MARK: - 사람 대전 결과
+
+    @MainActor
+    func test_판돈_판이_끝나면_결과_카드에_증감과_잔액_변화가_보인다() {
+        let cases: [(String, [String])] = [("loss", ["−10만 원", "잔액 32만 원 → 22만 원"]), ("win", ["+10만 원", "잔액 32만 원 → 42만 원"]),
+                                          ("pending", ["결과 확인 중"]), ("refunded", ["판돈을 돌려받았다"])]
+        for (money, texts) in cases {
+            let app = launch(["-fakeOnlineClock", "omok", "-fakeClockScenario", "timeout", "-fakeMatchMoney", money])
+            let line = element(app, "result.money")
+            XCTAssertTrue(line.waitForExistence(timeout: 20), money)
+            for text in texts { XCTAssertTrue(line.label.contains(text), "\(money): \(line.label)") }
+            if money == "loss" { capture(app, "wallet-result") }
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_요트_판돈_판의_결과도_보이고_가장_큰_글자에서_화면_안에_있다() {
+        let app = launch(["-fakeOnlineClock", "yacht", "-fakeClockScenario", "timeout", "-fakeMatchMoney", "loss"], large: true)
+        let line = element(app, "result.money")
+        XCTAssertTrue(line.waitForExistence(timeout: 20))
+        XCTAssertTrue(line.label.contains("−10만 원"), line.label)
+        capture(app, "wallet-result-ax5")
+        XCTAssertTrue(onScreen(app, line), "\(line.frame)")
+    }
 }

@@ -60,5 +60,7 @@ struct AppRootContent: View {
                                        description: Text(message))
             }
         }
+        // 다섯 게임의 결과 카드가 판돈 결과를 읽는다.
+        .environment(container.wallet)
     }
 }

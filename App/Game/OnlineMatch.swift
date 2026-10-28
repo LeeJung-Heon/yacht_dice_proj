@@ -143,7 +143,22 @@ final class OnlineMatch<G: Game> {
         clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
         clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
         clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
+        clockSession.onRowFinished = { [weak self] in self?.receiveRowFinished() }
         noteTurn()
+    }
+
+    /// 행은 앱이 끝냈다는데 이 기기 판이 아직이면, 늦게 온 마지막 수를 잠시 기다린 뒤에도 그대로일 때
+    /// 끝났다고 알린다. 컨테이너는 결과가 없는 이 알림을 "끝나지 않았다"는 판돈 결과 보고로 바꾼다.
+    private func receiveRowFinished() {
+        Task { [weak self] in
+            guard let grace = self?.clockSession.rowFinishedGrace else { return }
+            try? await Task.sleep(for: grace)
+            await self?.transport?.refresh()
+            try? await Task.sleep(for: grace)
+            guard let self, self.outcome == nil, !self.didNotifyFinished else { return }
+            self.didNotifyFinished = true
+            self.onFinished?()
+        }
     }
 
     private func receiveServerEnd() {

@@ -114,8 +114,29 @@ final class GameSession {
         clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
         clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
         clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
+        clockSession.onRowFinished = { [weak self] in self?.receiveRowFinished() }
         prepareOpening()
         noteTurn()
+    }
+
+    /// `OnlineMatch.receiveRowFinished`와 같다. 요트는 점수판이 끝나지 않은 채면 결과 없이 알린다.
+    private func receiveRowFinished() {
+        Task { [weak self] in
+            guard let grace = self?.clockSession.rowFinishedGrace else { return }
+            try? await Task.sleep(for: grace)
+            await self?.transport?.refresh()
+            try? await Task.sleep(for: grace)
+            guard let self, self.serverEnd == nil, self.visibleState.phase != .finished, !self.didNotifyFinished else { return }
+            self.didNotifyFinished = true
+            self.onFinished?()
+        }
+    }
+
+    /// 끝난 요트의 승자 좌석. 총점이 같으면 nil(무승부)이다.
+    var winnerSeat: Int? {
+        let totals = visibleState.scorecards.map(\.total)
+        guard let best = totals.max(), totals.filter({ $0 == best }).count == 1 else { return nil }
+        return totals.firstIndex(of: best)
     }
 
     private func receiveServerEnd() {
@@ -446,11 +467,7 @@ final class GameSession {
 
     /// 요트 로그를 전송용 JSON으로 싼다. 총점 동점이면 승자 없음(무승부).
     private func payload(finished: Bool, turnSeat: Int?) throws -> TurnPayload {
-        var winner: Int? = nil
-        if finished {
-            let totals = visibleState.scorecards.map(\.total)
-            if let best = totals.max(), totals.filter({ $0 == best }).count == 1 { winner = totals.firstIndex(of: best) }
-        }
+        let winner = finished ? winnerSeat : nil
         return TurnPayload(log: try record.log.encoded(), eventCount: record.log.events.count, hints: throwHints,
                            turnSeat: turnSeat, winnerSeat: winner, finished: finished,
                            totals: visibleState.scorecards.map(\.total))

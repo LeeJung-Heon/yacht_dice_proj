@@ -3,6 +3,8 @@ import Observation
 
 struct ClockTiming: Sendable {
     var heartbeat: Duration = .seconds(15)
+    /// 앱이 끝냈다는 행이 온 뒤 늦게 오는 마지막 수를 기다리는 시간.
+    var rowFinishedGrace: Duration = .seconds(5)
 }
 
 /// 두 종류의 게임 세션이 같은 시계·접속 수명을 쓴다. 수 자체는 각 세션이 둔다.
@@ -14,6 +16,10 @@ final class MatchClockSession {
     var onSubstitute: (@MainActor (Int) async -> Void)?
     var onInputAvailability: (@MainActor (Bool) -> Void)?
     var onEnd: (@MainActor () -> Void)?
+    /// 서버가 끝낸 것이 아닌데 행이 끝났다고 올 때 한 번 부른다(판돈 결과 보고용).
+    var onRowFinished: (@MainActor () -> Void)?
+    private var rowFinished = false
+    var rowFinishedGrace: Duration { timing.rowFinishedGrace }
     private let transport: (any TurnTransport)?
     private let localSeat: Int?
     private let timing: ClockTiming
@@ -111,6 +117,10 @@ final class MatchClockSession {
                                receivedInstant: update.receivedInstant ?? .now)
         }
         self.update = update; clock = update.clock
+        if update.serverEnd == nil, update.status == "finished", !rowFinished {
+            rowFinished = true
+            onRowFinished?()
+        }
         if let end = update.serverEnd {
             serverEnd = end
             transport?.cancelPendingSends()

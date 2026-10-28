@@ -361,6 +361,7 @@ struct ArcheryScreen: View {
             Text(resultTitle).font(.system(.title2, design: .rounded, weight: .heavy))
                 .accessibilityIdentifier("archery.result")
             ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
+            MoneyResultView(mode: match.mode)
             HStack(spacing: 20) {
                 Text("\(match.state.totals[0])").foregroundStyle(theme.brass)
                 Text(":").foregroundStyle(theme.inkSecondary)

@@ -31,6 +31,7 @@ struct GameOverBar: View {
                     .accessibilityIdentifier("result.title")
                 ServerEndReason(end: end, localSeat: session.participants.firstIndex(where: \.isHuman))
             }
+            MoneyResultView(mode: session.record.mode)
             if session.participants.count == 1 {
                 VStack(spacing: 2) {
                     Text("최종 점수").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)

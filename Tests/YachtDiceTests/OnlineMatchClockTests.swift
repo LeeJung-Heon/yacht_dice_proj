@@ -32,6 +32,24 @@ struct OnlineMatchClockTests {
         return m
     }
 
+    @Test func 앱이_끝냈다는_행이_왔는데_이_기기_판이_아직이면_끝나지_않은_채로_한_번_알린다() async throws {
+        let (t, _) = InMemoryTurnTransport.pair()
+        let m = OnlineMatch(game: Omok.self, mode: .online(matchID: "clock"), participants: participants,
+                            log: .init(opening: .init(firstSeat: 0, seed: 1)), transport: t,
+                            substitute: { _ in .init(x: 7, y: 7) },
+                            clockTiming: .init(heartbeat: .milliseconds(30), rowFinishedGrace: .milliseconds(20)))
+        m.startListening(); m.setOnScreen(true); defer { m.stop() }
+        var finished = 0
+        m.onFinished = { finished += 1 }
+        let c = try clock(after: 20)
+        t.emitClock(.init(clock: c, status: "finished", winnerSeat: 0, serverNow: Date(), eventCount: 0, revision: Date()))
+        await wait { finished == 1 }
+        #expect(m.outcome == nil && m.serverEnd == nil)
+        t.emitClock(.init(clock: c, status: "finished", winnerSeat: 0, serverNow: Date(), eventCount: 0, revision: Date()))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(finished == 1)
+    }
+
     @Test func 내_마감_2초_뒤_한_수만_대신_둔다() async throws {
         let (t, _) = InMemoryTurnTransport.pair(); let m = omok(t); defer { m.stop() }
         let c = try clock(); emit(c, to: t)

@@ -19,14 +19,19 @@ protocol WalletBackend: AnyObject {
 @Observable
 final class WalletStore {
     private(set) var status: WalletStatus?
+    /// 판돈 판의 내 좌석 기준 돈. 결과 카드가 읽는다.
+    private(set) var money: [UUID: MatchMoney] = [:]
     @ObservationIgnored private let backend: WalletBackend
     @ObservationIgnored private let isAccount: () -> Bool
     @ObservationIgnored let defaults: UserDefaults
+    @ObservationIgnored private let pollInterval: Duration
 
-    init(backend: WalletBackend, isAccount: @escaping () -> Bool, defaults: UserDefaults = .standard) {
+    init(backend: WalletBackend, isAccount: @escaping () -> Bool, defaults: UserDefaults = .standard,
+         pollInterval: Duration = .seconds(2)) {
         self.backend = backend
         self.isAccount = isAccount
         self.defaults = defaults
+        self.pollInterval = pollInterval
     }
 
     func refresh() async {
@@ -46,6 +51,27 @@ final class WalletStore {
 
     func peekRoom(code: String) async throws -> RoomPeek {
         try await backend.peekRoom(code: code)
+    }
+
+    func money(for match: UUID) -> MatchMoney? { money[match] }
+
+    /// 끝난 온라인 판의 결과를 보고하고 정산될 때까지 돈을 읽는다. 서버가 끝낸 판은 보고하지 않는다.
+    /// 처음 30초는 짧게, 그 뒤에는 결과 확인 대기(10분)가 지날 때까지 길게 다시 읽는다.
+    func track(match: UUID, outcome: LocalOutcome, serverEnded: Bool) async {
+        guard isAccount() else { return }
+        if !serverEnded {
+            let winner: Int? = if case .win(let seat) = outcome { seat } else { nil }
+            try? await backend.reportMatchResult(match: match, finished: outcome != .unfinished, winner: winner)
+        }
+        for attempt in 0..<81 {
+            if attempt > 0 { try? await Task.sleep(for: attempt < 15 ? pollInterval : pollInterval * 5) }
+            if Task.isCancelled { return }
+            guard let fresh = try? await backend.matchMoney(match: match) else {
+                if attempt == 0 { return } else { continue }
+            }
+            money[match] = fresh
+            if fresh.state != .pending { await refresh(); return }
+        }
     }
 }
 

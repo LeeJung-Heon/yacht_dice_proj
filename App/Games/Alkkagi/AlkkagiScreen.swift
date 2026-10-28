@@ -415,6 +415,7 @@ struct AlkkagiScreen: View {
                     .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("alkkagi.result")
                 ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
+                MoneyResultView(mode: match.mode)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("alkkagi.back")
             }

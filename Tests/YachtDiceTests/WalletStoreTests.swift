@@ -18,8 +18,15 @@ final class RecordingWalletBackend: WalletBackend {
     func peekRoom(code: String) async throws -> RoomPeek { RoomPeek(game: "yacht", hostName: "주사위#0042", stake: 100_000) }
     func startBotGame(game: String, level: String) async throws -> UUID { UUID() }
     func claimBotReward(ticket: UUID) async throws -> BotReward { BotReward(paid: 0, today: 0, cap: 500_000, balance: status.balance) }
-    func reportMatchResult(match: UUID, finished: Bool, winner: Int?) async throws {}
-    func matchMoney(match: UUID) async throws -> MatchMoney? { nil }
+    struct Report: Equatable { let match: UUID; let finished: Bool; let winner: Int? }
+    var reports: [Report] = []
+    var moneySequence: [MatchMoney?] = []
+    var moneyCalls = 0
+    func reportMatchResult(match: UUID, finished: Bool, winner: Int?) async throws { reports.append(Report(match: match, finished: finished, winner: winner)) }
+    func matchMoney(match: UUID) async throws -> MatchMoney? {
+        moneyCalls += 1
+        return moneySequence.isEmpty ? nil : moneySequence.count == 1 ? moneySequence[0] : moneySequence.removeFirst()
+    }
 }
 
 @Suite("지갑 저장소") @MainActor
@@ -49,5 +56,49 @@ struct WalletStoreTests {
         #expect(money == MatchMoney(state: .pending, stake: 100_000, amount: 0, balanceAfter: nil))
         let peek = try JSONDecoder().decode(RoomPeek.self, from: Data(#"{"game":"omok","hostName":"가나#0001","stake":null}"#.utf8))
         #expect(peek.stake == nil)
+    }
+
+
+    private static let pending = MatchMoney(state: .pending, stake: 100_000, amount: 0, balanceAfter: nil)
+    private static let settled = MatchMoney(state: .settled, stake: 100_000, amount: 100_000, balanceAfter: 420_000)
+
+    @Test func 앱이_끝낸_판은_한_번_보고하고_정산되면_읽기를_멈춘다() async {
+        let backend = RecordingWalletBackend(); backend.moneySequence = [Self.pending, Self.settled]
+        let store = WalletStore(backend: backend, isAccount: { true }, pollInterval: .milliseconds(1))
+        let id = UUID()
+        await store.track(match: id, outcome: .win(seat: 0), serverEnded: false)
+        #expect(backend.reports == [.init(match: id, finished: true, winner: 0)])
+        #expect(backend.moneyCalls == 2)
+        #expect(store.money(for: id) == Self.settled)
+        #expect(backend.statusCalls == 1, "정산 뒤 잔액을 다시 읽지 않았다")
+    }
+
+    @Test func 서버가_끝낸_판은_보고하지_않고_돈만_읽는다() async {
+        let backend = RecordingWalletBackend(); backend.moneySequence = [Self.settled]
+        let store = WalletStore(backend: backend, isAccount: { true }, pollInterval: .milliseconds(1))
+        await store.track(match: UUID(), outcome: .win(seat: 1), serverEnded: true)
+        #expect(backend.reports.isEmpty)
+        #expect(backend.moneyCalls == 1)
+    }
+
+    @Test func 끝나지_않은_판과_무승부는_그대로_보고한다() async {
+        let backend = RecordingWalletBackend(); backend.moneySequence = [Self.settled]
+        let store = WalletStore(backend: backend, isAccount: { true }, pollInterval: .milliseconds(1))
+        let a = UUID(), b = UUID()
+        await store.track(match: a, outcome: .unfinished, serverEnded: false)
+        await store.track(match: b, outcome: .draw, serverEnded: false)
+        #expect(backend.reports == [.init(match: a, finished: false, winner: nil), .init(match: b, finished: true, winner: nil)])
+    }
+
+    @Test func 판돈_없는_판은_돈을_보이지_않고_계정이_아니면_보고하지_않는다() async {
+        let backend = RecordingWalletBackend()
+        let store = WalletStore(backend: backend, isAccount: { true }, pollInterval: .milliseconds(1))
+        let id = UUID()
+        await store.track(match: id, outcome: .win(seat: 0), serverEnded: false)
+        #expect(store.money(for: id) == nil)
+        #expect(backend.moneyCalls == 1)
+        let signedOut = RecordingWalletBackend()
+        await WalletStore(backend: signedOut, isAccount: { false }).track(match: id, outcome: .draw, serverEnded: false)
+        #expect(signedOut.reports.isEmpty && signedOut.moneyCalls == 0)
     }
 }
