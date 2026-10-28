@@ -383,6 +383,9 @@ begin
   delete from public.matches where host_uid = p_uid and status = 'waiting';
   update public.matches set host_uid = p_ghost, host_name = '탈퇴한 사용자', host_player = null where host_uid = p_uid;
   update public.matches set guest_uid = p_ghost, guest_name = '탈퇴한 사용자', guest_player = null where guest_uid = p_uid;
+  -- 예전 익명 uid로 둔 좌석에 남은 내 Game Center 식별자도 지운다. 남겨 두면 연결을 지운 뒤 누구나 그 식별자를 이어 그 판을 읽는다.
+  update public.matches set host_player = null where host_player in (select player from public.profiles where uid = p_uid);
+  update public.matches set guest_player = null where guest_player in (select player from public.profiles where uid = p_uid);
   perform set_config('yacht.clock', 'off', true);
   perform set_config('yacht.transfer', 'off', true);
   delete from public.profiles where uid = p_uid;
@@ -395,3 +398,19 @@ end;
 $$;
 revoke execute on function public.prepare_account_deletion(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.prepare_account_deletion(uuid, uuid) to service_role;
+
+-- 푸시 토큰은 기기의 것이므로, 다른 계정이 이 기기에서 로그인하면 토큰의 주인을 그 계정으로 바꾼다.
+-- RLS로 직접 upsert하면 남의 행을 고칠 수 없어 실패하고, 로그아웃한 기기에 예전 계정의 푸시가 계속 간다.
+create or replace function public.register_device_token(p_token text, p_platform text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account();
+begin
+  if p_token is null or char_length(p_token) not between 1 and 200 or p_platform is null or char_length(p_platform) > 20 then
+    raise exception 'invalid token';
+  end if;
+  insert into public.device_tokens(uid, token, platform, updated_at) values (v_uid, p_token, p_platform, now())
+  on conflict (token) do update set uid = excluded.uid, platform = excluded.platform, updated_at = excluded.updated_at;
+end;
+$$;
+revoke execute on function public.register_device_token(text, text) from public, anon;
+grant execute on function public.register_device_token(text, text) to authenticated;

@@ -44,9 +44,12 @@ def err(uid, q, anonymous=False):
     return (r.stderr.strip().splitlines() or ['OK'])[0] if r.returncode else 'OK'
 
 
-def new_user(anonymous=False):
+def new_user(anonymous=False, provider='apple'):
+    """익명이 아니면 기본으로 Sign in with Apple 신원을 붙인다. provider=None이면 신원 없는(예: 이메일) 사용자다."""
     uid = str(uuid.uuid4())
     sql(f"insert into auth.users(id, is_anonymous) values ('{uid}', {str(anonymous).lower()});")
+    if not anonymous and provider:
+        sql(f"insert into auth.identities(user_id, provider) values ('{uid}', '{provider}');")
     return uid
 
 

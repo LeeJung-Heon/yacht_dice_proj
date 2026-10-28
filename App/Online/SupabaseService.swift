@@ -29,12 +29,25 @@ final class SupabaseService {
     private(set) var account: Account?
     /// 신고를 처리하는 관리자 계정인지. 서버 `app_admins`가 정한다.
     private(set) var isAdmin = false
-    /// Apple 로그인 직후 옮기기를 끝내지 못했을 때 다음 복원에서 다시 낼 표.
-    static let pendingTransferKey = "account.pendingTransfer"
+    /// 옮기기를 끝낼 때까지 남겨 두는 표와 익명 세션의 refresh token. 키체인에 둔다.
+    private let transferStore: AuthLocalStorage
+    /// 표가 무효가 됐을 때 남긴 익명 세션으로 새 표를 받는 별도 클라이언트.
+    private let sideClient: () -> SupabaseClient
+    private static let pendingTransferKey = "account.pendingTransfer"
+
+    /// 끝내지 못한 기록 옮기기가 있는지. 다음 복원에서 이어서 낸다.
+    var transferPending: Bool { loadPendingTransfer() != nil }
 
     init(client: SupabaseClient = SupabaseClient(supabaseURL: SupabaseConfig.url,
-                                                 supabaseKey: SupabaseConfig.publishableKey)) {
+                                                 supabaseKey: SupabaseConfig.publishableKey),
+         sideClient: (() -> SupabaseClient)? = nil,
+         transferStore: AuthLocalStorage = KeychainLocalStorage(service: "yacht.account.transfer")) {
         self.client = client
+        self.transferStore = transferStore
+        self.sideClient = sideClient ?? {
+            SupabaseClient(supabaseURL: SupabaseConfig.url, supabaseKey: SupabaseConfig.publishableKey,
+                           options: .init(auth: .init(storage: EphemeralAuthStorage(), autoRefreshToken: false)))
+        }
     }
 
     var uid: UUID? {
@@ -70,19 +83,22 @@ final class SupabaseService {
         if isAccount {
             account = try? await client.rpc("ensure_account").execute().value
             isAdmin = (try? await client.rpc("am_i_admin").execute().value) ?? false
-            if let token = UserDefaults.standard.string(forKey: Self.pendingTransferKey).flatMap(UUID.init) {
-                _ = await completeTransfer(token)
-            }
+            _ = await finishPendingTransfer()
         }
         await reloadMatches()
     }
 
     /// Apple이 준 ID 토큰으로 로그인한다. 이 기기에 익명 세션이 있으면 그 기록을 새 계정으로 옮기고 옮긴 수를 돌려준다.
+    /// 표와 익명 세션의 refresh token을 먼저 남겨 둔다. 로그인하면 이 기기의 익명 세션이 사라지므로, 표를 받지 못하면 로그인하지 않는다.
     func signInWithApple(idToken: String, rawNonce: String) async throws -> TransferSummary? {
-        var ticket: UUID?
         if isAnonymousSession, uid != nil {
-            ticket = try? await client.rpc("begin_account_transfer").execute().value
-            if let ticket { UserDefaults.standard.set(ticket.uuidString, forKey: Self.pendingTransferKey) }
+            do {
+                let anonymous = try await client.auth.session
+                let ticket: UUID = try await client.rpc("begin_account_transfer").execute().value
+                savePendingTransfer(PendingTransfer(ticket: ticket, refreshToken: anonymous.refreshToken))
+            } catch {
+                throw ServiceError.transferUnavailable
+            }
         }
         do {
             let session = try await client.auth.signInWithIdToken(
@@ -91,24 +107,61 @@ final class SupabaseService {
             account = try await client.rpc("ensure_account").execute().value
             isAdmin = (try? await client.rpc("am_i_admin").execute().value) ?? false
         } catch { throw Self.mappedError(error) }
-        var summary: TransferSummary?
-        if let ticket { summary = await completeTransfer(ticket) }
+        let summary = await finishPendingTransfer()
         await reloadMatches()
         return summary
     }
 
-    /// 표를 내 익명 기록을 옮긴다. 성공하거나 표가 더는 쓸 수 없으면 보관한 표를 지운다.
-    private func completeTransfer(_ ticket: UUID) async -> TransferSummary? {
+    /// 남겨 둔 표로 익명 기록을 옮긴다. 표가 무효(10분이 지났거나 이미 씀)면 남긴 익명 세션으로 새 표를 받아 한 번 더 내고,
+    /// 망 오류면 표를 남겨 다음 복원에서 다시 낸다. 익명 세션까지 되살릴 수 없을 때만 포기한다.
+    private func finishPendingTransfer() async -> TransferSummary? {
+        guard isAccount, let pending = loadPendingTransfer() else { return nil }
         do {
-            let summary: TransferSummary = try await client.rpc("complete_account_transfer", params: ["p_token": ticket]).execute().value
-            UserDefaults.standard.removeObject(forKey: Self.pendingTransferKey)
+            let summary = try await completeTransfer(pending.ticket)
+            clearPendingTransfer()
             return summary
         } catch let error as PostgrestError where error.message == "transfer invalid" {
-            UserDefaults.standard.removeObject(forKey: Self.pendingTransferKey)
-            return nil
+            do {
+                let side = sideClient()
+                let anonymous = try await side.auth.refreshSession(refreshToken: pending.refreshToken)
+                let ticket: UUID = try await side.rpc("begin_account_transfer").execute().value
+                savePendingTransfer(PendingTransfer(ticket: ticket, refreshToken: anonymous.refreshToken))
+                let summary = try await completeTransfer(ticket)
+                clearPendingTransfer()
+                return summary
+            } catch is URLError {
+                return nil
+            } catch {
+                // 익명 세션이 더는 살아 있지 않거나 익명이 아니다. 옮길 기록이 없다.
+                clearPendingTransfer()
+                return nil
+            }
         } catch {
             return nil
         }
+    }
+
+    private func completeTransfer(_ ticket: UUID) async throws -> TransferSummary {
+        try await client.rpc("complete_account_transfer", params: ["p_token": ticket]).execute().value
+    }
+
+    private struct PendingTransfer: Codable {
+        let ticket: UUID
+        let refreshToken: String
+    }
+    private func loadPendingTransfer() -> PendingTransfer? {
+        (try? transferStore.retrieve(key: Self.pendingTransferKey)).flatMap { $0 }.flatMap { try? JSONDecoder().decode(PendingTransfer.self, from: $0) }
+    }
+    private func savePendingTransfer(_ pending: PendingTransfer) {
+        if let data = try? JSONEncoder().encode(pending) { try? transferStore.store(key: Self.pendingTransferKey, value: data) }
+    }
+    private func clearPendingTransfer() {
+        try? transferStore.remove(key: Self.pendingTransferKey)
+    }
+
+    /// 이 기기의 푸시 토큰을 지금 계정에 올린다. 다른 계정이 쓰던 토큰이면 서버가 주인을 바꾼다.
+    func registerDeviceToken(_ token: String) async throws {
+        try await client.rpc("register_device_token", params: ["p_token": token, "p_platform": "ios"]).execute()
     }
 
     /// 닉네임을 정하거나 바꾼다. 번호는 서버가 처음 한 번 정한다.
@@ -118,7 +171,11 @@ final class SupabaseService {
         } catch { throw Self.mappedError(error) }
     }
 
-    func signOut() async {
+    /// 로그아웃 전에 이 기기의 푸시 토큰을 지워, 로그아웃한 기기에 예전 계정의 차례 알림이 가지 않게 한다.
+    func signOut(releasingDeviceToken token: String? = nil) async {
+        if let token {
+            _ = try? await client.from("device_tokens").delete().eq("token", value: token).execute()
+        }
         try? await client.auth.signOut()
         clearSession()
     }
@@ -315,7 +372,7 @@ final class SupabaseService {
     enum ServiceError: LocalizedError {
         case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch, matchInProgress, cannotDelete
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
-        case invalidPhoto, moderationHold, accountSuspended, deleteFailed
+        case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -329,6 +386,7 @@ final class SupabaseService {
             case .moderationHold: "확인 중이라 지금은 바꿀 수 없다"
             case .accountSuspended: "온라인 대전이 정지된 계정이다"
             case .deleteFailed: "계정을 지우지 못했다. 잠시 뒤 다시 해 주세요"
+            case .transferUnavailable: "이 기기의 기록을 옮길 준비를 하지 못했다. 잠시 뒤 다시 해 주세요"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."
             case .cannotDelete: "시작된 경기나 끝난 경기는 지울 수 없습니다."
             case .notSignedIn: "로그인되지 않았다"
@@ -354,4 +412,13 @@ final class SupabaseService {
             case hostPlayer = "host_player"
         }
     }
+}
+
+/// 새 표를 받는 별도 클라이언트의 세션 저장소. 기기 세션을 덮지 않도록 메모리에만 둔다.
+final class EphemeralAuthStorage: AuthLocalStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Data] = [:]
+    func store(key: String, value: Data) throws { lock.withLock { values[key] = value } }
+    func retrieve(key: String) throws -> Data? { lock.withLock { values[key] } }
+    func remove(key: String) throws { _ = lock.withLock { values.removeValue(forKey: key) } }
 }

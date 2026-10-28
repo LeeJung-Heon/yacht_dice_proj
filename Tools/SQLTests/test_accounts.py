@@ -85,5 +85,11 @@ def test_계정_표는_직접_쓸_수_없고_모두_읽을_수_있다():
     assert as_user(me, f"select nickname from public.accounts where uid = '{other}';") == '남궁'
 
 
+def test_Apple_신원이_없는_로그인은_계정이_아니다():
+    email = new_user(provider='email')
+    assert 'account required' in err(email, 'select public.ensure_account();')
+    assert 'account required' in err(email, "select public.set_nickname('메일사람');")
+
+
 if __name__ == '__main__':
     run_tests(globals())

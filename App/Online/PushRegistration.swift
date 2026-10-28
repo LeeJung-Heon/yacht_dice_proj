@@ -57,12 +57,13 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
         lastError = "\(error)"
     }
 
+    /// 로그아웃할 때 서버에서 지울 이 기기의 토큰.
+    var currentDeviceToken: String? { deviceToken }
+
     private func upsertIfReady() async {
-        guard let token = deviceToken, let service, let uid = service.uid else { return }
+        guard let token = deviceToken, let service, service.isAccount else { return }
         do {
-            try await service.client.from("device_tokens")
-                .upsert(DeviceToken(uid: uid, token: token, platform: "ios", updatedAt: Date()), onConflict: "token")
-                .execute()
+            try await service.registerDeviceToken(token)
             lastError = nil
         } catch {
             lastError = "\(error)"
@@ -109,16 +110,6 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
         return playingThis ? [] : [.banner, .sound]
     }
 
-    private struct DeviceToken: Encodable {
-        let uid: UUID
-        let token: String
-        let platform: String
-        let updatedAt: Date
-        enum CodingKeys: String, CodingKey {
-            case uid, token, platform
-            case updatedAt = "updated_at"
-        }
-    }
 }
 
 /// APNs 토큰 콜백은 UIKit 델리게이트로만 온다.

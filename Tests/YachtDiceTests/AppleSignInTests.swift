@@ -8,12 +8,20 @@ private final class AccountHTTP: URLProtocol, @unchecked Sendable {
     static let anon = UUID(uuidString: "00000000-0000-0000-0000-0000000000aa")!
     static let account = UUID(uuidString: "00000000-0000-0000-0000-0000000000bb")!
     static let token = UUID(uuidString: "00000000-0000-0000-0000-0000000000cc")!
+    static let secondToken = UUID(uuidString: "00000000-0000-0000-0000-0000000000dd")!
+    /// `complete_account_transfer`의 차례별 응답. 비면 성공이다.
+    enum Reply { case ok, invalid, offline }
     final class State: @unchecked Sendable {
         let lock = NSLock()
-        var requests: [(path: String, query: String?, body: Data?)] = []
-        func reset() { lock.withLock { requests = [] } }
+        var requests: [(method: String, path: String, query: String?, body: Data?)] = []
+        var beginFails = false
+        var completeReplies: [Reply] = []
+        var begins = 0
+        func reset(beginFails: Bool = false, complete: [Reply] = []) {
+            lock.withLock { requests = []; self.beginFails = beginFails; completeReplies = complete; begins = 0 }
+        }
         var paths: [String] { lock.withLock { requests.map { $0.path + ($0.query.map { "?" + $0 } ?? "") } } }
-        var all: [(path: String, query: String?, body: Data?)] { lock.withLock { requests } }
+        var all: [(method: String, path: String, query: String?, body: Data?)] { lock.withLock { requests } }
     }
     static let state = State()
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "account.test" }
@@ -26,27 +34,45 @@ private final class AccountHTTP: URLProtocol, @unchecked Sendable {
         while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: buffer.count); if n <= 0 { break }; data.append(buffer, count: n) }
         return data
     }
-    private static func session(uid: UUID, anonymous: Bool) -> String {
+    private static func session(uid: UUID, anonymous: Bool, refresh: String) -> String {
         """
-        {"access_token":"test","token_type":"bearer","expires_in":3600,"expires_at":\(Int(Date().timeIntervalSince1970) + 3600),"refresh_token":"test",
+        {"access_token":"\(anonymous ? "anon" : "account")-access","token_type":"bearer","expires_in":3600,"expires_at":\(Int(Date().timeIntervalSince1970) + 3600),"refresh_token":"\(refresh)",
          "user":{"id":"\(uid.uuidString)","aud":"authenticated","created_at":"2026-10-27T00:00:00Z","updated_at":"2026-10-27T00:00:00Z","is_anonymous":\(anonymous)}}
         """
     }
     override func startLoading() {
         let url = request.url!
-        Self.state.lock.withLock { Self.state.requests.append((url.path, url.query, Self.body(of: request))) }
-        let json: String
+        let method = request.httpMethod ?? "GET"
+        let reply: (status: Int, json: String)?
+        Self.state.lock.lock()
+        Self.state.requests.append((method, url.path, url.query, Self.body(of: request)))
         switch url.path {
-        case "/auth/v1/signup": json = Self.session(uid: Self.anon, anonymous: true)
-        case "/auth/v1/token": json = Self.session(uid: Self.account, anonymous: false)
-        case "/rest/v1/rpc/begin_account_transfer": json = "\"\(Self.token.uuidString)\""
-        case "/rest/v1/rpc/ensure_account": json = #"{"uid":"\#(Self.account.uuidString)","nickname":null,"tag":null,"avatar_style":3}"#
-        case "/rest/v1/rpc/complete_account_transfer": json = #"{"matches":2,"profiles":1,"designs":0,"tokens":1}"#
-        default: json = "[]"
+        case "/auth/v1/signup": reply = (200, Self.session(uid: Self.anon, anonymous: true, refresh: "anon-refresh"))
+        case "/auth/v1/token" where url.query?.contains("grant_type=refresh_token") == true:
+            reply = (200, Self.session(uid: Self.anon, anonymous: true, refresh: "anon-refresh-2"))
+        case "/auth/v1/token": reply = (200, Self.session(uid: Self.account, anonymous: false, refresh: "account-refresh"))
+        case "/rest/v1/rpc/begin_account_transfer":
+            Self.state.begins += 1
+            reply = Self.state.beginFails ? (500, #"{"code":"XX000","message":"boom","details":null,"hint":null}"#)
+                : (200, "\"\((Self.state.begins == 1 ? Self.token : Self.secondToken).uuidString)\"")
+        case "/rest/v1/rpc/ensure_account": reply = (200, #"{"uid":"\#(Self.account.uuidString)","nickname":null,"tag":null,"avatar_style":3}"#)
+        case "/rest/v1/rpc/am_i_admin": reply = (200, "false")
+        case "/rest/v1/rpc/complete_account_transfer":
+            let next = Self.state.completeReplies.isEmpty ? .ok : Self.state.completeReplies.removeFirst()
+            switch next {
+            case .ok: reply = (200, #"{"matches":2,"profiles":1,"designs":0,"tokens":1}"#)
+            case .invalid: reply = (400, #"{"code":"P0001","message":"transfer invalid","details":null,"hint":null}"#)
+            case .offline: reply = nil
+            }
+        default: reply = (200, "[]")
         }
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+        Self.state.lock.unlock()
+        guard let reply else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: nil,
                                                               headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(json.utf8)); client?.urlProtocolDidFinishLoading(self)
+        client?.urlProtocol(self, didLoad: Data(reply.json.utf8)); client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
 }
@@ -60,13 +86,17 @@ private final class AccountAuthStorage: AuthLocalStorage, @unchecked Sendable {
 
 @Suite("Apple 로그인", .serialized) @MainActor
 struct AppleSignInTests {
-    private func service() -> SupabaseService {
+    private static func client() -> SupabaseClient {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AccountHTTP.self]
-        let client = SupabaseClient(supabaseURL: URL(string: "https://account.test")!, supabaseKey: "test",
-                                    options: .init(auth: .init(storage: AccountAuthStorage()),
-                                                   global: .init(session: URLSession(configuration: config))))
-        UserDefaults.standard.removeObject(forKey: SupabaseService.pendingTransferKey)
-        return SupabaseService(client: client)
+        return SupabaseClient(supabaseURL: URL(string: "https://account.test")!, supabaseKey: "test",
+                              options: .init(auth: .init(storage: AccountAuthStorage(), autoRefreshToken: false),
+                                             global: .init(session: URLSession(configuration: config))))
+    }
+    private func service() -> SupabaseService {
+        SupabaseService(client: Self.client(), sideClient: { Self.client() }, transferStore: AccountAuthStorage())
+    }
+    private func index(_ paths: [String], _ needle: String, after start: Int = 0) -> Int? {
+        paths.indices.first { $0 >= start && paths[$0].contains(needle) }
     }
 
     @Test func 세션이_없으면_복원해도_익명_계정을_만들지_않는다() async {
@@ -100,14 +130,68 @@ struct AppleSignInTests {
         let summary = try await service.signInWithApple(idToken: "apple-id-token", rawNonce: "raw-nonce")
         #expect(summary == TransferSummary(matches: 2, profiles: 1, designs: 0, tokens: 1))
         let paths = AccountHTTP.state.paths
-        let begin = try #require(paths.firstIndex { $0.contains("begin_account_transfer") })
-        let token = try #require(paths.firstIndex { $0.hasPrefix("/auth/v1/token") })
-        let ensure = try #require(paths.firstIndex { $0.contains("ensure_account") })
-        let complete = try #require(paths.firstIndex { $0.contains("complete_account_transfer") })
+        let begin = try #require(index(paths, "begin_account_transfer"))
+        let token = try #require(index(paths, "grant_type=id_token"))
+        let ensure = try #require(index(paths, "ensure_account"))
+        let complete = try #require(index(paths, "complete_account_transfer"))
         #expect(begin < token && token < ensure && ensure < complete)
-        let sent = try #require(AccountHTTP.state.all[complete].body)
-        #expect(String(decoding: sent, as: UTF8.self).contains(AccountHTTP.token.uuidString.lowercased())
-                || String(decoding: sent, as: UTF8.self).contains(AccountHTTP.token.uuidString))
-        #expect(UserDefaults.standard.string(forKey: SupabaseService.pendingTransferKey) == nil)
+        let sent = String(decoding: try #require(AccountHTTP.state.all[complete].body), as: UTF8.self).lowercased()
+        #expect(sent.contains(AccountHTTP.token.uuidString.lowercased()))
+        #expect(!service.transferPending)
+    }
+
+    @Test func 표를_받지_못하면_로그인하지_않고_알린다() async throws {
+        AccountHTTP.state.reset(beginFails: true)
+        let service = service()
+        await service.signIn()
+        await #expect(throws: SupabaseService.ServiceError.transferUnavailable) {
+            _ = try await service.signInWithApple(idToken: "apple-id-token", rawNonce: "raw-nonce")
+        }
+        #expect(!AccountHTTP.state.paths.contains { $0.contains("grant_type=id_token") }, "익명 세션을 버리고 로그인했다")
+        #expect(service.uid == AccountHTTP.anon && !service.isAccount)
+    }
+
+    @Test func 표가_무효면_남긴_익명_세션으로_새_표를_받아_옮긴다() async throws {
+        AccountHTTP.state.reset(complete: [.invalid, .ok])
+        let service = service()
+        await service.signIn()
+        let summary = try await service.signInWithApple(idToken: "apple-id-token", rawNonce: "raw-nonce")
+        #expect(summary == TransferSummary(matches: 2, profiles: 1, designs: 0, tokens: 1))
+        let all = AccountHTTP.state.all, paths = AccountHTTP.state.paths
+        let firstComplete = try #require(index(paths, "complete_account_transfer"))
+        let refresh = try #require(index(paths, "grant_type=refresh_token", after: firstComplete))
+        let secondBegin = try #require(index(paths, "begin_account_transfer", after: refresh))
+        let secondComplete = try #require(index(paths, "complete_account_transfer", after: secondBegin))
+        let refreshBody = String(decoding: try #require(all[refresh].body), as: UTF8.self)
+        #expect(refreshBody.contains("anon-refresh"), "남겨 둔 익명 세션으로 새 표를 받지 않았다: \(refreshBody)")
+        let sent = String(decoding: try #require(all[secondComplete].body), as: UTF8.self).lowercased()
+        #expect(sent.contains(AccountHTTP.secondToken.uuidString.lowercased()))
+        #expect(!service.transferPending)
+    }
+
+    @Test func 옮기기가_망_오류면_표를_남겨_다음_복원에서_낸다() async throws {
+        AccountHTTP.state.reset(complete: [.offline, .ok])
+        let service = service()
+        await service.signIn()
+        let summary = try await service.signInWithApple(idToken: "apple-id-token", rawNonce: "raw-nonce")
+        #expect(summary == nil && service.transferPending && service.isAccount)
+        await service.restoreSession()
+        #expect(!service.transferPending)
+        #expect(AccountHTTP.state.paths.filter { $0.contains("complete_account_transfer") }.count == 2)
+    }
+
+    @Test func 로그아웃은_이_기기_토큰을_먼저_지우고_등록은_RPC로_한다() async throws {
+        AccountHTTP.state.reset()
+        let service = service()
+        _ = try await service.signInWithApple(idToken: "apple-id-token", rawNonce: "raw-nonce")
+        try await service.registerDeviceToken("tok-1")
+        let register = try #require(AccountHTTP.state.all.first { $0.path == "/rest/v1/rpc/register_device_token" })
+        #expect(String(decoding: try #require(register.body), as: UTF8.self).contains("tok-1"))
+        await service.signOut(releasingDeviceToken: "tok-1")
+        let all = AccountHTTP.state.all
+        let delete = try #require(all.firstIndex { $0.method == "DELETE" && $0.path == "/rest/v1/device_tokens" && ($0.query ?? "").contains("tok-1") })
+        let logout = try #require(all.firstIndex { $0.path == "/auth/v1/logout" })
+        #expect(delete < logout)
+        #expect(service.authState == .signedOut)
     }
 }

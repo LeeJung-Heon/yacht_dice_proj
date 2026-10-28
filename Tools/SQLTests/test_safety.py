@@ -153,5 +153,37 @@ def test_삭제_준비는_좌석을_유령으로_바꾸고_상대_전적과_시�
     assert (aw, al) == (bw + 1, bl), (before, after)
 
 
+def test_무효로_끝난_판이_있어도_삭제를_준비한다():
+    x = account_user('무효떠남'); foe = account_user('무효남음'); ghost = new_user(provider=None)
+    sql(f"""set session_replication_role = replica;
+    insert into public.matches(code, host_uid, guest_uid, host_name, guest_name, game, log, status, clock, end_reason)
+      values ('830001', '{x}', '{foe}', 'x', 'f', 'omok', '{{}}', 'abandoned', '{{"end":{{"reason":"void","winner":null}}}}', 'void');""")
+    r = sql(f"set role service_role; select public.prepare_account_deletion('{x}', '{ghost}');", ok=False)
+    assert r.returncode == 0, r.stderr
+    assert row('matches', "code = '830001'")['host_uid'] == ghost
+
+
+def test_삭제는_예전_좌석에_남은_내_Game_Center_식별자도_지운다():
+    x = account_user('식별자주인'); old_anon = new_user(anonymous=True); foe = account_user('예전상대'); ghost = new_user(provider=None)
+    sql(f"""insert into public.profiles(player, uid, name) values ('G:old', '{x}', 'x');
+    set session_replication_role = replica;
+    insert into public.matches(code, host_uid, guest_uid, host_name, guest_name, game, log, status, winner_seat, host_player)
+      values ('840001', '{old_anon}', '{foe}', 'x', 'f', 'omok', '{{}}', 'finished', 0, 'G:old');""")
+    sql(f"set role service_role; select public.prepare_account_deletion('{x}', '{ghost}');")
+    assert row('matches', "code = '840001'")['host_player'] is None
+    thief = new_user(anonymous=True)
+    as_user(thief, "select public.link_profile('G:old', 'thief');", anonymous=True)
+    assert as_user(thief, "select count(*) from public.matches where code = '840001';", anonymous=True) == '0'
+
+
+def test_푸시_토큰은_RPC로_등록하면_이_기기의_새_주인에게_간다():
+    a = account_user('토큰전'); b = account_user('토큰후')
+    assert err(a, "select public.register_device_token('tok-1', 'ios');") == 'OK'
+    assert row('device_tokens', "token = 'tok-1'")['uid'] == a
+    assert err(b, "select public.register_device_token('tok-1', 'ios');") == 'OK'
+    assert row('device_tokens', "token = 'tok-1'")['uid'] == b
+    assert err(b, "select public.register_device_token('', 'ios');") != 'OK'
+
+
 if __name__ == '__main__':
     run_tests(globals())

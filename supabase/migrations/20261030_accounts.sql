@@ -22,9 +22,11 @@ insert into public.banned_words(word) values
   ('씨발'), ('시발'), ('병신'), ('좆'), ('개새'), ('새끼'), ('존나'), ('지랄'), ('섹스'), ('보지'), ('자지'),
   ('fuck'), ('shit'), ('bitch'), ('sex'), ('admin'), ('관리자'), ('운영자'), ('탈퇴한');
 
+-- 계정은 Sign in with Apple 신원이 있는 사용자만이다. 이메일 등 다른 제공자나 삭제용 대리 계정은 계정이 아니다.
 create or replace function public.is_account(p_uid uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from auth.users u where u.id = p_uid and not coalesce(u.is_anonymous, false));
+  select exists (select 1 from auth.users u where u.id = p_uid and not coalesce(u.is_anonymous, false))
+     and exists (select 1 from auth.identities i where i.user_id = p_uid and i.provider = 'apple');
 $$;
 revoke execute on function public.is_account(uuid) from public, anon, authenticated;
 
@@ -41,7 +43,7 @@ create or replace function public.require_account()
 returns uuid language plpgsql stable set search_path = '' as $$
 declare v_uid uuid := (select auth.uid());
 begin
-  if v_uid is null or coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then
+  if v_uid is null or coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) or not public.is_account(v_uid) then
     raise exception 'account required';
   end if;
   return v_uid;
@@ -131,7 +133,7 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := (select auth.uid());
-  v_account boolean := not coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false);
+  v_account boolean := public.is_account((select auth.uid()));
   v_name text := p_name;
   v_rules_version integer;
   m public.matches;
@@ -247,6 +249,8 @@ begin
   end if;
   -- 방 입장과 같은 사람 잠금을 같은 순서로 잡아 옮기는 사이 새 경기가 끼어들지 않는다.
   perform pg_advisory_xact_lock(hashtextextended(u::text, 0)) from unnest(array[t.anon_uid, v_uid]) u order by u;
+  -- 익명이 열어 둔 대기 방은 닫는다. 계정에도 대기 방이 있으면 방장당 하나 규칙에 걸리고, 익명이 적은 이름으로 계정 방이 되기 때문이다.
+  delete from public.matches where host_uid = t.anon_uid and status = 'waiting';
   perform set_config('yacht.transfer', 'on', true);
   update public.matches set host_uid = v_uid where host_uid = t.anon_uid; get diagnostics n_host = row_count;
   update public.matches set guest_uid = v_uid where guest_uid = t.anon_uid; get diagnostics n_guest = row_count;
@@ -320,8 +324,8 @@ end;
 $$;
 
 -- ── Game Center 연결의 주인 규칙 ─────────────────────────────────────────────
--- Game Center 서명은 좌석의 gamePlayerID를 증명하지 못하므로, 한 번 계정에 이어진 식별자는 그 계정만 갖고
--- 익명에 이어진 식별자는 옮기기로만 계정에 간다. 익명끼리 다시 잇기(예전 앱 재설치)는 그대로 둔다.
+-- Game Center 서명은 좌석의 gamePlayerID를 증명하지 못하므로, 한 번 이어진 식별자는 그 주인만 갖고
+-- 익명에 이어진 식별자는 옮기기로만 계정에 간다. 예전 앱을 지웠다 깔면 연결이 끊기고 player 없이 둔다.
 create or replace function public.link_profile(p_player text, p_name text)
 returns public.profiles
 language plpgsql
@@ -330,7 +334,6 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := (select auth.uid());
-  v_account boolean := not coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false);
   existing public.profiles;
   result public.profiles;
 begin
@@ -343,9 +346,9 @@ begin
   if p_name is null or char_length(p_name) not between 1 and 40 then
     raise exception 'invalid name';
   end if;
+  -- 이미 이어진 식별자는 주인만 다시 잇는다. 익명끼리 다시 잇기를 허용하면 남의 식별자를 익명으로 잇고 옮겨 가로챌 수 있다.
   select * into existing from public.profiles where player = p_player for update;
-  if existing.player is not null and existing.uid <> v_uid
-     and (v_account or public.is_account(existing.uid)) then
+  if existing.player is not null and existing.uid <> v_uid then
     raise exception 'player is linked to another account';
   end if;
   insert into public.profiles (player, uid, name, updated_at)
@@ -357,3 +360,23 @@ end;
 $$;
 revoke execute on function public.link_profile(text, text) from public, anon;
 grant execute on function public.link_profile(text, text) to authenticated;
+
+-- 시계 가드는 무효로 끝난 판(abandoned)의 모든 갱신을 막으므로, 옮기기와 삭제 준비가 좌석만 바꿀 때는 지나게 한다.
+create or replace function public.matches_guard_clock()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if current_setting('yacht.transfer', true) = 'on' then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.clock is not null or new.end_reason is not null then raise exception 'clock is server-owned'; end if;
+  else
+    if old.clock is not null and old.status = 'abandoned' then raise exception 'match is over'; end if;
+    if current_setting('yacht.clock', true) is distinct from 'on' then
+      -- 시계가 붙은 판은 앱이 끝냄으로만 상태를 바꾼다. 대기로 되돌려 지우거나 한 경기 제한을 피하지 못한다.
+      if new.clock is distinct from old.clock or new.end_reason is distinct from old.end_reason
+         or (old.clock is not null and new.status is distinct from old.status and new.status <> 'finished')
+         or (new.opening is not null and old.status = 'waiting' and new.status = 'playing') then raise exception 'clock is server-owned'; end if;
+    end if;
+  end if;
+  return new;
+end;
+$$;

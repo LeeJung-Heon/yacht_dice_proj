@@ -98,9 +98,35 @@ def test_익명에_이어진_식별자는_옮기기로만_계정에_간다():
     assert link(a, 'G:a', True) == 'OK'
     assert 'player is linked to another account' in link(x, 'G:a', False)
     # 예전 앱을 지웠다 깐 익명끼리의 다시 잇기는 지금처럼 된다.
-    assert link(a2, 'G:a', True) == 'OK'
-    assert row('profiles', "player = 'G:a'")['uid'] == a2
+    # 이미 이어진 식별자는 다른 익명 세션도 다시 잇지 못한다. 남의 식별자를 익명으로 잇고 옮겨 가로채는 길을 막는다(Claude 결정, 사용자 권장안).
+    assert 'player is linked to another account' in link(a2, 'G:a', True)
+    assert row('profiles', "player = 'G:a'")['uid'] == a
+    assert link(a, 'G:a', True) == 'OK'
     assert link(x, 'G:new', False) == 'OK'
+
+
+def void_match(host, guest, code_):
+    """P15 시계가 무효로 끝낸 판(status abandoned, clock 있음)."""
+    sql(f"""set session_replication_role = replica;
+    insert into public.matches(code, host_uid, guest_uid, host_name, guest_name, game, log, status, clock, end_reason)
+      values ('{code_}', '{host}', '{guest}', 'h', 'g', 'omok', '{{}}', 'abandoned', '{{"end":{{"reason":"void","winner":null}}}}', 'void');""")
+
+
+def test_무효로_끝난_판이_있어도_옮긴다():
+    a = new_user(anonymous=True); b = new_user(anonymous=True); x = account_user('무효판')
+    void_match(a, b, '810001')
+    summary = complete(x, begin(a))
+    assert summary['matches'] == 1, summary
+    assert row('matches', "code = '810001'")['host_uid'] == x
+
+
+def test_양쪽에_대기_방이_있으면_익명의_대기_방은_닫고_옮긴다():
+    a = new_user(anonymous=True); x = account_user('대기방들')
+    open_room(a, room_code='820001'); open_room(x, room_code='820002')
+    summary = complete(x, begin(a))
+    assert summary['matches'] == 0, summary
+    assert row('matches', "code = '820001'") is None
+    assert row('matches', "code = '820002'")['host_uid'] == x
 
 
 if __name__ == '__main__':

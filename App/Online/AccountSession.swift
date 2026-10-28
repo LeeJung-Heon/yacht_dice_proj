@@ -16,6 +16,7 @@ final class AccountSession {
     private(set) var suggestedNickname = ""
 
     static let transferNotice = "이 기기의 기록을 계정으로 옮겼다"
+    static let transferPendingNotice = "기록을 아직 옮기지 못했다. 앱을 다시 열면 이어서 옮긴다"
 
     init(service: SupabaseService, arguments: [String]) {
         self.service = service
@@ -36,6 +37,7 @@ final class AccountSession {
         suggestedNickname = Self.nicknameSuggestion(from: credential.fullName)
         let summary = try await service.signInWithApple(idToken: idToken, rawNonce: rawNonce)
         if let summary, !summary.isEmpty { notice = Self.transferNotice }
+        else if service.transferPending { notice = Self.transferPendingNotice }
         await afterSignIn()
     }
 
@@ -55,7 +57,7 @@ final class AccountSession {
 
     func signOut() async {
         if fixture != nil { fixture = Fixture(name: nil, tag: "0042", signedIn: false); return }
-        await service.signOut()
+        await service.signOut(releasingDeviceToken: PushRegistration.shared.currentDeviceToken)
         await afterSignIn()
     }
 
