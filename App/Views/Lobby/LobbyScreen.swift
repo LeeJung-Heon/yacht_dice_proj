@@ -95,6 +95,8 @@ struct LobbyScreen: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
+            // 방 만들기·비밀번호 팝업 동안 뒤로·코드 툴바를 숨긴다.
+            .toolbar(showingCreate || passwordRoom != nil ? .hidden : .visible, for: .navigationBar)
             .navigationDestination(isPresented: $showingCode) { OnlineMenu(container: container, game: game) }
             .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
             .sheet(isPresented: $showingLogin, onDismiss: {

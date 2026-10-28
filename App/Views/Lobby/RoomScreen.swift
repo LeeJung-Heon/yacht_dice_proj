@@ -65,6 +65,8 @@ struct RoomScreen: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
+            // 판돈·초대 팝업 동안 잔액 툴바를 숨긴다.
+            .toolbar(showingStake || showingInvite ? .hidden : .visible, for: .navigationBar)
             .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
         }
         .environment(\.theme, theme)
