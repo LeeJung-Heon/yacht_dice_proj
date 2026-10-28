@@ -47,7 +47,7 @@ struct SettingsSheet: View {
     }
 }
 
-/// 앱 안에 적을 문의 주소(App Store 1.2). 주소는 사용자가 정한 뒤 넣고, 그 전에는 줄을 숨긴다.
+/// 앱 안에 적을 문의 주소(App Store 1.2).
 enum SupportContact {
-    static let email: String? = nil
+    static let email: String? = "rarecandys@icloud.com"
 }
