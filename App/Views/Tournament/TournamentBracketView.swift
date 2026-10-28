@@ -45,7 +45,9 @@ struct TournamentBracketView: View {
     private func semifinal(_ group: Int) -> some View {
         let title = group == 0 ? "준결승 A" : "준결승 B"
         let names = (0..<2).compactMap { presentation.player(in: group * 2 + $0)?.name }.joined(separator: " 대 ")
-        let status = presentation.stage == .semifinals ? "진행 중" : presentation.stage == .draw ? "추첨 중" : "종료"
+        let result = winner(group)
+        let status = presentation.stage == .draw ? "추첨 중" : result == nil ? "진행 중" : "종료"
+        let spokenStatus = result.map { "\($0.name) 이김" } ?? status
         return VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: min(headingSize, 28), weight: .heavy, design: .rounded))
             Text(status).font(.system(size: 13, weight: .bold)).opacity(0.8)
@@ -60,9 +62,9 @@ struct TournamentBracketView: View {
                                 .frame(maxWidth: .infinity, minHeight: 58)
                                 .foregroundStyle(theme.ivory.opacity(0.8))
                         } else {
-                            TournamentPlayerLabel(player: player)
+                            TournamentPlayerLabel(player: player, isWinner: isWinner && presentation.stage == .semifinals)
                                 .matchedGeometryEffect(id: player.id, in: advancing, properties: reduceMotion ? [] : .position, isSource: true)
-                                .opacity(winner(group) != nil && !isWinner && presentation.stage != .semifinals ? 0.42 : 1)
+                                .opacity(result != nil && !isWinner ? 0.42 : 1)
                         }
                     } else {
                         Text("\(slot + 1)")
@@ -76,6 +78,7 @@ struct TournamentBracketView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("tournament.slot.\(slot)")
                 .accessibilityLabel("칸 \(slot + 1), \(slot < revealedSlots ? player?.name ?? "빈자리" : "추첨 중")")
+                .accessibilityValue(slot < revealedSlots && result != nil ? (isWinner ? "이김" : "짐") : "")
             }
         }
         .foregroundStyle(theme.ivory)
@@ -84,7 +87,7 @@ struct TournamentBracketView: View {
         .background(TournamentStyle.groupColor(group).opacity(0.65), in: RoundedRectangle(cornerRadius: TournamentStyle.card.outerRadius))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tournament.semi.\(group == 0 ? "A" : "B")")
-        .accessibilityLabel("\(title), \(names), \(status)")
+        .accessibilityLabel("\(title), \(names), \(spokenStatus)")
     }
 
     private var finalCard: some View {

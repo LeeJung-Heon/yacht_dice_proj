@@ -2,10 +2,12 @@ import SwiftUI
 
 /// 고정 데이터로 연출만 확인한다. 경기·정산을 실행하지 않는다.
 struct TournamentPreviewScreen: View {
-    enum Mode: String { case draw, semifinals, advance, final, champion, spectator }
+    enum Mode: String { case draw, semifinals, advance, final, champion, spectator, waiting, eliminated }
     let mode: Mode
     var onDone: () -> Void = {}
     @State private var presentation: TournamentPresentation
+    @State private var showingEliminated: Bool
+    @State private var isWatching = false
     @State private var reactions: [Int: String] = [:]
     @Environment(\.theme) private var theme
 
@@ -16,21 +18,28 @@ struct TournamentPreviewScreen: View {
 
     init(mode: Mode, onDone: @escaping () -> Void = {}) {
         self.mode = mode; self.onDone = onDone
+        _showingEliminated = State(initialValue: mode == .eliminated)
         let stage: TournamentPresentation.Stage
         switch mode {
         case .draw: stage = .draw
-        case .semifinals: stage = .semifinals
+        case .semifinals, .waiting, .eliminated: stage = .semifinals
         case .advance: stage = .advance
         case .final, .spectator: stage = .final
         case .champion: stage = .champion
         }
         let ownChampion = ProcessInfo.processInfo.arguments.contains("-tournamentChampionMe") && stage == .champion
+        let winners: [Int?]
+        switch mode {
+        case .waiting: winners = [nil, 0]
+        case .eliminated: winners = [nil, 1]
+        default: winners = stage == .draw || stage == .semifinals ? [nil, nil] : [3, ownChampion ? 0 : 1]
+        }
         _presentation = State(initialValue: TournamentPresentation(players: [
             .init(id: 0, name: "나#0001", avatarStyle: 0, isBot: false, isMe: true),
             .init(id: 1, name: "주사위#0042", avatarStyle: 1, isBot: false, isMe: false),
             .init(id: 2, name: "상대#0007", avatarStyle: 2, isBot: false, isMe: false),
             .init(id: 3, name: "컴퓨터 (보통)", avatarStyle: 3, isBot: true, isMe: false)
-        ], bracket: [2, 3, 0, 1], semifinalWinners: stage == .draw || stage == .semifinals ? [nil, nil] : [3, ownChampion ? 0 : 1],
+        ], bracket: [2, 3, 0, 1], semifinalWinners: winners,
            champion: stage == .champion ? (ownChampion ? 0 : 1) : nil, pot: 400000, stage: stage))
     }
 
@@ -39,7 +48,7 @@ struct TournamentPreviewScreen: View {
             FeltBackground().accessibilityIdentifier("tournament.screen")
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if mode == .spectator {
+                    if mode == .spectator || isWatching {
                         SpectatorBanner { emoji in
                             guard ReactionBoard.isSingleEmoji(emoji) else { return }
                             // 고정 관전 좌석 둘의 수신 예시다. 전송이나 서버 구독은 하지 않는다.
@@ -58,6 +67,8 @@ struct TournamentPreviewScreen: View {
                             }
                         }
                         .padding(.top, 4)
+                    } else if mode == .waiting {
+                        TournamentWaitingView(presentation: presentation)
                     } else if presentation.stage == .champion {
                         TournamentChampionView(presentation: presentation, onDone: onDone)
                     } else {
@@ -78,6 +89,17 @@ struct TournamentPreviewScreen: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .accessibilityHidden(showingEliminated)
+            .allowsHitTesting(!showingEliminated)
+            if showingEliminated {
+                TournamentEliminatedPopup(winnerName: presentation.player(1)?.name ?? "상대", onWatch: {
+                    // 실제 결승 연결은 호출자가 맡는다. 미리보기에서는 기존 관전 화면을 연다.
+                    presentation.semifinalWinners = [3, 1]
+                    presentation.stage = .final
+                    isWatching = true
+                    showingEliminated = false
+                }, onLeave: onDone)
+            }
         }
         .environment(\.tournamentReduceMotionOverride, ProcessInfo.processInfo.arguments.contains("-tournamentReduceMotion"))
     }

@@ -133,4 +133,61 @@ final class TournamentUITests: XCTestCase {
         XCTAssertEqual(champion.value as? String, "우승했다")
         capture(app, "tournament-champion-me-ax5")
     }
+
+    @MainActor func test_준결승을_이기면_다른_경기를_기다린다() {
+        for large in [false, true] {
+            let app = launch("waiting", large: large, reduced: large)
+            let waiting = element(app, "tournament.waiting")
+            XCTAssertTrue(waiting.waitForExistence(timeout: 8))
+            XCTAssertEqual(waiting.label, "준결승을 이겼다")
+            XCTAssertTrue(element(app, "tournament.semi.A").label.contains("진행 중"))
+            XCTAssertTrue(element(app, "tournament.semi.B").label.contains("나#0001 이김"))
+            XCTAssertEqual(element(app, "tournament.slot.2").value as? String, "이김")
+            let help = app.staticTexts["다른 준결승이 끝나면 결승이 열린다"]
+            XCTAssertTrue(help.exists)
+            for child in [waiting, help, element(app, "tournament.semi.A"), element(app, "tournament.semi.B"), element(app, "tournament.final")] {
+                XCTAssertTrue(onScreen(app, child))
+            }
+            XCTAssertFalse(app.buttons["tournament.continue"].exists)
+            XCTAssertFalse(app.buttons["tournament.watch"].exists)
+            capture(app, "tournament-waiting\(large ? "-ax5" : "")")
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_탈락_팝업은_전체를_덮고_관전을_고를_수_있다() {
+        for large in [false, true] {
+            let app = launch("eliminated", large: large, reduced: large)
+            let popup = element(app, "tournament.eliminated")
+            XCTAssertTrue(popup.waitForExistence(timeout: 8))
+            XCTAssertTrue(popup.label.contains("준결승에서 졌다"))
+            XCTAssertTrue(popup.label.contains("주사위#0042이 결승에 올라간다. 결승을 지켜보며 반응을 보낼 수 있다."))
+            XCTAssertFalse(popup.label.contains("판돈"))
+            let watch = app.buttons["tournament.watch"]
+            let leave = app.buttons["tournament.leave"]
+            XCTAssertEqual(watch.label, "결승 보기")
+            XCTAssertEqual(leave.label, "대기실로")
+            for child in [popup, watch, leave] { XCTAssertTrue(onScreen(app, child)) }
+            XCTAssertTrue(watch.isHittable)
+            XCTAssertTrue(leave.isHittable)
+            let shade = app.buttons["닫기"].firstMatch
+            XCTAssertTrue(shade.exists)
+            let window = app.windows.firstMatch.frame
+            XCTAssertTrue(shade.frame.insetBy(dx: -1, dy: -1).contains(window), "덮개가 전체 화면을 덮어야 한다")
+            capture(app, "tournament-eliminated\(large ? "-ax5" : "")")
+            watch.tap()
+            XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 5))
+            XCTAssertFalse(popup.exists)
+            XCTAssertTrue(app.buttons["spectator.react"].isHittable)
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_탈락_팝업에서_대기실로를_누르면_미리보기를_닫는다() {
+        let app = launch("eliminated")
+        let leave = app.buttons["tournament.leave"]
+        XCTAssertTrue(leave.waitForExistence(timeout: 8))
+        leave.tap()
+        XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 5))
+    }
 }

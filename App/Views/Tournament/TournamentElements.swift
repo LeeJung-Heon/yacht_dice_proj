@@ -10,22 +10,30 @@ enum TournamentStyle {
 struct TournamentPlayerLabel: View {
     let player: TournamentPlayer
     var tint: Color = LobbyPalette.well
+    var isWinner = false
     @ScaledMetric(relativeTo: .subheadline) private var nameSize: CGFloat = 16
     @Environment(\.theme) private var theme
 
     var body: some View {
         HStack(spacing: 7) {
             AvatarView(style: player.avatarStyle, photo: nil, size: 26)
-            Text(player.name.replacingOccurrences(of: "#", with: "\n#").replacingOccurrences(of: " (", with: "\n("))
-                // 대진 도식은 한 화면에서 비교한다. 이름을 두 줄로 나눠 AX5에서도 생략하지 않는다.
-                .font(.system(size: min(nameSize, 26), weight: .heavy, design: .rounded))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(player.name.replacingOccurrences(of: "#", with: "\n#").replacingOccurrences(of: " (", with: "\n("))
+                    // 대진 도식은 한 화면에서 비교한다. 이름을 두 줄로 나눠 AX5에서도 생략하지 않는다.
+                    .font(.system(size: min(nameSize, 26), weight: .heavy, design: .rounded))
+                    .fixedSize(horizontal: false, vertical: true)
+                if isWinner {
+                    Label("이김", systemImage: "checkmark.circle.fill")
+                        .font(.system(size: min(nameSize, 20), weight: .bold, design: .rounded))
+                        .foregroundStyle(theme.brass)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(theme.ink)
         .padding(.horizontal, 9).padding(.vertical, 9)
         .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-        .background(tint, in: RoundedRectangle(cornerRadius: TournamentStyle.slotRadius))
+        .background(isWinner ? LobbyPalette.fieldDeep : tint, in: RoundedRectangle(cornerRadius: TournamentStyle.slotRadius))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(player.name)
     }
