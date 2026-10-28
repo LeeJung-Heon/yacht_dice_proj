@@ -19,6 +19,13 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
     var onOpenMatch: ((UUID) -> Void)? {
         didSet { flushPending() }
     }
+    /// 초대 알림을 탭했을 때 그 초대의 수락·거절 팝업을 연다. 아직 없으면 `pendingInviteID`에 두었다가 걸릴 때 넘긴다.
+    var onOpenInvite: ((UUID) -> Void)? {
+        didSet { flushPendingInvite() }
+    }
+    /// 앱이 앞에 있을 때 초대 알림이 오면 허브의 초대 숫자를 바로 고친다.
+    var onInviteArrived: (() -> Void)?
+    private var pendingInviteID: UUID?
     /// 지금 열려 있는 매치. 그 판의 알림은 앞에서 띄우지 않는다.
     var currentMatchID: (() -> UUID?)?
     private var pendingMatchID: UUID?
@@ -75,6 +82,25 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
         (userInfo["matchID"] as? String).flatMap(UUID.init(uuidString:))
     }
 
+    /// 초대 알림 페이로드에서 초대 ID를 꺼낸다.
+    nonisolated static func inviteID(from userInfo: [AnyHashable: Any]) -> UUID? {
+        (userInfo["inviteID"] as? String).flatMap(UUID.init(uuidString:))
+    }
+
+    func open(inviteID: UUID) {
+        if let onOpenInvite {
+            onOpenInvite(inviteID)
+        } else {
+            pendingInviteID = inviteID
+        }
+    }
+
+    private func flushPendingInvite() {
+        guard let id = pendingInviteID, let onOpenInvite else { return }
+        pendingInviteID = nil
+        onOpenInvite(id)
+    }
+
     func open(matchID: UUID) {
         if let onOpenMatch {
             onOpenMatch(matchID)
@@ -98,6 +124,12 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
             await MainActor.run { onOpenAdmin?() }
             return
         }
+        if let invite = Self.inviteID(from: userInfo) {
+            // 누른 초대 알림은 알림 센터에서도 지우고 그 자리에 팝업을 띄운다.
+            center.removeDeliveredNotifications(withIdentifiers: [response.notification.request.identifier])
+            await MainActor.run { open(inviteID: invite) }
+            return
+        }
         guard let id = Self.matchID(from: userInfo) else { return }
         await MainActor.run { open(matchID: id) }
     }
@@ -105,6 +137,7 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let userInfo = notification.request.content.userInfo
+        if Self.inviteID(from: userInfo) != nil { await MainActor.run { onInviteArrived?() } }
         let id = Self.matchID(from: userInfo)
         let playingThis = await MainActor.run { id != nil && currentMatchID?() == id }
         return playingThis ? [] : [.banner, .sound]

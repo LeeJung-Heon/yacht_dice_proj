@@ -1,0 +1,85 @@
+import SwiftUI
+
+/// 받은 초대의 수락·거절 팝업. 보낸 사람·방 제목·게임·인원·판돈을 보이고, 쓸 수 있는 돈이 판돈보다 적으면 수락을 막는다.
+/// 초대 아이콘이나 초대 알림이 열고, 어느 화면 위에서든 뜬다.
+struct InvitePopup: View {
+    let container: AppContainer
+    @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var busy = false
+    @State private var message: String?
+
+    private var invite: RoomInvite? { container.shownInvite }
+
+    var body: some View {
+        DimmedPopup(onDismiss: { container.closeInvites() }) {
+            if let invite { card(invite) } else { empty }
+        }
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("받은 초대가 없다").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+            Button { container.closeInvites() } label: { Text("닫기").frame(maxWidth: .infinity).brassButton(prominent: false, compact: true) }
+                .buttonStyle(.plain).accessibilityIdentifier("invite.close")
+        }
+    }
+
+    private func card(_ invite: RoomInvite) -> some View {
+        let game = GameID(rawValue: invite.game)
+        let available = container.wallet.status?.balance
+        let short = available.map { $0 < invite.stake } ?? false
+        let large = dynamicTypeSize.isAccessibilitySize
+        let chips = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        let buttons = large ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("\(invite.fromName) 님의 초대").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(invite.title).font(.headline.weight(.heavy)).foregroundStyle(theme.brassInk).lineLimit(2)
+                    .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.brass, in: RoundedRectangle(cornerRadius: 10))
+                chips {
+                    if let game {
+                        chip(Text(Image(systemName: game.filledIcon)) + Text(" \(game.title)"), LobbyPalette.game)
+                    }
+                    chip(Text("\(invite.seated)/\(invite.capacity)"), LobbyPalette.count)
+                    chip(Text("🪙 \(Won.text(invite.stake))"), LobbyPalette.well)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(invite.fromName) 님의 초대, \(invite.title), \(game?.title ?? invite.game), \(invite.seated)/\(invite.capacity)명, 판돈 \(Won.text(invite.stake))")
+            .accessibilityIdentifier("invite.popup")
+            if short {
+                Text("쓸 수 있는 돈이 판돈보다 적어 수락할 수 없다.").font(.footnote.weight(.semibold)).foregroundStyle(theme.error)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("invite.short")
+            }
+            if let message {
+                Text(message).font(.footnote.weight(.semibold)).foregroundStyle(theme.error).accessibilityIdentifier("invite.message")
+            }
+            buttons {
+                Button { act { try await container.respondInvite(invite, accept: false) } } label: {
+                    Text("거절").frame(maxWidth: .infinity).brassButton(prominent: false, compact: true)
+                }
+                .buttonStyle(.plain).disabled(busy).accessibilityIdentifier("invite.decline")
+                Button { act { try await container.respondInvite(invite, accept: true) } } label: {
+                    Text("수락").frame(maxWidth: .infinity).brassButton(prominent: true, compact: true)
+                }
+                .buttonStyle(.plain).disabled(busy || short).accessibilityIdentifier("invite.accept")
+            }
+        }
+    }
+
+    private func chip(_ text: Text, _ color: Color) -> some View {
+        text.font(.subheadline.weight(.heavy)).monospacedDigit().foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 10).padding(.vertical, 8).background(color, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func act(_ work: @escaping () async throws -> Void) {
+        busy = true
+        Task {
+            do { try await work(); message = nil } catch { message = error.localizedDescription }
+            busy = false
+        }
+    }
+}

@@ -1,7 +1,7 @@
 import Foundation
 
 /// UI 시험의 고정 로비·대기실·초대. `-fakeLobby`는 시안의 방 여섯을, `-fakeRoom host|guest`는 대기실을(방장이면
-/// 상대가 1.5초 뒤 준비 완료가 된다), `-fakeInvite`는 받은 초대 하나를 준다. 사람끼리의 시작은 판을 열 수 없어
+/// 상대가 1.5초 뒤 준비 완료가 된다), `-fakeInvite`는 받은 초대 하나를(`-fakeInvite big`이면 판돈 50만 원) 준다. 사람끼리의 시작은 판을 열 수 없어
 /// 컴퓨터 판처럼 돌려준다.
 @MainActor
 final class FixtureRoomBackend: RoomBackend {
@@ -13,6 +13,10 @@ final class FixtureRoomBackend: RoomBackend {
     private var invites: [RoomInvite]
     private let hostScenario: Bool
     private var otherReadyAt: Date?
+
+    private static func argument(after flag: String, in arguments: [String]) -> String? {
+        arguments.firstIndex(of: flag).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+    }
 
     static func wanted(_ arguments: [String]) -> Bool {
         arguments.contains { ["-fakeLobby", "-fakeRoom", "-fakeInvite"].contains($0) }
@@ -31,7 +35,7 @@ final class FixtureRoomBackend: RoomBackend {
         } : []
         invites = arguments.contains("-fakeInvite") ? [
             RoomInvite(id: UUID(uuidString: "30000000-0000-4000-8000-000000000001")!, roomId: Self.roomID, fromName: "주사위#0042",
-                       title: "친구끼리 한 판", game: "yacht", seated: 1, capacity: 2, stake: 100_000),
+                       title: "친구끼리 한 판", game: "yacht", seated: 1, capacity: 2, stake: Self.argument(after: "-fakeInvite", in: arguments) == "big" ? 500_000 : 100_000),
         ] : []
         if scenario != nil {
             state = Self.makeState(hostIsMe: hostScenario, otherReady: false, stake: 100_000)

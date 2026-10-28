@@ -51,6 +51,11 @@ struct RoomScreen: View {
                 if showingStake, let room {
                     DimmedPopup(onDismiss: { showingStake = false }) { stakePopup(room) }
                 }
+                if showingInvite {
+                    DimmedPopup(onDismiss: { showingInvite = false }) {
+                        InviteSearchSheet(rooms: rooms, game: game, onClose: { showingInvite = false })
+                    }
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

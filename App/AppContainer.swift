@@ -111,6 +111,8 @@ final class AppContainer {
         }
         account.afterSignIn = { [weak self] in await self?.refreshAfterAccountChange() }
         PushRegistration.shared.onOpenAdmin = { [weak self] in self?.status = .hub; self?.showAdmin = true }
+        PushRegistration.shared.onOpenInvite = { [weak self] id in Task { await self?.openInvites(focus: id) } }
+        PushRegistration.shared.onInviteArrived = { [weak self] in Task { await self?.rooms.loadInvites() } }
         PushRegistration.shared.onOpenMatch = { [weak self] id in
             Task { await self?.openOnlineMatchID(id) }
         }
@@ -232,6 +234,40 @@ final class AppContainer {
         case .alkkagi: startAlkkagiBot(level)
         case .archery: startArcheryBot(level)
         }
+    }
+
+    /// 받은 초대의 수락·거절 팝업. 허브의 초대 아이콘이나 초대 알림이 열고, 어느 화면 위에서든 뜬다.
+    private(set) var showingInvites = false
+    private var focusedInvite: UUID?
+
+    /// 팝업이 보이는 초대. 알림으로 연 초대가 아직 있으면 그 초대를, 아니면 가장 먼저 온 초대를 보인다.
+    var shownInvite: RoomInvite? {
+        rooms.invites.first { $0.id == focusedInvite } ?? rooms.invites.first
+    }
+
+    func openInvites(focus: UUID? = nil) async {
+        await rooms.loadInvites()
+        focusedInvite = focus
+        showingInvites = true
+    }
+
+    func closeInvites() {
+        showingInvites = false
+        focusedInvite = nil
+    }
+
+    /// 수락하면 하던 판을 접고 그 대기실로 간다. 거절하면 다음 초대를 보이고, 없으면 닫는다.
+    func respondInvite(_ invite: RoomInvite, accept: Bool) async throws {
+        try await rooms.respond(invite, accept: accept)
+        if focusedInvite == invite.id { focusedInvite = nil }
+        guard accept, let game = GameID(rawValue: invite.game) else {
+            if rooms.invites.isEmpty { closeInvites() }
+            return
+        }
+        closeInvites()
+        stopCurrentGame()
+        roomGame = nil
+        showRoom(game)
     }
 
     /// 게임 메뉴의 "온라인"이 연다. 로그인과 닉네임은 로비가 묻는다.

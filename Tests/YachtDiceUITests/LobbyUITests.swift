@@ -221,4 +221,84 @@ final class LobbyUITests: XCTestCase {
         // 칩은 VoiceOver가 한 덩어리로 읽으므로 코인 모양은 캡처로 본다.
         capture(app, "hub-coin")
     }
+
+    // MARK: - 초대
+
+    private static let hitID = "00000000-0000-4000-8000-000000000042"
+
+    @MainActor
+    func test_빈자리의_초대에서_닉네임을_검색해_보내면_보냄으로_바뀐다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.create"].tap()
+        XCTAssertTrue(app.buttons["create.submit"].waitForExistence(timeout: 5)); app.buttons["create.submit"].tap()
+        let invite = app.buttons["room.seat.1.invite"]
+        XCTAssertTrue(invite.waitForExistence(timeout: 8)); invite.tap()
+        let field = app.textFields["invite.search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("주사")
+        let hit = element(app, "invite.hit.\(Self.hitID)")
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        XCTAssertTrue(hit.label.contains("주사위#0042") && hit.label.contains("승률 62%"), hit.label)
+        XCTAssertTrue(element(app, "invite.hit.00000000-0000-4000-8000-000000000911").exists, "같은 앞글자의 다른 계정이 없다")
+        let send = app.buttons["invite.hit.\(Self.hitID).send"]
+        XCTAssertEqual(send.label, "초대"); send.tap()
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "보냄"), evaluatedWith: send)], timeout: 5)
+        XCTAssertFalse(send.isEnabled)
+        capture(app, "invite-search")
+    }
+
+    @MainActor
+    func test_허브의_초대_아이콘을_누르면_팝업에서_수락해_대기실로_간다() {
+        let app = launch(["-fakeInvite"])
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        let popup = element(app, "invite.popup")
+        XCTAssertTrue(popup.waitForExistence(timeout: 5))
+        for part in ["주사위#0042 님의 초대", "친구끼리 한 판", "요트 다이스", "1/2명", "판돈 10만 원"] {
+            XCTAssertTrue(popup.label.contains(part), "\(part) 없음: \(popup.label)")
+        }
+        capture(app, "invite-popup")
+        app.buttons["invite.accept"].tap()
+        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8), "수락했는데 대기실로 가지 않았다")
+        XCTAssertTrue(app.buttons["room.ready"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test_초대를_거절하면_팝업이_닫히고_아이콘의_숫자가_사라진다() {
+        let app = launch(["-fakeInvite"])
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        XCTAssertTrue(app.buttons["invite.decline"].waitForExistence(timeout: 5)); app.buttons["invite.decline"].tap()
+        XCTAssertFalse(element(app, "invite.popup").waitForExistence(timeout: 2))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 없음"), evaluatedWith: icon)], timeout: 5)
+    }
+
+    @MainActor
+    func test_잔액이_모자라면_수락이_막힌다() {
+        let app = launch(["-fakeInvite", "big"])
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        let accept = app.buttons["invite.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 5))
+        XCTAssertFalse(accept.isEnabled, "판돈 50만 원인데 잔액 32만 원으로 수락할 수 있다")
+        XCTAssertTrue(element(app, "invite.short").exists)
+    }
+
+    @MainActor
+    func test_가장_큰_글자에서_초대_팝업이_화면_안에_있다() {
+        let app = launch(["-fakeInvite"], large: true)
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        XCTAssertTrue(app.buttons["invite.accept"].waitForExistence(timeout: 5))
+        for id in ["invite.accept", "invite.decline"] { XCTAssertTrue(onScreen(app, app.buttons[id]), id) }
+        capture(app, "invite-ax5")
+    }
 }

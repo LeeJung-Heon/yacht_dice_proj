@@ -23,7 +23,14 @@ struct HubScreen: View {
                                 .lineLimit(1).minimumScaleFactor(0.7)
                             Spacer(minLength: 0)
                             VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 6) {
-                                ProfileButton(account: container.account) { showingLogin = true }
+                                HStack(spacing: 8) {
+                                    if container.account.isSignedIn {
+                                        InviteBadgeButton(count: container.rooms.invites.count) { Task { await container.openInvites() } }
+                                    }
+                                    ProfileButton(account: container.account) { showingLogin = true }
+                                }
+                                // 초대 아이콘이 붙어도 닉네임#번호는 줄이지 않고 제목이 대신 줄어든다.
+                                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
                                 if let status = container.wallet.status { BalanceChip(balance: status.balance) }
                             }
                         }
@@ -98,6 +105,14 @@ struct HubScreen: View {
                 }
             }
             .task { await container.bootstrap() }
+            // 허브가 보이는 동안 받은 초대를 30초마다 다시 읽어 숫자 배지를 고친다.
+            .task(id: container.account.isSignedIn) {
+                guard container.account.isSignedIn else { return }
+                while !Task.isCancelled {
+                    await container.rooms.loadInvites()
+                    try? await Task.sleep(for: .seconds(30))
+                }
+            }
             .navigationDestination(for: RecordsRoute.self) { _ in RecordsScreen(container: container) }
             .navigationDestination(for: ProfileRoute.self) { _ in ProfileScreen(container: container) }
             .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }

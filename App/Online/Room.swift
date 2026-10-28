@@ -35,9 +35,7 @@ struct RoomSeat: Decodable, Equatable, Sendable {
         if let level = botLevel { return "컴퓨터 (\(BotDifficulty(rawValue: level)?.displayName ?? level))" }
         return "\(nickname ?? "플레이어")#\(String(format: "%04d", tag ?? 0))"
     }
-    var winRateText: String {
-        games == 0 ? "첫 판" : "승률 \(Int((Double(wins) / Double(games) * 100).rounded()))% · \(games)판"
-    }
+    var winRateText: String { YachtDice.winRateText(wins: wins, games: games) }
 }
 
 /// 서버 `room_state`.
@@ -105,4 +103,9 @@ struct LobbyFilters: Equatable, Sendable {
     var openSeat = true
     var noPassword = false
     var affordable = false
+}
+
+/// 그 게임의 총 승률과 판 수. 아직 둔 판이 없으면 "첫 판"이다.
+func winRateText(wins: Int, games: Int) -> String {
+    games == 0 ? "첫 판" : "승률 \(Int((Double(wins) / Double(games) * 100).rounded()))% · \(games)판"
 }
