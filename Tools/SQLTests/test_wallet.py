@@ -75,5 +75,69 @@ def test_출석은_계정만_받는다():
     assert 'account required' in err(anon, 'select public.claim_attendance();', anonymous=True)
 
 
+def ticket(uid, game='omok', level='normal', ago_seconds=600):
+    t = as_user(uid, f"select public.start_bot_game('{game}', '{level}');")
+    # 최소 진행 시간을 지난 것처럼 발급 시각을 당긴다.
+    sql(f"update public.bot_tickets set issued_at = now() - interval '{ago_seconds} seconds' where id = '{t}';")
+    return t
+
+
+def claim(uid, t):
+    return json.loads(as_user(uid, f"select public.claim_bot_reward('{t}');"))
+
+
+def test_컴퓨터를_이기면_난이도별_보상을_받는다():
+    me = account_user('보상임')
+    paid = [claim(me, ticket(me, level=l))['paid'] for l in ('easy', 'normal', 'hard')]
+    assert paid == [5000, 15000, 40000], paid
+    last = [e for e in entries(me) if e['kind'] == 'bot'][-1]
+    assert (last['amount'], last['game'], last['level']) == (40000, 'omok', 'hard')
+    s = status(me)
+    assert (s['balance'], s['botToday']) == (1060000, 60000), s
+
+
+def test_같은_표로_두_번_받지_못한다():
+    me = account_user('두번임')
+    t = ticket(me)
+    claim(me, t)
+    assert 'invalid ticket' in err(me, f"select public.claim_bot_reward('{t}');")
+    assert status(me)['balance'] == 1015000
+
+
+def test_남의_표와_24시간_지난_표는_쓸_수_없다():
+    me = account_user('내표임'); you = account_user('남표임')
+    t = ticket(me)
+    assert 'invalid ticket' in err(you, f"select public.claim_bot_reward('{t}');")
+    old = ticket(me, ago_seconds=25 * 3600)
+    assert 'invalid ticket' in err(me, f"select public.claim_bot_reward('{old}');")
+    assert 'invalid ticket' in err(me, f"select public.claim_bot_reward('{uuid.uuid4()}');")
+    assert err(me, "select public.start_bot_game('chess', 'easy');") != 'OK'
+    assert err(me, "select public.start_bot_game('omok', 'expert');") != 'OK'
+
+
+def test_최소_진행_시간_전에는_받지_못한다():
+    me = account_user('빨리임')
+    t = ticket(me, game='yacht', ago_seconds=30)
+    assert 'too early' in err(me, f"select public.claim_bot_reward('{t}');")
+    sql(f"update public.bot_tickets set issued_at = now() - interval '61 seconds' where id = '{t}';")
+    assert claim(me, t)['paid'] == 15000
+
+
+def test_하루_상한을_넘으면_남은_만큼만_받고_차면_0원이다():
+    me = account_user('상한임')
+    sql(f"insert into public.wallet_entries(uid, amount, balance_after, kind, game, level) values ('{me}', 485000, 1485000, 'bot', 'omok', 'hard');")
+    sql(f"update public.wallets set balance = 1485000 where uid = '{me}';")
+    r = claim(me, ticket(me, level='hard'))
+    assert (r['paid'], r['today'], r['cap'], r['balance']) == (15000, 500000, 500000, 1500000), r
+    r = claim(me, ticket(me, level='hard'))
+    assert (r['paid'], r['today']) == (0, 500000), r
+    assert sum(1 for e in entries(me) if e['kind'] == 'bot' and e['amount'] == 0) == 0
+
+
+def test_로그인하지_않으면_표를_받지_못한다():
+    anon = new_user(anonymous=True)
+    assert 'account required' in err(anon, "select public.start_bot_game('omok', 'easy');", anonymous=True)
+
+
 if __name__ == '__main__':
     run_tests(globals())

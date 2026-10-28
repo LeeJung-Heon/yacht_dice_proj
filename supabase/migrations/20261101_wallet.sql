@@ -128,4 +128,63 @@ $$;
 revoke execute on function public.claim_attendance() from public, anon;
 grant execute on function public.claim_attendance() to authenticated;
 
+-- ── 컴퓨터 보상 ──────────────────────────────────────────────────────────────
+-- 컴퓨터 대전은 기기에서만 돌아 서버가 승리를 검증할 수 없다. 시작 표, 게임별 최소 진행 시간,
+-- 하루 상한이 고친 앱의 거짓 승리 보고를 하루 50만 원으로 묶는다.
+create table public.bot_tickets (
+  id uuid primary key default gen_random_uuid(),
+  uid uuid not null references public.wallets(uid) on delete cascade,
+  game text not null check (game in ('yacht', 'omok', 'cuppong', 'alkkagi', 'archery')),
+  level text not null check (level in ('easy', 'normal', 'hard')),
+  issued_at timestamptz not null default now(),
+  claimed_at timestamptz,
+  paid bigint
+);
+alter table public.bot_tickets enable row level security;
+revoke all on public.bot_tickets from public, anon, authenticated;
+
+create or replace function public.start_bot_game(p_game text, p_level text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account(); v_id uuid;
+begin
+  insert into public.bot_tickets(uid, game, level) values (v_uid, p_game, p_level) returning id into v_id;
+  return v_id;
+end;
+$$;
+revoke execute on function public.start_bot_game(text, text) from public, anon;
+grant execute on function public.start_bot_game(text, text) to authenticated;
+
+create or replace function public.claim_bot_reward(p_ticket uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid uuid := public.require_account();
+  t public.bot_tickets;
+  v_reward bigint; v_today bigint; v_paid bigint; v_balance bigint;
+begin
+  select * into t from public.bot_tickets where id = p_ticket for update;
+  if t.id is null or t.uid <> v_uid or t.claimed_at is not null or t.issued_at < now() - interval '24 hours' then
+    raise exception 'invalid ticket';
+  end if;
+  -- 정직하게 가장 빨리 이기는 판보다 짧게 잡는다.
+  if now() - t.issued_at < make_interval(secs => case t.game when 'yacht' then 60 when 'omok' then 20 else 30 end) then
+    raise exception 'too early';
+  end if;
+  -- 같은 사람의 청구가 겹쳐도 상한 계산이 한 줄로 서도록 지갑을 잠근다.
+  perform 1 from public.wallets where uid = v_uid for update;
+  v_reward := case t.level when 'easy' then 5000 when 'normal' then 15000 else 40000 end;
+  select coalesce(sum(e.amount), 0) into v_today from public.wallet_entries e
+   where e.uid = v_uid and e.kind = 'bot' and (e.created_at at time zone 'Asia/Seoul')::date = public.kst_today();
+  v_paid := greatest(0, least(v_reward, 500000 - v_today));
+  update public.bot_tickets set claimed_at = now(), paid = v_paid where id = t.id;
+  if v_paid > 0 then
+    v_balance := public.wallet_credit(v_uid, v_paid, 'bot', t.game, null, null, t.level);
+  else
+    select balance into v_balance from public.wallets where uid = v_uid;
+  end if;
+  return jsonb_build_object('paid', v_paid, 'today', v_today + v_paid, 'cap', 500000, 'balance', v_balance);
+end;
+$$;
+revoke execute on function public.claim_bot_reward(uuid) from public, anon;
+grant execute on function public.claim_bot_reward(uuid) to authenticated;
+
 select public.wallet_backfill();
