@@ -97,13 +97,13 @@ end;
 $$;
 revoke execute on function public.room_remove_seat(uuid, uuid) from public, anon, authenticated;
 
--- 한 사람은 한 방에만 앉는다. 다른 방에 앉거나 방을 만들면 앉아 있던 대기 방에서 먼저 나온다.
+-- 한 사람은 한 방에만 앉는다. 다른 방에 앉거나 방을 만들면 앉아 있던 대기 방(또는 컴퓨터 판 중인 방)에서 먼저 나온다.
 create or replace function public.room_leave_others(p_uid uuid, p_keep uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_room uuid;
 begin
   for v_room in select s.room_id from public.room_seats s join public.rooms r on r.id = s.room_id
-                 where s.uid = p_uid and s.room_id is distinct from p_keep and r.status = 'waiting' loop
+                 where s.uid = p_uid and s.room_id is distinct from p_keep and r.current_match is null loop
     perform public.room_remove_seat(v_room, p_uid);
   end loop;
 end;
@@ -158,6 +158,19 @@ end;
 $$;
 revoke execute on function public.room_state(uuid) from public, anon;
 grant execute on function public.room_state(uuid) to authenticated;
+
+-- 앱을 다시 연 사람이 앉아 있던 대기실로 돌아간다. 여러 방에 앉아 있으면 가장 최근에 소식을 보낸 방이고, 없으면 null이다.
+create or replace function public.my_room()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account(); v_room uuid;
+begin
+  select s.room_id into v_room from public.room_seats s where s.uid = v_uid order by s.seen_at desc nulls last limit 1;
+  if v_room is null then return null; end if;
+  return public.room_state(v_room);
+end;
+$$;
+revoke execute on function public.my_room() from public, anon;
+grant execute on function public.my_room() to authenticated;
 
 create or replace function public.lobby_rooms(p_game text, p_open_seat boolean default false, p_no_password boolean default false,
                                               p_max_stake integer default null)
@@ -307,7 +320,7 @@ $$;
 revoke execute on function public.remove_room_bot(uuid, smallint) from public, anon;
 grant execute on function public.remove_room_bot(uuid, smallint) to authenticated;
 
--- 대기실 화면이 15초마다 보낸다. 60초 넘게 소식이 없으면 쓸기가 자리를 비운다.
+-- 앱이 방에 앉아 있는 동안 15초마다 보낸다. 60초 넘게 소식이 없으면 쓸기가 자리를 비운다.
 create or replace function public.room_heartbeat(p_room uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_uid uuid := public.require_room_seat(p_room);
@@ -318,13 +331,14 @@ $$;
 revoke execute on function public.room_heartbeat(uuid) from public, anon;
 grant execute on function public.room_heartbeat(uuid) to authenticated;
 
--- 대기 중인 방에서만 끊긴 사람을 뺀다. 판을 두는 동안에는 대기실 소식을 보내지 않기 때문이다.
+-- 대기 방과 컴퓨터 판 중인 방(판 행 없이 진행 중)에서 끊긴 사람을 뺀다. 사람끼리 판이 진행 중인 방은 판의 시계가
+-- 자리 비움을 다루므로 건드리지 않는다. 사람이 하나도 앉지 않은 방(좌석이 비었거나 컴퓨터만 남은 방)은 지운다.
 create or replace function public.rooms_sweep()
 returns void language plpgsql security definer set search_path = '' as $$
 declare v record;
 begin
   for v in select s.room_id, s.uid from public.room_seats s join public.rooms r on r.id = s.room_id
-            where r.status = 'waiting' and s.uid is not null and s.seen_at < now() - interval '60 seconds' loop
+            where r.current_match is null and s.uid is not null and s.seen_at < now() - interval '60 seconds' loop
     begin
       perform 1 from public.rooms where id = v.room_id for update;
       perform public.room_remove_seat(v.room_id, v.uid);
@@ -332,6 +346,7 @@ begin
       raise warning 'room % sweep failed: %', v.room_id, sqlerrm;
     end;
   end loop;
+  delete from public.rooms r where not exists (select 1 from public.room_seats s where s.room_id = r.id and s.uid is not null);
 end;
 $$;
 revoke execute on function public.rooms_sweep() from public, anon, authenticated;
@@ -341,6 +356,21 @@ select cron.schedule('rooms-sweep', '15 seconds', $$select public.rooms_sweep()$
 -- 판이 어느 방에서 열렸는지 적는 꼬리표다. 외래 키를 걸지 않는다: 방이 지워질 때 `on delete set null`이
 -- 끝난 판을 고치려 들면 판 보호 트리거(matches_guard_seats)가 막아 방을 지울 수 없게 된다.
 alter table public.matches add column room_id uuid;
+
+-- 판의 방 꼬리표는 서버(start_room)만 붙인다. 앱이 넣거나 바꾸면 남의 방을 대기로 되돌리거나 자기 방을 진행 중에 묶을 수 있다.
+create or replace function public.matches_guard_room_id()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if current_user = 'authenticated'
+     and ((tg_op = 'INSERT' and new.room_id is not null) or (tg_op = 'UPDATE' and new.room_id is distinct from old.room_id)) then
+    raise exception 'room is fixed';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.matches_guard_room_id() from public, anon, authenticated;
+create trigger matches_guard_room_id before insert or update of room_id on public.matches
+  for each row execute function public.matches_guard_room_id();
 create index matches_room on public.matches(room_id) where room_id is not null;
 
 -- 방장이 시작한다. 사람이 모두 준비·접속 중이고 자리가 다 차야 하며, 판돈은 이 순간 사람마다 묶인다.
@@ -359,6 +389,8 @@ begin
     raise exception 'not ready';
   end if;
   update public.room_seats set seen_at = now() where room_id = p_room and uid = r.host_uid;
+  -- 시작한 방의 초대는 무효다. 판이 끝나 대기로 돌아와도 옛 초대가 되살아나지 않는다.
+  delete from public.room_invites where room_id = p_room;
   select s.bot_level into v_bot from public.room_seats s where s.room_id = p_room and s.uid is null order by s.seat limit 1;
   if v_bot is not null then
     update public.rooms set status = 'playing', current_match = null where id = p_room;
@@ -409,7 +441,8 @@ revoke execute on function public.room_reopen(uuid) from public, anon, authentic
 create or replace function public.rooms_match_ended()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if new.room_id is not null and new.status in ('finished', 'abandoned') then
+  if new.room_id is not null and new.status in ('finished', 'abandoned')
+     and exists (select 1 from public.rooms r where r.id = new.room_id and r.current_match = new.id) then
     perform public.room_reopen(new.room_id);
   end if;
   return null;

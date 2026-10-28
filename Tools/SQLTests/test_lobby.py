@@ -1,6 +1,6 @@
 """P18a 로비·대기실: 방과 좌석, 목록, 들어가기·나가기, 준비, 시작, 초대."""
 import json
-from harness import (account_user, as_user, err, new_user, row, run_tests, sql, start_play)
+from harness import (account_user, as_user, code, err, new_user, open_room, row, run_tests, sql, start_play)
 
 
 def make_room(host, game='omok', title='한 판', stake=10000, password=None):
@@ -396,6 +396,106 @@ def test_차단한_사람은_초대할_수_없다():
     rid = make_room(host)
     sql(f"insert into public.blocks(blocker, blocked) values ('{friend}', '{host}');")
     assert 'account not found' in invite(host, rid, friend)
+
+
+# --- 최종 검토 수정 ----------------------------------------------------------
+def room_count(rid):
+    return sql(f"select count(*) from public.rooms where id = '{rid}'")
+
+
+def finish(mid):
+    server(f"update public.matches set status = 'finished', end_reason = 'timeout', winner_seat = 1 where id = '{mid}';")
+
+
+def test_사용자는_판의_방_꼬리표를_넣거나_바꾸지_못한다():
+    rid, host, guest = pair(stake=10000)
+    other = account_user('꼬리표위조')
+    r = err(other, f"""insert into public.matches(code, host_uid, host_name, game, log, opening, room_id)
+        values ('{code()}', '{other}', '방장', 'omok', '{OMOK_LOG}', '{{"round":1,"thrown":[false,false]}}', '{rid}');""")
+    assert 'room is fixed' in r, r
+    mid, _ = open_room(other)
+    assert 'room is fixed' in err(other, f"update public.matches set room_id = '{rid}' where id = '{mid}';")
+    assert ready(guest, rid) == 'OK'
+    m = json.loads(start(host, rid))['match']['id']
+    assert 'room is fixed' in err(guest, f"update public.matches set room_id = null where id = '{m}';")
+    assert sql(f"select room_id from public.matches where id = '{m}'") == rid
+
+
+def test_지금_판이_아닌_판이_끝나도_방은_그대로다():
+    rid, host, guest = pair(stake=10000)
+    assert ready(guest, rid) == 'OK'
+    m = json.loads(start(host, rid))['match']['id']
+    stray, _ = open_room(account_user('딴판방장'))
+    sql(f"update public.matches set room_id = '{rid}' where id = '{stray}';")
+    server(f"update public.matches set status = 'abandoned' where id = '{stray}';")
+    st = state(host, rid)
+    assert (st['status'], st['currentMatch']) == ('playing', m), st
+    finish(m)
+    assert state(host, rid)['status'] == 'waiting'
+
+
+def test_컴퓨터_판_중_소식이_끊긴_방은_쓸기가_지우고_소식을_보내는_동안은_남는다():
+    host = account_user('봇판끊김'); rid = make_room(host)
+    as_user(host, f"select public.add_room_bot('{rid}', 'normal');")
+    start(host, rid)
+    as_user(host, f"select public.room_heartbeat('{rid}');")
+    sql("select public.rooms_sweep();")
+    assert room_count(rid) == '1' and state(host, rid)['status'] == 'playing'
+    # 사람끼리 판이 진행 중인 방은 소식이 끊겨도 쓸기가 건드리지 않는다.
+    r2, h2, g2 = pair()
+    assert ready(g2, r2) == 'OK'
+    start(h2, r2)
+    sql(f"update public.room_seats set seen_at = now() - interval '2 minutes' where room_id in ('{rid}', '{r2}') and uid is not null;")
+    sql("select public.rooms_sweep();")
+    assert room_count(rid) == '0'
+    assert room_count(r2) == '1' and len(seats(r2)) == 2
+
+
+def test_좌석이_비거나_컴퓨터만_남은_방도_쓸기가_지운다():
+    h1 = account_user('유령방장'); r1 = make_room(h1)
+    sql(f"delete from public.room_seats where room_id = '{r1}';")
+    h2 = account_user('봇만남김'); r2 = make_room(h2)
+    as_user(h2, f"select public.add_room_bot('{r2}', 'easy');")
+    sql(f"delete from public.room_seats where room_id = '{r2}' and uid is not null;")
+    sql("select public.rooms_sweep();")
+    assert room_count(r1) == '0' and room_count(r2) == '0'
+
+
+def test_컴퓨터_판_방에_앉은_사람이_다른_방을_만들면_옛_방에서_빠진다():
+    host = account_user('봇판이동'); rid = make_room(host)
+    as_user(host, f"select public.add_room_bot('{rid}', 'hard');")
+    start(host, rid)
+    r2 = make_room(host)
+    assert room_count(rid) == '0'
+    assert state(host, r2)['hostUid'] == host
+
+
+def test_시작하면_그_방의_초대가_지워져_대기로_돌아와도_되살아나지_않는다():
+    host = account_user('초대지움방장'); friend = account_user('초대지움친구'); guest = account_user('초대지움손님')
+    rid = make_room(host)
+    assert invite(host, rid, friend) == 'OK'
+    assert join(guest, rid) == 'OK' and ready(guest, rid) == 'OK'
+    finish(json.loads(start(host, rid))['match']['id'])
+    assert err(guest, f"select public.leave_room('{rid}');") == 'OK'
+    assert invites(friend) == [], invites(friend)
+    # 컴퓨터 판을 시작해도 같다.
+    assert invite(host, rid, friend) == 'OK'
+    as_user(host, f"select public.add_room_bot('{rid}', 'normal');")
+    start(host, rid)
+    assert err(host, f"select public.finish_room_bot('{rid}');") == 'OK'
+    assert err(host, f"select public.remove_room_bot('{rid}', 1::smallint);") == 'OK'
+    assert invites(friend) == [], invites(friend)
+
+
+def test_내_방_찾기는_앉은_방을_돌려주고_나가면_null이다():
+    host = account_user('내방찾기'); rid = make_room(host)
+    j = json.loads(as_user(host, "select public.my_room();"))
+    assert j['id'] == rid and j['seats'][0]['uid'] == host and j['status'] == 'waiting', j
+    as_user(host, f"select public.leave_room('{rid}');")
+    assert as_user(host, "select coalesce(public.my_room()::text, 'null');") == 'null'
+    anon = new_user(anonymous=True)
+    r = as_user(anon, "select coalesce(public.my_room()::text, 'null');", anonymous=True, ok=False)
+    assert r.returncode != 0 or r.stdout.strip().endswith('null'), r.stdout
 
 
 if __name__ == '__main__':
