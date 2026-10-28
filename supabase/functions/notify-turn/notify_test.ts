@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { adminPayload, planAdminNotification, planNotification, notificationPayload, type Webhook } from "./notification.ts";
+import { adminPayload, invitePayload, planAdminNotification, planInviteNotification, planNotification, notificationPayload, type Webhook } from "./notification.ts";
 
 function hook(game = "yacht"): Webhook {
   const old = { id: "match", game, host_uid: "host", guest_uid: "guest", host_name: "A", guest_name: "B", status: "playing", turn_seat: 0 };
@@ -50,4 +50,15 @@ Deno.test("판돈 다툼은 관리자에게 제목만 보낸다", () => {
   assertEquals(planAdminNotification(dispute), { title: "판돈 결과가 엇갈렸어요" });
   assertEquals(planNotification(dispute), null);
   assertEquals(planAdminNotification({ ...dispute, type: "UPDATE" }), null);
+});
+
+Deno.test("초대 웹훅은 받은 사람에게 보낸 사람과 게임을 알린다", () => {
+  const invite = { type: "INSERT", table: "room_invites", record: { id: "inv", room_id: "room", from_uid: "a", to_uid: "b" }, old_record: null } as unknown as Webhook;
+  const plan = planInviteNotification(invite, "주사위#0042", "yacht");
+  assertEquals(plan, { to: "b", title: "초대가 왔어요", body: "주사위#0042 님이 요트 다이스 방에 초대했어요", inviteID: "inv" });
+  assertEquals(invitePayload(plan!), { aps: { alert: { title: "초대가 왔어요", body: "주사위#0042 님이 요트 다이스 방에 초대했어요" }, sound: "default" }, inviteID: "inv" });
+  assertEquals(planInviteNotification({ ...invite, type: "UPDATE" }, "x", "omok"), null);
+  assertEquals(planInviteNotification(hook(), "x", "omok"), null);
+  assertEquals(planAdminNotification(invite), null);
+  assertEquals(planNotification(invite), null);
 });

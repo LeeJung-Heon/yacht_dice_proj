@@ -109,6 +109,67 @@ struct AppContainerTests {
         return (MatchStore(directory: directory), directory)
     }
 
+    @Test("대기실에서 연 컴퓨터 판은 지갑 표를 받지 않고 메뉴로 나가면 같은 대기실로 돌아온다")
+    func 대기실_컴퓨터_판() async throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeRoom", "host", "-fakeWallet"])
+        container.wallet.defaults.removeObject(forKey: "wallet.botTicket")
+        await container.rooms.resume(FixtureRoomBackend.roomID)
+        try await Task.sleep(for: .seconds(1.7)) // 고정 상대가 준비 완료가 될 때까지
+        await container.rooms.refreshRoom()
+        try await container.startRoom()
+        guard case .playing = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(container.wallet.defaults.data(forKey: "wallet.botTicket") == nil, "대기실 컴퓨터 판이 보상 표를 받았다")
+        container.returnToMenu()
+        guard case .room(.yacht) = container.status else { Issue.record("대기실로 돌아오지 않았다: \(container.status)"); return }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while container.rooms.room?.status != "waiting", ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(container.rooms.room?.status == "waiting")
+        #expect(container.savedRecord == nil && store.load() == nil, "대기실 컴퓨터 판이 메뉴의 이어하기로 남았다")
+    }
+
+    /// 고정 대기실(-fakeRoom host)의 사람끼리 요트 판 행. 방 꼬리표가 붙어 있다.
+    private func roomMatchRow(guest: UUID? = FixtureRoomBackend.other) throws -> MatchRow {
+        MatchRow(id: UUID(), code: "123456", hostUid: FixtureRoomBackend.me, guestUid: guest, hostName: "나#0001",
+                 guestName: guest == nil ? nil : "상대#0007", log: try MatchLog.awaitingOpening(playerCount: 2).encoded(), eventCount: 0,
+                 status: guest == nil ? "waiting" : "playing", totals: nil, roomId: FixtureRoomBackend.roomID)
+    }
+
+    private func fixtureRoomContainer(_ extra: [String] = []) async throws -> (AppContainer, URL) {
+        let (store, directory) = try makeStore()
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeRoom", "host", "-fakeWallet"] + extra)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while container.rooms.room == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        return (container, directory)
+    }
+
+    @Test("방에서 열린 사람끼리 판은 메뉴로 나가면 같은 대기실로 가고, 판을 열지 못하면 대기실 표시가 남지 않는다")
+    func 대기실_사람끼리_판() async throws {
+        let (container, directory) = try await fixtureRoomContainer()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(!container.openSupabaseMatch(try roomMatchRow(guest: nil), localUid: FixtureRoomBackend.me, transport: transport))
+        #expect(container.roomGame == nil, "열지 못한 판이 대기실 표시를 남겼다")
+        #expect(container.openSupabaseMatch(try roomMatchRow(), localUid: FixtureRoomBackend.me, transport: transport))
+        #expect(container.roomGame == .yacht)
+        container.returnToMenu()
+        guard case .room(.yacht) = container.status else { Issue.record("대기실로 돌아오지 않았다: \(container.status)"); return }
+    }
+
+    @Test("진행 중인 온라인 판에서는 초대를 수락하지 못하고 판이 그대로다")
+    func 판_도중_초대_수락() async throws {
+        let (container, directory) = try await fixtureRoomContainer(["-fakeInvite"])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(container.openSupabaseMatch(try roomMatchRow(), localUid: FixtureRoomBackend.me, transport: transport))
+        await container.rooms.loadInvites()
+        let invite = try #require(container.rooms.invites.first)
+        await #expect(throws: SupabaseService.ServiceError.matchInProgress) { try await container.respondInvite(invite, accept: true) }
+        guard case .playing = container.status else { Issue.record("판이 접혔다: \(container.status)"); return }
+    }
+
     private func makeContainer() throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
         return (AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"]), directory)

@@ -3,7 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { importPrivateKey, makeToken, sendPush } from "./apns.ts";
 
-import { adminPayload, planAdminNotification, planNotification, notificationPayload, type Webhook } from "./notification.ts";
+import { adminPayload, invitePayload, planAdminNotification, planInviteNotification, planNotification, notificationPayload, type Webhook } from "./notification.ts";
 export { planNotification } from "./notification.ts";
 
 function env(name: string): string {
@@ -22,7 +22,19 @@ Deno.serve(async (req: Request) => {
   let uids: string[];
   let payload: Record<string, unknown>;
   const adminPlan = planAdminNotification(hook);
-  if (adminPlan) {
+  if (hook.table === "room_invites") {
+    // 초대는 받은 사람에게만 보낸다. 보낸 사람의 이름과 방의 게임은 서비스 키로 읽는다.
+    const record = hook.record as unknown as { from_uid: string; room_id: string };
+    const [{ data: from }, { data: room }] = await Promise.all([
+      admin.from("accounts").select("nickname, tag, nickname_hidden").eq("uid", record.from_uid).maybeSingle(),
+      admin.from("rooms").select("game").eq("id", record.room_id).maybeSingle(),
+    ]);
+    const name = from ? `${from.nickname_hidden ? "플레이어" : from.nickname}#${String(from.tag).padStart(4, "0")}` : "누군가";
+    const plan = planInviteNotification(hook, name, room?.game ?? "");
+    if (!plan) return Response.json({ sent: 0, skipped: true });
+    uids = [plan.to];
+    payload = invitePayload(plan);
+  } else if (adminPlan) {
     const { data: admins, error } = await admin.from("app_admins").select("uid");
     if (error) return Response.json({ error: error.message }, { status: 500 });
     uids = (admins ?? []).map((a: { uid: string }) => a.uid);

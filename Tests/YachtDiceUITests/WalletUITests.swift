@@ -99,6 +99,7 @@ final class WalletUITests: XCTestCase {
         let app = launch(["-fakeOnlineMenu", "legacy", "-fakeWallet"], large: large)
         if !app.buttons["menu.online"].waitForExistence(timeout: 8) { app.openYachtMenu() }
         XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+        app.enterCodeMenu()
         XCTAssertTrue(app.buttons["online.create"].waitForExistence(timeout: 8))
         return app
     }

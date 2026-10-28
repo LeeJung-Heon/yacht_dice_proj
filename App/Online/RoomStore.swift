@@ -1,0 +1,210 @@
+import Foundation
+import Observation
+import Supabase
+
+@MainActor
+protocol RoomBackend: AnyObject {
+    func lobby(game: String, openSeat: Bool, noPassword: Bool, maxStake: Int?) async throws -> [LobbyRoom]
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID
+    func joinRoom(_ id: UUID, password: String?) async throws -> RoomState
+    func leaveRoom(_ id: UUID) async throws
+    func roomState(_ id: UUID) async throws -> RoomState
+    func setReady(_ id: UUID, ready: Bool) async throws -> RoomState
+    func setStake(_ id: UUID, stake: Int) async throws -> RoomState
+    func heartbeat(_ id: UUID) async throws
+    func addBot(_ id: UUID, level: String) async throws -> RoomState
+    func removeBot(_ id: UUID, seat: Int) async throws -> RoomState
+    func start(_ id: UUID, log: JSONValue) async throws -> RoomStartResponse
+    func finishBot(_ id: UUID) async throws
+    func search(_ query: String, game: String) async throws -> [AccountHit]
+    func invite(_ id: UUID, to: UUID) async throws
+    func myInvites() async throws -> [RoomInvite]
+    func respond(_ invite: UUID, accept: Bool) async throws -> RoomState?
+    func myRoom() async throws -> RoomState?
+}
+
+/// 로비 목록, 앉아 있는 대기실, 받은 초대. 대기실이 보이는 동안 상태를 짧게 다시 읽고, 앉아 있는 동안은 화면과 상관없이
+/// (판이나 결과 화면에 있어도) 앱이 앞에 있으면 접속 소식을 보내 쓸기가 자리를 지우지 않게 한다.
+@MainActor
+@Observable
+final class RoomStore {
+    private(set) var lobby: [LobbyRoom] = []
+    private(set) var room: RoomState? {
+        didSet { if (oldValue == nil) != (room == nil) { updateKeepAlive() } }
+    }
+    /// 앱이 앞에 있는가. 루트 화면이 scenePhase로 고친다.
+    @ObservationIgnored var foreground = true { didSet { updateKeepAlive() } }
+    private(set) var invites: [RoomInvite] = []
+    var filters = LobbyFilters()
+    @ObservationIgnored private let backend: RoomBackend
+    @ObservationIgnored private let pollInterval: Duration
+    @ObservationIgnored private let heartbeatEvery: Int
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private let keepAliveInterval: Duration
+    @ObservationIgnored private var keepAliveTask: Task<Void, Never>?
+
+    init(backend: RoomBackend, pollInterval: Duration = .seconds(2), heartbeatEvery: Int = 7, keepAliveInterval: Duration = .seconds(15)) {
+        self.backend = backend
+        self.pollInterval = pollInterval
+        self.heartbeatEvery = heartbeatEvery
+        self.keepAliveInterval = keepAliveInterval
+    }
+
+    private func updateKeepAlive() {
+        guard room != nil, foreground else { keepAliveTask?.cancel(); keepAliveTask = nil; return }
+        guard keepAliveTask == nil else { return }
+        keepAliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let id = self.room?.id else { return }
+                try? await self.backend.heartbeat(id)
+                try? await Task.sleep(for: self.keepAliveInterval)
+            }
+        }
+    }
+
+    func loadLobby(game: GameID, balance: Int?) async {
+        if let rooms = try? await backend.lobby(game: game.rawValue, openSeat: filters.openSeat, noPassword: filters.noPassword,
+                                                maxStake: filters.affordable ? balance : nil) {
+            lobby = rooms
+        }
+    }
+
+    func create(game: GameID, title: String, stake: Int, password: String?) async throws {
+        // 서버는 코드 포인트로 센다. 겹친 이모지처럼 한 글자로 보여도 길 수 있어 같은 방식으로 미리 막는다.
+        guard (1...20).contains(title.trimmingCharacters(in: .whitespaces).unicodeScalars.count) else {
+            throw SupabaseService.ServiceError.invalidTitle
+        }
+        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: 2, password: password)
+        room = try await backend.roomState(id)
+    }
+
+    func join(_ id: UUID, password: String?) async throws { room = try await backend.joinRoom(id, password: password) }
+
+    /// 앱을 다시 열었을 때 서버에 앉아 있는 방을 묻는다. 있으면 그 방으로 돌아갈 수 있다.
+    func loadMine() async { if let mine = try? await backend.myRoom() { room = mine } }
+
+    /// 앱을 다시 연 뒤처럼 이미 앉아 있는 방을 읽어 온다.
+    func resume(_ id: UUID) async { if let state = try? await backend.roomState(id) { room = state } }
+
+    func leave() async {
+        stopPolling()
+        if let id = room?.id { try? await backend.leaveRoom(id) }
+        room = nil
+    }
+
+    func refreshRoom() async {
+        guard let id = room?.id else { return }
+        do { room = try await backend.roomState(id) }
+        catch { if SupabaseService.ServiceError.roomNotFound.matches(error) { room = nil; stopPolling() } }
+    }
+
+    func setReady(_ ready: Bool) async throws { if let id = room?.id { room = try await backend.setReady(id, ready: ready) } }
+    func setStake(_ stake: Int) async throws { if let id = room?.id { room = try await backend.setStake(id, stake: stake) } }
+    func addBot(level: String) async throws { if let id = room?.id { room = try await backend.addBot(id, level: level) } }
+    func removeBot(seat: Int) async throws { if let id = room?.id { room = try await backend.removeBot(id, seat: seat) } }
+
+    func start(log: JSONValue) async throws -> RoomStartResponse? {
+        guard let id = room?.id else { return nil }
+        let result = try await backend.start(id, log: log)
+        await refreshRoom()
+        return result
+    }
+
+    func finishBot() async {
+        if let id = room?.id { try? await backend.finishBot(id) }
+        await refreshRoom()
+    }
+
+    /// 대기실 화면이 보일 때 부른다. 첫 번째와 `heartbeatEvery`번째마다 접속 소식을 보낸다.
+    func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            var tick = 0
+            while !Task.isCancelled {
+                guard let self, let id = self.room?.id else { return }
+                if tick % self.heartbeatEvery == 0 { try? await self.backend.heartbeat(id) }
+                await self.refreshRoom()
+                tick += 1
+                try? await Task.sleep(for: self.pollInterval)
+            }
+        }
+    }
+
+    func stopPolling() { pollTask?.cancel(); pollTask = nil }
+
+    func search(_ query: String, game: GameID) async -> [AccountHit] {
+        (try? await backend.search(query, game: game.rawValue)) ?? []
+    }
+
+    func invite(_ uid: UUID) async throws { if let id = room?.id { try await backend.invite(id, to: uid) } }
+
+    func loadInvites() async { if let list = try? await backend.myInvites() { invites = list } }
+
+    /// 수락하면 그 대기실에 앉는다.
+    func respond(_ invite: RoomInvite, accept: Bool) async throws {
+        let state = try await backend.respond(invite.id, accept: accept)
+        invites.removeAll { $0.id == invite.id }
+        if let state { room = state }
+    }
+}
+
+extension SupabaseService.ServiceError {
+    /// 서버 오류가 이 경우인가. 매핑된 오류와 같은지 본다.
+    func matches(_ error: any Error) -> Bool { (error as? SupabaseService.ServiceError) == self }
+}
+
+extension SupabaseService: RoomBackend {
+    private func call<T: Decodable>(_ fn: String, _ params: [String: AnyJSON]) async throws -> T {
+        do { return try await client.rpc(fn, params: params).execute().value }
+        catch { throw Self.mappedError(error) }
+    }
+
+    private func perform(_ fn: String, _ params: [String: AnyJSON]) async throws {
+        do { try await client.rpc(fn, params: params).execute() }
+        catch { throw Self.mappedError(error) }
+    }
+
+    func lobby(game: String, openSeat: Bool, noPassword: Bool, maxStake: Int?) async throws -> [LobbyRoom] {
+        try await call("lobby_rooms", ["p_game": .string(game), "p_open_seat": .bool(openSeat), "p_no_password": .bool(noPassword),
+                                       "p_max_stake": maxStake.map { .integer($0) } ?? .null])
+    }
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID {
+        try await call("create_room", ["p_game": .string(game), "p_title": .string(title), "p_stake": .integer(stake),
+                                       "p_capacity": .integer(capacity), "p_password": password.map { .string($0) } ?? .null])
+    }
+    func joinRoom(_ id: UUID, password: String?) async throws -> RoomState {
+        try await call("join_room", ["p_room": .string(id.uuidString), "p_password": password.map { .string($0) } ?? .null])
+    }
+    func leaveRoom(_ id: UUID) async throws { try await perform("leave_room", ["p_room": .string(id.uuidString)]) }
+    func roomState(_ id: UUID) async throws -> RoomState { try await call("room_state", ["p_room": .string(id.uuidString)]) }
+    func setReady(_ id: UUID, ready: Bool) async throws -> RoomState {
+        try await call("set_ready", ["p_room": .string(id.uuidString), "p_ready": .bool(ready)])
+    }
+    func setStake(_ id: UUID, stake: Int) async throws -> RoomState {
+        try await call("set_room_stake", ["p_room": .string(id.uuidString), "p_stake": .integer(stake)])
+    }
+    func heartbeat(_ id: UUID) async throws { try await perform("room_heartbeat", ["p_room": .string(id.uuidString)]) }
+    func addBot(_ id: UUID, level: String) async throws -> RoomState {
+        try await call("add_room_bot", ["p_room": .string(id.uuidString), "p_level": .string(level)])
+    }
+    func removeBot(_ id: UUID, seat: Int) async throws -> RoomState {
+        try await call("remove_room_bot", ["p_room": .string(id.uuidString), "p_seat": .integer(seat)])
+    }
+    func start(_ id: UUID, log: JSONValue) async throws -> RoomStartResponse {
+        let data = try JSONEncoder().encode(log)
+        let any = try JSONDecoder().decode(AnyJSON.self, from: data)
+        return try await call("start_room", ["p_room": .string(id.uuidString), "p_log": any])
+    }
+    func finishBot(_ id: UUID) async throws { try await perform("finish_room_bot", ["p_room": .string(id.uuidString)]) }
+    func search(_ query: String, game: String) async throws -> [AccountHit] {
+        try await call("search_accounts", ["p_query": .string(query), "p_game": .string(game)])
+    }
+    func invite(_ id: UUID, to: UUID) async throws {
+        try await perform("invite_to_room", ["p_room": .string(id.uuidString), "p_to": .string(to.uuidString)])
+    }
+    func myInvites() async throws -> [RoomInvite] { try await call("my_invites", [:]) }
+    func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
+        try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept)])
+    }
+    func myRoom() async throws -> RoomState? { try await call("my_room", [:]) }
+}

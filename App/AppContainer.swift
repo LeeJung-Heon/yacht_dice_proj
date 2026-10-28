@@ -12,6 +12,9 @@ final class AppContainer {
     enum Status {
         case hub
         case menu(GameID)
+        /// 그 게임의 로비와, 앉아 있는 대기실.
+        case lobby(GameID)
+        case room(GameID)
         case playing(GameSession)
         case playingOmok(OnlineMatch<Omok>)
         case playingCupPong(OnlineMatch<CupPong>)
@@ -32,6 +35,8 @@ final class AppContainer {
     let account: AccountSession
     let profiles: ProfileStore
     let wallet: WalletStore
+    let rooms: RoomStore
+    private let fixtureRooms: Bool
     /// UI 테스트는 GameKit 로그인 창이 뜨면 진행하지 못한다. `-noGameCenter`면 인증을 건너뛴다.
     private let skipGameCenter: Bool
     /// UI 테스트는 컴퓨터의 생각 시간을 기다리지 않는다. `-instantComputer`면 바로 둔다.
@@ -62,6 +67,8 @@ final class AppContainer {
         let fixtureWallet = FixtureWalletBackend.wanted(arguments)
         self.wallet = WalletStore(backend: fixtureWallet ? FixtureWalletBackend(arguments: arguments) : supabase,
                                   isAccount: fixtureWallet ? { true } : { [weak account] in account?.isSignedIn ?? false })
+        self.fixtureRooms = FixtureRoomBackend.wanted(arguments)
+        self.rooms = RoomStore(backend: fixtureRooms ? FixtureRoomBackend(arguments: arguments) : supabase)
         // 고정 화면에서는 서버 세션이 없으므로 내 좌석에도 아바타가 보이도록 고정 uid를 쓴다.
         let fixtureProfiles = FixtureProfileBackend.wanted(arguments)
         let fixtureMe = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
@@ -104,6 +111,8 @@ final class AppContainer {
         }
         account.afterSignIn = { [weak self] in await self?.refreshAfterAccountChange() }
         PushRegistration.shared.onOpenAdmin = { [weak self] in self?.status = .hub; self?.showAdmin = true }
+        PushRegistration.shared.onOpenInvite = { [weak self] id in Task { await self?.openInvites(focus: id) } }
+        PushRegistration.shared.onInviteArrived = { [weak self] in Task { await self?.rooms.loadInvites() } }
         PushRegistration.shared.onOpenMatch = { [weak self] id in
             Task { await self?.openOnlineMatchID(id) }
         }
@@ -112,6 +121,10 @@ final class AppContainer {
             openFakeOnlineClock(game: game, scenario: argument("-fakeClockScenario") ?? "turn")
         }
         if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
+        if arguments.contains("-fakeRoom") {
+            status = .room(.yacht)
+            Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
+        }
     }
 
     /// 허브가 뜰 때마다 부른다. 로그인과 신원 잇기는 처음 한 번뿐이고, 전적만 매번 다시 읽는다.
@@ -125,6 +138,8 @@ final class AppContainer {
         }
         await records.reload()
         await wallet.refresh()
+        // 앱을 다시 열었을 때 앉아 있던 대기실을 찾아 허브에서 돌아갈 수 있게 한다.
+        if account.isSignedIn { await rooms.loadMine() }
     }
 
     /// Game Center 식별자는 계정에만 잇는다. 익명 세션에 새로 이으면 나중에 계정으로 옮길 수 없는 연결이 생긴다.
@@ -143,6 +158,7 @@ final class AppContainer {
 
     /// 끝난 온라인 판의 결과를 지갑에 보고하고 결과 카드가 볼 돈을 읽는다. 로컬 판은 그냥 지나간다.
     func trackMoney<G: Game>(_ match: OnlineMatch<G>) async {
+        if case .versusBot = match.mode, roomGame != nil { await rooms.finishBot(); return }
         if case .versusBot = match.mode {
             let human = match.participants.firstIndex(where: \.isHuman) ?? 0
             await wallet.finishComputerGame(won: match.outcome == .win(seat: human))
@@ -158,6 +174,7 @@ final class AppContainer {
     }
 
     func trackMoney(_ session: GameSession) async {
+        if case .versusBot = session.record.mode, roomGame != nil { await rooms.finishBot(); return }
         if case .versusBot = session.record.mode {
             let human = session.participants.firstIndex(where: \.isHuman) ?? 0
             await wallet.finishComputerGame(won: session.visibleState.phase == .finished && session.winnerSeat == human)
@@ -174,7 +191,7 @@ final class AppContainer {
     /// 지금 보고 있는 게임. 허브에 있거나 열 수 없는 상태면 nil.
     var currentGame: GameID? {
         switch status {
-        case .menu(let game): game
+        case .menu(let game), .lobby(let game), .room(let game): game
         case .playing: .yacht
         case .playingOmok: .omok
         case .playingCupPong: .cuppong
@@ -183,6 +200,105 @@ final class AppContainer {
         default: nil
         }
     }
+
+    /// 지금 계정의 uid. 고정 대기실 화면에서는 고정 uid다.
+    var myUid: UUID? { fixtureRooms ? FixtureRoomBackend.me : supabase.uid }
+
+    /// 대기실에서 연 판의 게임. 판이 끝나거나 메뉴로 나가면 같은 대기실로 돌아온다.
+    private(set) var roomGame: GameID?
+
+    /// 대기실의 방장이 시작을 누른다. 사람끼리면 서버가 연 판을, 컴퓨터가 앉았으면 돈 없는 로컬 컴퓨터 판을 연다.
+    func startRoom() async throws {
+        guard let room = rooms.room, let game = GameID(rawValue: room.game) else { return }
+        switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game)) {
+        case .match(let row)?:
+            _ = openSupabaseMatch(row)
+        case .bot(let level)?:
+            roomGame = game
+            startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
+        case nil: break
+        }
+    }
+
+    /// 손님 쪽: 방장이 시작해 방에 판이 생기면 그 판을 연다.
+    func followRoomMatch() async {
+        guard let room = rooms.room, room.isPlaying, let id = room.currentMatch, let row = try? await supabase.fetchMatch(id: id) else { return }
+        _ = openSupabaseMatch(row)
+    }
+
+    private func startRoomBotGame(_ game: GameID, level: BotDifficulty) {
+        switch game {
+        case .yacht: startGame(mode: .versusBot(level))
+        case .omok: startOmokBot(level)
+        case .cuppong: startCupPongBot(level)
+        case .alkkagi: startAlkkagiBot(level)
+        case .archery: startArcheryBot(level)
+        }
+    }
+
+    /// 받은 초대의 수락·거절 팝업. 허브의 초대 아이콘이나 초대 알림이 열고, 어느 화면 위에서든 뜬다.
+    private(set) var showingInvites = false
+    private var focusedInvite: UUID?
+
+    /// 팝업이 보이는 초대. 알림으로 연 초대가 아직 있으면 그 초대를, 아니면 가장 먼저 온 초대를 보인다.
+    var shownInvite: RoomInvite? {
+        rooms.invites.first { $0.id == focusedInvite } ?? rooms.invites.first
+    }
+
+    func openInvites(focus: UUID? = nil) async {
+        await rooms.loadInvites()
+        focusedInvite = focus
+        showingInvites = true
+    }
+
+    func closeInvites() {
+        showingInvites = false
+        focusedInvite = nil
+    }
+
+    /// 수락하면 하던 판을 접고 그 대기실로 간다. 거절하면 다음 초대를 보이고, 없으면 닫는다.
+    func respondInvite(_ invite: RoomInvite, accept: Bool) async throws {
+        if accept {
+            // 판돈을 건 판을 말없이 버리지 않게, 진행 중인 온라인 판이 있으면 수락하지 않는다.
+            if onlineMatchInProgress { throw SupabaseService.ServiceError.matchInProgress }
+            // 대기실에서 연 컴퓨터 판이면 그 방을 먼저 대기로 돌린다.
+            if roomGame != nil, rooms.room?.isPlaying == true, rooms.room?.currentMatch == nil { await rooms.finishBot() }
+        }
+        try await rooms.respond(invite, accept: accept)
+        if focusedInvite == invite.id { focusedInvite = nil }
+        guard accept, let game = GameID(rawValue: invite.game) else {
+            if rooms.invites.isEmpty { closeInvites() }
+            return
+        }
+        closeInvites()
+        stopCurrentGame()
+        roomGame = nil
+        showRoom(game)
+    }
+
+    /// 지금 화면이 아직 끝나지 않은 온라인 판인가.
+    private var onlineMatchInProgress: Bool {
+        func live<G: Game>(_ match: OnlineMatch<G>) -> Bool {
+            if case .online = match.mode { return match.outcome == nil }
+            return false
+        }
+        switch status {
+        case .playing(let session):
+            guard case .online = session.record.mode else { return false }
+            return session.serverEnd == nil && session.visibleState.phase != .finished
+        case .playingOmok(let match): return live(match)
+        case .playingCupPong(let match): return live(match)
+        case .playingAlkkagi(let match): return live(match)
+        case .playingArchery(let match): return live(match)
+        default: return false
+        }
+    }
+
+    /// 게임 메뉴의 "온라인"이 연다. 로그인과 닉네임은 로비가 묻는다.
+    func showLobby(_ game: GameID) { status = .lobby(game) }
+
+    /// 방을 만들거나 들어가면 대기실로 간다.
+    func showRoom(_ game: GameID) { status = .room(game) }
 
     /// 허브에서 게임 하나를 고른다.
     func showMenu(_ game: GameID) {
@@ -214,7 +330,7 @@ final class AppContainer {
     func startGame(mode: GameMode) {
         try? store.clear()
         savedRecord = nil
-        if case .versusBot(let difficulty) = mode { Task { await wallet.beginComputerGame(game: "yacht", level: difficulty) } }
+        if case .versusBot(let difficulty) = mode, roomGame == nil { Task { await wallet.beginComputerGame(game: "yacht", level: difficulty) } }
         launch(MatchRecord(mode: mode))
     }
 
@@ -240,6 +356,16 @@ final class AppContainer {
 
     func returnToMenu() {
         let game = currentGame ?? .yacht
+        // 대기실에서 연 판이면 같은 대기실로 돌아간다. 컴퓨터 판을 도중에 나가도 방은 대기로 돌린다.
+        if let roomGame, rooms.room != nil {
+            stopCurrentGame()
+            self.roomGame = nil
+            // 컴퓨터 판은 대기실에 매인 판이라 메뉴의 이어하기로 남기지 않는다.
+            if rooms.room?.currentMatch == nil { try? store.clear(); savedRecord = nil }
+            if rooms.room?.isPlaying == true, rooms.room?.currentMatch == nil { Task { await rooms.finishBot() } }
+            status = .room(roomGame)
+            return
+        }
         stopCurrentGame()
         savedRecord = store.load()
         status = .menu(game)
@@ -276,7 +402,7 @@ final class AppContainer {
         savedRecord = nil
         let record = MatchRecord(game: G.id, mode: .versusBot(difficulty), participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? MoveLog<G>.awaitingOpening().encoded()) ?? Data())
-        Task { await wallet.beginComputerGame(game: G.id, level: difficulty) }
+        if roomGame == nil { Task { await wallet.beginComputerGame(game: G.id, level: difficulty) } }
         if !launch(record) { discardSavedGame() }
     }
 
@@ -401,7 +527,7 @@ final class AppContainer {
         let record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
                                  participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
-        Task { await wallet.beginComputerGame(game: Archery.id, level: difficulty) }
+        if roomGame == nil { Task { await wallet.beginComputerGame(game: Archery.id, level: difficulty) } }
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 
@@ -511,9 +637,22 @@ final class AppContainer {
                                         endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))) }))
     }
 
-    /// 테스트가 전송을 바꿔 끼울 수 있는 핵심. `row.game`으로 요트와 오목을 가른다.
+    /// 테스트가 전송을 바꿔 끼울 수 있는 핵심. 대기실에서 열린 판이면 끝나거나 메뉴로 나갈 때 같은 대기실로 돌아가게 한다.
+    /// 방장의 시작, 손님의 따라 열기, 푸시, 이어하기가 모두 이 길을 지난다.
     @discardableResult
     func openSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport) -> Bool {
+        guard launchSupabaseMatch(row, localUid: localUid, transport: transport) else { return false }
+        if let roomID = row.roomId, let game = GameID(rawValue: row.game) {
+            roomGame = game
+            if rooms.room?.id != roomID { Task { await rooms.resume(roomID) } }
+        } else {
+            roomGame = nil
+        }
+        return true
+    }
+
+    /// `row.game`으로 요트와 오목을 가른다.
+    private func launchSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport) -> Bool {
         guard row.guestUid != nil else { onlineError = "상대가 아직 들어오지 않았다"; return false }
         switch GameID(rawValue: row.game) {
         case .yacht:

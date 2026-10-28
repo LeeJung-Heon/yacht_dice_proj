@@ -1,0 +1,350 @@
+import XCTest
+
+/// P18a 로비·대기실·초대. 고정 백엔드(`-fakeLobby`, `-fakeRoom`, `-fakeInvite`)로 화면 흐름을 본다.
+final class LobbyUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(_ extra: [String], large: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-openingNoTimeout", "-openingComputerHand", "scissors",
+                               "-fakeAccount", "주사위#0042", "-fakeWallet"] + extra
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
+        app.launch()
+        return app
+    }
+
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func onScreen(_ app: XCUIApplication, _ e: XCUIElement) -> Bool {
+        app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1).contains(e.frame)
+    }
+
+    @MainActor private func openLobby(_ app: XCUIApplication) {
+        app.openYachtMenu()
+        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+        XCTAssertTrue(element(app, "lobby.screen").waitForExistence(timeout: 8))
+    }
+
+    private static let roomIDs = (1...6).map { String(format: "20000000-0000-4000-8000-%012d", $0).lowercased() }
+
+    @MainActor
+    func test_로비는_방을_두_줄_세_칸으로_보이고_테두리_색으로_상태를_가른다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.filter.openSeat"].tap() // 기본으로 켜진 빈자리 필터를 꺼 꽉 찬 방도 보이게 한다
+        let first = app.buttons["lobby.room.\(Self.roomIDs[0])"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.label.contains("한 판만 하실 분") && first.label.contains("1/2명") && first.label.contains("5만 원"), first.label)
+        XCTAssertTrue(app.buttons["lobby.room.\(Self.roomIDs[1])"].label.contains("비밀번호 방"))
+        XCTAssertTrue(app.buttons["lobby.room.\(Self.roomIDs[5])"].label.contains("꽉 찬 방"))
+        let second = app.buttons["lobby.room.\(Self.roomIDs[1])"], third = app.buttons["lobby.room.\(Self.roomIDs[2])"]
+        XCTAssertEqual(first.frame.minY, second.frame.minY, accuracy: 2, "한 줄에 두 칸이 아니다")
+        XCTAssertGreaterThan(third.frame.minY, first.frame.maxY - 1)
+        capture(app, "lobby")
+    }
+
+    @MainActor
+    func test_필터_아이콘을_켜면_조건대로_걸러진다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        let full = app.buttons["lobby.room.\(Self.roomIDs[5])"]
+        XCTAssertFalse(full.waitForExistence(timeout: 2), "빈자리 필터가 켜져 있는데 꽉 찬 방이 보인다")
+        app.buttons["lobby.filter.noPassword"].tap()
+        XCTAssertFalse(app.buttons["lobby.room.\(Self.roomIDs[1])"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["lobby.filter.noPassword"].isSelected)
+        app.buttons["lobby.filter.affordable"].tap()
+        XCTAssertFalse(app.buttons["lobby.room.\(Self.roomIDs[3])"].waitForExistence(timeout: 2), "잔액 32만 원으로 50만 원 방이 보인다")
+        XCTAssertTrue(app.buttons["lobby.room.\(Self.roomIDs[0])"].exists)
+    }
+
+    @MainActor
+    func test_방_만들기_팝업으로_제목_판돈_비밀번호를_정해_방을_만든다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.create"].tap()
+        let title = app.textFields["create.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap(); title.typeText(" 하자\n")
+        app.buttons["create.stake.50000"].tap()
+        XCTAssertTrue(app.buttons["create.capacity.2"].exists)
+        // 토글은 줄 전체를 차지하므로 오른쪽의 스위치 자리를 누른다.
+        app.switches["create.password.toggle"].coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let pw = app.secureTextFields["create.password"]
+        XCTAssertTrue(pw.waitForExistence(timeout: 3)); pw.tap(); pw.typeText("1234")
+        capture(app, "create")
+        app.buttons["create.submit"].tap()
+        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func test_비밀번호_방은_입력_팝업이_뜨고_틀리면_알린다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.room.\(Self.roomIDs[1])"].tap()
+        let field = app.secureTextFields["password.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("0000")
+        app.buttons["password.submit"].tap()
+        XCTAssertTrue(app.staticTexts["비밀번호가 맞지 않다"].waitForExistence(timeout: 5))
+        field.tap(); field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "1234")
+        app.buttons["password.submit"].tap()
+        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func test_가장_큰_글자에서_로비와_팝업이_화면_안에_있다() {
+        let app = launch(["-fakeLobby"], large: true)
+        openLobby(app)
+        let create = app.buttons["lobby.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        if !onScreen(app, create) { app.swipeUp() }
+        XCTAssertTrue(onScreen(app, create))
+        capture(app, "lobby-ax5")
+        create.tap()
+        let submit = app.buttons["create.submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        if !onScreen(app, submit) { app.swipeUp() }
+        XCTAssertTrue(onScreen(app, submit), "\(submit.frame)")
+        capture(app, "create-ax5")
+    }
+
+    @MainActor
+    func test_로비_팝업이_열리면_툴바를_누를_수_없고_닫으면_돌아온다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        let back = app.buttons["lobby.back"], code = app.buttons["lobby.code"]
+        XCTAssertTrue(back.isHittable && code.isHittable)
+        app.buttons["lobby.create"].tap()
+        XCTAssertTrue(app.buttons["create.cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(back.isHittable, "방 만들기 뒤의 뒤로 단추가 눌린다")
+        XCTAssertFalse(code.isHittable, "방 만들기 뒤의 코드 단추가 눌린다")
+        capture(app, "create-modal-toolbar")
+        app.buttons["create.cancel"].tap()
+        XCTAssertTrue(back.waitForHittable(timeout: 5) && code.isHittable)
+        app.buttons["lobby.room.\(Self.roomIDs[1])"].tap()
+        XCTAssertTrue(app.buttons["password.cancel"].waitForExistence(timeout: 5))
+        XCTAssertFalse(back.isHittable, "비밀번호 팝업 뒤의 뒤로 단추가 눌린다")
+        XCTAssertFalse(code.isHittable, "비밀번호 팝업 뒤의 코드 단추가 눌린다")
+        capture(app, "password-modal-toolbar")
+        app.buttons["password.cancel"].tap()
+        XCTAssertTrue(back.waitForHittable(timeout: 5) && code.isHittable)
+    }
+
+    @MainActor
+    func test_대기실_팝업이_열리면_잔액_툴바를_누를_수_없고_닫으면_돌아온다() {
+        // 18a는 2인 방뿐이라 직접 만든 방의 빈자리(1번)로 초대 팝업을 연다.
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.create"].tap()
+        XCTAssertTrue(app.buttons["create.submit"].waitForExistence(timeout: 5)); app.buttons["create.submit"].tap()
+        let balance = app.buttons["hub.balance"]
+        XCTAssertTrue(balance.waitForHittable(timeout: 8))
+        app.buttons["room.stake"].tap()
+        let stake = app.buttons["room.stake.chip.50000"]
+        XCTAssertTrue(stake.waitForExistence(timeout: 5))
+        XCTAssertFalse(balance.isHittable, "판돈 팝업 뒤의 잔액 단추가 눌린다")
+        capture(app, "stake-modal-toolbar")
+        stake.tap()
+        XCTAssertTrue(balance.waitForHittable(timeout: 5))
+        app.buttons["room.seat.1.invite"].tap()
+        XCTAssertTrue(app.textFields["invite.search"].waitForExistence(timeout: 5))
+        XCTAssertFalse(balance.isHittable, "초대 팝업 뒤의 잔액 단추가 눌린다")
+        capture(app, "invite-modal-toolbar")
+        app.buttons["invite.close"].tap()
+        XCTAssertTrue(balance.waitForHittable(timeout: 5))
+    }
+
+    // MARK: - 대기실
+
+    @MainActor
+    func test_대기실은_한_줄의_조건_상자와_가로를_채운_좌석과_아래_세_단추를_보인다() {
+        let app = launch(["-fakeRoom", "host"])
+        let title = element(app, "room.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertTrue(title.label.contains("친구끼리 한 판"), title.label)
+        for id in ["room.lock", "room.count", "room.game"] {
+            XCTAssertEqual(element(app, id).frame.midY, title.frame.midY, accuracy: 3, "\(id)가 제목과 한 줄이 아니다")
+        }
+        let seat0 = element(app, "room.seat.0")
+        XCTAssertGreaterThan(seat0.frame.width, app.windows.firstMatch.frame.width - 40, "좌석이 가로를 채우지 않는다")
+        XCTAssertTrue(seat0.label.contains("방장"), seat0.label)
+        let leave = app.buttons["room.leave"], stake = app.buttons["room.stake"], start = app.buttons["room.start"]
+        XCTAssertTrue(leave.exists && stake.exists && start.exists)
+        XCTAssertEqual(leave.frame.midY, start.frame.midY, accuracy: 3)
+        XCTAssertLessThan(leave.frame.maxX, stake.frame.minX + 1)
+        XCTAssertLessThan(stake.frame.maxX, start.frame.minX + 1)
+        XCTAssertTrue(stake.label.contains("10만 원"), stake.label)
+        capture(app, "room")
+    }
+
+    @MainActor
+    func test_손님은_준비를_누르고_방장은_모두_준비되면_시작이_켜진다() {
+        let guest = launch(["-fakeRoom", "guest"])
+        let ready = guest.buttons["room.ready"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 8))
+        XCTAssertEqual(ready.label, "준비")
+        ready.tap()
+        let done = expectation(for: NSPredicate(format: "label == %@", "준비 완료"), evaluatedWith: ready)
+        wait(for: [done], timeout: 5)
+        XCTAssertFalse(guest.buttons["room.start"].exists)
+        guest.terminate()
+        let host = launch(["-fakeRoom", "host"])
+        let start = host.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)
+        wait(for: [enabled], timeout: 8)
+    }
+
+    @MainActor
+    func test_방장이_판돈을_바꾸면_준비가_풀린다() {
+        let app = launch(["-fakeRoom", "host"])
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)], timeout: 8)
+        app.buttons["room.stake"].tap()
+        let chip = app.buttons["room.stake.chip.50000"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5)); chip.tap()
+        wait(for: [expectation(for: NSPredicate(format: "label CONTAINS %@", "5만 원"), evaluatedWith: app.buttons["room.stake"])], timeout: 5)
+        XCTAssertFalse(start.isEnabled)
+        XCTAssertTrue(element(app, "room.seat.1").label.contains("준비 중"), element(app, "room.seat.1").label)
+    }
+
+    @MainActor
+    func test_빈자리에_컴퓨터를_넣으면_늘_준비_완료로_보인다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.create"].tap()
+        XCTAssertTrue(app.buttons["create.submit"].waitForExistence(timeout: 5)); app.buttons["create.submit"].tap()
+        let bot = element(app, "room.seat.1.bot")
+        XCTAssertTrue(bot.waitForExistence(timeout: 8)); bot.tap()
+        let normal = app.buttons["보통"]
+        XCTAssertTrue(normal.waitForExistence(timeout: 3)); normal.tap()
+        let seat1 = element(app, "room.seat.1")
+        wait(for: [expectation(for: NSPredicate(format: "label CONTAINS %@", "컴퓨터 (보통)"), evaluatedWith: seat1)], timeout: 5)
+        XCTAssertTrue(seat1.label.contains("준비 완료"), seat1.label)
+        XCTAssertTrue(app.buttons["room.start"].isEnabled)
+    }
+
+    @MainActor
+    func test_가장_큰_글자에서_대기실이_화면_안에_있다() {
+        let app = launch(["-fakeRoom", "host"], large: true)
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        for id in ["room.leave", "room.stake", "room.start"] { XCTAssertTrue(onScreen(app, app.buttons[id]), id) }
+        capture(app, "room-ax5")
+    }
+
+
+    // MARK: - 시작과 돌아오기
+
+    @MainActor
+    func test_방장이_시작하면_판이_열리고_메뉴로_나가면_같은_대기실로_돌아온다() {
+        let app = launch(["-fakeRoom", "host"])
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)], timeout: 8)
+        start.tap()
+        XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 10), "판이 열리지 않았다")
+        app.finishOpening()
+        XCTAssertTrue(app.buttons["header.menu"].waitForHittable(timeout: 8)); app.buttons["header.menu"].tap()
+        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8), "같은 대기실로 돌아오지 않았다")
+        XCTAssertTrue(app.buttons["room.start"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test_허브_잔액_칩은_코인으로_보인다() {
+        let app = launch([])
+        let chip = app.buttons["hub.balance"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        XCTAssertTrue(chip.label.hasPrefix("잔액"), chip.label)
+        // 칩은 VoiceOver가 한 덩어리로 읽으므로 코인 모양은 캡처로 본다.
+        capture(app, "hub-coin")
+    }
+
+    // MARK: - 초대
+
+    private static let hitID = "00000000-0000-4000-8000-000000000042"
+
+    @MainActor
+    func test_빈자리의_초대에서_닉네임을_검색해_보내면_보냄으로_바뀐다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.create"].tap()
+        XCTAssertTrue(app.buttons["create.submit"].waitForExistence(timeout: 5)); app.buttons["create.submit"].tap()
+        let invite = app.buttons["room.seat.1.invite"]
+        XCTAssertTrue(invite.waitForExistence(timeout: 8)); invite.tap()
+        let field = app.textFields["invite.search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("주사")
+        let hit = element(app, "invite.hit.\(Self.hitID)")
+        XCTAssertTrue(hit.waitForExistence(timeout: 5))
+        XCTAssertTrue(hit.label.contains("주사위#0042") && hit.label.contains("승률 62%"), hit.label)
+        XCTAssertTrue(element(app, "invite.hit.00000000-0000-4000-8000-000000000911").exists, "같은 앞글자의 다른 계정이 없다")
+        let send = app.buttons["invite.hit.\(Self.hitID).send"]
+        XCTAssertEqual(send.label, "초대"); send.tap()
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "보냄"), evaluatedWith: send)], timeout: 5)
+        XCTAssertFalse(send.isEnabled)
+        capture(app, "invite-search")
+    }
+
+    @MainActor
+    func test_허브의_초대_아이콘을_누르면_팝업에서_수락해_대기실로_간다() {
+        let app = launch(["-fakeInvite"])
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        let popup = element(app, "invite.popup")
+        XCTAssertTrue(popup.waitForExistence(timeout: 5))
+        for part in ["주사위#0042 님의 초대", "친구끼리 한 판", "요트 다이스", "1/2명", "판돈 10만 원"] {
+            XCTAssertTrue(popup.label.contains(part), "\(part) 없음: \(popup.label)")
+        }
+        capture(app, "invite-popup")
+        app.buttons["invite.accept"].tap()
+        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8), "수락했는데 대기실로 가지 않았다")
+        XCTAssertTrue(app.buttons["room.ready"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test_초대를_거절하면_팝업이_닫히고_아이콘의_숫자가_사라진다() {
+        let app = launch(["-fakeInvite"])
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        XCTAssertTrue(app.buttons["invite.decline"].waitForExistence(timeout: 5)); app.buttons["invite.decline"].tap()
+        XCTAssertFalse(element(app, "invite.popup").waitForExistence(timeout: 2))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 없음"), evaluatedWith: icon)], timeout: 5)
+    }
+
+    @MainActor
+    func test_잔액이_모자라면_수락이_막힌다() {
+        let app = launch(["-fakeInvite", "big"])
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        let accept = app.buttons["invite.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 5))
+        XCTAssertFalse(accept.isEnabled, "판돈 50만 원인데 잔액 32만 원으로 수락할 수 있다")
+        XCTAssertTrue(element(app, "invite.short").exists)
+    }
+
+    @MainActor
+    func test_가장_큰_글자에서_초대_팝업이_화면_안에_있다() {
+        let app = launch(["-fakeInvite"], large: true)
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        XCTAssertTrue(app.buttons["invite.accept"].waitForExistence(timeout: 5))
+        for id in ["invite.accept", "invite.decline"] { XCTAssertTrue(onScreen(app, app.buttons[id]), id) }
+        capture(app, "invite-ax5")
+    }
+}

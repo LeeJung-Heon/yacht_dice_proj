@@ -6,6 +6,8 @@ struct StakePicker: View {
     /// 쓸 수 있는 돈. 아직 모르면 모든 칩을 막는다.
     let available: Int?
     @Binding var selection: Int
+    /// 칩의 접근성 식별자 앞부분. 온라인 메뉴는 `online.stake`, 방 만들기는 `create.stake`다.
+    var idPrefix = "online.stake"
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -35,7 +37,7 @@ struct StakePicker: View {
                 .disabled(short)
                 .accessibilityLabel(Won.text(amount) + (short && available != nil ? ", 잔액 부족" : ""))
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
-                .accessibilityIdentifier("online.stake.\(amount)")
+                .accessibilityIdentifier("\(idPrefix).\(amount)")
             }
         }
     }

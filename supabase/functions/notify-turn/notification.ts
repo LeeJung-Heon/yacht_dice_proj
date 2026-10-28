@@ -51,3 +51,17 @@ export function planAdminNotification(hook: Webhook): { title: string } | null {
 export function adminPayload(plan: { title: string }) {
   return { aps: { alert: { title: plan.title }, sound: "default" }, admin: true };
 }
+
+export interface InviteNotification { to: string; title: string; body: string; inviteID: string }
+
+/// 대기실 초대가 생기면 받은 사람에게 "초대가 왔어요"를 보낸다. 앱은 inviteID로 수락·거절 팝업을 연다.
+export function planInviteNotification(hook: Webhook, fromName: string, game: string): InviteNotification | null {
+  if (hook.table !== "room_invites" || hook.type !== "INSERT") return null;
+  const record = hook.record as unknown as { id: string; to_uid: string };
+  const title = gameNames[game] ?? "게임";
+  return { to: record.to_uid, title: "초대가 왔어요", body: `${fromName} 님이 ${title} 방에 초대했어요`, inviteID: record.id };
+}
+
+export function invitePayload(plan: InviteNotification) {
+  return { aps: { alert: { title: plan.title, body: plan.body }, sound: "default" }, inviteID: plan.inviteID };
+}

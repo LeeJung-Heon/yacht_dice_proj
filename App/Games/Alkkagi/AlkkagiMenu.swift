@@ -6,7 +6,6 @@ struct AlkkagiMenu: View {
     private var theme: Theme { inheritedTheme.accented(for: .alkkagi) }
     @State private var names = ["흑", "백"]
     @State private var showingLocalSetup = false
-    @State private var showingOnline = false
 
     var body: some View {
         NavigationStack {
@@ -27,8 +26,8 @@ struct AlkkagiMenu: View {
                             showingLocalSetup = true
                         }
                         ComputerModeCard(game: .alkkagi) { container.startAlkkagiBot($0) }
-                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "방 코드로 친구와 겨룬다", identifier: "menu.alkkagi.online") {
-                            showingOnline = true
+                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다", identifier: "menu.alkkagi.online") {
+                            container.showLobby(.alkkagi)
                         }
                     }.padding(.horizontal, 16).padding(.bottom, 24)
                 }
@@ -40,7 +39,6 @@ struct AlkkagiMenu: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showingOnline) { OnlineMenu(container: container, game: .alkkagi) }
             .sheet(isPresented: $showingLocalSetup) {
                 NavigationStack {
                     Form {

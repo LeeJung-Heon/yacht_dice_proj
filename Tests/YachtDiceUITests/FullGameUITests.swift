@@ -117,6 +117,12 @@ final class FullGameUITests: XCTestCase {
 extension XCUIApplication {
     /// 허브에서 요트 다이스 메뉴로 들어간다.
     @MainActor
+    /// "온라인"을 누르면 로비가 뜬다. 방 코드 화면(예전 흐름)을 보는 시험은 로비의 "코드"를 한 번 더 누른다.
+    func enterCodeMenu() {
+        let code = buttons["lobby.code"]
+        if code.waitForExistence(timeout: 8) { code.tap() }
+    }
+
     func openYachtMenu() {
         let tile = buttons["hub.yacht"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10), "허브에 요트 타일이 없다")
