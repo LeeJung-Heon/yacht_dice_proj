@@ -22,9 +22,14 @@ struct HubScreen: View {
                             Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                                 .lineLimit(1).minimumScaleFactor(0.7)
                             Spacer(minLength: 0)
-                            ProfileButton(account: container.account) { showingLogin = true }
+                            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 6) {
+                                ProfileButton(account: container.account) { showingLogin = true }
+                                if let status = container.wallet.status { BalanceChip(balance: status.balance) }
+                            }
                         }
                         .padding(.vertical, 8)
+
+                        if container.wallet.status != nil { AttendanceCard(wallet: container.wallet) }
 
                         if let notice = container.account.notice {
                             Text(notice).font(.footnote.weight(.heavy)).foregroundStyle(theme.ink)
@@ -95,6 +100,7 @@ struct HubScreen: View {
             .task { await container.bootstrap() }
             .navigationDestination(for: RecordsRoute.self) { _ in RecordsScreen(container: container) }
             .navigationDestination(for: ProfileRoute.self) { _ in ProfileScreen(container: container) }
+            .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
             .navigationDestination(for: AdminRoute.self) { _ in AdminScreen(profiles: container.profiles) }
             .navigationDestination(isPresented: Binding(get: { container.showAdmin }, set: { container.showAdmin = $0 })) {
                 AdminScreen(profiles: container.profiles)

@@ -63,6 +63,12 @@ struct ProfileScreen: View {
 
                     if !profiles.blocked.isEmpty { blockedCard }
 
+                    NavigationLink(value: WalletRoute.wallet) {
+                        Label("지갑 내역", systemImage: "wonsign.circle").frame(maxWidth: .infinity).brassButton(prominent: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.wallet")
+
                     if profiles.isAdmin {
                         NavigationLink(value: AdminRoute()) {
                             Label("신고 관리", systemImage: "shield.lefthalf.filled").frame(maxWidth: .infinity).brassButton(prominent: false)
