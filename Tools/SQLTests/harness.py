@@ -91,24 +91,25 @@ def account_user(nickname):
     return uid
 
 
-def open_room(host, game='omok', version=3, anonymous=None, room_code=None):
+def open_room(host, game='omok', version=3, anonymous=None, room_code=None, stake=None):
     """방장이 대기 방을 만든다. anonymous가 None이면 auth.users의 값을 따른다."""
     if anonymous is None:
         anonymous = sql(f"select is_anonymous from auth.users where id = '{host}'") == 't'
     room_code = room_code or code()
     log = ('{"formatVersion":1,"rulesVersion":2,"playerCount":2,"events":[]}' if game == 'yacht'
            else f'{{"rulesVersion":{version},"moves":[]}}')
-    mid = as_user(host, f"""insert into public.matches(code, host_uid, host_name, game, log, opening)
-        values ('{room_code}', '{host}', '방장', '{game}', '{log}', '{{"round":1,"thrown":[false,false]}}') returning id;""",
+    mid = as_user(host, f"""insert into public.matches(code, host_uid, host_name, game, log, opening, stake)
+        values ('{room_code}', '{host}', '방장', '{game}', '{log}', '{{"round":1,"thrown":[false,false]}}', {stake or 'null'}) returning id;""",
                   anonymous=anonymous)
     return mid, room_code
 
 
-def join(guest, room_code, game='omok', version=3, anonymous=None):
+def join(guest, room_code, game='omok', version=3, anonymous=None, stakes=False):
     if anonymous is None:
         anonymous = sql(f"select is_anonymous from auth.users where id = '{guest}'") == 't'
     v = 2 if game == 'yacht' else version
-    return err(guest, f"select 1 from public.join_match('{room_code}', '손님', null, {v}, '{game}');", anonymous=anonymous)
+    tail = ', true' if stakes else ''
+    return err(guest, f"select 1 from public.join_match('{room_code}', '손님', null, {v}, '{game}'{tail});", anonymous=anonymous)
 
 
 def start_play(mid, host, guest):
