@@ -199,6 +199,9 @@ extension MenuUITests {
         settings.tap()
         XCTAssertTrue(app.switches["settings.sound"].waitForExistence(timeout: 5), "사운드 토글이 없다")
         XCTAssertTrue(app.switches["settings.haptics"].exists, "햅틱 토글이 없다")
+        let contact = app.descendants(matching: .any)["settings.contact"]
+        XCTAssertTrue(contact.exists, "문의 주소가 없다")
+        XCTAssertTrue(contact.label.contains("rarecandys@icloud.com"), contact.label)
     }
 }
 
