@@ -29,9 +29,15 @@ final class RecordingWalletBackend: WalletBackend {
     var reports: [Report] = []
     var moneySequence: [MatchMoney?] = []
     var moneyCalls = 0
-    func reportMatchResult(match: UUID, finished: Bool, winner: Int?) async throws { reports.append(Report(match: match, finished: finished, winner: winner)) }
+    var failReports = 0
+    var failMoney = 0
+    func reportMatchResult(match: UUID, finished: Bool, winner: Int?) async throws {
+        if failReports > 0 { failReports -= 1; throw URLError(.notConnectedToInternet) }
+        reports.append(Report(match: match, finished: finished, winner: winner))
+    }
     func matchMoney(match: UUID) async throws -> MatchMoney? {
         moneyCalls += 1
+        if failMoney > 0 { failMoney -= 1; throw URLError(.timedOut) }
         return moneySequence.isEmpty ? nil : moneySequence.count == 1 ? moneySequence[0] : moneySequence.removeFirst()
     }
 }
@@ -156,5 +162,45 @@ struct WalletStoreTests {
         #expect(store.lastReward == nil)
         await store.finishComputerGame(won: false)
         #expect(backend.claimTickets.count == 1)
+    }
+
+
+    @Test func 결과_보고가_실패하면_다시_보내고_끝내_못_보내면_다음_갱신에_보낸다() async {
+        let store1Defaults = defaults()
+        let flaky = RecordingWalletBackend(); flaky.failReports = 2; flaky.moneySequence = [Self.settled]
+        let id = UUID()
+        await WalletStore(backend: flaky, isAccount: { true }, defaults: store1Defaults, pollInterval: .milliseconds(1))
+            .track(match: id, outcome: .win(seat: 1), serverEnded: false)
+        #expect(flaky.reports == [.init(match: id, finished: true, winner: 1)])
+
+        let down = RecordingWalletBackend(); down.failReports = 100; down.moneySequence = [Self.settled]
+        let shared = defaults(), other = UUID()
+        await WalletStore(backend: down, isAccount: { true }, defaults: shared, pollInterval: .milliseconds(1))
+            .track(match: other, outcome: .draw, serverEnded: false)
+        #expect(down.reports.isEmpty)
+        let back = RecordingWalletBackend()
+        let relaunched = WalletStore(backend: back, isAccount: { true }, defaults: shared, pollInterval: .milliseconds(1))
+        await relaunched.refresh()
+        #expect(back.reports == [.init(match: other, finished: true, winner: nil)])
+        await relaunched.refresh()
+        #expect(back.reports.count == 1, "보낸 보고를 다시 보냈다")
+    }
+
+    @Test func 첫_돈_읽기가_실패해도_다시_읽어_판돈_줄을_보인다() async {
+        let backend = RecordingWalletBackend(); backend.failMoney = 1; backend.moneySequence = [Self.settled]
+        let store = WalletStore(backend: backend, isAccount: { true }, pollInterval: .milliseconds(1))
+        let id = UUID()
+        await store.track(match: id, outcome: .win(seat: 0), serverEnded: true)
+        #expect(store.money(for: id) == Self.settled)
+    }
+
+    @Test func 참가_인자는_확인_카드에서_본_판돈을_싣는다() throws {
+        let params = try SupabaseService.JoinRoomParameters(code: "123456", name: "손님", game: "omok", player: nil, stake: 100_000)
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(params)) as? [String: Any]
+        #expect(json?["p_stakes"] as? Bool == true)
+        #expect(json?["p_stake"] as? Int == 100_000)
+        let free = try SupabaseService.JoinRoomParameters(code: "123456", name: "손님", game: "omok", player: nil, stake: nil)
+        let freeJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(free)) as? [String: Any]
+        #expect(freeJSON?["p_stake"] is NSNull, "판돈 없는 방도 p_stake를 null로 보내야 함수 모양이 맞는다")
     }
 }

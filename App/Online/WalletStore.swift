@@ -41,6 +41,7 @@ final class WalletStore {
         guard isAccount() else { status = nil; return }
         if let fresh = try? await backend.walletStatus() { status = fresh }
         await claimPendingReward()
+        await sendPendingReports()
     }
 
     func claimAttendance() async {
@@ -111,17 +112,56 @@ final class WalletStore {
         guard isAccount() else { return }
         if !serverEnded {
             let winner: Int? = if case .win(let seat) = outcome { seat } else { nil }
-            try? await backend.reportMatchResult(match: match, finished: outcome != .unfinished, winner: winner)
+            await report(PendingReport(match: match, finished: outcome != .unfinished, winner: winner, at: Date()))
         }
         for attempt in 0..<81 {
             if attempt > 0 { try? await Task.sleep(for: attempt < 15 ? pollInterval : pollInterval * 5) }
             if Task.isCancelled { return }
-            guard let fresh = try? await backend.matchMoney(match: match) else {
-                if attempt == 0 { return } else { continue }
-            }
+            let fresh: MatchMoney?
+            do { fresh = try await backend.matchMoney(match: match) } catch { continue }
+            // 판돈 없는 판이다.
+            guard let fresh else { return }
             money[match] = fresh
             if fresh.state != .pending { await refresh(); return }
         }
+    }
+
+    // MARK: - 결과 보고
+
+    /// 보내지 못한 결과 보고. 반박이 늦으면 고친 앱이 쓴 결과대로 10분 뒤 정산되므로 다음 실행에도 보낸다.
+    private struct PendingReport: Codable { let match: UUID; let finished: Bool; let winner: Int?; let at: Date }
+    private static let reportsKey = "wallet.pendingReports"
+
+    /// 먼저 남겨 두고 몇 번 다시 보낸다. 서버는 같은 좌석의 보고를 덮어쓰므로 여러 번 보내도 된다.
+    private func report(_ pending: PendingReport) async {
+        var all = pendingReports(); all[pending.match.uuidString] = pending; savePendingReports(all)
+        for attempt in 0..<5 {
+            if attempt > 0 { try? await Task.sleep(for: pollInterval * (1 << attempt)) }
+            if (try? await backend.reportMatchResult(match: pending.match, finished: pending.finished, winner: pending.winner)) != nil {
+                var left = pendingReports(); left[pending.match.uuidString] = nil; savePendingReports(left)
+                return
+            }
+        }
+    }
+
+    /// 남은 보고를 다시 보낸다. 정산 대기(10분)가 지난 보고는 의미가 없어 버린다.
+    private func sendPendingReports() async {
+        var all = pendingReports()
+        for (key, pending) in all {
+            if Date().timeIntervalSince(pending.at) > 15 * 60 { all[key] = nil; continue }
+            if (try? await backend.reportMatchResult(match: pending.match, finished: pending.finished, winner: pending.winner)) != nil {
+                all[key] = nil
+            }
+        }
+        savePendingReports(all)
+    }
+
+    private func pendingReports() -> [String: PendingReport] {
+        defaults.data(forKey: Self.reportsKey).flatMap { try? JSONDecoder().decode([String: PendingReport].self, from: $0) } ?? [:]
+    }
+
+    private func savePendingReports(_ reports: [String: PendingReport]) {
+        defaults.set(try? JSONEncoder().encode(reports), forKey: Self.reportsKey)
     }
 }
 

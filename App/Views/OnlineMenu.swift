@@ -417,7 +417,7 @@ struct OnlineMenu: View {
         entryStatus = "입장 중…"
         do {
             let row = try await service.joinRoom(code: codeInput, name: accountName, game: game.rawValue,
-                                                player: service.linkedPlayer)
+                                                player: service.linkedPlayer, stake: peeked?.stake)
             peeked = nil
             await enterGame(row, announcing: "\(row.hostName)의 방에 들어왔다 — 게임을 시작한다")
         } catch {
