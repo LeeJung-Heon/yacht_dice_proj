@@ -338,7 +338,9 @@ revoke execute on function public.rooms_sweep() from public, anon, authenticated
 select cron.schedule('rooms-sweep', '15 seconds', $$select public.rooms_sweep()$$);
 
 -- ── 시작과 대기실로 돌아오기 ─────────────────────────────────────────────────
-alter table public.matches add column room_id uuid references public.rooms(id) on delete set null;
+-- 판이 어느 방에서 열렸는지 적는 꼬리표다. 외래 키를 걸지 않는다: 방이 지워질 때 `on delete set null`이
+-- 끝난 판을 고치려 들면 판 보호 트리거(matches_guard_seats)가 막아 방을 지울 수 없게 된다.
+alter table public.matches add column room_id uuid;
 create index matches_room on public.matches(room_id) where room_id is not null;
 
 -- 방장이 시작한다. 사람이 모두 준비·접속 중이고 자리가 다 차야 하며, 판돈은 이 순간 사람마다 묶인다.

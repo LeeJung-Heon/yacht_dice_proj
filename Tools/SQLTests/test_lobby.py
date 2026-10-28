@@ -265,6 +265,34 @@ def test_판이_끝나면_방이_대기로_돌아오고_준비가_풀린다():
     assert json.loads(start(host, rid))['kind'] == 'match'
 
 
+def played_room():
+    """판 하나를 끝까지 치른 대기 중인 방."""
+    rid, host, guest = pair(stake=10000)
+    assert ready(guest, rid) == 'OK'
+    mid = json.loads(start(host, rid))['match']['id']
+    server(f"update public.matches set status = 'finished', end_reason = 'timeout', winner_seat = 1 where id = '{mid}';")
+    assert state(host, rid)['status'] == 'waiting'
+    return rid, host, guest, mid
+
+
+def test_판을_치른_방도_마지막_사람이_나가거나_쓸기나_계정_삭제로_사라진다():
+    rid, host, guest, mid = played_room()
+    assert err(guest, f"select public.leave_room('{rid}');") == 'OK'
+    assert err(host, f"select public.leave_room('{rid}');") == 'OK'
+    assert sql(f"select count(*) from public.rooms where id = '{rid}'") == '0'
+    assert sql(f"select status from public.matches where id = '{mid}'") == 'finished'
+    # 판을 치른 방 하나가 쓸기 전체를 멈추지 않는다.
+    r2, _, _, _ = played_room()
+    r3 = make_room(account_user('그냥방장'))
+    sql(f"update public.room_seats set seen_at = now() - interval '2 minutes' where room_id in ('{r2}', '{r3}');")
+    sql("select public.rooms_sweep();")
+    assert sql(f"select count(*) from public.rooms where id in ('{r2}', '{r3}')") == '0'
+    # 방장이 계정을 지우면 그 방도 함께 사라진다.
+    r4, h4, _, _ = played_room()
+    sql(f"delete from auth.users where id = '{h4}';")
+    assert sql(f"select count(*) from public.rooms where id = '{r4}'") == '0'
+
+
 def test_컴퓨터가_앉은_방은_판_없이_시작하고_끝내면_대기로_돌아온다():
     host = account_user('봇과한판'); rid = make_room(host)
     as_user(host, f"select public.add_room_bot('{rid}', 'normal');")
