@@ -139,7 +139,11 @@ final class LobbyUITests: XCTestCase {
 
     @MainActor
     func test_대기실_팝업이_열리면_잔액_툴바를_누를_수_없고_닫으면_돌아온다() {
-        let app = launch(["-fakeRoom", "tournament"])
+        // 18a는 2인 방뿐이라 직접 만든 방의 빈자리(1번)로 초대 팝업을 연다.
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.create"].tap()
+        XCTAssertTrue(app.buttons["create.submit"].waitForExistence(timeout: 5)); app.buttons["create.submit"].tap()
         let balance = app.buttons["hub.balance"]
         XCTAssertTrue(balance.waitForHittable(timeout: 8))
         app.buttons["room.stake"].tap()
@@ -149,7 +153,7 @@ final class LobbyUITests: XCTestCase {
         capture(app, "stake-modal-toolbar")
         stake.tap()
         XCTAssertTrue(balance.waitForHittable(timeout: 5))
-        app.buttons["room.seat.3.invite"].tap()
+        app.buttons["room.seat.1.invite"].tap()
         XCTAssertTrue(app.textFields["invite.search"].waitForExistence(timeout: 5))
         XCTAssertFalse(balance.isHittable, "초대 팝업 뒤의 잔액 단추가 눌린다")
         capture(app, "invite-modal-toolbar")
