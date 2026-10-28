@@ -286,5 +286,89 @@ def test_진행_중인_방은_목록에서_시작됨으로_보인다():
     assert all(x['id'] != rid for x in lobby(viewer, open_seat='true'))
 
 
+
+# --- 계정 검색과 초대 ---------------------------------------------------------
+def search(uid, q, game='omok'):
+    return json.loads(as_user(uid, f"select public.search_accounts('{q}', '{game}');"))
+
+
+def invites(uid):
+    return json.loads(as_user(uid, "select public.my_invites();"))
+
+
+def invite(uid, rid, to):
+    return err(uid, f"select public.invite_to_room('{rid}', '{to}');")
+
+
+def test_닉네임_앞부분으로_계정을_찾고_차단_관계는_빠진다():
+    me = account_user('찾는이'); a = account_user('주사위왕'); b = account_user('주사위둘'); c = account_user('다른이름')
+    hits = search(me, '주사')
+    assert {h['nickname'] for h in hits} == {'주사위왕', '주사위둘'}
+    assert all(set(h) >= {'uid', 'nickname', 'tag', 'avatarStyle', 'wins', 'games'} for h in hits)
+    sql(f"insert into public.blocks(blocker, blocked) values ('{b}', '{me}');")
+    assert {h['nickname'] for h in search(me, '주사')} == {'주사위왕'}
+    assert search(me, '') == []
+    assert all(h['uid'] != me for h in search(me, '찾는'))
+
+
+def test_초대하면_받은_사람의_목록에_보이고_알림_웹훅이_나간다():
+    rid, host, guest = pair()
+    as_user(guest, f"select public.leave_room('{rid}');")
+    friend = account_user('초대받음')
+    assert invite(host, rid, friend) == 'OK'
+    got = invites(friend)
+    assert len(got) == 1 and got[0]['roomId'] == rid and got[0]['fromName'] == sql(f"select public.account_display_name('{host}')")
+    assert (got[0]['game'], got[0]['seated'], got[0]['capacity'], got[0]['stake']) == ('omok', 1, 2, 10000)
+    assert sql("select count(*) from net.calls where body ->> 'table' = 'room_invites'") == '1'
+    assert invite(host, rid, friend) == 'OK'  # 다시 보내도 하나만 남는다
+    assert len(invites(friend)) == 1
+
+
+def test_수락하면_비밀번호_없이_앉는다():
+    host = account_user('잠근방장'); friend = account_user('초대손님')
+    rid = make_room(host, password='9999')
+    invite(host, rid, friend)
+    inv = invites(friend)[0]['id']
+    st = json.loads(as_user(friend, f"select public.respond_invite('{inv}', true);"))
+    assert [x['uid'] for x in st['seats']] == [host, friend]
+    assert invites(friend) == []
+
+
+def test_방이_시작되거나_차면_초대가_목록에서_사라진다():
+    rid, host, guest = pair()
+    friend = account_user('늦은초대')
+    assert 'room full' in invite(host, rid, friend) or invites(friend) == []
+    host2 = account_user('둘째방장'); r2 = make_room(host2)
+    invite(host2, r2, friend)
+    assert len(invites(friend)) == 1
+    other = account_user('먼저온이')
+    assert join(other, r2) == 'OK'
+    assert invites(friend) == []
+    inv = sql(f"select id from public.room_invites where to_uid = '{friend}'")
+    assert 'room full' in err(friend, f"select public.respond_invite('{inv}', true);")
+
+
+def test_앉지_않은_사람은_초대하지_못한다():
+    host = account_user('주인장'); outsider = account_user('남의방'); friend = account_user('친구야')
+    rid = make_room(host)
+    assert 'room not found' in invite(outsider, rid, friend)
+
+
+def test_거절하면_초대가_지워진다():
+    host = account_user('거절방장'); friend = account_user('거절손님')
+    rid = make_room(host)
+    invite(host, rid, friend)
+    inv = invites(friend)[0]['id']
+    assert err(friend, f"select public.respond_invite('{inv}', false);") == 'OK'
+    assert sql(f"select count(*) from public.room_invites where id = '{inv}'") == '0'
+
+
+def test_차단한_사람은_초대할_수_없다():
+    host = account_user('막는방장'); friend = account_user('막힌친구')
+    rid = make_room(host)
+    sql(f"insert into public.blocks(blocker, blocked) values ('{friend}', '{host}');")
+    assert 'account not found' in invite(host, rid, friend)
+
+
 if __name__ == '__main__':
     run_tests(globals())

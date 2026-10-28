@@ -427,3 +427,95 @@ end;
 $$;
 revoke execute on function public.finish_room_bot(uuid) from public, anon;
 grant execute on function public.finish_room_bot(uuid) to authenticated;
+
+-- ── 계정 검색과 초대 ─────────────────────────────────────────────────────────
+-- 닉네임 앞부분이 같은 계정을 찾는다. 나와 차단 관계인 사람과 신고로 가려진 닉네임은 보이지 않는다.
+create or replace function public.search_accounts(p_query text, p_game text)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account(); v_q text := btrim(coalesce(p_query, ''));
+begin
+  if char_length(v_q) not between 1 and 10 then return '[]'::jsonb; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('uid', a.uid, 'nickname', a.nickname, 'tag', a.tag, 'avatarStyle', a.avatar_style)
+                     || public.account_game_record(a.uid, p_game) order by a.nickname, a.tag)
+      from (select * from public.accounts a
+             where a.nickname is not null and a.tag is not null and not a.nickname_hidden and a.uid <> v_uid
+               and starts_with(a.nickname, v_q) and not public.blocked_between(a.uid, v_uid)
+             order by a.nickname, a.tag limit 20) a), '[]'::jsonb);
+end;
+$$;
+revoke execute on function public.search_accounts(text, text) from public, anon;
+grant execute on function public.search_accounts(text, text) to authenticated;
+
+create table public.room_invites (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid not null references public.rooms(id) on delete cascade,
+  from_uid uuid not null references public.accounts(uid) on delete cascade,
+  to_uid uuid not null references public.accounts(uid) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (room_id, to_uid)
+);
+alter table public.room_invites enable row level security;
+revoke all on public.room_invites from public, anon, authenticated;
+-- 초대가 생기면 notify-turn이 받은 사람의 기기로 "초대가 왔어요"를 보낸다. 형식은 신고 웹훅과 같다.
+create trigger room_invites_webhook after insert on public.room_invites
+  for each row execute function public.reports_admin_webhook();
+
+create or replace function public.invite_to_room(p_room uuid, p_to uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_seat(p_room); r public.rooms;
+begin
+  select * into r from public.rooms where id = p_room;
+  if p_to = v_uid or not public.is_account(p_to) or public.account_display_name(p_to) is null
+     or exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid is not null and public.blocked_between(s.uid, p_to)) then
+    raise exception 'account not found';
+  end if;
+  if r.status <> 'waiting' or (select count(*) from public.room_seats s where s.room_id = p_room) >= r.capacity then
+    raise exception 'room full';
+  end if;
+  if exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = p_to) then return; end if;
+  insert into public.room_invites(room_id, from_uid, to_uid) values (p_room, v_uid, p_to)
+  on conflict (room_id, to_uid) do update set from_uid = excluded.from_uid, created_at = now();
+end;
+$$;
+revoke execute on function public.invite_to_room(uuid, uuid) from public, anon;
+grant execute on function public.invite_to_room(uuid, uuid) to authenticated;
+
+-- 아직 들어갈 수 있는 방의 초대만 보인다. 방이 시작되거나 차거나 닫히면 사라진다.
+create or replace function public.my_invites()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account();
+begin
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', i.id, 'roomId', r.id, 'fromName', public.account_display_name(i.from_uid), 'title', r.title, 'game', r.game,
+             'seated', (select count(*) from public.room_seats s where s.room_id = r.id), 'capacity', r.capacity, 'stake', r.stake)
+             order by i.created_at desc)
+      from public.room_invites i join public.rooms r on r.id = i.room_id
+     where i.to_uid = v_uid and r.status = 'waiting'
+       and (select count(*) from public.room_seats s where s.room_id = r.id) < r.capacity
+       and not exists (select 1 from public.room_seats s where s.room_id = r.id and s.uid is not null and public.blocked_between(s.uid, v_uid))),
+    '[]'::jsonb);
+end;
+$$;
+revoke execute on function public.my_invites() from public, anon;
+grant execute on function public.my_invites() to authenticated;
+
+-- 수락하면 비밀번호 없이 앉는다. 거절하면 초대를 지운다.
+create or replace function public.respond_invite(p_invite uuid, p_accept boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_player(); i public.room_invites; v_state jsonb;
+begin
+  select * into i from public.room_invites where id = p_invite and to_uid = v_uid;
+  if i.id is null then raise exception 'room not found'; end if;
+  if not p_accept then
+    delete from public.room_invites where id = p_invite;
+    return null;
+  end if;
+  v_state := public.room_take_seat(i.room_id, v_uid, null, false);
+  delete from public.room_invites where id = p_invite;
+  return v_state;
+end;
+$$;
+revoke execute on function public.respond_invite(uuid, boolean) from public, anon;
+grant execute on function public.respond_invite(uuid, boolean) to authenticated;
