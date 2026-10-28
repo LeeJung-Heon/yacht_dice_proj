@@ -253,6 +253,7 @@ final class SupabaseService {
         case "invalid photo": return ServiceError.invalidPhoto
         case "moderation hold": return ServiceError.moderationHold
         case "account suspended": return ServiceError.accountSuspended
+        case "insufficient funds": return ServiceError.insufficientFunds
         case "match in progress": return ServiceError.matchInProgress
         case "match cannot be deleted": return ServiceError.cannotDelete
         case "rules version mismatch": return ServiceError.rulesVersionMismatch
@@ -372,7 +373,7 @@ final class SupabaseService {
     enum ServiceError: LocalizedError {
         case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch, matchInProgress, cannotDelete
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
-        case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable
+        case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable, insufficientFunds
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -385,6 +386,7 @@ final class SupabaseService {
             case .invalidPhoto: "이 사진은 쓸 수 없다"
             case .moderationHold: "확인 중이라 지금은 바꿀 수 없다"
             case .accountSuspended: "온라인 대전이 정지된 계정이다"
+            case .insufficientFunds: "쓸 수 있는 돈이 판돈보다 적다"
             case .deleteFailed: "계정을 지우지 못했다. 잠시 뒤 다시 해 주세요"
             case .transferUnavailable: "이 기기의 기록을 옮길 준비를 하지 못했다. 잠시 뒤 다시 해 주세요"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."

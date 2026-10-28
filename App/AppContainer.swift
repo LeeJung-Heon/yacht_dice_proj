@@ -31,6 +31,7 @@ final class AppContainer {
     let records: RecordsStore
     let account: AccountSession
     let profiles: ProfileStore
+    let wallet: WalletStore
     /// UI 테스트는 GameKit 로그인 창이 뜨면 진행하지 못한다. `-noGameCenter`면 인증을 건너뛴다.
     private let skipGameCenter: Bool
     /// UI 테스트는 컴퓨터의 생각 시간을 기다리지 않는다. `-instantComputer`면 바로 둔다.
@@ -55,7 +56,10 @@ final class AppContainer {
         self.gameCenter = gameCenter
         self.supabase = supabase
         self.records = RecordsStore(service: supabase, gameCenter: gameCenter)
-        self.account = AccountSession(service: supabase, arguments: arguments)
+        let account = AccountSession(service: supabase, arguments: arguments)
+        self.account = account
+        self.wallet = WalletStore(backend: FixtureWalletBackend.wanted(arguments) ? FixtureWalletBackend(arguments: arguments) : supabase,
+                                  isAccount: { [weak account] in account?.isSignedIn ?? false })
         // 고정 화면에서는 서버 세션이 없으므로 내 좌석에도 아바타가 보이도록 고정 uid를 쓴다.
         let fixtureProfiles = FixtureProfileBackend.wanted(arguments)
         let fixtureMe = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
@@ -117,6 +121,7 @@ final class AppContainer {
             bootstrapped = true
         }
         await records.reload()
+        await wallet.refresh()
     }
 
     /// Game Center 식별자는 계정에만 잇는다. 익명 세션에 새로 이으면 나중에 계정으로 옮길 수 없는 연결이 생긴다.
@@ -130,6 +135,7 @@ final class AppContainer {
         await PushRegistration.shared.accountChanged()
         await linkGameCenterIfAccount()
         await records.reload()
+        await wallet.refresh()
     }
 
     /// 지금 보고 있는 게임. 허브에 있거나 열 수 없는 상태면 nil.
