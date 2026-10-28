@@ -190,4 +190,40 @@ final class WalletUITests: XCTestCase {
         capture(app, "wallet-result-ax5")
         XCTAssertTrue(onScreen(app, line), "\(line.frame)")
     }
+
+
+    // MARK: - 컴퓨터 보상
+
+    /// 다섯째 돌만 남은 컴퓨터 오목(`-fakeOmokNearWin`)에서 마지막 돌을 둬 이긴다.
+    @MainActor private func winOmok(_ app: XCUIApplication) {
+        let board = element(app, "omok.board")
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        let cell = board.frame.width / 19
+        board.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: cell * 4.5, dy: cell * 0.5)).tap()
+        let place = app.buttons["omok.place"]
+        XCTAssertTrue(place.waitForExistence(timeout: 3)); place.tap()
+    }
+
+    @MainActor
+    func test_컴퓨터를_이기면_보상과_오늘_한도가_보인다() {
+        let app = launch(["-fakeWallet", "-fakeOmokNearWin"])
+        winOmok(app)
+        let reward = element(app, "result.reward")
+        XCTAssertTrue(reward.waitForExistence(timeout: 10))
+        XCTAssertTrue(reward.label.contains("+1만 5천 원"), reward.label)
+        XCTAssertTrue(reward.label.contains("오늘 받은 보상 13만 5천 원 / 50만 원"), reward.label)
+        capture(app, "wallet-reward")
+    }
+
+    @MainActor
+    func test_상한이_차면_이겨도_다_받았다고_알린다() {
+        let app = launch(["-fakeWalletCap", "-fakeOmokNearWin"], large: true)
+        winOmok(app)
+        let reward = element(app, "result.reward")
+        XCTAssertTrue(reward.waitForExistence(timeout: 10))
+        XCTAssertTrue(reward.label.contains("오늘 받을 수 있는 보상을 다 받았다"), reward.label)
+        XCTAssertTrue(reward.label.contains("내일 0시에 다시 채워진다"), reward.label)
+        capture(app, "wallet-reward-ax5")
+        XCTAssertTrue(onScreen(app, reward), "\(reward.frame)")
+    }
 }

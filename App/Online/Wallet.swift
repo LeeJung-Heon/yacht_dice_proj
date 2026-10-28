@@ -57,3 +57,8 @@ enum LocalOutcome: Equatable, Sendable {
     case draw
     case unfinished
 }
+
+enum WalletError: Error, Equatable {
+    /// 쓸 수 없는 컴퓨터 보상 표(남의 것, 이미 쓴 것, 24시간 지난 것). 다시 청구하지 않는다.
+    case invalidTicket
+}

@@ -16,8 +16,15 @@ final class RecordingWalletBackend: WalletBackend {
     }
     func walletEntries(before: Int?, limit: Int) async throws -> [WalletEntry] { [] }
     func peekRoom(code: String) async throws -> RoomPeek { RoomPeek(game: "yacht", hostName: "주사위#0042", stake: 100_000) }
-    func startBotGame(game: String, level: String) async throws -> UUID { UUID() }
-    func claimBotReward(ticket: UUID) async throws -> BotReward { BotReward(paid: 0, today: 0, cap: 500_000, balance: status.balance) }
+    var startCalls: [String] = []
+    var claimTickets: [UUID] = []
+    var failClaims = 0
+    func startBotGame(game: String, level: String) async throws -> UUID { startCalls.append("\(game)/\(level)"); return UUID() }
+    func claimBotReward(ticket: UUID) async throws -> BotReward {
+        claimTickets.append(ticket)
+        if failClaims > 0 { failClaims -= 1; throw URLError(.notConnectedToInternet) }
+        return BotReward(paid: 15_000, today: 135_000, cap: 500_000, balance: status.balance + 15_000)
+    }
     struct Report: Equatable { let match: UUID; let finished: Bool; let winner: Int? }
     var reports: [Report] = []
     var moneySequence: [MatchMoney?] = []
@@ -100,5 +107,54 @@ struct WalletStoreTests {
         let signedOut = RecordingWalletBackend()
         await WalletStore(backend: signedOut, isAccount: { false }).track(match: id, outcome: .draw, serverEnded: false)
         #expect(signedOut.reports.isEmpty && signedOut.moneyCalls == 0)
+    }
+
+
+    private func defaults() -> UserDefaults { UserDefaults(suiteName: "wallet-test-\(UUID().uuidString)")! }
+
+    @Test func 로그인하지_않으면_컴퓨터_표를_받지_않는다() async {
+        let backend = RecordingWalletBackend()
+        let store = WalletStore(backend: backend, isAccount: { false }, defaults: defaults())
+        await store.beginComputerGame(game: "omok", level: .normal)
+        await store.finishComputerGame(won: true)
+        #expect(backend.startCalls.isEmpty && backend.claimTickets.isEmpty)
+    }
+
+    @Test func 컴퓨터를_이기면_한_번만_청구하고_보상을_남긴다() async {
+        let backend = RecordingWalletBackend()
+        let store = WalletStore(backend: backend, isAccount: { true }, defaults: defaults())
+        await store.refresh()
+        await store.beginComputerGame(game: "omok", level: .hard)
+        #expect(backend.startCalls == ["omok/hard"])
+        await store.finishComputerGame(won: true)
+        await store.finishComputerGame(won: true)
+        #expect(backend.claimTickets.count == 1)
+        #expect(store.lastReward == BotReward(paid: 15_000, today: 135_000, cap: 500_000, balance: 335_000))
+        #expect(store.status?.balance == 335_000 && store.status?.botToday == 135_000)
+    }
+
+    @Test func 청구가_실패하면_다음_갱신에_같은_표로_다시_청구하고_성공하면_지운다() async {
+        let backend = RecordingWalletBackend(); backend.failClaims = 1
+        let store = WalletStore(backend: backend, isAccount: { true }, defaults: defaults())
+        await store.beginComputerGame(game: "yacht", level: .normal)
+        await store.finishComputerGame(won: true)
+        #expect(store.lastReward == nil)
+        await store.refresh()
+        #expect(backend.claimTickets.count == 2 && backend.claimTickets[0] == backend.claimTickets[1])
+        #expect(store.lastReward?.paid == 15_000)
+        await store.refresh()
+        #expect(backend.claimTickets.count == 2)
+    }
+
+    @Test func 지면_청구하지_않고_새_판은_지난_보상을_지운다() async {
+        let backend = RecordingWalletBackend()
+        let store = WalletStore(backend: backend, isAccount: { true }, defaults: defaults())
+        await store.beginComputerGame(game: "omok", level: .easy)
+        await store.finishComputerGame(won: true)
+        #expect(store.lastReward != nil)
+        await store.beginComputerGame(game: "omok", level: .easy)
+        #expect(store.lastReward == nil)
+        await store.finishComputerGame(won: false)
+        #expect(backend.claimTickets.count == 1)
     }
 }

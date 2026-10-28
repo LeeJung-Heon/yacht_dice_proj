@@ -111,6 +111,7 @@ final class AppContainer {
         if let raw = argument("-fakeOnlineClock"), let game = GameID(rawValue: raw) {
             openFakeOnlineClock(game: game, scenario: argument("-fakeClockScenario") ?? "turn")
         }
+        if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
     }
 
     /// 허브가 뜰 때마다 부른다. 로그인과 신원 잇기는 처음 한 번뿐이고, 전적만 매번 다시 읽는다.
@@ -142,6 +143,11 @@ final class AppContainer {
 
     /// 끝난 온라인 판의 결과를 지갑에 보고하고 결과 카드가 볼 돈을 읽는다. 로컬 판은 그냥 지나간다.
     func trackMoney<G: Game>(_ match: OnlineMatch<G>) async {
+        if case .versusBot = match.mode {
+            let human = match.participants.firstIndex(where: \.isHuman) ?? 0
+            await wallet.finishComputerGame(won: match.outcome == .win(seat: human))
+            return
+        }
         guard case .online(let id) = match.mode, let uuid = UUID(uuidString: id) else { return }
         let outcome: LocalOutcome = switch match.outcome {
         case .win(let seat)?: .win(seat: seat)
@@ -152,6 +158,11 @@ final class AppContainer {
     }
 
     func trackMoney(_ session: GameSession) async {
+        if case .versusBot = session.record.mode {
+            let human = session.participants.firstIndex(where: \.isHuman) ?? 0
+            await wallet.finishComputerGame(won: session.visibleState.phase == .finished && session.winnerSeat == human)
+            return
+        }
         guard case .online(let id) = session.record.mode, let uuid = UUID(uuidString: id) else { return }
         let outcome: LocalOutcome
         if let end = session.serverEnd { outcome = end.winnerSeat.map { .win(seat: $0) } ?? .draw }
@@ -203,6 +214,7 @@ final class AppContainer {
     func startGame(mode: GameMode) {
         try? store.clear()
         savedRecord = nil
+        if case .versusBot(let difficulty) = mode { Task { await wallet.beginComputerGame(game: "yacht", level: difficulty) } }
         launch(MatchRecord(mode: mode))
     }
 
@@ -248,12 +260,23 @@ final class AppContainer {
         startComputerGame(Omok.self, difficulty: difficulty) { launchOmok($0, transport: nil) }
     }
 
+    /// UI 시험용 컴퓨터 오목(보통). 내가 흑으로 (0…3, 0)에 넷을 두어 (4, 0) 하나로 이긴다.
+    private func startOmokNearWin() {
+        var log = MoveLog<Omok>(opening: .init(firstSeat: 0, seed: 1))
+        for x in 0..<4 { _ = log.append(.init(x: x, y: 0)); _ = log.append(.init(x: x, y: 18)) }
+        let record = MatchRecord(game: Omok.id, mode: .versusBot(.normal), participants: [.human(name: "나"), .bot(.normal)],
+                                 moveLog: (try? log.encoded()) ?? Data())
+        Task { await wallet.beginComputerGame(game: Omok.id, level: .normal) }
+        if !launchOmok(record, transport: nil) { discardSavedGame() }
+    }
+
     /// 컴퓨터 대전 새 판. 저장된 판은 새 판에 밀린다. 사람이 좌석 0, 컴퓨터가 좌석 1이다.
     private func startComputerGame<G: Game>(_ game: G.Type, difficulty: BotDifficulty, launch: (MatchRecord) -> Bool) {
         try? store.clear()
         savedRecord = nil
         let record = MatchRecord(game: G.id, mode: .versusBot(difficulty), participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? MoveLog<G>.awaitingOpening().encoded()) ?? Data())
+        Task { await wallet.beginComputerGame(game: G.id, level: difficulty) }
         if !launch(record) { discardSavedGame() }
     }
 
@@ -378,6 +401,7 @@ final class AppContainer {
         let record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
                                  participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
+        Task { await wallet.beginComputerGame(game: Archery.id, level: difficulty) }
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 

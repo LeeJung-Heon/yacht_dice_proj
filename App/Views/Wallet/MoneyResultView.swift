@@ -9,7 +9,32 @@ struct MoneyResultView: View {
     var body: some View {
         if case .online(let id) = mode, let match = UUID(uuidString: id), let money = wallet?.money(for: match) {
             online(money)
+        } else if case .versusBot = mode, let reward = wallet?.lastReward {
+            computer(reward)
         }
+    }
+
+    /// 컴퓨터 대전 보상과 오늘 받은 보상 막대. 상한이 차 0원이면 내일 다시 채워진다고 알린다.
+    private func computer(_ reward: BotReward) -> some View {
+        VStack(spacing: 6) {
+            if reward.paid > 0 {
+                Text(Won.signed(reward.paid)).font(.system(.headline, design: .rounded, weight: .heavy)).monospacedDigit()
+                    .foregroundStyle(theme.success)
+            } else {
+                Text("오늘 받을 수 있는 보상을 다 받았다").font(.callout.weight(.semibold)).foregroundStyle(theme.inkSecondary)
+            }
+            Text("오늘 받은 보상 \(Won.text(reward.today)) / \(Won.text(reward.cap))").font(.caption.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(theme.inkSecondary)
+            ProgressView(value: Double(min(reward.today, reward.cap)), total: Double(max(reward.cap, 1)))
+                .tint(theme.brass).accessibilityHidden(true)
+            if reward.paid == 0 {
+                Text("내일 0시에 다시 채워진다").font(.caption2.weight(.medium)).foregroundStyle(theme.inkSecondary)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("result.reward")
     }
 
     private func online(_ money: MatchMoney) -> some View {

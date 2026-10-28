@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Supabase
+import YachtBot
 
 @MainActor
 protocol WalletBackend: AnyObject {
@@ -21,6 +22,8 @@ final class WalletStore {
     private(set) var status: WalletStatus?
     /// 판돈 판의 내 좌석 기준 돈. 결과 카드가 읽는다.
     private(set) var money: [UUID: MatchMoney] = [:]
+    /// 마지막으로 받은 컴퓨터 보상. 새 컴퓨터 판을 시작하면 지운다.
+    private(set) var lastReward: BotReward?
     @ObservationIgnored private let backend: WalletBackend
     @ObservationIgnored private let isAccount: () -> Bool
     @ObservationIgnored let defaults: UserDefaults
@@ -37,6 +40,7 @@ final class WalletStore {
     func refresh() async {
         guard isAccount() else { status = nil; return }
         if let fresh = try? await backend.walletStatus() { status = fresh }
+        await claimPendingReward()
     }
 
     func claimAttendance() async {
@@ -54,6 +58,52 @@ final class WalletStore {
     }
 
     func money(for match: UUID) -> MatchMoney? { money[match] }
+
+    // MARK: - 컴퓨터 보상
+
+    private struct BotTicket: Codable { let game: String; let level: String; let ticket: UUID }
+    private static let ticketKey = "wallet.botTicket", claimKey = "wallet.botClaim"
+
+    /// 새 컴퓨터 판을 시작할 때 서버에서 표를 받아 둔다. 이어하기는 부르지 않아 처음 받은 표를 그대로 쓴다.
+    func beginComputerGame(game: String, level: BotDifficulty) async {
+        lastReward = nil
+        defaults.removeObject(forKey: Self.ticketKey)
+        guard isAccount(), let ticket = try? await backend.startBotGame(game: game, level: level.rawValue) else { return }
+        store(BotTicket(game: game, level: level.rawValue, ticket: ticket), at: Self.ticketKey)
+    }
+
+    /// 컴퓨터 판이 끝나면 부른다. 이기면 표로 청구하고, 지거나 비기면 표를 버린다.
+    func finishComputerGame(won: Bool) async {
+        guard let ticket: BotTicket = load(Self.ticketKey) else { return }
+        defaults.removeObject(forKey: Self.ticketKey)
+        guard won else { return }
+        store(ticket, at: Self.claimKey)
+        await claimPendingReward()
+    }
+
+    /// 남은 청구를 한다. 네트워크로 실패하면 표를 남겨 다음 갱신에 다시 청구하고, 쓸 수 없는 표는 버린다.
+    private func claimPendingReward() async {
+        guard isAccount(), let pending: BotTicket = load(Self.claimKey) else { return }
+        do {
+            let reward = try await backend.claimBotReward(ticket: pending.ticket)
+            defaults.removeObject(forKey: Self.claimKey)
+            lastReward = reward
+            if let current = status {
+                status = WalletStatus(balance: reward.balance, held: current.held, attendanceToday: current.attendanceToday,
+                                      botToday: reward.today, botCap: reward.cap)
+            }
+        } catch WalletError.invalidTicket {
+            defaults.removeObject(forKey: Self.claimKey)
+        } catch {}
+    }
+
+    private func store(_ ticket: BotTicket, at key: String) {
+        defaults.set(try? JSONEncoder().encode(ticket), forKey: key)
+    }
+
+    private func load(_ key: String) -> BotTicket? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(BotTicket.self, from: $0) }
+    }
 
     /// 끝난 온라인 판의 결과를 보고하고 정산될 때까지 돈을 읽는다. 서버가 끝낸 판은 보고하지 않는다.
     /// 처음 30초는 짧게, 그 뒤에는 결과 확인 대기(10분)가 지날 때까지 길게 다시 읽는다.
@@ -100,7 +150,8 @@ extension SupabaseService: WalletBackend {
     }
 
     func claimBotReward(ticket: UUID) async throws -> BotReward {
-        try await client.rpc("claim_bot_reward", params: ["p_ticket": ticket.uuidString]).execute().value
+        do { return try await client.rpc("claim_bot_reward", params: ["p_ticket": ticket.uuidString]).execute().value }
+        catch let error as PostgrestError where error.message == "invalid ticket" { throw WalletError.invalidTicket }
     }
 
     func reportMatchResult(match: UUID, finished: Bool, winner: Int?) async throws {
@@ -180,7 +231,9 @@ final class FixtureWalletBackend: WalletBackend {
     }
 
     func claimBotReward(ticket: UUID) async throws -> BotReward {
-        let reward = ["easy": 5_000, "normal": 15_000, "hard": 40_000][tickets[ticket] ?? "normal"] ?? 15_000
+        // 지난 실행에서 남은 표는 이 고정 지갑이 모르므로 쓸 수 없는 표로 버리게 한다.
+        guard let level = tickets.removeValue(forKey: ticket) else { throw WalletError.invalidTicket }
+        let reward = ["easy": 5_000, "normal": 15_000, "hard": 40_000][level] ?? 15_000
         let paid = max(0, min(reward, status.botCap - status.botToday))
         status = updated(balance: status.balance + paid, botToday: status.botToday + paid)
         return BotReward(paid: paid, today: status.botToday, cap: status.botCap, balance: status.balance)
