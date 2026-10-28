@@ -43,12 +43,13 @@ create or replace function public.wallet_credit(
   p_opponent text default null, p_level text default null
 )
 returns bigint language plpgsql security definer set search_path = '' as $$
-declare v_balance bigint;
+declare v_balance bigint; v_held bigint;
 begin
-  update public.wallets set balance = balance + p_amount where uid = p_uid returning balance into v_balance;
+  update public.wallets set balance = balance + p_amount where uid = p_uid returning balance, held into v_balance, v_held;
   if v_balance is null then raise exception 'account required'; end if;
+  -- 내역의 잔액은 판에 묶인 돈까지 더한 전체라, 내역을 따라가면 가진 돈 전체가 설명된다.
   insert into public.wallet_entries(uid, amount, balance_after, kind, game, match_id, opponent, level)
-  values (p_uid, p_amount, v_balance, p_kind, p_game, p_match, p_opponent, p_level);
+  values (p_uid, p_amount, v_balance + v_held, p_kind, p_game, p_match, p_opponent, p_level);
   return v_balance;
 end;
 $$;
@@ -233,7 +234,10 @@ revoke execute on function public.stake_release(uuid) from public, anon, authent
 create or replace function public.matches_stake_check()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if new.stake is not null and new.stake not in (10000, 50000, 100000, 500000) then raise exception 'invalid stake'; end if;
+  -- 판돈 판은 서버 시계가 끝을 정하도록 가위바위보가 있는 방만 허락한다.
+  if new.stake is not null and (new.stake not in (10000, 50000, 100000, 500000) or new.opening is null) then
+    raise exception 'invalid stake';
+  end if;
   return new;
 end;
 $$;
@@ -259,12 +263,30 @@ create or replace function public.matches_guard_stake()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if new.stake is distinct from old.stake then raise exception 'stake is fixed'; end if;
+  if new.stake is not null and new.opening is null then raise exception 'invalid stake'; end if;
   return new;
 end;
 $$;
 revoke execute on function public.matches_guard_stake() from public, anon, authenticated;
-create trigger matches_guard_stake before update of stake on public.matches
+create trigger matches_guard_stake before update of stake, opening on public.matches
   for each row execute function public.matches_guard_stake();
+
+-- 판돈 판의 상태는 서버(SECURITY DEFINER 함수·크론)만 바꾸고, 앱(authenticated)은 진행 중 판을 끝내는 것만 한다.
+-- 막지 않으면 고친 앱이 끝난 판을 대기로 되돌려 다시 열고, 다음 끝남의 정산이 영영 실패한다.
+-- 부른 역할을 봐야 하므로 SECURITY DEFINER로 두지 않는다.
+create or replace function public.matches_guard_stake_status()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.stake is null or new.status is not distinct from old.status or current_user <> 'authenticated' then
+    return new;
+  end if;
+  if old.status = 'playing' and new.status = 'finished' then return new; end if;
+  raise exception 'invalid status';
+end;
+$$;
+revoke execute on function public.matches_guard_stake_status() from public, anon, authenticated;
+create trigger matches_guard_stake_status before update of status on public.matches
+  for each row execute function public.matches_guard_stake_status();
 
 -- 묶음 행이 cascade로 먼저 지워지면 돌려줄 돈을 알 수 없으므로 판이 지워지기 전에 돌려준다.
 create or replace function public.matches_stake_release()
@@ -283,7 +305,8 @@ create trigger matches_stake_release before delete on public.matches
 drop function public.join_match(text, text, text, integer, text);
 create function public.join_match(
   p_code text, p_name text, p_player text default null,
-  p_rules_version integer default 1, p_game text default null, p_stakes boolean default false
+  p_rules_version integer default 1, p_game text default null, p_stakes boolean default false,
+  p_stake integer default null
 )
 returns public.matches
 language plpgsql
@@ -329,6 +352,10 @@ begin
   if p_rules_version is distinct from v_rules_version or (m.stake is not null and not p_stakes) then
     raise exception 'rules version mismatch';
   end if;
+  -- 참가 확인 카드에서 본 판돈과 다르면(방장이 방을 다시 만든 경우) 들이지 않는다.
+  if p_stakes and m.stake is distinct from p_stake then
+    raise exception 'stake changed';
+  end if;
   perform public.ensure_match_available(array[m.host_uid, v_uid], m.id, v_uid);
   -- 들어온 사람이 열어 둔 대기 방은 닫는다. 남겨 두면 그 방에 들어오는 사람이 엉뚱한 오류를 받는다.
   -- 같은 순간 그 방에 들어오려고 잠근 요청과 교착하지 않도록 잠긴 방은 건너뛴다. 남은 방은 위 확인이 방 없음으로 돌려보낸다.
@@ -349,8 +376,8 @@ begin
   return m;
 end;
 $$;
-revoke execute on function public.join_match(text, text, text, integer, text, boolean) from public, anon;
-grant execute on function public.join_match(text, text, text, integer, text, boolean) to authenticated;
+revoke execute on function public.join_match(text, text, text, integer, text, boolean, integer) from public, anon;
+grant execute on function public.join_match(text, text, text, integer, text, boolean, integer) to authenticated;
 
 -- 참가 확인 카드용. 참가시키지 않고 대기 방의 게임·방장·판돈만 돌려주며, 들어갈 수 없는 방은 없는 방과 같게 보인다.
 create or replace function public.peek_room(p_code text)
@@ -424,7 +451,7 @@ begin
   select game into v_game from public.matches where id = p_match;
   delete from public.stake_holds where match_id = p_match;
   update public.wallets set held = held - hw.amount, balance = balance + hw.amount where uid = hw.uid;
-  update public.wallets set held = held - hl.amount where uid = hl.uid returning balance into v_loser_balance;
+  update public.wallets set held = held - hl.amount where uid = hl.uid returning balance + held into v_loser_balance;
   perform public.wallet_credit(hw.uid, hl.amount, 'win', v_game, p_match, public.account_display_name(hl.uid));
   insert into public.wallet_entries(uid, amount, balance_after, kind, game, match_id, opponent)
   values (hl.uid, -hl.amount, v_loser_balance, 'loss', v_game, p_match, public.account_display_name(hw.uid));
@@ -474,13 +501,20 @@ end;
 $$;
 revoke execute on function public.settlement_force(uuid) from public, anon, authenticated;
 
+-- 판 하나의 실패가 나머지 정산을 막지 않도록 판마다 따로 처리한다. 한 시간 넘게 아무도 들어오지 않은
+-- 판돈 대기 방은 지워 묶인 돈을 돌려준다(앱이 꺼진 방장의 방이 영영 남지 않게).
 create or replace function public.settlement_sweep()
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_match uuid;
 begin
   for v_match in select match_id from public.match_settlements where state = 'pending' and due_at < now() loop
-    perform public.settlement_force(v_match);
+    begin
+      perform public.settlement_force(v_match);
+    exception when others then
+      raise warning 'settlement % failed: %', v_match, sqlerrm;
+    end;
   end loop;
+  delete from public.matches where status = 'waiting' and stake is not null and created_at < now() - interval '60 minutes';
 end;
 $$;
 revoke execute on function public.settlement_sweep() from public, anon, authenticated;
@@ -502,7 +536,8 @@ revoke execute on function public.settlement_force_for(uuid) from public, anon, 
 create or replace function public.matches_stake_settle()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if new.stake is null or old.status not in ('waiting', 'playing') or new.status not in ('finished', 'abandoned') then
+  if new.stake is null or old.status not in ('waiting', 'playing') or new.status not in ('finished', 'abandoned')
+     or exists (select 1 from public.match_settlements s where s.match_id = new.id) then
     return null;
   end if;
   if new.status = 'abandoned' then
@@ -519,8 +554,9 @@ begin
 end;
 $$;
 revoke execute on function public.matches_stake_settle() from public, anon, authenticated;
-create trigger matches_stake_settle after update of status on public.matches
-  for each row execute function public.matches_stake_settle();
+-- 열 목록을 두지 않는다. 앱이 status를 보내지 않아도 matches_tick_turn이 시간 초과로 끝내는 경우가 있어서다.
+create trigger matches_stake_settle after update on public.matches
+  for each row when (old.status is distinct from new.status) execute function public.matches_stake_settle();
 
 create or replace function public.report_match_result(p_match uuid, p_finished boolean, p_winner smallint)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -553,7 +589,7 @@ begin
     return jsonb_build_object('state', st, 'stake', m.stake, 'amount', e.amount, 'balanceAfter', e.balance_after);
   end if;
   return jsonb_build_object('state', st, 'stake', m.stake, 'amount', 0,
-    'balanceAfter', case when st = 'pending' then null else (select balance from public.wallets where uid = v_uid) end);
+    'balanceAfter', case when st = 'pending' then null else (select balance + held from public.wallets where uid = v_uid) end);
 end;
 $$;
 revoke execute on function public.match_money(uuid) from public, anon;

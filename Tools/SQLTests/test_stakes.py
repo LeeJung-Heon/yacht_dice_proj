@@ -285,5 +285,87 @@ def test_버려진_판은_돌려준다():
     assert wallet(host) == (1000000, 0) and wallet(guest) == (1000000, 0)
 
 
+
+# --- 최종 검토 ------------------------------------------------------------------
+def test_판돈_방의_상태는_앱이_되돌리거나_버릴_수_없다():
+    host = account_user('되돌림'); guest = account_user('당하는이')
+    mid, room = open_room(host, stake=10000)
+    for status in ('abandoned', 'finished', 'playing'):
+        # 대기 → 진행은 기존 시계 가드가 먼저 다른 문구로 막는다. 어느 쪽이든 거절되고 대기로 남는다.
+        assert err(host, f"update public.matches set status = '{status}' where id = '{mid}';") != 'OK', status
+        assert row('matches', f"id = '{mid}'")['status'] == 'waiting'
+    assert 'invalid status' in err(host, f"update public.matches set status = 'abandoned' where id = '{mid}';")
+    assert join(guest, room, stakes=True) == 'OK'
+    start_play(mid, host, guest)
+    # 시계 판은 기존 시계 가드가 먼저 막을 수 있어 문구 대신 거절과 상태로 본다.
+    for status in ('abandoned', 'waiting'):
+        assert err(host, f"update public.matches set status = '{status}' where id = '{mid}';") != 'OK', status
+        assert row('matches', f"id = '{mid}'")['status'] == 'playing'
+    assert client_finish(mid, host, 0) == 'OK'
+    assert err(host, f"update public.matches set status = 'playing', turn_seat = 0 where id = '{mid}';") != 'OK'
+    assert row('matches', f"id = '{mid}'")['status'] == 'finished'
+    # 끝난 판은 서버도 되돌리지 못하므로(기존 좌석 가드) 정산 기록은 하나뿐이다.
+    assert sql(f"select count(*) from public.match_settlements where match_id = '{mid}'") == '1'
+
+
+def test_판돈_방은_가위바위보_없이_만들_수_없다():
+    host = account_user('시계없음')
+    assert 'invalid stake' in err(host, f"""insert into public.matches(code, host_uid, host_name, game, log, stake)
+        values ('424242', '{host}', '방장', 'omok', '{{"rulesVersion":3,"moves":[]}}', 10000);""")
+
+
+def test_상태를_빼고_끝내도_시간_초과면_정산된다():
+    mid, host, guest = staked_match()
+    server(f"update public.matches set clock = clock || jsonb_build_object('misses', '[2,0]'::jsonb, 'deadline', now() - interval '2 seconds') where id = '{mid}';")
+    assert err(host, f"update public.matches set event_count = event_count + 1 where id = '{mid}';") == 'OK'
+    m = row('matches', f"id = '{mid}'")
+    assert m['status'] == 'finished' and m['end_reason'] == 'timeout', m
+    assert settlement(mid) == 'settled' and wallet(guest) == (1100000, 0) and wallet(host) == (900000, 0)
+
+
+def test_엿본_판돈과_다르면_참가하지_못한다():
+    host = account_user('바꿔치기'); guest = account_user('속을뻔')
+    _, room = open_room(host, stake=500000)
+    assert 'stake changed' in err(guest, f"select 1 from public.join_match('{room}', '손님', null, 3, 'omok', true, 10000);")
+    assert wallet(guest) == (1000000, 0)
+    assert err(guest, f"select 1 from public.join_match('{room}', '손님', null, 3, 'omok', true, 500000);") == 'OK'
+
+
+def test_내역의_잔액은_묶인_돈까지_더한_전체다():
+    host = account_user('묶인채로')
+    open_room(host, stake=500000)
+    as_user(host, 'select public.claim_attendance();')
+    last = json.loads(sql(f"select row_to_json(e) from public.wallet_entries e where uid = '{host}' order by id desc limit 1"))
+    assert (last['kind'], last['balance_after']) == ('attendance', 1100000), last
+    mid, h2, g2 = staked_match(names=('전체갑', '전체을'))
+    server_timeout(mid, g2)
+    open_room(account_user('딴방장'), stake=10000)
+    assert results(h2, mid) == [['loss', -100000, name(g2), 'omok']]
+    assert json.loads(as_user(g2, f"select public.match_money('{mid}');"))['balanceAfter'] == 1100000
+
+
+def test_한_시간_넘은_판돈_대기_방은_쓸기가_지우고_돌려준다():
+    host = account_user('잊은방장')
+    mid, _ = open_room(host, stake=100000)
+    fresh_host = account_user('새방장')
+    fresh, _ = open_room(fresh_host, stake=10000)
+    sql(f"set session_replication_role = replica; update public.matches set created_at = now() - interval '61 minutes' where id = '{mid}'; set session_replication_role = origin;")
+    sql('select public.settlement_sweep();')
+    assert row('matches', f"id = '{mid}'") is None and wallet(host) == (1000000, 0)
+    assert row('matches', f"id = '{fresh}'") is not None and wallet(fresh_host) == (990000, 10000)
+
+
+def test_쓸기는_한_판이_실패해도_나머지를_정산한다():
+    bad, b_host, b_guest = staked_match(names=('깨진갑', '깨진을'))
+    good, g_host, g_guest = staked_match(names=('멀쩡갑', '멀쩡을'))
+    assert client_finish(bad, b_host, 0) == 'OK' and client_finish(good, g_host, 0) == 'OK'
+    # 묶인 돈 기록이 어긋난 판은 정산 중 check에 걸린다.
+    sql(f"update public.wallets set held = 0 where uid = '{b_guest}';")
+    sql("update public.match_settlements set due_at = now() - interval '1 second';")
+    sql('select public.settlement_sweep();')
+    assert settlement(good) == 'settled' and wallet(g_host) == (1100000, 0)
+    assert settlement(bad) == 'pending'
+
+
 if __name__ == '__main__':
     run_tests(globals())

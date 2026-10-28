@@ -108,7 +108,9 @@ def join(guest, room_code, game='omok', version=3, anonymous=None, stakes=False)
     if anonymous is None:
         anonymous = sql(f"select is_anonymous from auth.users where id = '{guest}'") == 't'
     v = 2 if game == 'yacht' else version
-    tail = ', true' if stakes else ''
+    # 새 앱은 참가 확인 카드에서 본 판돈을 함께 보낸다.
+    seen = sql(f"select coalesce(stake::text, 'null') from public.matches where code = '{room_code}' and status = 'waiting'") or 'null'
+    tail = f', true, {seen}' if stakes else ''
     return err(guest, f"select 1 from public.join_match('{room_code}', '손님', null, {v}, '{game}'{tail});", anonymous=anonymous)
 
 
