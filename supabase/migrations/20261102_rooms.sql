@@ -1,0 +1,228 @@
+-- P18a 로비·대기실·초대. 방은 여러 판을 거치며 남고, 방장이 시작하면 기존 2좌석 matches 행이 방에 딸려 열린다.
+-- 설계: docs/superpowers/specs/2026-10-28-p18-rooms-lobby-design.md
+
+-- ── 방과 좌석 ────────────────────────────────────────────────────────────────
+create table public.rooms (
+  id uuid primary key default gen_random_uuid(),
+  game text not null check (game in ('yacht', 'omok', 'cuppong', 'alkkagi', 'archery')),
+  title text not null check (char_length(title) between 1 and 20),
+  capacity smallint not null check (capacity between 2 and 4),
+  stake integer not null check (stake in (10000, 50000, 100000, 500000)),
+  password_salt text,
+  password_hash text,
+  host_uid uuid not null references public.accounts(uid) on delete cascade,
+  status text not null default 'waiting' check (status in ('waiting', 'playing')),
+  current_match uuid references public.matches(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index rooms_game_created on public.rooms(game, created_at desc);
+alter table public.rooms enable row level security;
+revoke all on public.rooms from public, anon, authenticated;
+
+create table public.room_seats (
+  room_id uuid references public.rooms(id) on delete cascade,
+  seat smallint check (seat between 0 and 3),
+  uid uuid references public.accounts(uid) on delete cascade,
+  bot_level text check (bot_level in ('easy', 'normal', 'hard')),
+  ready boolean not null default false,
+  seen_at timestamptz not null default now(),
+  primary key (room_id, seat),
+  unique (room_id, uid),
+  check ((uid is null) <> (bot_level is null))
+);
+create index room_seats_uid on public.room_seats(uid);
+alter table public.room_seats enable row level security;
+revoke all on public.room_seats from public, anon, authenticated;
+
+-- 대기실 화면이 Realtime으로 자기 방의 변화를 받도록 앉은 사람에게만 읽기를 연다. 비밀번호 열은 열지 않는다.
+create or replace function public.is_room_member(p_room uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = (select auth.uid()));
+$$;
+revoke execute on function public.is_room_member(uuid) from public, anon;
+grant execute on function public.is_room_member(uuid) to authenticated;
+grant select (id, game, title, capacity, stake, host_uid, status, current_match, created_at) on public.rooms to authenticated;
+create policy rooms_read_member on public.rooms for select to authenticated using (public.is_room_member(id));
+grant select on public.room_seats to authenticated;
+create policy room_seats_read_member on public.room_seats for select to authenticated using (public.is_room_member(room_id));
+
+create or replace function public.room_password_hash(p_salt text, p_password text)
+returns text language sql immutable set search_path = '' as $$
+  select encode(sha256(convert_to(p_salt || p_password, 'UTF8')), 'hex');
+$$;
+revoke execute on function public.room_password_hash(text, text) from public, anon, authenticated;
+
+-- 그 게임의 계정 전적. 다른 사람의 판은 앱이 읽을 수 없으므로 서버가 센다.
+create or replace function public.account_game_record(p_uid uuid, p_game text)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'wins', count(*) filter (where (m.host_uid = p_uid and m.winner_seat = 0) or (m.guest_uid = p_uid and m.winner_seat = 1)),
+    'games', count(*))
+    from public.matches m
+   where m.status = 'finished' and m.game = p_game and p_uid in (m.host_uid, m.guest_uid);
+$$;
+revoke execute on function public.account_game_record(uuid, text) from public, anon, authenticated;
+
+-- 두 사람 사이에 어느 쪽이든 차단이 있는가.
+create or replace function public.blocked_between(p_a uuid, p_b uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.blocks b where (b.blocker = p_a and b.blocked = p_b) or (b.blocker = p_b and b.blocked = p_a));
+$$;
+revoke execute on function public.blocked_between(uuid, uuid) from public, anon, authenticated;
+
+create or replace function public.require_room_player()
+returns uuid language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account();
+begin
+  if exists (select 1 from public.accounts a where a.uid = v_uid and a.suspended) then raise exception 'account suspended'; end if;
+  if public.account_display_name(v_uid) is null then raise exception 'nickname required'; end if;
+  return v_uid;
+end;
+$$;
+revoke execute on function public.require_room_player() from public, anon, authenticated;
+
+-- 좌석을 비운다. 방장이 나가면 남은 사람 중 가장 위 좌석이 방장이 되고, 사람이 없으면 방을 지운다.
+create or replace function public.room_remove_seat(p_room uuid, p_uid uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_next uuid;
+begin
+  delete from public.room_seats where room_id = p_room and uid = p_uid;
+  select s.uid into v_next from public.room_seats s where s.room_id = p_room and s.uid is not null order by s.seat limit 1;
+  if v_next is null then
+    delete from public.rooms where id = p_room;
+  elsif (select host_uid from public.rooms where id = p_room) = p_uid then
+    update public.rooms set host_uid = v_next where id = p_room;
+  end if;
+end;
+$$;
+revoke execute on function public.room_remove_seat(uuid, uuid) from public, anon, authenticated;
+
+-- 한 사람은 한 방에만 앉는다. 다른 방에 앉거나 방을 만들면 앉아 있던 대기 방에서 먼저 나온다.
+create or replace function public.room_leave_others(p_uid uuid, p_keep uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_room uuid;
+begin
+  for v_room in select s.room_id from public.room_seats s join public.rooms r on r.id = s.room_id
+                 where s.uid = p_uid and s.room_id is distinct from p_keep and r.status = 'waiting' loop
+    perform public.room_remove_seat(v_room, p_uid);
+  end loop;
+end;
+$$;
+revoke execute on function public.room_leave_others(uuid, uuid) from public, anon, authenticated;
+
+create or replace function public.create_room(p_game text, p_title text, p_stake integer, p_capacity smallint, p_password text default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_player(); v_id uuid; v_salt text; v_title text := btrim(coalesce(p_title, ''));
+begin
+  if p_game not in ('yacht', 'omok', 'cuppong', 'alkkagi', 'archery') then raise exception 'invalid game'; end if;
+  if char_length(v_title) not between 1 and 20 then raise exception 'invalid title'; end if;
+  if p_stake is null or p_stake not in (10000, 50000, 100000, 500000) then raise exception 'invalid stake'; end if;
+  -- 18a는 모든 게임이 2인이다. 18b(요트 3–4인)와 18c(4인 토너먼트)가 넓힌다.
+  if p_capacity is distinct from 2::smallint then raise exception 'invalid capacity'; end if;
+  if p_password is not null and p_password !~ '^[0-9]{4,8}$' then raise exception 'invalid password'; end if;
+  perform public.room_leave_others(v_uid, null);
+  if p_password is not null then v_salt := gen_random_uuid()::text; end if;
+  insert into public.rooms(game, title, capacity, stake, password_salt, password_hash, host_uid)
+  values (p_game, v_title, p_capacity, p_stake, v_salt,
+          case when p_password is null then null else public.room_password_hash(v_salt, p_password) end, v_uid)
+  returning id into v_id;
+  insert into public.room_seats(room_id, seat, uid) values (v_id, 0, v_uid);
+  return v_id;
+end;
+$$;
+revoke execute on function public.create_room(text, text, integer, smallint, text) from public, anon;
+grant execute on function public.create_room(text, text, integer, smallint, text) to authenticated;
+
+create or replace function public.room_state(p_room uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account(); r public.rooms;
+begin
+  select * into r from public.rooms where id = p_room;
+  if r.id is null or not exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = v_uid) then
+    raise exception 'room not found';
+  end if;
+  return jsonb_build_object(
+    'id', r.id, 'game', r.game, 'title', r.title, 'capacity', r.capacity, 'stake', r.stake,
+    'locked', r.password_hash is not null, 'status', r.status, 'hostUid', r.host_uid, 'currentMatch', r.current_match,
+    'seats', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'seat', s.seat, 'uid', s.uid,
+               'nickname', case when a.nickname_hidden then '플레이어' else a.nickname end, 'tag', a.tag, 'avatarStyle', a.avatar_style,
+               'botLevel', s.bot_level, 'ready', s.uid is null or s.ready,
+               'present', s.uid is null or s.seen_at > now() - interval '30 seconds')
+             || coalesce(public.account_game_record(s.uid, r.game), '{"wins":0,"games":0}'::jsonb)
+             order by s.seat)
+        from public.room_seats s left join public.accounts a on a.uid = s.uid
+       where s.room_id = p_room), '[]'::jsonb));
+end;
+$$;
+revoke execute on function public.room_state(uuid) from public, anon;
+grant execute on function public.room_state(uuid) to authenticated;
+
+create or replace function public.lobby_rooms(p_game text, p_open_seat boolean default false, p_no_password boolean default false,
+                                              p_max_stake integer default null)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(x.item order by x.created_at desc), '[]'::jsonb) from (
+    select r.created_at, jsonb_build_object(
+             'id', r.id, 'title', r.title, 'capacity', r.capacity, 'stake', r.stake, 'locked', r.password_hash is not null,
+             'status', r.status, 'seated', (select count(*) from public.room_seats s where s.room_id = r.id)) as item
+      from public.rooms r
+     where r.game = p_game
+       and public.is_account((select auth.uid()))
+       and not exists (select 1 from public.room_seats s where s.room_id = r.id and s.uid is not null
+                         and public.blocked_between(s.uid, (select auth.uid())))
+       and (not p_open_seat or (r.status = 'waiting' and (select count(*) from public.room_seats s where s.room_id = r.id) < r.capacity))
+       and (not p_no_password or r.password_hash is null)
+       and (p_max_stake is null or r.stake <= p_max_stake)
+     order by r.created_at desc
+     limit 60) x;
+$$;
+revoke execute on function public.lobby_rooms(text, boolean, boolean, integer) from public, anon;
+grant execute on function public.lobby_rooms(text, boolean, boolean, integer) to authenticated;
+
+-- 좌석을 하나 준다. 방 행을 잠가 마지막 빈자리에 동시에 들어온 두 사람 중 한 사람만 앉는다.
+create or replace function public.room_take_seat(p_room uuid, p_uid uuid, p_password text, p_check_password boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.rooms; v_seat smallint;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.id is null or r.status <> 'waiting'
+     or exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid is not null and public.blocked_between(s.uid, p_uid)) then
+    raise exception 'room not found';
+  end if;
+  if exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = p_uid) then
+    return public.room_state(p_room);
+  end if;
+  if p_check_password and r.password_hash is not null
+     and (p_password is null or public.room_password_hash(r.password_salt, p_password) <> r.password_hash) then
+    raise exception 'wrong password';
+  end if;
+  select min(g.n)::smallint into v_seat from generate_series(0, r.capacity - 1) g(n)
+   where not exists (select 1 from public.room_seats s where s.room_id = p_room and s.seat = g.n);
+  if v_seat is null then raise exception 'room full'; end if;
+  perform public.room_leave_others(p_uid, p_room);
+  insert into public.room_seats(room_id, seat, uid) values (p_room, v_seat, p_uid);
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.room_take_seat(uuid, uuid, text, boolean) from public, anon, authenticated;
+
+create or replace function public.join_room(p_room uuid, p_password text default null)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  return public.room_take_seat(p_room, public.require_room_player(), p_password, true);
+end;
+$$;
+revoke execute on function public.join_room(uuid, text) from public, anon;
+grant execute on function public.join_room(uuid, text) to authenticated;
+
+create or replace function public.leave_room(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account();
+begin
+  perform 1 from public.rooms where id = p_room for update;
+  perform public.room_remove_seat(p_room, v_uid);
+end;
+$$;
+revoke execute on function public.leave_room(uuid) from public, anon;
+grant execute on function public.leave_room(uuid) to authenticated;

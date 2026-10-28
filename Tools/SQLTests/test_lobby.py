@@ -1,0 +1,121 @@
+"""P18a 로비·대기실: 방과 좌석, 목록, 들어가기·나가기, 준비, 시작, 초대."""
+import json
+from harness import (account_user, as_user, err, new_user, row, run_tests, sql)
+
+
+def make_room(host, game='omok', title='한 판', stake=10000, password=None):
+    pw = 'null' if password is None else f"'{password}'"
+    return as_user(host, f"select public.create_room('{game}', '{title}', {stake}, 2::smallint, {pw});")
+
+
+def state(uid, rid):
+    return json.loads(as_user(uid, f"select public.room_state('{rid}');"))
+
+
+def lobby(uid, game='omok', open_seat='false', no_password='false', max_stake='null'):
+    return json.loads(as_user(uid, f"select public.lobby_rooms('{game}', {open_seat}, {no_password}, {max_stake});"))
+
+
+def join(uid, rid, password=None):
+    pw = 'null' if password is None else f"'{password}'"
+    return err(uid, f"select public.join_room('{rid}', {pw});")
+
+
+def seats(rid):
+    out = sql(f"select coalesce(json_agg(json_build_array(seat, uid) order by seat), '[]') from public.room_seats where room_id = '{rid}'")
+    return json.loads(out)
+
+
+def test_계정이_방을_만들면_방장으로_앉는다():
+    host = account_user('방장이')
+    rid = make_room(host, game='yacht', title='친구끼리')
+    s = state(host, rid)
+    assert (s['game'], s['title'], s['capacity'], s['stake'], s['locked'], s['status']) == ('yacht', '친구끼리', 2, 10000, False, 'waiting'), s
+    assert s['hostUid'] == host and s['seats'][0]['uid'] == host and s['seats'][0]['seat'] == 0
+    assert s['seats'][0]['nickname'] == '방장이' and s['seats'][0]['games'] == 0
+    assert 'invalid capacity' in err(host, "select public.create_room('omok', '넷', 10000, 4::smallint, null);")
+    assert 'invalid stake' in err(host, "select public.create_room('omok', '이상', 20000, 2::smallint, null);")
+
+
+def test_목록은_게임과_조건대로_거르고_비밀번호는_보이지_않는다():
+    a = account_user('가방장'); b = account_user('나방장'); c = account_user('다방장'); viewer = account_user('구경이')
+    open_room = make_room(a, title='열린방', stake=10000)
+    locked = make_room(b, title='잠긴방', stake=500000, password='1234')
+    make_room(c, game='yacht', title='요트방')
+    rooms = lobby(viewer)
+    assert {r['title'] for r in rooms} == {'열린방', '잠긴방'}
+    lk = next(r for r in rooms if r['id'] == locked)
+    assert lk['locked'] is True and 'password_hash' not in lk and 'password_salt' not in lk
+    assert [r['title'] for r in lobby(viewer, no_password='true')] == ['열린방']
+    assert [r['title'] for r in lobby(viewer, max_stake='100000')] == ['열린방']
+    assert next(r for r in rooms if r['id'] == open_room)['seated'] == 1
+    assert sql(f"select password_hash is not null and password_hash <> '1234' from public.rooms where id = '{locked}'") == 't'
+
+
+def test_비밀번호가_틀리면_들어가지_못한다():
+    host = account_user('잠금방장'); guest = account_user('손님이')
+    rid = make_room(host, password='4821')
+    assert 'wrong password' in join(guest, rid, '0000')
+    assert 'wrong password' in join(guest, rid)
+    assert join(guest, rid, '4821') == 'OK'
+    assert seats(rid) == [[0, host], [1, guest]]
+
+
+def test_마지막_빈자리에_둘이_들어오면_한_사람만_앉는다():
+    host = account_user('자리방장'); a = account_user('먼저옴'); b = account_user('늦게옴')
+    rid = make_room(host)
+    assert join(a, rid) == 'OK'
+    assert 'room full' in join(b, rid)
+    assert len(seats(rid)) == 2
+
+
+def test_방장이_나가면_가장_위_좌석이_방장이_된다():
+    host = account_user('떠날방장'); guest = account_user('남는손님')
+    rid = make_room(host)
+    assert join(guest, rid) == 'OK'
+    assert err(host, f"select public.leave_room('{rid}');") == 'OK'
+    assert state(guest, rid)['hostUid'] == guest
+    assert seats(rid) == [[1, guest]]
+
+
+def test_마지막_사람이_나가면_방이_사라진다():
+    host = account_user('혼자방장')
+    rid = make_room(host)
+    assert err(host, f"select public.leave_room('{rid}');") == 'OK'
+    assert row('rooms', f"id = '{rid}'") is None
+
+
+def test_차단한_사람의_방은_목록에_없고_들어갈_수_없다():
+    host = account_user('차단방장'); blocked = account_user('막힌사람')
+    rid = make_room(host)
+    sql(f"insert into public.blocks(blocker, blocked) values ('{host}', '{blocked}');")
+    assert lobby(blocked) == []
+    assert 'room not found' in join(blocked, rid)
+
+
+def test_익명은_방을_만들거나_들어가지_못한다():
+    anon = new_user(anonymous=True); host = account_user('계정방장')
+    assert 'account required' in err(anon, "select public.create_room('omok', '익명', 10000, 2::smallint, null);", anonymous=True)
+    rid = make_room(host)
+    assert 'account required' in err(anon, f"select public.join_room('{rid}', null);", anonymous=True)
+
+
+def test_다른_방에_들어가면_앉아_있던_방에서_나온다():
+    a = account_user('갑방장'); b = account_user('을방장'); mover = account_user('옮기는이')
+    r1 = make_room(a); r2 = make_room(b)
+    assert join(mover, r1) == 'OK'
+    assert join(mover, r2) == 'OK'
+    assert seats(r1) == [[0, a]] and seats(r2) == [[0, b], [1, mover]]
+    # 방장이 새 방을 만들면 앉아 있던 방에서 나온다.
+    r3 = make_room(a, title='새방')
+    assert row('rooms', f"id = '{r1}'") is None and seats(r3) == [[0, a]]
+
+
+def test_앉지_않은_사람은_방_상태를_읽지_못한다():
+    host = account_user('비밀방장'); outsider = account_user('바깥사람')
+    rid = make_room(host)
+    assert 'room not found' in err(outsider, f"select public.room_state('{rid}');")
+
+
+if __name__ == '__main__':
+    run_tests(globals())
