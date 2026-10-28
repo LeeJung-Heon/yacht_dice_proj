@@ -49,5 +49,31 @@ def test_앱은_지갑과_내역을_직접_쓰지_못한다():
     assert 'permission denied' in err(me, f"select public.wallet_credit('{me}', 100, 'start');")
 
 
+def attend(uid):
+    return json.loads(as_user(uid, 'select public.claim_attendance();'))
+
+
+def test_출석은_하루에_한_번_10만_원이다():
+    me = account_user('출석함')
+    first = attend(me)
+    assert (first['claimed'], first['balance'], first['attendanceToday']) == (True, 1100000, True), first
+    again = attend(me)
+    assert (again['claimed'], again['balance']) == (False, 1100000), again
+    assert status(me)['attendanceToday'] is True
+    assert [(e['kind'], e['amount']) for e in entries(me)] == [('start', 1000000), ('attendance', 100000)]
+
+
+def test_어제_받았으면_오늘_또_받는다():
+    me = account_user('어제옴')
+    sql(f"insert into public.attendance(uid, day) values ('{me}', public.kst_today() - 1);")
+    assert status(me)['attendanceToday'] is False
+    assert attend(me)['claimed'] is True
+
+
+def test_출석은_계정만_받는다():
+    anon = new_user(anonymous=True)
+    assert 'account required' in err(anon, 'select public.claim_attendance();', anonymous=True)
+
+
 if __name__ == '__main__':
     run_tests(globals())

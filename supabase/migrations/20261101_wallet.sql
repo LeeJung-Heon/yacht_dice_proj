@@ -87,6 +87,15 @@ end;
 $$;
 revoke execute on function public.wallet_backfill() from public, anon, authenticated;
 
+-- ── 출석 ─────────────────────────────────────────────────────────────────────
+create table public.attendance (
+  uid uuid references public.wallets(uid) on delete cascade,
+  day date,
+  primary key (uid, day)
+);
+alter table public.attendance enable row level security;
+revoke all on public.attendance from public, anon, authenticated;
+
 create or replace function public.wallet_status()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare v_uid uuid := public.require_account(); w public.wallets;
@@ -95,7 +104,7 @@ begin
   if w.uid is null then raise exception 'account required'; end if;
   return jsonb_build_object(
     'balance', w.balance, 'held', w.held,
-    'attendanceToday', false,
+    'attendanceToday', exists (select 1 from public.attendance a where a.uid = v_uid and a.day = public.kst_today()),
     'botToday', coalesce((select sum(e.amount) from public.wallet_entries e
                            where e.uid = v_uid and e.kind = 'bot'
                              and (e.created_at at time zone 'Asia/Seoul')::date = public.kst_today()), 0),
@@ -104,5 +113,19 @@ end;
 $$;
 revoke execute on function public.wallet_status() from public, anon;
 grant execute on function public.wallet_status() to authenticated;
+
+-- 같은 날 두 기기가 동시에 눌러도 기본키가 한 번만 통과시킨다.
+create or replace function public.claim_attendance()
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account(); v_claimed boolean;
+begin
+  insert into public.attendance(uid, day) values (v_uid, public.kst_today()) on conflict do nothing;
+  v_claimed := found;
+  if v_claimed then perform public.wallet_credit(v_uid, 100000, 'attendance'); end if;
+  return public.wallet_status() || jsonb_build_object('claimed', v_claimed);
+end;
+$$;
+revoke execute on function public.claim_attendance() from public, anon;
+grant execute on function public.claim_attendance() to authenticated;
 
 select public.wallet_backfill();
