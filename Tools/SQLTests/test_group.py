@@ -1,5 +1,6 @@
 """P18b 요트 3–4인: 좌석 수만큼 넓힌 판, 여럿이 내는 가위바위보, 빠짐, 순위 정산, 전적·알림."""
 import json
+import harness
 from harness import (account_user, as_user, err, open_room, row, run_tests, sql)
 
 
@@ -128,6 +129,117 @@ def test_2인_시작은_지금과_같은_모양이다():
     assert sorted(m['clock'].keys()) == sorted(['phase', 'actors', 'limitMs', 'deadline', 'leftMs', 'turnMissed', 'misses',
                                                 'present', 'seen', 'awayUsedMs', 'awaySince', 'started', 'end']), m['clock']
     assert all(len(m['clock'][k]) == 2 for k in ('misses', 'present', 'seen', 'awayUsedMs', 'awaySince'))
+
+
+# --- 작업 2: 여럿이 함께 내는 가위바위보와 방향 고르기 ---------------------------
+def server(q):
+    return sql("set yacht.clock = 'on'; set yacht.opening = 'on';\n" + q)
+
+
+def bot_hands(spec):
+    """컴퓨터 손을 고정한다: '좌석:판마다의 손'(바위 0, 보 1, 가위 2)."""
+    sql(f"alter database {harness.DB} set yacht.bot_hands = '{spec}';")
+
+
+def throw(uid, mid, hand):
+    return err(uid, f"select public.rps_throw('{mid}', {hand}::smallint);")
+
+
+def opened(humans, bots=0, hands=None):
+    if hands:
+        bot_hands(hands)
+    rid, people = group_room(humans=humans, bots=bots)
+    mid = start(people[0], rid, humans + bots)['match']['id']
+    return mid, people
+
+
+def test_3인_손이_셋_다_나오면_같은_사람이_다시_낸다():
+    mid, p = opened(3)
+    for uid, hand in zip(p, [0, 1, 2]):
+        assert throw(uid, mid, hand) == 'OK'
+    o = match(mid)['opening']
+    assert (o['round'], o['active'], o['thrown'], o['redo'], o['lastHands']) == (2, [0, 1, 2], [False] * 3, 'allThree', [0, 1, 2]), o
+    assert 'chooser' not in o
+
+
+def test_모두_같은_손이면_다시_낸다():
+    mid, p = opened(3)
+    for uid in p:
+        assert throw(uid, mid, 1) == 'OK'
+    o = match(mid)['opening']
+    assert (o['round'], o['redo']) == (2, 'allSame'), o
+
+
+def test_4인에서_둘이_이기면_둘만_다시_낸다():
+    mid, p = opened(4)
+    for uid, hand in zip(p, [1, 0, 1, 0]):
+        assert throw(uid, mid, hand) == 'OK'
+    o = match(mid)['opening']
+    assert (o['round'], o['active'], o['redo'], o['lastHands']) == (2, [0, 2], None, [1, 0, 1, 0]), o
+    assert match(mid)['clock']['actors'] == [0, 2]
+    assert 'not active' in throw(p[1], mid, 0)
+    assert throw(p[0], mid, 1) == 'OK' and throw(p[2], mid, 0) == 'OK'
+    o = match(mid)['opening']
+    assert (o['chooser'], o['lastHands']) == (0, [1, None, 0, None]), o
+
+
+def test_마지막_한_사람이_방향을_고르면_선공과_방향이_로그에_남는다():
+    mid, p = opened(3)
+    for uid, hand in zip(p, [0, 2, 2]):
+        assert throw(uid, mid, hand) == 'OK'
+    assert match(mid)['opening']['chooser'] == 0
+    assert 'only winner' in err(p[1], f"select public.rps_choose_direction('{mid}', true);")
+    assert err(p[0], f"select public.rps_choose_direction('{mid}', false);") == 'OK'
+    m = match(mid)
+    lo = m['log']['opening']
+    assert (lo['firstSeat'], lo['direction']) == (0, -1) and isinstance(lo['seed'], int), lo
+    assert (m['turn_seat'], m['clock']['phase'], m['clock']['actors'], m['opening']['direction']) == (0, 'play', [0], -1), m['clock']
+    assert 'opening is decided' in err(p[0], f"select public.rps_choose_direction('{mid}', true);")
+
+
+def test_컴퓨터_손은_판이_시작될_때_서버가_낸다():
+    mid, p = opened(2, bots=1, hands='2:0')
+    o = match(mid)['opening']
+    assert o['thrown'] == [False, False, True] and match(mid)['clock']['actors'] == [0, 1], o
+
+
+def test_컴퓨터가_마지막에_남으면_시계_방향으로_바로_정한다():
+    mid, p = opened(2, bots=1, hands='2:1')
+    assert throw(p[0], mid, 0) == 'OK' and throw(p[1], mid, 0) == 'OK'
+    m = match(mid)
+    assert (m['opening']['chooser'], m['log']['opening']['firstSeat'], m['log']['opening']['direction'], m['turn_seat']) == (2, 2, 1, 2), m['opening']
+
+
+def test_컴퓨터끼리_남아도_서버가_끝까지_정한다():
+    # 사람 둘이 보(1)로 지고 컴퓨터 둘이 가위(2)로 이긴 뒤, 다음 판에서 컴퓨터 3이 바위로 2를 이긴다.
+    mid, p = opened(2, bots=2, hands='2:22,3:20')
+    assert throw(p[0], mid, 1) == 'OK' and throw(p[1], mid, 1) == 'OK'
+    m = match(mid)
+    assert (m['opening']['chooser'], m['log']['opening']['firstSeat'], m['turn_seat']) == (3, 3, 3), m['opening']
+
+
+def test_고르지_않으면_시간_초과에_시계_방향이다():
+    mid, p = opened(3)
+    as_user(p[0], f"select public.match_presence('{mid}', true);")
+    for uid, hand in zip(p, [0, 2, 2]):
+        assert throw(uid, mid, hand) == 'OK'
+    assert match(mid)['clock']['actors'] == [0]
+    server(f"update public.matches set clock = jsonb_set(clock, '{{deadline}}', to_jsonb(now() - interval '10 seconds')) where id = '{mid}';")
+    as_user(p[0], f"select public.match_tick('{mid}');")
+    m = match(mid)
+    assert (m['log']['opening']['firstSeat'], m['log']['opening']['direction'], m['turn_seat']) == (0, 1, 0), m['opening']
+
+
+def test_2좌석_판은_방향_고르기를_쓰지_않는다():
+    host = account_user('둘방장'); guest = account_user('둘손님')
+    rid = as_user(host, "select public.create_room('yacht', '둘', 10000, 2::smallint, null);")
+    assert err(guest, f"select public.join_room('{rid}', null);") == 'OK'
+    assert err(guest, f"select public.set_ready('{rid}', true);") == 'OK'
+    mid = start(host, rid, 2)['match']['id']
+    assert 'invalid choice' in err(host, f"select public.rps_choose_direction('{mid}', true);")
+    assert throw(host, mid, 0) == 'OK' and throw(guest, mid, 2) == 'OK'
+    o = match(mid)['opening']
+    assert o == {'round': 1, 'thrown': [True, True], 'winner': 0, 'last': {'round': 1, 'hands': [0, 2]}}, o
 
 
 if __name__ == '__main__':

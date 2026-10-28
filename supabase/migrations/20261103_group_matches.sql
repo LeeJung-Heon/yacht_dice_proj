@@ -307,9 +307,300 @@ begin
      returning * into m;
   end if;
   perform set_config('yacht.clock', 'off', true);
+  if r.capacity > 2 then
+    -- 컴퓨터는 첫 판의 손을 바로 낸다.
+    perform public.group_rps_settle(m.id, now());
+    select * into m from public.matches where id = m.id;
+  end if;
   update public.rooms set status = 'playing', current_match = m.id where id = p_room;
   return jsonb_build_object('kind', 'match', 'match', to_jsonb(m));
 end;
 $$;
 revoke execute on function public.start_room(uuid, jsonb) from public, anon;
 grant execute on function public.start_room(uuid, jsonb) to authenticated;
+
+-- ── 여럿이 함께 내는 가위바위보 ───────────────────────────────────────────────
+-- opening: {round, active, thrown(n), lastHands(n, 직전 판의 공개 손), redo("allSame"|"allThree"|null), chooser}
+-- 선공이 정해지면 firstSeat·seed·direction(1 시계 방향 = 좌석 번호가 커지는 쪽, -1 반시계)이 붙는다.
+
+-- 컴퓨터의 손은 서버가 무작위로 정한다. 시험은 데이터베이스 설정 yacht.bot_hands('좌석:판마다의 손'을 쉼표로,
+-- 예 '3:012')로 고정한다.
+create or replace function public.group_bot_hand(p_round integer, p_seat integer)
+returns smallint language plpgsql volatile set search_path = '' as $$
+declare v_spec text := current_setting('yacht.bot_hands', true); v_part text; v_hands text;
+begin
+  if v_spec is not null and v_spec <> '' then
+    foreach v_part in array string_to_array(v_spec, ',') loop
+      if split_part(v_part, ':', 1) = p_seat::text then
+        v_hands := split_part(v_part, ':', 2);
+        if char_length(v_hands) >= p_round then return substr(v_hands, p_round, 1)::smallint; end if;
+      end if;
+    end loop;
+  end if;
+  return floor(random() * 3)::smallint;
+end;
+$$;
+revoke execute on function public.group_bot_hand(integer, integer) from public, anon, authenticated;
+
+-- 이긴 손: a가 b를 이기면 (a - b + 3) % 3 = 1 이다(바위 0, 보 1, 가위 2).
+create or replace function public.rps_beats(p_a integer, p_b integer)
+returns boolean language sql immutable set search_path = '' as $$ select (p_a - p_b + 3) % 3 = 1 $$;
+revoke execute on function public.rps_beats(integer, integer) from public, anon, authenticated;
+
+-- 이번 판에 아직 안 낸 컴퓨터의 손을 넣고, 모두 냈으면 판정한다. 다시 내는 판에서도 컴퓨터는 바로 낸다.
+-- 한 사람이 남으면 chooser를 정하고, 그 사람이 컴퓨터면 시계 방향으로 바로 고른다. 행은 부른 쪽이 잠갔다.
+create or replace function public.group_rps_settle(p_match uuid, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  m public.matches; o jsonb; v_round integer; v_active integer[]; v_bots jsonb; s integer; n integer;
+  v_hands integer[]; v_distinct integer; v_win integer; v_winners integer[]; v_last jsonb; v_guard integer := 0;
+begin
+  select * into m from public.matches where id = p_match;
+  o := m.opening; n := m.seat_count; v_bots := m.clock -> 'bots';
+  loop
+    v_guard := v_guard + 1;
+    exit when v_guard > 50 or o ? 'chooser' or o ? 'firstSeat';
+    v_round := (o ->> 'round')::integer;
+    select array_agg(value::integer order by value::integer) into v_active from jsonb_array_elements_text(o -> 'active');
+    foreach s in array v_active loop
+      if (v_bots ->> s)::boolean and not (o -> 'thrown' ->> s)::boolean then
+        insert into public.match_rps(match_id, round, seat, hand) values (p_match, v_round, s, public.group_bot_hand(v_round, s))
+          on conflict do nothing;
+        o := jsonb_set(o, array['thrown', s::text], 'true'::jsonb);
+      end if;
+    end loop;
+    exit when exists (select 1 from unnest(v_active) a where not (o -> 'thrown' ->> a)::boolean);
+    select array_agg(hand::integer order by seat) into v_hands from public.match_rps
+     where match_id = p_match and round = v_round and seat = any(v_active);
+    select count(distinct h) into v_distinct from unnest(v_hands) h;
+    select jsonb_agg((select r.hand from public.match_rps r where r.match_id = p_match and r.round = v_round
+                       and r.seat = g and g = any(v_active)) order by g)
+      into v_last from generate_series(0, n - 1) g;
+    o := o || jsonb_build_object('lastHands', v_last);
+    if v_distinct <> 2 then
+      o := o || jsonb_build_object('round', v_round + 1, 'redo', case when v_distinct = 1 then 'allSame' else 'allThree' end,
+        'thrown', (select jsonb_agg(false) from generate_series(1, n)));
+    else
+      select h into v_win from unnest(v_hands) h
+       where exists (select 1 from unnest(v_hands) h2 where public.rps_beats(h, h2)) limit 1;
+      select array_agg(r.seat::integer order by r.seat) into v_winners from public.match_rps r
+       where r.match_id = p_match and r.round = v_round and r.seat = any(v_active) and r.hand = v_win;
+      if array_length(v_winners, 1) = 1 then
+        o := o || jsonb_build_object('redo', null, 'chooser', v_winners[1]);
+      else
+        o := o || jsonb_build_object('round', v_round + 1, 'redo', null, 'active', to_jsonb(v_winners),
+          'thrown', (select jsonb_agg(false) from generate_series(1, n)));
+      end if;
+    end if;
+  end loop;
+  perform set_config('yacht.opening', 'on', true);
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches set opening = o, clock = public.opening_clock(m.clock, o, m.game, p_now) where id = p_match;
+  perform set_config('yacht.opening', 'off', true);
+  perform set_config('yacht.clock', 'off', true);
+  if o ? 'chooser' and not o ? 'firstSeat' and (v_bots ->> (o ->> 'chooser')::integer)::boolean then
+    return public.group_rps_choose(p_match, true, (o ->> 'chooser')::smallint, p_now);
+  end if;
+  return o;
+end;
+$$;
+revoke execute on function public.group_rps_settle(uuid, timestamptz) from public, anon, authenticated;
+
+create or replace function public.group_rps_throw(p_match uuid, p_hand smallint, p_seat smallint, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_round integer;
+begin
+  if p_hand is null or p_hand not in (0, 1, 2) then raise exception 'invalid hand'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  if m.status <> 'playing' or m.opening is null then raise exception 'opening unavailable'; end if;
+  if m.opening ? 'chooser' or m.opening ? 'firstSeat' then raise exception 'opening is decided'; end if;
+  if p_seat is null or not m.opening -> 'active' @> to_jsonb(p_seat::integer) then raise exception 'not active'; end if;
+  if (m.opening -> 'thrown' ->> p_seat::integer)::boolean then raise exception 'already thrown'; end if;
+  v_round := (m.opening ->> 'round')::integer;
+  insert into public.match_rps(match_id, round, seat, hand) values (p_match, v_round, p_seat, p_hand);
+  perform set_config('yacht.opening', 'on', true);
+  update public.matches set opening = jsonb_set(opening, array['thrown', p_seat::text], 'true'::jsonb) where id = p_match;
+  perform set_config('yacht.opening', 'off', true);
+  return public.group_rps_settle(p_match, p_now);
+end;
+$$;
+revoke execute on function public.group_rps_throw(uuid, smallint, smallint, timestamptz) from public, anon, authenticated;
+
+create or replace function public.group_rps_choose(p_match uuid, p_clockwise boolean, p_seat smallint, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_seed bigint; v_dir integer; v_opening jsonb; v_chooser integer;
+begin
+  if p_clockwise is null then raise exception 'invalid choice'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  if m.status <> 'playing' or m.opening is null then raise exception 'opening unavailable'; end if;
+  if m.opening ? 'firstSeat' then raise exception 'opening is decided'; end if;
+  v_chooser := (m.opening ->> 'chooser')::integer;
+  if v_chooser is distinct from p_seat::integer then raise exception 'only winner can choose'; end if;
+  v_dir := case when p_clockwise then 1 else -1 end;
+  v_seed := floor(random() * 4294967296)::bigint;
+  v_opening := m.opening || jsonb_build_object('firstSeat', v_chooser, 'seed', v_seed, 'direction', v_dir);
+  perform set_config('yacht.opening', 'on', true);
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches
+     set clock = public.opening_clock(m.clock, v_opening, m.game, p_now), opening = v_opening,
+         log = jsonb_set(log, '{opening}', jsonb_build_object('firstSeat', v_chooser, 'seed', v_seed, 'direction', v_dir)),
+         turn_seat = v_chooser
+   where id = p_match;
+  perform set_config('yacht.opening', 'off', true);
+  perform set_config('yacht.clock', 'off', true);
+  return v_opening;
+end;
+$$;
+revoke execute on function public.group_rps_choose(uuid, boolean, smallint, timestamptz) from public, anon, authenticated;
+
+-- 가위바위보 시계: N좌석은 고를 사람(chooser) 또는 active 가운데 아직 안 낸 사람 좌석이 actors다(컴퓨터는 이미 냈다).
+create or replace function public.opening_clock(p_clock jsonb, p_opening jsonb, p_game text, p_now timestamptz)
+returns jsonb language plpgsql stable set search_path = '' as $$
+declare actors jsonb; phase text := 'opening'; limit_ms integer := 8000;
+begin
+  if p_clock is null then return null; end if;
+  if p_opening ->> 'firstSeat' is not null then
+    actors := jsonb_build_array((p_opening ->> 'firstSeat')::integer);
+    phase := 'play'; limit_ms := public.turn_limit_ms(p_game);
+  elsif p_opening ->> 'winner' is not null then
+    actors := jsonb_build_array((p_opening ->> 'winner')::integer);
+  elsif p_opening ->> 'chooser' is not null then
+    actors := jsonb_build_array((p_opening ->> 'chooser')::integer);
+  elsif p_opening ? 'active' then
+    select coalesce(jsonb_agg(a order by a), '[]'::jsonb) into actors
+      from (select value::integer a from jsonb_array_elements_text(p_opening -> 'active')) x
+     where not (p_opening -> 'thrown' ->> a)::boolean;
+  else
+    select coalesce(jsonb_agg(s order by s), '[]'::jsonb) into actors
+      from generate_series(0, 1) s where not (p_opening -> 'thrown' ->> s)::boolean;
+  end if;
+  return public.clock_step(p_clock, jsonb_build_object('type', 'step', 'phase', phase,
+    'actors', actors, 'limitMs', limit_ms, 'started', false), p_now) -> 'clock';
+end;
+$$;
+revoke execute on function public.opening_clock(jsonb, jsonb, text, timestamptz) from public, anon, authenticated;
+
+-- 공개 가위바위보 RPC는 본인 좌석을 구한 뒤 같은 서버 판정을 거친다. 2좌석은 지금 그대로다.
+create or replace function public.rps_throw(p_match uuid, p_hand smallint)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid()); s smallint; previous_round integer;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  s := public.seat_in(m, v_uid);
+  if s is null then raise exception 'not a participant'; end if;
+  if p_hand is null or p_hand not in (0, 1, 2) then raise exception 'invalid hand'; end if;
+  if m.seat_count > 2 then
+    if m.opening ? 'chooser' or m.opening ? 'firstSeat' then raise exception 'opening is decided'; end if;
+    if not m.opening -> 'active' @> to_jsonb(s::integer) then raise exception 'not active'; end if;
+    if (m.opening -> 'thrown' ->> s::integer)::boolean then raise exception 'already thrown'; end if;
+    previous_round := (m.opening ->> 'round')::integer;
+    perform public.clock_tick_as(p_match, now());
+    select * into m from public.matches where id = p_match;
+    if m.clock ->> 'end' is not null or m.opening ? 'chooser' or (m.opening ->> 'round')::integer <> previous_round
+       or (m.opening -> 'thrown' ->> s::integer)::boolean then return m.opening; end if;
+    return public.group_rps_throw(p_match, p_hand, s, now());
+  end if;
+  if m.opening ->> 'winner' is not null or m.opening ->> 'firstSeat' is not null then raise exception 'opening is decided'; end if;
+  if (m.opening -> 'thrown' ->> s)::boolean then raise exception 'already thrown'; end if;
+  previous_round := (m.opening ->> 'round')::integer;
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match;
+  -- 이 요청 안에서 넣은 자동 손·선택을 중복 제출 예외로 롤백하지 않는다.
+  if m.clock ->> 'end' is not null or m.opening ->> 'winner' is not null
+     or (m.opening ->> 'round')::integer <> previous_round or (m.opening -> 'thrown' ->> s)::boolean then return m.opening; end if;
+  return public.rps_throw_as(p_match, p_hand, s, now());
+end;
+$$;
+
+-- 2좌석의 먼저·나중 고르기. N좌석은 rps_choose_direction을 쓴다.
+create or replace function public.rps_choose(p_match uuid, p_first boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid()); s smallint;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  s := public.seat_in(m, v_uid);
+  if s is null then raise exception 'not a participant'; end if;
+  if m.seat_count > 2 then raise exception 'invalid choice'; end if;
+  if p_first is null then raise exception 'invalid choice'; end if;
+  if m.opening ->> 'firstSeat' is not null then raise exception 'opening is decided'; end if;
+  if (m.opening ->> 'winner')::integer is distinct from s then raise exception 'only winner can choose'; end if;
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match;
+  if m.clock ->> 'end' is not null or m.opening ->> 'firstSeat' is not null then return m.opening; end if;
+  return public.rps_choose_as(p_match, p_first, s, now());
+end;
+$$;
+
+-- N좌석에서 마지막에 남은 사람이 자기부터의 차례 방향을 고른다(참이면 시계 방향 = 좌석 번호가 커지는 쪽).
+create or replace function public.rps_choose_direction(p_match uuid, p_clockwise boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid()); s smallint;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  s := public.seat_in(m, v_uid);
+  if s is null then raise exception 'not a participant'; end if;
+  if m.seat_count = 2 or p_clockwise is null then raise exception 'invalid choice'; end if;
+  if m.opening ? 'firstSeat' then raise exception 'opening is decided'; end if;
+  if (m.opening ->> 'chooser')::integer is distinct from s::integer then raise exception 'only winner can choose'; end if;
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match;
+  if m.clock ->> 'end' is not null or m.opening ? 'firstSeat' then return m.opening; end if;
+  return public.group_rps_choose(p_match, p_clockwise, s, now());
+end;
+$$;
+revoke execute on function public.rps_throw(uuid, smallint), public.rps_choose(uuid, boolean),
+  public.rps_choose_direction(uuid, boolean) from public, anon;
+grant execute on function public.rps_throw(uuid, smallint), public.rps_choose(uuid, boolean),
+  public.rps_choose_direction(uuid, boolean) to authenticated;
+
+-- 이미 행을 잠근 감싸개와 쓸기에서 쓰는 내부 판정이다. 마감이 지난 가위바위보는 접속 중인 사람의 손을 대신 내고,
+-- 고를 사람이 고르지 않으면 2좌석은 "먼저", N좌석은 시계 방향으로 정한다.
+create or replace function public.clock_tick_as(p_match uuid, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; result jsonb; c jsonb; expired jsonb; s integer; r integer; winner integer;
+begin
+  select * into m from public.matches where id = p_match for update;
+  c := m.clock;
+  if m.status = 'playing' and c is not null then
+    result := public.clock_step(c, jsonb_build_object('type', 'tick', 'seen', public.clock_seen(p_match)), p_now);
+    c := result -> 'clock'; expired := result -> 'expired';
+    perform public.clock_store(p_match, c);
+    if c ->> 'end' is null and jsonb_array_length(expired) > 0 then
+      r := (m.opening ->> 'round')::integer;
+      winner := coalesce((m.opening ->> 'winner')::integer, (m.opening ->> 'chooser')::integer);
+      if winner is not null and m.seat_count > 2 then
+        perform public.group_rps_choose(p_match, true, winner::smallint, p_now);
+      elsif winner is not null then
+        perform public.rps_choose_as(p_match, true, winner::smallint, p_now);
+      else
+        for s in select value::integer from jsonb_array_elements_text(expired) loop
+          select * into m from public.matches where id = p_match;
+          if m.seat_count > 2 then
+            if m.status = 'playing' and (m.opening ->> 'round')::integer = r and not m.opening ? 'chooser'
+               and m.opening -> 'active' @> to_jsonb(s) and not (m.opening -> 'thrown' ->> s)::boolean then
+              perform public.group_rps_throw(p_match, floor(random() * 3)::smallint, s::smallint, p_now);
+            end if;
+          elsif m.status = 'playing' and (m.opening ->> 'round')::integer = r
+             and m.opening ->> 'winner' is null and not (m.opening -> 'thrown' ->> s)::boolean then
+            perform public.rps_throw_as(p_match, floor(random() * 3)::smallint, s::smallint, p_now);
+          end if;
+        end loop;
+      end if;
+      select * into m from public.matches where id = p_match;
+      c := m.clock;
+    end if;
+  end if;
+  select * into m from public.matches where id = p_match;
+  return jsonb_build_object('clock', c, 'now', p_now, 'status', m.status,
+    'winnerSeat', m.winner_seat, 'eventCount', m.event_count, 'revision', m.updated_at);
+end;
+$$;
+revoke execute on function public.clock_tick_as(uuid, timestamptz) from public, anon, authenticated;
