@@ -22,7 +22,7 @@ struct OnlineMatchArcheryTests {
         a.startListening(); b.startListening()
         defer { a.stop(); b.stop() }
         for cancel in [false, true] {
-            var aim = ArcheryAimSession(round: 2, markerShownThisShot: false)
+            var aim = ArcheryAimSession(round: 2)
             #expect(aim.live == nil)
             aim.begin(at: .zero, time: 0)
             aim.drag(to: .init(x: 0, y: 118), time: 0.2)

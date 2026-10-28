@@ -24,6 +24,7 @@ final class ArcheryUITests: XCTestCase {
         }
         app.finishOpening(local: !bot)
         XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.otherElements["archery.wind.flag"].waitForExistence(timeout: 3))
         return app
     }
 
@@ -55,13 +56,14 @@ final class ArcheryUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts["archery.hint"].frame.intersects(bow.frame))
             if largest {
                 let held = HeldScreenshot()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { held.take() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { held.take(app: app) }
                 let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
                 from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 45)),
                            withVelocity: .slow, thenHoldForDuration: 2)
                 if let screenshot = held.get() {
                     let attachment = XCTAttachment(screenshot: screenshot)
-                    attachment.name = "fix-ax5-aim"; attachment.lifetime = .keepAlways; add(attachment)
+                    XCTAssertTrue(held.hasAimpoint, "큰 글자에서 조준점이 없다")
+                    attachment.name = "aim-ax5"; attachment.lifetime = .keepAlways; add(attachment)
                 } else { XCTFail("큰 글자 조준 캡처가 없다") }
             }
             app.terminate()
@@ -70,7 +72,7 @@ final class ArcheryUITests: XCTestCase {
 
     @MainActor
     func test_검토_라운드별_조준을_캡처한다() throws {
-        let app = start(reduceMotion: true)
+        let app = start()
         for turn in 0..<13 {
             let bow = app.descendants(matching: .any)["archery.bow"]
             XCTAssertTrue(bow.waitForExistence(timeout: 10))
@@ -79,14 +81,15 @@ final class ArcheryUITests: XCTestCase {
             let distance: CGFloat = round == 1 ? 90 : round == 2 ? 118 : 142
             let held = HeldScreenshot()
             if turn.isMultiple(of: 6) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { held.take() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { held.take(app: app) }
             }
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)),
                        withVelocity: XCUIGestureVelocity(rawValue: 800), thenHoldForDuration: 2.8)
             if turn.isMultiple(of: 6) {
                 let screenshot = try XCTUnwrap(held.get(), "당기는 동안의 캡처가 없다")
                 let attachment = XCTAttachment(screenshot: screenshot)
-                attachment.name = "fix-aim-\(round)r"; attachment.lifetime = .keepAlways; add(attachment)
+                XCTAssertTrue(held.hasAimpoint, "\(round)R에서 1초 뒤에도 조준점이 있어야 한다")
+                attachment.name = "aim-\(round)r"; attachment.lifetime = .keepAlways; add(attachment)
             }
             XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
             if round == 3 { capture(app, "fix-impact-3r") }
@@ -241,6 +244,13 @@ final class ArcheryUITests: XCTestCase {
 private final class HeldScreenshot: @unchecked Sendable {
     private let lock = NSLock()
     private var screenshot: XCUIScreenshot?
-    @MainActor func take() { let value = XCUIScreen.main.screenshot(); lock.withLock { screenshot = value } }
+    private var foundAimpoint = false
+    var hasAimpoint: Bool { lock.withLock { foundAimpoint } }
+    @MainActor func take(app: XCUIApplication) {
+        let value = XCUIScreen.main.screenshot()
+        let marker = app.descendants(matching: .any)["archery.aimpoint"]
+        let found = marker.exists && marker.label == "조준점" && marker.frame.width >= 14
+        lock.withLock { screenshot = value; foundAimpoint = found }
+    }
     func get() -> XCUIScreenshot? { lock.withLock { screenshot } }
 }
