@@ -375,4 +375,222 @@ $$;
 revoke execute on function public.peek_room(text) from public, anon;
 grant execute on function public.peek_room(text) to authenticated;
 
+-- ── 정산 ─────────────────────────────────────────────────────────────────────
+-- 서버가 끝낸 판(timeout·away·void)은 서버 판정대로 바로, 앱이 끝낸 판은 두 앱의 보고나 10분 쓸기로 정산한다.
+-- status·winner_seat은 마지막 수를 둔 앱 하나가 쓴 주장이므로, 그와 다른 보고가 하나라도 오면 돌려주고 관리자에게 알린다.
+create table public.match_settlements (
+  match_id uuid primary key references public.matches(id) on delete cascade,
+  state text not null check (state in ('pending', 'settled', 'refunded', 'disputed')),
+  due_at timestamptz,
+  resolved_at timestamptz
+);
+alter table public.match_settlements enable row level security;
+revoke all on public.match_settlements from public, anon, authenticated;
+
+create table public.match_reports (
+  match_id uuid references public.matches(id) on delete cascade,
+  seat smallint check (seat in (0, 1)),
+  finished boolean not null,
+  winner smallint,
+  reported_at timestamptz not null default now(),
+  primary key (match_id, seat)
+);
+alter table public.match_reports enable row level security;
+revoke all on public.match_reports from public, anon, authenticated;
+
+create table public.wallet_disputes (
+  id bigserial primary key,
+  match_id uuid not null,
+  created_at timestamptz not null default now()
+);
+alter table public.wallet_disputes enable row level security;
+revoke all on public.wallet_disputes from public, anon, authenticated;
+create trigger wallet_disputes_admin_webhook after insert on public.wallet_disputes
+  for each row execute function public.reports_admin_webhook();
+
+-- 승자는 자기 판돈을 돌려받고 진 사람의 판돈을 가져간다. 승자가 없거나 묶음이 모자라면 모두 돌려준다.
+create or replace function public.settle_pay(p_match uuid, p_winner smallint)
+returns text language plpgsql security definer set search_path = '' as $$
+declare hw public.stake_holds; hl public.stake_holds; v_game text; v_loser_balance bigint;
+begin
+  if p_winner is not null then
+    select * into hw from public.stake_holds where match_id = p_match and seat = p_winner;
+    select * into hl from public.stake_holds where match_id = p_match and seat = 1 - p_winner;
+  end if;
+  if hw.match_id is null or hl.match_id is null then
+    perform public.stake_release(p_match);
+    return 'refunded';
+  end if;
+  select game into v_game from public.matches where id = p_match;
+  delete from public.stake_holds where match_id = p_match;
+  update public.wallets set held = held - hw.amount, balance = balance + hw.amount where uid = hw.uid;
+  update public.wallets set held = held - hl.amount where uid = hl.uid returning balance into v_loser_balance;
+  perform public.wallet_credit(hw.uid, hl.amount, 'win', v_game, p_match, public.account_display_name(hl.uid));
+  insert into public.wallet_entries(uid, amount, balance_after, kind, game, match_id, opponent)
+  values (hl.uid, -hl.amount, v_loser_balance, 'loss', v_game, p_match, public.account_display_name(hw.uid));
+  return 'settled';
+end;
+$$;
+revoke execute on function public.settle_pay(uuid, smallint) from public, anon, authenticated;
+
+create or replace function public.settlement_resolve(p_match uuid, p_state text)
+returns void language sql security definer set search_path = '' as $$
+  update public.match_settlements set state = p_state, resolved_at = now() where match_id = p_match;
+$$;
+revoke execute on function public.settlement_resolve(uuid, text) from public, anon, authenticated;
+
+-- 보고 중 하나라도 판과 다르면 다툼, 두 좌석이 모두 판과 같으면 정산, 아니면 기다린다.
+create or replace function public.settlement_evaluate(p_match uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare st public.match_settlements; m public.matches;
+begin
+  select * into st from public.match_settlements where match_id = p_match for update;
+  if st.match_id is null or st.state <> 'pending' then return st.state; end if;
+  select * into m from public.matches where id = p_match;
+  if exists (select 1 from public.match_reports r
+              where r.match_id = p_match and (not r.finished or r.winner is distinct from m.winner_seat)) then
+    perform public.stake_release(p_match);
+    perform public.settlement_resolve(p_match, 'disputed');
+    insert into public.wallet_disputes(match_id) values (p_match);
+    return 'disputed';
+  end if;
+  if (select count(*) from public.match_reports r where r.match_id = p_match) = 2 then
+    perform public.settlement_resolve(p_match, public.settle_pay(p_match, m.winner_seat));
+  end if;
+  return (select state from public.match_settlements where match_id = p_match);
+end;
+$$;
+revoke execute on function public.settlement_evaluate(uuid) from public, anon, authenticated;
+
+-- 반박 없이 기한이 지난 판은 판에 적힌 대로 정산한다.
+create or replace function public.settlement_force(p_match uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if public.settlement_evaluate(p_match) = 'pending' then
+    perform public.settlement_resolve(p_match,
+      public.settle_pay(p_match, (select winner_seat from public.matches where id = p_match)));
+  end if;
+end;
+$$;
+revoke execute on function public.settlement_force(uuid) from public, anon, authenticated;
+
+create or replace function public.settlement_sweep()
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_match uuid;
+begin
+  for v_match in select match_id from public.match_settlements where state = 'pending' and due_at < now() loop
+    perform public.settlement_force(v_match);
+  end loop;
+end;
+$$;
+revoke execute on function public.settlement_sweep() from public, anon, authenticated;
+select cron.schedule('wallet-settlement-sweep', '* * * * *', $$select public.settlement_sweep()$$);
+
+create or replace function public.settlement_force_for(p_uid uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_match uuid;
+begin
+  for v_match in select s.match_id from public.match_settlements s
+                  where s.state = 'pending'
+                    and exists (select 1 from public.stake_holds h where h.match_id = s.match_id and h.uid = p_uid) loop
+    perform public.settlement_force(v_match);
+  end loop;
+end;
+$$;
+revoke execute on function public.settlement_force_for(uuid) from public, anon, authenticated;
+
+create or replace function public.matches_stake_settle()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.stake is null or old.status not in ('waiting', 'playing') or new.status not in ('finished', 'abandoned') then
+    return null;
+  end if;
+  if new.status = 'abandoned' then
+    perform public.stake_release(new.id);
+    insert into public.match_settlements(match_id, state, resolved_at) values (new.id, 'refunded', now());
+  elsif new.end_reason in ('timeout', 'away') then
+    insert into public.match_settlements(match_id, state, resolved_at)
+    values (new.id, public.settle_pay(new.id, new.winner_seat), now());
+  else
+    insert into public.match_settlements(match_id, state, due_at) values (new.id, 'pending', now() + interval '10 minutes');
+    perform public.settlement_evaluate(new.id);
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function public.matches_stake_settle() from public, anon, authenticated;
+create trigger matches_stake_settle after update of status on public.matches
+  for each row execute function public.matches_stake_settle();
+
+create or replace function public.report_match_result(p_match uuid, p_finished boolean, p_winner smallint)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); m public.matches; v_seat smallint;
+begin
+  select * into m from public.matches where id = p_match;
+  v_seat := case v_uid when m.host_uid then 0 when m.guest_uid then 1 end;
+  if v_uid is null or v_seat is null then raise exception 'not a player'; end if;
+  if m.stake is null then return; end if;
+  insert into public.match_reports(match_id, seat, finished, winner) values (p_match, v_seat, p_finished, p_winner)
+  on conflict (match_id, seat) do update set finished = excluded.finished, winner = excluded.winner, reported_at = now();
+  perform public.settlement_evaluate(p_match);
+end;
+$$;
+revoke execute on function public.report_match_result(uuid, boolean, smallint) from public, anon;
+grant execute on function public.report_match_result(uuid, boolean, smallint) to authenticated;
+
+-- 결과 카드용. 판돈 없는 판은 null이다.
+create or replace function public.match_money(p_match uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); m public.matches; st text; e public.wallet_entries;
+begin
+  select * into m from public.matches where id = p_match;
+  if v_uid is null or v_uid not in (m.host_uid, m.guest_uid) then raise exception 'not a player'; end if;
+  if m.stake is null then return null; end if;
+  select state into st from public.match_settlements where match_id = p_match;
+  st := coalesce(st, 'pending');
+  if st = 'settled' then
+    select * into e from public.wallet_entries where match_id = p_match and uid = v_uid and kind in ('win', 'loss');
+    return jsonb_build_object('state', st, 'stake', m.stake, 'amount', e.amount, 'balanceAfter', e.balance_after);
+  end if;
+  return jsonb_build_object('state', st, 'stake', m.stake, 'amount', 0,
+    'balanceAfter', case when st = 'pending' then null else (select balance from public.wallets where uid = v_uid) end);
+end;
+$$;
+revoke execute on function public.match_money(uuid) from public, anon;
+grant execute on function public.match_money(uuid) to authenticated;
+
+create or replace function public.prepare_account_deletion(p_uid uuid, p_ghost uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if p_uid is null or p_ghost is null or p_uid = p_ghost then raise exception 'invalid deletion'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_uid::text, 0));
+  -- 지갑이 지워지기 전에 보고를 기다리던 판돈 판을 판대로 정산해 상대가 판돈을 받는다.
+  perform public.settlement_force_for(p_uid);
+  perform set_config('yacht.transfer', 'on', true);
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches m
+     set status = 'finished',
+         winner_seat = case when m.host_uid = p_uid then 1 else 0 end,
+         end_reason = 'away',
+         clock = m.clock || jsonb_build_object('end', jsonb_build_object('reason', 'away', 'winner', case when m.host_uid = p_uid then 1 else 0 end), 'deadline', null)
+   where m.status = 'playing' and m.clock is not null and p_uid in (m.host_uid, m.guest_uid);
+  delete from public.matches where host_uid = p_uid and status = 'waiting';
+  update public.matches set host_uid = p_ghost, host_name = '탈퇴한 사용자', host_player = null where host_uid = p_uid;
+  update public.matches set guest_uid = p_ghost, guest_name = '탈퇴한 사용자', guest_player = null where guest_uid = p_uid;
+  -- 예전 익명 uid로 둔 좌석에 남은 내 Game Center 식별자도 지운다. 남겨 두면 연결을 지운 뒤 누구나 그 식별자를 이어 그 판을 읽는다.
+  update public.matches set host_player = null where host_player in (select player from public.profiles where uid = p_uid);
+  update public.matches set guest_player = null where guest_player in (select player from public.profiles where uid = p_uid);
+  perform set_config('yacht.clock', 'off', true);
+  perform set_config('yacht.transfer', 'off', true);
+  delete from public.profiles where uid = p_uid;
+  delete from public.cuppong_designs where owner_uid = p_uid;
+  delete from public.device_tokens where uid = p_uid;
+  delete from public.blocks where blocker = p_uid or blocked = p_uid;
+  delete from public.reports where reporter = p_uid or target = p_uid;
+  delete from public.account_photos where uid = p_uid;
+end;
+$$;
+revoke execute on function public.prepare_account_deletion(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.prepare_account_deletion(uuid, uuid) to service_role;
+
 select public.wallet_backfill();
