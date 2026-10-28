@@ -17,7 +17,7 @@ struct CupPongPhotoService {
     }
 
     func publish(_ store: CupPongCustomizationStore) async throws {
-        if service.uid == nil { await service.signIn() }
+        if service.uid == nil { await service.restoreSession() }
         guard let uid = service.uid else { throw SupabaseService.ServiceError.notSignedIn }
         var images: [String: String] = [:]
         for index in 0..<CupPong.cupCount {

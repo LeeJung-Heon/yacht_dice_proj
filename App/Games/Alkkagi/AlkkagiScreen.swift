@@ -378,6 +378,7 @@ struct AlkkagiScreen: View {
                             .accessibilityIdentifier("players.presence.\(seat)")
                             .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
+                    SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
                     }
                     HStack(spacing: 3) {
@@ -395,6 +396,7 @@ struct AlkkagiScreen: View {
                            bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
+                .safetyMenu(match.participants[seat], online: match.mode.isOnline)
                 .accessibilityLabel("\(seatNames[seat]), \(match.state.roundWins[seat])승, 돌 \(displayedRemaining(seat: seat))개\(current ? ", 현재 차례" : "")")
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)

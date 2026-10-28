@@ -29,6 +29,8 @@ final class AppContainer {
     let gameCenter: GameCenterService
     let supabase: SupabaseService
     let records: RecordsStore
+    let account: AccountSession
+    let profiles: ProfileStore
     /// UI 테스트는 GameKit 로그인 창이 뜨면 진행하지 못한다. `-noGameCenter`면 인증을 건너뛴다.
     private let skipGameCenter: Bool
     /// UI 테스트는 컴퓨터의 생각 시간을 기다리지 않는다. `-instantComputer`면 바로 둔다.
@@ -40,6 +42,8 @@ final class AppContainer {
     private var bootstrapped = false
     /// 온라인 매치를 열지 못한 이유. 온라인 메뉴가 보여준다.
     private(set) var onlineError: String?
+    /// 신고 푸시를 눌러 관리 화면을 열지.
+    var showAdmin = false
 
     var currentStage: DiceStage? { stage }
 
@@ -51,6 +55,12 @@ final class AppContainer {
         self.gameCenter = gameCenter
         self.supabase = supabase
         self.records = RecordsStore(service: supabase, gameCenter: gameCenter)
+        self.account = AccountSession(service: supabase, arguments: arguments)
+        // 고정 화면에서는 서버 세션이 없으므로 내 좌석에도 아바타가 보이도록 고정 uid를 쓴다.
+        let fixtureProfiles = FixtureProfileBackend.wanted(arguments)
+        let fixtureMe = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
+        self.profiles = ProfileStore(backend: fixtureProfiles ? FixtureProfileBackend(arguments: arguments) : supabase,
+                                     myUid: { [weak supabase] in supabase?.uid ?? (fixtureProfiles ? fixtureMe : nil) })
         self.skipGameCenter = arguments.contains("-noGameCenter")
         self.instantComputer = arguments.contains("-instantComputer")
         self.openingTiming = OpeningTiming.fromLaunchArguments(arguments)
@@ -86,6 +96,8 @@ final class AppContainer {
             guard case .online(let id) = mode else { return nil }
             return UUID(uuidString: id)
         }
+        account.afterSignIn = { [weak self] in await self?.refreshAfterAccountChange() }
+        PushRegistration.shared.onOpenAdmin = { [weak self] in self?.status = .hub; self?.showAdmin = true }
         PushRegistration.shared.onOpenMatch = { [weak self] id in
             Task { await self?.openOnlineMatchID(id) }
         }
@@ -99,14 +111,24 @@ final class AppContainer {
     /// Game Center 로그인은 선택이라 실패해도 나머지는 그대로 돈다.
     func bootstrap() async {
         if !bootstrapped {
-            await supabase.signIn()
+            await supabase.restoreSession()
             if !skipGameCenter { await gameCenter.authenticate() }
-            if let id = gameCenter.playerID, let name = gameCenter.displayName {
-                await supabase.upsertProfile(player: id, name: name)
-                if supabase.nickname.isEmpty { supabase.nickname = name }
-            }
+            await linkGameCenterIfAccount()
             bootstrapped = true
         }
+        await records.reload()
+    }
+
+    /// Game Center 식별자는 계정에만 잇는다. 익명 세션에 새로 이으면 나중에 계정으로 옮길 수 없는 연결이 생긴다.
+    private func linkGameCenterIfAccount() async {
+        guard supabase.isAccount, let id = gameCenter.playerID, let name = gameCenter.displayName else { return }
+        await supabase.upsertProfile(player: id, name: name)
+    }
+
+    /// 로그인·로그아웃으로 계정이 바뀐 뒤 푸시 토큰·Game Center 연결·전적을 새 계정에 맞춘다.
+    private func refreshAfterAccountChange() async {
+        await PushRegistration.shared.accountChanged()
+        await linkGameCenterIfAccount()
         await records.reload()
     }
 
@@ -142,7 +164,7 @@ final class AppContainer {
         if case .playingCupPong(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingAlkkagi(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingArchery(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
-        await supabase.signIn()
+        if supabase.uid == nil { await supabase.restoreSession() }
         guard let row = try? await supabase.fetchMatch(id: id) else {
             onlineError = "매치를 읽지 못했다"
             return

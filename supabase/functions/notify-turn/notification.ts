@@ -11,6 +11,8 @@ interface MatchRecord {
 
 export interface Webhook {
   type: string;
+  /// 웹훅을 보낸 표. 없으면 예전 경기 웹훅(matches)이다.
+  table?: string;
   record: MatchRecord;
   old_record: MatchRecord | null;
 }
@@ -22,6 +24,7 @@ type Notification = { uid: string; title: string };
 
 /// 누구에게 무엇을 알릴지 정한다. 네트워크나 런타임 초기화 없이 검증한다.
 export function planNotification(hook: Webhook): Notification | null {
+  if (hook.table && hook.table !== "matches") return null;
   const { record, old_record } = hook;
   const name = Object.hasOwn(gameNames, record.game) ? gameNames[record.game] : undefined;
   if (!name || record.status === "finished" || record.status === "abandoned") return null;
@@ -35,4 +38,13 @@ export function planNotification(hook: Webhook): Notification | null {
 
 export function notificationPayload(plan: Notification, matchID: string) {
   return { aps: { alert: { title: plan.title }, sound: "default", "thread-id": matchID }, matchID };
+}
+
+/// 신고가 들어오면 관리자 기기에 제목만 보낸다. 누구의 신고인지는 관리 화면에서 본다.
+export function planAdminNotification(hook: Webhook): { title: string } | null {
+  return hook.table === "reports" && hook.type === "INSERT" ? { title: "신고가 들어왔어요" } : null;
+}
+
+export function adminPayload(plan: { title: string }) {
+  return { aps: { alert: { title: plan.title }, sound: "default" }, admin: true };
 }

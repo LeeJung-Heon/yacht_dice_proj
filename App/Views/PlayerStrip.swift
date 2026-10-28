@@ -35,6 +35,7 @@ struct PlayerStrip: View {
                                 .accessibilityLabel((session.clock?.present[index] ?? session.opponentPresent) ? "접속 중" : "자리 비움")
                                 .awayBadge(session.awayCountdown(for: index), seat: index)
                         }
+                        SeatAvatar(participant: participant, online: session.record.mode.isOnline)
                         Text(participant.displayName).font(.caption.weight(.semibold)).lineLimit(1)
                     }
                     Text("\(total)")
@@ -56,6 +57,7 @@ struct PlayerStrip: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("players.seat.\(index)")
+                .safetyMenu(participant, online: session.record.mode.isOnline)
                 .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))")
                 .accessibilityHint("탭하면 이 사람의 점수판을 본다")
                 .clockRing(session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)

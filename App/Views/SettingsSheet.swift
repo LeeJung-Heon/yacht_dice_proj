@@ -19,6 +19,12 @@ struct SettingsSheet: View {
                         Label("햅틱", systemImage: "hand.tap.fill").font(.body.weight(.medium))
                     }
                     .accessibilityIdentifier("settings.haptics")
+                    if let email = SupportContact.email, let url = URL(string: "mailto:\(email)") {
+                        Link(destination: url) {
+                            Label("문의: \(email)", systemImage: "envelope.fill").font(.body.weight(.medium))
+                        }
+                        .accessibilityIdentifier("settings.contact")
+                    }
                 }
                 .tint(theme.brass)
                 .foregroundStyle(theme.ink)
@@ -39,4 +45,9 @@ struct SettingsSheet: View {
         .preferredColorScheme(.dark)
         .presentationDetents([.medium])
     }
+}
+
+/// 앱 안에 적을 문의 주소(App Store 1.2). 주소는 사용자가 정한 뒤 넣고, 그 전에는 줄을 숨긴다.
+enum SupportContact {
+    static let email: String? = nil
 }

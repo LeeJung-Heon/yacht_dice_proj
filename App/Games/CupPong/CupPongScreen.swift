@@ -263,6 +263,7 @@ struct CupPongScreen: View {
                             .accessibilityIdentifier("players.presence.\(seat)")
                             .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
+                    SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
                     Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
                     Text("\(remaining(seat))").font(.caption.weight(.heavy)).monospacedDigit()
                 }
@@ -274,6 +275,7 @@ struct CupPongScreen: View {
                            bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
+                .safetyMenu(match.participants[seat], online: match.mode.isOnline, includeCupPhotos: true)
                 .accessibilityLabel("\(seatNames[seat]), 컵 \(remaining(seat))개\(current ? ", 현재 차례" : "")")
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)

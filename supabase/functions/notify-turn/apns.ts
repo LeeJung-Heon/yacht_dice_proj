@@ -25,19 +25,22 @@ export async function importPrivateKey(pem: string): Promise<CryptoKey> {
   );
 }
 
-/// APNs용 JWT. 헤더 { alg: ES256, kid }, 페이로드 { iss: teamId, iat }. WebCrypto의 ECDSA 서명은 이미 r||s(JOSE) 형식이다.
+/// ES256 JWT. WebCrypto의 ECDSA 서명은 이미 r||s(JOSE) 형식이다. APNs와 Sign in with Apple이 함께 쓴다.
+export async function signJWT(key: CryptoKey, header: Record<string, unknown>, payload: Record<string, unknown>): Promise<string> {
+  const enc = new TextEncoder();
+  const signing = `${base64url(enc.encode(JSON.stringify(header)))}.${base64url(enc.encode(JSON.stringify(payload)))}`;
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(signing));
+  return `${signing}.${base64url(new Uint8Array(sig))}`;
+}
+
+/// APNs용 JWT. 헤더 { alg: ES256, kid }, 페이로드 { iss: teamId, iat }.
 export async function makeToken(
   key: CryptoKey,
   keyId: string,
   teamId: string,
   issuedAt = Math.floor(Date.now() / 1000),
 ): Promise<string> {
-  const enc = new TextEncoder();
-  const header = base64url(enc.encode(JSON.stringify({ alg: "ES256", kid: keyId })));
-  const payload = base64url(enc.encode(JSON.stringify({ iss: teamId, iat: issuedAt })));
-  const signing = `${header}.${payload}`;
-  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(signing));
-  return `${signing}.${base64url(new Uint8Array(sig))}`;
+  return await signJWT(key, { alg: "ES256", kid: keyId }, { iss: teamId, iat: issuedAt });
 }
 
 export interface ApnsEnv {

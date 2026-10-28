@@ -13,6 +13,9 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
     override init() { super.init() }
 
     /// 알림을 탭했을 때 열 매치. `AppContainer`가 건다. 아직 없으면 `pendingMatchID`에 두었다가 걸릴 때 넘긴다.
+    /// 신고 푸시(`admin: true`)를 누르면 관리 화면을 연다.
+    var onOpenAdmin: (() -> Void)?
+
     var onOpenMatch: ((UUID) -> Void)? {
         didSet { flushPending() }
     }
@@ -45,16 +48,22 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
         Task { await upsertIfReady() }
     }
 
+    /// 로그인으로 uid가 바뀌면 이 기기의 토큰을 새 계정에 다시 올린다.
+    func accountChanged() async {
+        await upsertIfReady()
+    }
+
     func didFailToRegister(_ error: any Error) {
         lastError = "\(error)"
     }
 
+    /// 로그아웃할 때 서버에서 지울 이 기기의 토큰.
+    var currentDeviceToken: String? { deviceToken }
+
     private func upsertIfReady() async {
-        guard let token = deviceToken, let service, let uid = service.uid else { return }
+        guard let token = deviceToken, let service, service.isAccount else { return }
         do {
-            try await service.client.from("device_tokens")
-                .upsert(DeviceToken(uid: uid, token: token, platform: "ios", updatedAt: Date()), onConflict: "token")
-                .execute()
+            try await service.registerDeviceToken(token)
             lastError = nil
         } catch {
             lastError = "\(error)"
@@ -85,6 +94,10 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         let userInfo = response.notification.request.content.userInfo
+        if userInfo["admin"] as? Bool == true {
+            await MainActor.run { onOpenAdmin?() }
+            return
+        }
         guard let id = Self.matchID(from: userInfo) else { return }
         await MainActor.run { open(matchID: id) }
     }
@@ -97,16 +110,6 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
         return playingThis ? [] : [.banner, .sound]
     }
 
-    private struct DeviceToken: Encodable {
-        let uid: UUID
-        let token: String
-        let platform: String
-        let updatedAt: Date
-        enum CodingKeys: String, CodingKey {
-            case uid, token, platform
-            case updatedAt = "updated_at"
-        }
-    }
 }
 
 /// APNs 토큰 콜백은 UIKit 델리게이트로만 온다.
