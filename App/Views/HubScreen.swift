@@ -22,9 +22,14 @@ struct HubScreen: View {
                             Text("게임 테이블").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                                 .lineLimit(1).minimumScaleFactor(0.7)
                             Spacer(minLength: 0)
-                            ProfileButton(account: container.account) { showingLogin = true }
+                            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 6) {
+                                ProfileButton(account: container.account) { showingLogin = true }
+                                if let status = container.wallet.status { BalanceChip(balance: status.balance) }
+                            }
                         }
                         .padding(.vertical, 8)
+
+                        if container.wallet.status != nil { AttendanceCard(wallet: container.wallet) }
 
                         if let notice = container.account.notice {
                             Text(notice).font(.footnote.weight(.heavy)).foregroundStyle(theme.ink)
@@ -60,7 +65,7 @@ struct HubScreen: View {
                                         Text(game.isAvailable ? game.subtitle : "준비 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                                     }
                                     .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
-                                    .paperCard(padding: 16, cornerRadius: 22)
+                                    .paperCard(ConcentricCards.hub)
                                     .opacity(game.isAvailable ? 1 : 0.55)
                                 }
                                 .buttonStyle(.plain)
@@ -82,7 +87,7 @@ struct HubScreen: View {
                                     .foregroundStyle(theme.inkSecondary).accessibilityHidden(true)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .paperCard(padding: 16, cornerRadius: 22)
+                            .paperCard(ConcentricCards.hub)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("hub.archery").accessibilityLabel(GameID.archery.title)
@@ -95,6 +100,7 @@ struct HubScreen: View {
             .task { await container.bootstrap() }
             .navigationDestination(for: RecordsRoute.self) { _ in RecordsScreen(container: container) }
             .navigationDestination(for: ProfileRoute.self) { _ in ProfileScreen(container: container) }
+            .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
             .navigationDestination(for: AdminRoute.self) { _ in AdminScreen(profiles: container.profiles) }
             .navigationDestination(isPresented: Binding(get: { container.showAdmin }, set: { container.showAdmin = $0 })) {
                 AdminScreen(profiles: container.profiles)
@@ -116,17 +122,18 @@ struct HubScreen: View {
         .tint(theme.brass)
     }
 
+    /// 타일 왼쪽 위 모서리를 차지하므로 밑층·면·빛줄 모두 타일과 동심인 반지름을 쓴다.
     private func gameBadge(_ game: GameID) -> some View {
         Image(systemName: game.filledIcon)
             .font(.system(size: 28, weight: .heavy))
             .foregroundStyle(GameAccent.of(game).ink.color)
             .frame(width: 48, height: 48)
             .background {
-                RoundedRectangle(cornerRadius: 15)
+                RoundedRectangle(cornerRadius: ConcentricCards.hub.innerRadius)
                     .fill(GameAccent.of(game).deep.color).offset(y: 3)
-                RoundedRectangle(cornerRadius: 15)
+                RoundedRectangle(cornerRadius: ConcentricCards.hub.innerRadius)
                     .fill(GameAccent.of(game).fill.color)
-                RoundedRectangle(cornerRadius: 15)
+                RoundedRectangle(cornerRadius: ConcentricCards.hub.innerRadius)
                     .strokeBorder(theme.ink.opacity(0.2), lineWidth: 2.5)
                     .mask(alignment: .top) { Rectangle().frame(height: 12) }
             }

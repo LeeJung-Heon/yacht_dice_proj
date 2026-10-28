@@ -49,12 +49,13 @@ extension AppContainer {
     func openFakeOnlineClock(row: MatchRow, localUid: UUID) -> InMemoryTurnTransport? {
         let (transport, _) = InMemoryTurnTransport.pair()
         guard openSupabaseMatch(row, localUid: localUid, transport: transport) else { return nil }
+        // 전적은 갱신하지 않고, 고정 지갑이 있으면 결과 카드의 돈만 읽는다.
         switch status {
-        case .playing(let session): session.onFinished = nil
-        case .playingOmok(let match): match.onFinished = nil
-        case .playingCupPong(let match): match.onFinished = nil
-        case .playingAlkkagi(let match): match.onFinished = nil
-        case .playingArchery(let match): match.onFinished = nil
+        case .playing(let session): session.onFinished = { [weak self, weak session] in if let session { Task { await self?.trackMoney(session) } } }
+        case .playingOmok(let match): match.onFinished = { [weak self, weak match] in if let match { Task { await self?.trackMoney(match) } } }
+        case .playingCupPong(let match): match.onFinished = { [weak self, weak match] in if let match { Task { await self?.trackMoney(match) } } }
+        case .playingAlkkagi(let match): match.onFinished = { [weak self, weak match] in if let match { Task { await self?.trackMoney(match) } } }
+        case .playingArchery(let match): match.onFinished = { [weak self, weak match] in if let match { Task { await self?.trackMoney(match) } } }
         default: break
         }
         if let clock = row.clock {

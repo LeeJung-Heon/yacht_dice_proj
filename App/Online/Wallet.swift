@@ -1,0 +1,64 @@
+import Foundation
+
+/// 서버 `wallet_status()`·`claim_attendance()`의 응답. `balance`는 쓸 수 있는 돈, `held`는 판에 묶인 돈이다.
+struct WalletStatus: Decodable, Equatable, Sendable {
+    let balance: Int
+    let held: Int
+    let attendanceToday: Bool
+    let botToday: Int
+    let botCap: Int
+}
+
+/// 지갑 내역 한 줄(`wallet_entries`).
+struct WalletEntry: Decodable, Identifiable, Equatable, Sendable {
+    enum Kind: String, Decodable, Sendable { case start, attendance, bot, win, loss }
+    let id: Int
+    let amount: Int
+    let balanceAfter: Int
+    let kind: Kind
+    let game: String?
+    let opponent: String?
+    let level: String?
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, amount, kind, game, opponent, level
+        case balanceAfter = "balance_after", createdAt = "created_at"
+    }
+}
+
+/// 참가 확인 카드가 보는 대기 방(`peek_room`). 예전 앱이 연 방은 판돈이 없다.
+struct RoomPeek: Decodable, Equatable, Sendable {
+    let game: String
+    let hostName: String
+    let stake: Int?
+}
+
+/// 판돈 판의 내 좌석 기준 돈(`match_money`).
+struct MatchMoney: Decodable, Equatable, Sendable {
+    enum State: String, Decodable, Sendable { case pending, settled, refunded, disputed }
+    let state: State
+    let stake: Int
+    let amount: Int
+    let balanceAfter: Int?
+}
+
+/// 컴퓨터 보상 청구 결과(`claim_bot_reward`). `paid`가 0이면 하루 상한이 찼다.
+struct BotReward: Decodable, Equatable, Sendable {
+    let paid: Int
+    let today: Int
+    let cap: Int
+    let balance: Int
+}
+
+/// 판이 끝났을 때 이 앱이 자기 게임 로직으로 본 결과. 행은 끝났는데 로컬 판이 아직이면 `.unfinished`다.
+enum LocalOutcome: Equatable, Sendable {
+    case win(seat: Int)
+    case draw
+    case unfinished
+}
+
+enum WalletError: Error, Equatable {
+    /// 쓸 수 없는 컴퓨터 보상 표(남의 것, 이미 쓴 것, 24시간 지난 것). 다시 청구하지 않는다.
+    case invalidTicket
+}

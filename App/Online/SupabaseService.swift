@@ -209,7 +209,7 @@ final class SupabaseService {
 
     /// 방을 만든다. 호스트는 대기 방을 하나만 가지므로 먼저 이전 대기 방을 지우고, 코드가 겹치면 다시 뽑는다.
     /// `log`는 게임별 빈 로그다 — 요트는 `MatchLog`, 그 외는 게임이 정하는 모양의 JSON.
-    func createRoom(name: String, game: String = "yacht", player: String? = nil) async throws -> MatchRow {
+    func createRoom(name: String, game: String = "yacht", player: String? = nil, stake: Int? = nil) async throws -> MatchRow {
         guard let uid else { throw ServiceError.notSignedIn }
         if myMatches.contains(where: { $0.status == "playing" && $0.clock != nil && ($0.hostUid == uid || $0.guestUid == uid) }) {
             throw ServiceError.matchInProgress
@@ -221,7 +221,7 @@ final class SupabaseService {
             var generator = SystemRandomNumberGenerator()
             for attempt in 0..<5 {
                 let insert = NewMatch(code: MatchRow.makeCode(using: &generator), hostUid: uid, hostName: name,
-                                      log: log, game: game, hostPlayer: player)
+                                      log: log, game: game, hostPlayer: player, stake: stake)
                 do {
                     return try await client.from("matches").insert(insert).select().single().execute().value
                 } catch let error as PostgrestError where error.code == "23505" && attempt < 4 {
@@ -232,9 +232,9 @@ final class SupabaseService {
         } catch { throw Self.mappedError(error) }
     }
 
-    func joinRoom(code: String, name: String, game: String = "yacht", player: String? = nil) async throws -> MatchRow {
+    func joinRoom(code: String, name: String, game: String = "yacht", player: String? = nil, stake: Int? = nil) async throws -> MatchRow {
         guard uid != nil else { throw ServiceError.notSignedIn }
-        let params = try JoinRoomParameters(code: code, name: name, game: game, player: player)
+        let params = try JoinRoomParameters(code: code, name: name, game: game, player: player, stake: stake)
         do {
             return try await client.rpc("join_match", params: params).single().execute().value
         } catch { throw Self.mappedError(error) }
@@ -253,6 +253,8 @@ final class SupabaseService {
         case "invalid photo": return ServiceError.invalidPhoto
         case "moderation hold": return ServiceError.moderationHold
         case "account suspended": return ServiceError.accountSuspended
+        case "insufficient funds": return ServiceError.insufficientFunds
+        case "stake changed": return ServiceError.stakeChanged
         case "match in progress": return ServiceError.matchInProgress
         case "match cannot be deleted": return ServiceError.cannotDelete
         case "rules version mismatch": return ServiceError.rulesVersionMismatch
@@ -280,9 +282,13 @@ final class SupabaseService {
         let game: String
         let player: String?
         let rulesVersion: Int
+        /// 판돈을 아는 앱이라는 표시. 이것이 없는 예전 앱은 판돈 방에 들어가지 못한다.
+        let stakes = true
+        /// 참가 확인 카드에서 본 판돈. 방장이 그 사이 판돈을 바꾸면 서버가 거절한다. 판돈 없는 방은 null이다.
+        let stake: Int?
 
-        init(code: String, name: String, game: String, player: String?) throws {
-            self.code = code; self.name = name; self.game = game; self.player = player
+        init(code: String, name: String, game: String, player: String?, stake: Int? = nil) throws {
+            self.code = code; self.name = name; self.game = game; self.player = player; self.stake = stake
             switch game {
             case "yacht": rulesVersion = MatchLog.rulesVersion
             case Omok.id: rulesVersion = Omok.rulesVersion
@@ -295,7 +301,18 @@ final class SupabaseService {
 
         enum CodingKeys: String, CodingKey {
             case code = "p_code", name = "p_name", game = "p_game", player = "p_player"
-            case rulesVersion = "p_rules_version"
+            case rulesVersion = "p_rules_version", stakes = "p_stakes", stake = "p_stake"
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(code, forKey: .code)
+            try container.encode(name, forKey: .name)
+            try container.encode(game, forKey: .game)
+            try container.encodeIfPresent(player, forKey: .player)
+            try container.encode(rulesVersion, forKey: .rulesVersion)
+            try container.encode(stakes, forKey: .stakes)
+            try container.encode(stake, forKey: .stake)
         }
     }
 
@@ -372,7 +389,7 @@ final class SupabaseService {
     enum ServiceError: LocalizedError {
         case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch, matchInProgress, cannotDelete
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
-        case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable
+        case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable, insufficientFunds, stakeChanged
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -385,6 +402,8 @@ final class SupabaseService {
             case .invalidPhoto: "이 사진은 쓸 수 없다"
             case .moderationHold: "확인 중이라 지금은 바꿀 수 없다"
             case .accountSuspended: "온라인 대전이 정지된 계정이다"
+            case .insufficientFunds: "쓸 수 있는 돈이 판돈보다 적다"
+            case .stakeChanged: "방의 판돈이 바뀌었다. 코드를 다시 넣어 확인해 주세요"
             case .deleteFailed: "계정을 지우지 못했다. 잠시 뒤 다시 해 주세요"
             case .transferUnavailable: "이 기기의 기록을 옮길 준비를 하지 못했다. 잠시 뒤 다시 해 주세요"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."
@@ -405,9 +424,11 @@ final class SupabaseService {
         let log: JSONValue
         let game: String
         let hostPlayer: String?
+        /// 판돈. 서버가 방을 만드는 순간 방장의 돈을 묶는다. 없으면 돈 없이 둔다.
+        let stake: Int?
         let opening = OpeningStatus.initial
         enum CodingKeys: String, CodingKey {
-            case code, log, game, opening
+            case code, log, game, opening, stake
             case hostUid = "host_uid", hostName = "host_name"
             case hostPlayer = "host_player"
         }

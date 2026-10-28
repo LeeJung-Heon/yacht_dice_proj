@@ -11,6 +11,7 @@ struct GameScreen: View {
     private var theme: Theme { inheritedTheme.accented(for: .yacht) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// 채널이 3초 넘게 끊겨 있을 때만 띠를 보인다. 짧은 재접속은 조용히 지나간다.
     @State private var showDisconnected = false
     @State private var disconnectTask: Task<Void, Never>?
@@ -34,6 +35,12 @@ struct GameScreen: View {
             .environment(\.theme, theme)
     }
 
+    /// 주사위 무대가 차지하는 화면 높이 비율. 큰 글자에서 판이 끝나면 결과 카드(판돈 줄 포함)가 들어가도록 무대를 줄인다.
+    private var stageFraction: CGFloat {
+        if dynamicTypeSize.isAccessibilitySize, session.visibleState.phase == .finished || session.serverEnd != nil { return 0.18 }
+        return session.participants.count > 1 ? 0.37 : 0.41
+    }
+
     private var layout: some View {
         GeometryReader { geometry in
             ZStack {
@@ -49,7 +56,7 @@ struct GameScreen: View {
                     DiceStageView(stage: stage) { slot in
                         Task { await session.send(.toggleHold(slot)) }
                     }
-                    .frame(height: geometry.size.height * (session.participants.count > 1 ? 0.37 : 0.41))
+                    .frame(height: geometry.size.height * stageFraction)
                     .contentShape(Rectangle())
                     .gesture(throwGesture)
                     Group {

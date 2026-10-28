@@ -39,7 +39,8 @@ struct ModeCard<Accessory: View>: View {
             .accessibilityValue(expanded ? "펼침" : "")
             accessory()
         }
-        .paperCard(padding: 14, cornerRadius: 22,
+        // 펼치면 아래 모서리에 난이도 단추가 놓여 단추와 동심인 반지름으로 바꾼다.
+        .paperCard(padding: 14, cornerRadius: expanded ? ConcentricCards.button(inset: 14).outerRadius : 22,
                    fill: prominent ? theme.brass : nil,
                    bottom: prominent ? theme.brassDeep : nil,
                    highlight: prominent ? theme.ink.opacity(0.18) : nil)

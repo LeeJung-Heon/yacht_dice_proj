@@ -387,7 +387,8 @@ struct AlkkagiScreen: View {
                     Text("· 돌 \(displayedRemaining(seat: seat))").font(.caption2.weight(.heavy)).monospacedDigit()
                     }
                 }
-                .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 0)
+                // 오목·컵퐁 명패와 같은 위아래 여백이라 차례 고리가 아바타와 겹치지 않는다.
+                .padding(.vertical, 8)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 28)
@@ -414,10 +415,11 @@ struct AlkkagiScreen: View {
                     .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("alkkagi.result")
                 ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
+                MoneyResultView(mode: match.mode)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("alkkagi.back")
             }
-            .paperCard(padding: 14).padding(.horizontal, 16)
+            .paperCard(ConcentricCards.button(inset: 14)).padding(.horizontal, 16)
         } else if let result = match.state.roundOutcome, playing == nil {
             VStack(spacing: 8) {
                 Text(result == .draw ? "무승부 · 같은 맵에서 다시 시작" : "\(match.state.roundNumber)라운드 \(resultText(result))")
@@ -431,7 +433,7 @@ struct AlkkagiScreen: View {
                 .buttonStyle(.plain).disabled(!match.isLocalTurn || advancingRound)
                 .accessibilityIdentifier("alkkagi.nextRound")
             }
-            .paperCard(padding: 12).padding(.horizontal, 12)
+            .paperCard(ConcentricCards.button(inset: 12)).padding(.horizontal, 12)
         } else if let placingSeat {
             VStack(spacing: 8) {
                 Text(match.state.map.guide).font(.caption2.weight(.medium)).foregroundStyle(theme.brass)

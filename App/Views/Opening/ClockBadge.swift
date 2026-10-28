@@ -89,9 +89,10 @@ private struct TurnClockBorder: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let state = ClockBadgeState(countdown: countdown, urgentBelow: urgentBelow)
-            RoundedRectangle(cornerRadius: 16).inset(by: 2)
+            // 명패(반지름 18)와 같은 중심의 곡선이라 모서리에서도 테두리와의 간격이 고르다.
+            RoundedRectangle(cornerRadius: TurnClockMetrics.cardRadius).inset(by: TurnClockMetrics.inset)
                 .trim(from: 0, to: state.fraction)
-                .stroke(state.urgent ? theme.error : ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(state.urgent ? theme.error : ink, style: StrokeStyle(lineWidth: TurnClockMetrics.lineWidth, lineCap: .round))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("차례 남은 시간")
                 .accessibilityValue("\(state.remainingSeconds)초")

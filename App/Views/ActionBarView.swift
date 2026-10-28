@@ -8,6 +8,7 @@ struct ActionBarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var rollBadgeSize = 26.0
+    @State private var chip = DieChipMetrics(columnWidth: 70)
 
     private var state: GameState { session.visibleState }
 
@@ -50,22 +51,24 @@ struct ActionBarView: View {
                     Task { await session.send(.toggleHold(index)) }
                 } label: {
                     VStack(spacing: 6) {
-                        DieFaceView(value: value, isHeld: isHeld, size: 48)
+                        DieFaceView(value: value, isHeld: isHeld, size: chip.dieSize,
+                                    cornerRadius: chip.dieRadius, platePadding: chip.platePadding)
                             .animation(reduceMotion ? nil : .spring(duration: 0.25), value: isHeld)
                         holdCaption(isHeld: isHeld, rolled: value != 0)
                     }
-                    .frame(maxWidth: .infinity)
-                    // 우물만 기존 여백으로 확장해 액션 바와 점수판의 높이를 유지한다.
+                    .frame(width: chip.wellWidth)
+                    // 우물만 기존 여백으로 확장해 액션 바와 점수판의 높이를 유지한다. 위아래도 옆과 같은 간격이다.
                     .background {
-                        RoundedRectangle(cornerRadius: 20).fill(theme.scoreboard)
-                            .padding(.vertical, -8)
+                        RoundedRectangle(cornerRadius: chip.wellRadius).fill(theme.scoreboard)
+                            .padding(.vertical, -chip.inset)
                     }
                     .overlay {
-                        RoundedRectangle(cornerRadius: 20)
+                        RoundedRectangle(cornerRadius: chip.wellRadius)
                             .strokeBorder(isHeld ? theme.brass : theme.paperLine.opacity(0.5), lineWidth: 2)
-                            .padding(.vertical, -8)
+                            .padding(.vertical, -chip.inset)
                             .allowsHitTesting(false)
                     }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
                 .disabled(!state.allows(.toggleHold(index)) || session.isBusy || !session.isLocalTurn)
@@ -76,20 +79,26 @@ struct ActionBarView: View {
                 .accessibilityHint("두 번 탭하면 고정을 바꿉니다")
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            chip = DieChipMetrics(columnWidth: (width - 8 * CGFloat(YachtCore.diceCount - 1)) / CGFloat(YachtCore.diceCount))
+        }
     }
 
     /// 칩 아래 "고정" 표시. 고정 안 된 칩도 같은 높이의 자리를 차지해 레이아웃이 튀지 않는다.
     @ViewBuilder
     private func holdCaption(isHeld: Bool, rolled: Bool) -> some View {
         Group {
+            // 표시는 주사위와 같은 폭·같은 반지름이라 우물 아래 모서리와도 나란하다.
             if isHeld {
-                Label("고정", systemImage: "lock.fill")
-                    .labelStyle(.titleAndIcon)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(theme.brassInk)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(theme.brass))
+                HStack(spacing: 3) {
+                    Image(systemName: "lock.fill")
+                    Text("고정")
+                }
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(theme.brassInk)
+                .padding(.horizontal, 4)
+                .frame(width: chip.dieSize, height: chip.captionHeight)
+                .background(Capsule().fill(theme.brass))
             } else {
                 Text(rolled ? "탭하여 고정" : " ")
                     .font(.caption2.weight(.medium))
@@ -97,7 +106,7 @@ struct ActionBarView: View {
                     .padding(.vertical, 2)
             }
         }
-        .frame(height: 18)
+        .frame(height: chip.captionHeight)
         .lineLimit(1)
         .minimumScaleFactor(0.5)
         .accessibilityHidden(true)

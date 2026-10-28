@@ -121,7 +121,7 @@ struct MenuScreen: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("menu.resume")
         }
-        .paperCard(padding: 14)
+        .paperCard(ConcentricCards.button(inset: 14))
     }
 
     private func difficultyIcon(_ difficulty: BotDifficulty) -> String {

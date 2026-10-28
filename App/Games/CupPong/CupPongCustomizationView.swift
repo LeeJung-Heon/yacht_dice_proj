@@ -28,10 +28,12 @@ struct CupPongCustomizationView: View {
                     CupPongTableView(cups: (0..<10).map { $0 == selectedCup }, owner: "컵 \(selectedCup + 1)",
                                      ball: nil, vanishing: nil, customization: store, focusedCup: selectedCup)
                         .frame(height: 230)
-                        .clipShape(RoundedRectangle(cornerRadius: 24))
+                        .clipShape(RoundedRectangle(cornerRadius: ConcentricCards.cupPreview.outerRadius))
                         .overlay(alignment: .bottomLeading) {
                             Text("CUP \(String(format: "%02d", selectedCup + 1))").font(.caption.monospaced().weight(.bold))
-                                .padding(12).background(theme.paper, in: Capsule()).padding(12)
+                                .padding(12)
+                                .background(theme.paper, in: RoundedRectangle(cornerRadius: ConcentricCards.cupPreview.innerRadius))
+                                .padding(ConcentricCards.cupPreview.inset)
                         }
                     VStack(spacing: 8) {
                         ForEach(rows.indices, id: \.self) { row in

@@ -1,0 +1,153 @@
+import SwiftUI
+import YachtBot
+
+/// 지갑 화면. 쓸 수 있는 돈과 판에 묶인 돈, 그 아래 날짜별 증감 내역.
+struct WalletScreen: View {
+    let wallet: WalletStore
+    private let theme = Theme.felt
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var entries: [WalletEntry] = []
+    @State private var exhausted = false
+    private static let page = 50
+
+    var body: some View {
+        ZStack {
+            FeltBackground()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    summary
+                    ForEach(Array(days.enumerated()), id: \.element.day) { index, group in
+                        Text(Self.dayTitle(group.day))
+                            .font(.footnote.weight(.heavy)).foregroundStyle(theme.inkSecondary)
+                            .padding(.top, 6)
+                            .accessibilityIdentifier("wallet.day.\(index)")
+                        VStack(spacing: 0) {
+                            ForEach(group.entries) { entry in
+                                WalletEntryRow(entry: entry)
+                                    .onAppear { if entry.id == entries.last?.id { Task { await loadMore() } } }
+                                if entry.id != group.entries.last?.id { Divider().overlay(theme.paperLine.opacity(0.4)) }
+                            }
+                        }
+                        .paperCard(padding: 14)
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .environment(\.theme, theme)
+        .preferredColorScheme(.dark)
+        .navigationTitle("지갑")
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .accessibilityIdentifier("wallet.screen")
+        .task {
+            await wallet.refresh()
+            entries = await wallet.entries(limit: Self.page)
+            exhausted = entries.count < Self.page
+        }
+    }
+
+    private var summary: some View {
+        // 큰 글자에서는 두 금액을 위아래로 쌓아 글자가 줄마다 끊기지 않게 한다.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return layout {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("쓸 수 있는 돈").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+                Text(Won.text(wallet.status?.balance ?? 0)).font(.system(.title2, design: .rounded, weight: .heavy)).monospacedDigit()
+                    .foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("wallet.available")
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 12) }
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                Text("판에 묶인 돈").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+                Text(Won.text(wallet.status?.held ?? 0)).font(.headline.weight(.heavy)).monospacedDigit()
+                    .foregroundStyle(theme.inkSecondary).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("wallet.held")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paperCard(padding: 16)
+    }
+
+    private struct Day { let day: Date; let entries: [WalletEntry] }
+
+    private var days: [Day] {
+        let calendar = Calendar.current
+        var groups: [Day] = []
+        for entry in entries {
+            let day = calendar.startOfDay(for: entry.createdAt)
+            if groups.last?.day == day { groups[groups.count - 1] = Day(day: day, entries: groups[groups.count - 1].entries + [entry]) }
+            else { groups.append(Day(day: day, entries: [entry])) }
+        }
+        return groups
+    }
+
+    private func loadMore() async {
+        guard !exhausted, let last = entries.last else { return }
+        let more = await wallet.entries(before: last.id, limit: Self.page)
+        exhausted = more.count < Self.page
+        entries += more
+    }
+
+    static func dayTitle(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "오늘" }
+        if calendar.isDateInYesterday(day) { return "어제" }
+        return day.formatted(.dateTime.month(.wide).day().locale(Locale(identifier: "ko_KR")))
+    }
+}
+
+/// 내역 한 줄. 색만으로 구분하지 않도록 부호와 "받음"·"잃음"을 함께 읽힌다.
+struct WalletEntryRow: View {
+    let entry: WalletEntry
+    @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let large = dynamicTypeSize.isAccessibilitySize
+        // 큰 글자에서는 설명을 한 줄 전체에 두고 금액을 그 아래에 둔다.
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.body.weight(.bold)).foregroundStyle(theme.brass).frame(width: 24)
+                    .accessibilityHidden(true)
+                Text(Self.title(for: entry)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(alignment: large ? .leading : .trailing, spacing: 2) {
+                Text(Won.signed(entry.amount)).font(.subheadline.weight(.heavy)).monospacedDigit()
+                    .foregroundStyle(entry.amount >= 0 ? theme.success : theme.error)
+                Text(Won.text(entry.balanceAfter)).font(.caption2.weight(.medium)).monospacedDigit().foregroundStyle(theme.inkSecondary)
+            }
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(Self.title(for: entry)), \(Won.signed(entry.amount)) \(entry.amount >= 0 ? "받음" : "잃음"), 잔액 \(Won.text(entry.balanceAfter))")
+        .accessibilityIdentifier("wallet.entry.\(entry.id)")
+    }
+
+    private var icon: String {
+        switch entry.kind {
+        case .start: "gift.fill"
+        case .attendance: "calendar.badge.checkmark"
+        case .bot: "cpu"
+        case .win: "trophy.fill"
+        case .loss: "arrow.down.circle.fill"
+        }
+    }
+
+    static func title(for entry: WalletEntry) -> String {
+        let game = entry.game.flatMap(GameID.init(rawValue:))?.title ?? ""
+        switch entry.kind {
+        case .start: return "시작 금액"
+        case .attendance: return "출석"
+        case .bot:
+            let level = entry.level.flatMap(BotDifficulty.init(rawValue:))?.displayName ?? ""
+            return "\(game) 컴퓨터(\(level)) 승리"
+        case .win: return "\(game) 승리" + (entry.opponent.map { " · \($0)" } ?? "")
+        case .loss: return "\(game) 패배" + (entry.opponent.map { " · \($0)" } ?? "")
+        }
+    }
+}

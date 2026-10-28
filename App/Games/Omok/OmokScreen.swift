@@ -164,10 +164,11 @@ struct OmokScreen: View {
                 Text(resultText(outcome)).font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("omok.result")
                 ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
+                MoneyResultView(mode: match.mode)
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("omok.back")
             }
-            .paperCard(padding: 14).padding(.horizontal, 16)
+            .paperCard(ConcentricCards.button(inset: 14)).padding(.horizontal, 16)
         } else if match.isComputerThinking {
             Text("컴퓨터가 생각 중").font(.callout.weight(.medium)).foregroundStyle(theme.ivory)
                 .frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("computer.thinking")

@@ -31,6 +31,7 @@ final class AppContainer {
     let records: RecordsStore
     let account: AccountSession
     let profiles: ProfileStore
+    let wallet: WalletStore
     /// UI 테스트는 GameKit 로그인 창이 뜨면 진행하지 못한다. `-noGameCenter`면 인증을 건너뛴다.
     private let skipGameCenter: Bool
     /// UI 테스트는 컴퓨터의 생각 시간을 기다리지 않는다. `-instantComputer`면 바로 둔다.
@@ -55,7 +56,12 @@ final class AppContainer {
         self.gameCenter = gameCenter
         self.supabase = supabase
         self.records = RecordsStore(service: supabase, gameCenter: gameCenter)
-        self.account = AccountSession(service: supabase, arguments: arguments)
+        let account = AccountSession(service: supabase, arguments: arguments)
+        self.account = account
+        // 고정 지갑은 계정이 있는 것으로 보고 그린다.
+        let fixtureWallet = FixtureWalletBackend.wanted(arguments)
+        self.wallet = WalletStore(backend: fixtureWallet ? FixtureWalletBackend(arguments: arguments) : supabase,
+                                  isAccount: fixtureWallet ? { true } : { [weak account] in account?.isSignedIn ?? false })
         // 고정 화면에서는 서버 세션이 없으므로 내 좌석에도 아바타가 보이도록 고정 uid를 쓴다.
         let fixtureProfiles = FixtureProfileBackend.wanted(arguments)
         let fixtureMe = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
@@ -105,6 +111,7 @@ final class AppContainer {
         if let raw = argument("-fakeOnlineClock"), let game = GameID(rawValue: raw) {
             openFakeOnlineClock(game: game, scenario: argument("-fakeClockScenario") ?? "turn")
         }
+        if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
     }
 
     /// 허브가 뜰 때마다 부른다. 로그인과 신원 잇기는 처음 한 번뿐이고, 전적만 매번 다시 읽는다.
@@ -117,6 +124,7 @@ final class AppContainer {
             bootstrapped = true
         }
         await records.reload()
+        await wallet.refresh()
     }
 
     /// Game Center 식별자는 계정에만 잇는다. 익명 세션에 새로 이으면 나중에 계정으로 옮길 수 없는 연결이 생긴다.
@@ -130,6 +138,37 @@ final class AppContainer {
         await PushRegistration.shared.accountChanged()
         await linkGameCenterIfAccount()
         await records.reload()
+        await wallet.refresh()
+    }
+
+    /// 끝난 온라인 판의 결과를 지갑에 보고하고 결과 카드가 볼 돈을 읽는다. 로컬 판은 그냥 지나간다.
+    func trackMoney<G: Game>(_ match: OnlineMatch<G>) async {
+        if case .versusBot = match.mode {
+            let human = match.participants.firstIndex(where: \.isHuman) ?? 0
+            await wallet.finishComputerGame(won: match.outcome == .win(seat: human))
+            return
+        }
+        guard case .online(let id) = match.mode, let uuid = UUID(uuidString: id) else { return }
+        let outcome: LocalOutcome = switch match.outcome {
+        case .win(let seat)?: .win(seat: seat)
+        case .draw?: .draw
+        case nil: .unfinished
+        }
+        await wallet.track(match: uuid, outcome: outcome, serverEnded: match.serverEnd != nil)
+    }
+
+    func trackMoney(_ session: GameSession) async {
+        if case .versusBot = session.record.mode {
+            let human = session.participants.firstIndex(where: \.isHuman) ?? 0
+            await wallet.finishComputerGame(won: session.visibleState.phase == .finished && session.winnerSeat == human)
+            return
+        }
+        guard case .online(let id) = session.record.mode, let uuid = UUID(uuidString: id) else { return }
+        let outcome: LocalOutcome
+        if let end = session.serverEnd { outcome = end.winnerSeat.map { .win(seat: $0) } ?? .draw }
+        else if session.visibleState.phase == .finished { outcome = session.winnerSeat.map { .win(seat: $0) } ?? .draw }
+        else { outcome = .unfinished }
+        await wallet.track(match: uuid, outcome: outcome, serverEnded: session.serverEnd != nil)
     }
 
     /// 지금 보고 있는 게임. 허브에 있거나 열 수 없는 상태면 nil.
@@ -175,6 +214,7 @@ final class AppContainer {
     func startGame(mode: GameMode) {
         try? store.clear()
         savedRecord = nil
+        if case .versusBot(let difficulty) = mode { Task { await wallet.beginComputerGame(game: "yacht", level: difficulty) } }
         launch(MatchRecord(mode: mode))
     }
 
@@ -220,12 +260,23 @@ final class AppContainer {
         startComputerGame(Omok.self, difficulty: difficulty) { launchOmok($0, transport: nil) }
     }
 
+    /// UI 시험용 컴퓨터 오목(보통). 내가 흑으로 (0…3, 0)에 넷을 두어 (4, 0) 하나로 이긴다.
+    private func startOmokNearWin() {
+        var log = MoveLog<Omok>(opening: .init(firstSeat: 0, seed: 1))
+        for x in 0..<4 { _ = log.append(.init(x: x, y: 0)); _ = log.append(.init(x: x, y: 18)) }
+        let record = MatchRecord(game: Omok.id, mode: .versusBot(.normal), participants: [.human(name: "나"), .bot(.normal)],
+                                 moveLog: (try? log.encoded()) ?? Data())
+        Task { await wallet.beginComputerGame(game: Omok.id, level: .normal) }
+        if !launchOmok(record, transport: nil) { discardSavedGame() }
+    }
+
     /// 컴퓨터 대전 새 판. 저장된 판은 새 판에 밀린다. 사람이 좌석 0, 컴퓨터가 좌석 1이다.
     private func startComputerGame<G: Game>(_ game: G.Type, difficulty: BotDifficulty, launch: (MatchRecord) -> Bool) {
         try? store.clear()
         savedRecord = nil
         let record = MatchRecord(game: G.id, mode: .versusBot(difficulty), participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? MoveLog<G>.awaitingOpening().encoded()) ?? Data())
+        Task { await wallet.beginComputerGame(game: G.id, level: difficulty) }
         if !launch(record) { discardSavedGame() }
     }
 
@@ -257,7 +308,10 @@ final class AppContainer {
                                     var random = SystemRandomNumberGenerator()
                                     return OmokBot.move(for: state, level: .easy, using: &random)
                                 })
-        match.onFinished = { [weak self] in Task { await self?.records.reload() } }
+        match.onFinished = { [weak self, weak match] in
+            Task { await self?.records.reload() }
+            if let match { Task { await self?.trackMoney(match) } }
+        }
         if transport == nil {
             if !log.isFinished { try? store.save(record) }
             let store = store
@@ -307,7 +361,10 @@ final class AppContainer {
                                     var random = SystemRandomNumberGenerator()
                                     return CupPongBot.shot(for: state, level: .easy, using: &random)
                                 })
-        match.onFinished = { [weak self] in Task { await self?.records.reload() } }
+        match.onFinished = { [weak self, weak match] in
+            Task { await self?.records.reload() }
+            if let match { Task { await self?.trackMoney(match) } }
+        }
         if transport == nil {
             if !log.isFinished { try? store.save(record) }
             let store = store
@@ -344,6 +401,7 @@ final class AppContainer {
         let record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
                                  participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
+        Task { await wallet.beginComputerGame(game: Archery.id, level: difficulty) }
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 
@@ -365,7 +423,10 @@ final class AppContainer {
                                     var random = SystemRandomNumberGenerator()
                                     return ArcheryBot.move(for: state, level: .easy, using: &random)
                                 })
-        match.onFinished = { [weak self] in Task { await self?.records.reload() } }
+        match.onFinished = { [weak self, weak match] in
+            Task { await self?.records.reload() }
+            if let match { Task { await self?.trackMoney(match) } }
+        }
         if transport == nil {
             if !log.isFinished { try? store.save(record) }
             let store = store
@@ -416,7 +477,10 @@ final class AppContainer {
                                     var random = SystemRandomNumberGenerator()
                                     return AlkkagiBot.move(for: state, level: .easy, using: &random)
                                 })
-        match.onFinished = { [weak self] in Task { await self?.records.reload() } }
+        match.onFinished = { [weak self, weak match] in
+            Task { await self?.records.reload() }
+            if let match { Task { await self?.trackMoney(match) } }
+        }
         if transport == nil {
             if !log.isFinished { try? store.save(record) }
             let store = store
@@ -544,7 +608,10 @@ final class AppContainer {
         stage.reset()
         let session = GameSession(driver: LocalDriver(), stage: stage, record: record, transport: transport,
                                   openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice)
-        session.onFinished = { [weak self] in Task { await self?.records.reload() } }
+        session.onFinished = { [weak self, weak session] in
+            Task { await self?.records.reload() }
+            if let session { Task { await self?.trackMoney(session) } }
+        }
         if transport == nil {
             if !record.log.isFinished { try? store.save(record) }
             let store = store
