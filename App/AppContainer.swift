@@ -122,7 +122,7 @@ final class AppContainer {
         }
         if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
         if arguments.contains("-fakeRoom") {
-            status = .room(.yacht)
+            status = .room(argument("-fakeRoom") == "tournament" ? .archery : .yacht)
             Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
         }
     }

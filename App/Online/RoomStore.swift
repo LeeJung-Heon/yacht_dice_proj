@@ -69,12 +69,12 @@ final class RoomStore {
         }
     }
 
-    func create(game: GameID, title: String, stake: Int, password: String?) async throws {
+    func create(game: GameID, title: String, stake: Int, capacity: Int = 2, password: String?) async throws {
         // 서버는 코드 포인트로 센다. 겹친 이모지처럼 한 글자로 보여도 길 수 있어 같은 방식으로 미리 막는다.
         guard (1...20).contains(title.trimmingCharacters(in: .whitespaces).unicodeScalars.count) else {
             throw SupabaseService.ServiceError.invalidTitle
         }
-        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: 2, password: password)
+        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: capacity, password: password)
         room = try await backend.roomState(id)
     }
 
