@@ -192,7 +192,7 @@ final class LobbyUITests: XCTestCase {
 
     @MainActor
     func test_활쏘기_네_명은_토너먼트_방을_만든다() {
-        let app = launch(["-fakeLobby"])
+        let app = launch(["-fakeLobby", "-enableTournaments"])
         openLobby(app, game: "archery")
         app.buttons["lobby.create"].tap()
         let four = app.buttons["create.capacity.4"]
@@ -209,13 +209,27 @@ final class LobbyUITests: XCTestCase {
     @MainActor
     func test_오목과_알까기는_두_명과_토너먼트만_고른다() {
         for game in ["omok", "alkkagi"] {
-            let app = launch(["-fakeLobby"])
+            let app = launch(["-fakeLobby", "-enableTournaments"])
             openLobby(app, game: game)
             app.buttons["lobby.create"].tap()
             XCTAssertTrue(app.buttons["create.capacity.4"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["create.capacity.2"].exists)
             XCTAssertFalse(app.buttons["create.capacity.3"].exists)
             XCTAssertEqual(app.buttons["create.capacity.4"].label, "4명, 토너먼트")
+            app.terminate()
+        }
+    }
+
+    /// 18c(토너먼트) 서버가 나가기 전에는 요트만 3–4인을 고른다.
+    @MainActor
+    func test_토너먼트가_열리기_전에는_활쏘기·오목·알까기가_두_명만이다() {
+        for game in ["archery", "omok", "alkkagi"] {
+            let app = launch(["-fakeLobby"])
+            openLobby(app, game: game)
+            app.buttons["lobby.create"].tap()
+            XCTAssertTrue(app.buttons["create.capacity.2"].waitForExistence(timeout: 5), game)
+            XCTAssertFalse(app.buttons["create.capacity.3"].exists, game)
+            XCTAssertFalse(app.buttons["create.capacity.4"].exists, "\(game)에 토너먼트가 열려 있다")
             app.terminate()
         }
     }
@@ -324,7 +338,7 @@ final class LobbyUITests: XCTestCase {
         XCTAssertFalse(four.label.contains("토너먼트"))
         capture(yacht, "lobby-4")
         yacht.terminate()
-        let archery = launch(["-fakeLobby"])
+        let archery = launch(["-fakeLobby", "-enableTournaments"])
         openLobby(archery, game: "archery")
         let tournament = archery.buttons["lobby.room.\(Self.roomIDs[4])"]
         XCTAssertTrue(tournament.label.contains("3/4명") && tournament.label.contains("토너먼트"), tournament.label)
