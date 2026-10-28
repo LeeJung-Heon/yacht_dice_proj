@@ -69,6 +69,14 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         openingUpdates.send(status)
         return status
     }
+
+    func chooseDirection(_ clockwise: Bool) async throws -> OpeningStatus {
+        struct Params: Encodable { let p_match: UUID; let p_clockwise: Bool }
+        let status: OpeningStatus = try await client.rpc("rps_choose_direction",
+                                                         params: Params(p_match: matchID, p_clockwise: clockwise)).execute().value
+        openingUpdates.send(status)
+        return status
+    }
     let incoming: AsyncStream<RemoteUpdate>
     let presence: AsyncStream<Set<String>>
     let connection: AsyncStream<Bool>

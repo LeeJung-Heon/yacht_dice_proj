@@ -44,6 +44,8 @@ protocol TurnTransport: Sendable {
     func publish(_ payload: TurnPayload) async throws
     func throwHand(_ hand: Hand) async throws -> OpeningStatus
     func chooseFirst(_ first: Bool) async throws -> OpeningStatus
+    /// 3–4좌석 판에서 마지막에 남은 사람이 차례 방향을 고른다(1 시계, -1 반시계).
+    func chooseDirection(_ clockwise: Bool) async throws -> OpeningStatus
     var openingStatus: AsyncStream<OpeningStatus> { get }
     func reportPresence(_ present: Bool) async
     func tick() async
@@ -76,6 +78,7 @@ extension TurnTransport {
 
     func throwHand(_ hand: Hand) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
     func chooseFirst(_ first: Bool) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
+    func chooseDirection(_ clockwise: Bool) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
     var openingStatus: AsyncStream<OpeningStatus> { AsyncStream { $0.finish() } }
 
     var presence: AsyncStream<Set<String>> { AsyncStream { $0.finish() } }
