@@ -26,7 +26,7 @@ struct LobbyScreen: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                FeltBackground()
+                FeltBackground().accessibilityIdentifier("lobby.screen")
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         topRow
@@ -82,7 +82,6 @@ struct LobbyScreen: View {
                     }
                 }
             }
-            .accessibilityIdentifier("lobby.screen")
             .navigationTitle("\(game.title) 로비")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

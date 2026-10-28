@@ -36,6 +36,7 @@ final class AppContainer {
     let profiles: ProfileStore
     let wallet: WalletStore
     let rooms: RoomStore
+    private let fixtureRooms: Bool
     /// UI 테스트는 GameKit 로그인 창이 뜨면 진행하지 못한다. `-noGameCenter`면 인증을 건너뛴다.
     private let skipGameCenter: Bool
     /// UI 테스트는 컴퓨터의 생각 시간을 기다리지 않는다. `-instantComputer`면 바로 둔다.
@@ -66,7 +67,8 @@ final class AppContainer {
         let fixtureWallet = FixtureWalletBackend.wanted(arguments)
         self.wallet = WalletStore(backend: fixtureWallet ? FixtureWalletBackend(arguments: arguments) : supabase,
                                   isAccount: fixtureWallet ? { true } : { [weak account] in account?.isSignedIn ?? false })
-        self.rooms = RoomStore(backend: FixtureRoomBackend.wanted(arguments) ? FixtureRoomBackend(arguments: arguments) : supabase)
+        self.fixtureRooms = FixtureRoomBackend.wanted(arguments)
+        self.rooms = RoomStore(backend: fixtureRooms ? FixtureRoomBackend(arguments: arguments) : supabase)
         // 고정 화면에서는 서버 세션이 없으므로 내 좌석에도 아바타가 보이도록 고정 uid를 쓴다.
         let fixtureProfiles = FixtureProfileBackend.wanted(arguments)
         let fixtureMe = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
@@ -191,6 +193,15 @@ final class AppContainer {
         case .playingArchery: .archery
         default: nil
         }
+    }
+
+    /// 지금 계정의 uid. 고정 대기실 화면에서는 고정 uid다.
+    var myUid: UUID? { fixtureRooms ? FixtureRoomBackend.me : supabase.uid }
+
+    /// 대기실의 방장이 시작을 누른다. 판을 여는 일은 작업 9에서 잇는다.
+    func startRoom() async throws {
+        guard let room = rooms.room else { return }
+        _ = try await rooms.start(log: try SupabaseService.initialLog(for: room.game))
     }
 
     /// 게임 메뉴의 "온라인"이 연다. 로그인과 닉네임은 로비가 묻는다.

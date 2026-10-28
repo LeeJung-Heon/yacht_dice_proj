@@ -34,7 +34,7 @@ final class FixtureRoomBackend: RoomBackend {
                        title: "친구끼리 한 판", game: "yacht", seated: 1, capacity: 2, stake: 100_000),
         ] : []
         if scenario != nil {
-            state = Self.makeState(hostIsMe: hostScenario, otherReady: !hostScenario, stake: 100_000)
+            state = Self.makeState(hostIsMe: hostScenario, otherReady: false, stake: 100_000)
             if hostScenario { otherReadyAt = Date().addingTimeInterval(1.5) }
         }
     }
@@ -88,7 +88,7 @@ final class FixtureRoomBackend: RoomBackend {
         let room = lobbyRooms.first { $0.id == id }
         if room?.isFull == true { throw SupabaseService.ServiceError.roomFull }
         if room?.locked == true, password != "1234" { throw SupabaseService.ServiceError.wrongPassword }
-        state = Self.makeState(hostIsMe: false, otherReady: true, stake: room?.stake ?? 100_000)
+        state = Self.makeState(hostIsMe: false, otherReady: false, stake: room?.stake ?? 100_000)
         return state!
     }
 
@@ -143,7 +143,7 @@ final class FixtureRoomBackend: RoomBackend {
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
         invites.removeAll { $0.id == invite }
         guard accept else { return nil }
-        state = Self.makeState(hostIsMe: false, otherReady: true, stake: 100_000)
+        state = Self.makeState(hostIsMe: false, otherReady: false, stake: 100_000)
         return state
     }
 }

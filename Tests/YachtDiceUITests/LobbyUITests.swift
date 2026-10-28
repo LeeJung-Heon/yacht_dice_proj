@@ -114,4 +114,84 @@ final class LobbyUITests: XCTestCase {
         XCTAssertTrue(onScreen(app, submit), "\(submit.frame)")
         capture(app, "create-ax5")
     }
+
+    // MARK: - 대기실
+
+    @MainActor
+    func test_대기실은_한_줄의_조건_상자와_가로를_채운_좌석과_아래_세_단추를_보인다() {
+        let app = launch(["-fakeRoom", "host"])
+        let title = element(app, "room.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertTrue(title.label.contains("친구끼리 한 판"), title.label)
+        for id in ["room.lock", "room.count", "room.game"] {
+            XCTAssertEqual(element(app, id).frame.midY, title.frame.midY, accuracy: 3, "\(id)가 제목과 한 줄이 아니다")
+        }
+        let seat0 = element(app, "room.seat.0")
+        XCTAssertGreaterThan(seat0.frame.width, app.windows.firstMatch.frame.width - 40, "좌석이 가로를 채우지 않는다")
+        XCTAssertTrue(seat0.label.contains("방장"), seat0.label)
+        let leave = app.buttons["room.leave"], stake = app.buttons["room.stake"], start = app.buttons["room.start"]
+        XCTAssertTrue(leave.exists && stake.exists && start.exists)
+        XCTAssertEqual(leave.frame.midY, start.frame.midY, accuracy: 3)
+        XCTAssertLessThan(leave.frame.maxX, stake.frame.minX + 1)
+        XCTAssertLessThan(stake.frame.maxX, start.frame.minX + 1)
+        XCTAssertTrue(stake.label.contains("10만 원"), stake.label)
+        capture(app, "room")
+    }
+
+    @MainActor
+    func test_손님은_준비를_누르고_방장은_모두_준비되면_시작이_켜진다() {
+        let guest = launch(["-fakeRoom", "guest"])
+        let ready = guest.buttons["room.ready"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 8))
+        XCTAssertEqual(ready.label, "준비")
+        ready.tap()
+        let done = expectation(for: NSPredicate(format: "label == %@", "준비 완료"), evaluatedWith: ready)
+        wait(for: [done], timeout: 5)
+        XCTAssertFalse(guest.buttons["room.start"].exists)
+        guest.terminate()
+        let host = launch(["-fakeRoom", "host"])
+        let start = host.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)
+        wait(for: [enabled], timeout: 8)
+    }
+
+    @MainActor
+    func test_방장이_판돈을_바꾸면_준비가_풀린다() {
+        let app = launch(["-fakeRoom", "host"])
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)], timeout: 8)
+        app.buttons["room.stake"].tap()
+        let chip = app.buttons["room.stake.chip.50000"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5)); chip.tap()
+        wait(for: [expectation(for: NSPredicate(format: "label CONTAINS %@", "5만 원"), evaluatedWith: app.buttons["room.stake"])], timeout: 5)
+        XCTAssertFalse(start.isEnabled)
+        XCTAssertTrue(element(app, "room.seat.1").label.contains("준비 중"), element(app, "room.seat.1").label)
+    }
+
+    @MainActor
+    func test_빈자리에_컴퓨터를_넣으면_늘_준비_완료로_보인다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app)
+        app.buttons["lobby.create"].tap()
+        XCTAssertTrue(app.buttons["create.submit"].waitForExistence(timeout: 5)); app.buttons["create.submit"].tap()
+        let bot = element(app, "room.seat.1.bot")
+        XCTAssertTrue(bot.waitForExistence(timeout: 8)); bot.tap()
+        let normal = app.buttons["보통"]
+        XCTAssertTrue(normal.waitForExistence(timeout: 3)); normal.tap()
+        let seat1 = element(app, "room.seat.1")
+        wait(for: [expectation(for: NSPredicate(format: "label CONTAINS %@", "컴퓨터 (보통)"), evaluatedWith: seat1)], timeout: 5)
+        XCTAssertTrue(seat1.label.contains("준비 완료"), seat1.label)
+        XCTAssertTrue(app.buttons["room.start"].isEnabled)
+    }
+
+    @MainActor
+    func test_가장_큰_글자에서_대기실이_화면_안에_있다() {
+        let app = launch(["-fakeRoom", "host"], large: true)
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        for id in ["room.leave", "room.stake", "room.start"] { XCTAssertTrue(onScreen(app, app.buttons[id]), id) }
+        capture(app, "room-ax5")
+    }
 }
