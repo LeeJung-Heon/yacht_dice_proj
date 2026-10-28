@@ -255,6 +255,12 @@ final class SupabaseService {
         case "account suspended": return ServiceError.accountSuspended
         case "insufficient funds": return ServiceError.insufficientFunds
         case "stake changed": return ServiceError.stakeChanged
+        case "room full": return ServiceError.roomFull
+        case "wrong password": return ServiceError.wrongPassword
+        case "not ready": return ServiceError.notReady
+        case "not host": return ServiceError.notHost
+        case "room not found": return ServiceError.roomNotFound
+        case "account not found": return ServiceError.accountNotFound
         case "match in progress": return ServiceError.matchInProgress
         case "match cannot be deleted": return ServiceError.cannotDelete
         case "rules version mismatch": return ServiceError.rulesVersionMismatch
@@ -390,6 +396,7 @@ final class SupabaseService {
         case notSignedIn, codeCollision, unsupportedGame, rulesVersionMismatch, gameMismatch, matchInProgress, cannotDelete
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
         case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable, insufficientFunds, stakeChanged
+        case roomFull, wrongPassword, notReady, notHost, roomNotFound, accountNotFound
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -404,6 +411,12 @@ final class SupabaseService {
             case .accountSuspended: "온라인 대전이 정지된 계정이다"
             case .insufficientFunds: "쓸 수 있는 돈이 판돈보다 적다"
             case .stakeChanged: "방의 판돈이 바뀌었다. 코드를 다시 넣어 확인해 주세요"
+            case .roomFull: "방이 꽉 찼다"
+            case .wrongPassword: "비밀번호가 맞지 않다"
+            case .notReady: "모두 준비해야 시작할 수 있다"
+            case .notHost: "방장만 할 수 있다"
+            case .roomNotFound: "방을 찾을 수 없다"
+            case .accountNotFound: "그 계정을 초대할 수 없다"
             case .deleteFailed: "계정을 지우지 못했다. 잠시 뒤 다시 해 주세요"
             case .transferUnavailable: "이 기기의 기록을 옮길 준비를 하지 못했다. 잠시 뒤 다시 해 주세요"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."

@@ -1,0 +1,108 @@
+import Foundation
+import YachtBot
+
+/// 로비 상자 하나(`lobby_rooms`).
+struct LobbyRoom: Decodable, Identifiable, Equatable, Sendable {
+    enum Tone: Equatable { case open, locked, full }
+    let id: UUID
+    let title: String
+    let capacity: Int
+    let seated: Int
+    let stake: Int
+    let locked: Bool
+    let status: String
+
+    var isFull: Bool { seated >= capacity || status == "playing" }
+    /// 테두리 색: 꽉 찼거나 시작된 방, 비밀번호 방, 바로 들어갈 수 있는 방.
+    var tone: Tone { isFull ? .full : locked ? .locked : .open }
+}
+
+/// 대기실 좌석 하나. 사람이면 `uid`, 컴퓨터면 `botLevel`이 있다.
+struct RoomSeat: Decodable, Equatable, Sendable {
+    let seat: Int
+    let uid: UUID?
+    let nickname: String?
+    let tag: Int?
+    let avatarStyle: Int?
+    let botLevel: String?
+    let ready: Bool
+    let present: Bool
+    let wins: Int
+    let games: Int
+
+    var isBot: Bool { uid == nil }
+    var displayName: String {
+        if let level = botLevel { return "컴퓨터 (\(BotDifficulty(rawValue: level)?.displayName ?? level))" }
+        return "\(nickname ?? "플레이어")#\(String(format: "%04d", tag ?? 0))"
+    }
+    var winRateText: String {
+        games == 0 ? "첫 판" : "승률 \(Int((Double(wins) / Double(games) * 100).rounded()))% · \(games)판"
+    }
+}
+
+/// 서버 `room_state`.
+struct RoomState: Decodable, Equatable, Sendable {
+    let id: UUID
+    let game: String
+    let title: String
+    let capacity: Int
+    let stake: Int
+    let locked: Bool
+    let status: String
+    let hostUid: UUID
+    let currentMatch: UUID?
+    let seats: [RoomSeat]
+
+    var isPlaying: Bool { status == "playing" }
+    func seat(of uid: UUID?) -> RoomSeat? { seats.first { $0.uid == uid && uid != nil } }
+    /// 방장 말고 모두 준비·접속 중이고 자리가 다 찼는가. 방장의 시작 단추가 켜지는 조건이다.
+    var canStart: Bool {
+        seats.count == capacity && seats.allSatisfy { $0.uid == hostUid || ($0.ready && $0.present) }
+    }
+}
+
+/// 받은 초대(`my_invites`).
+struct RoomInvite: Decodable, Identifiable, Equatable, Sendable {
+    let id: UUID
+    let roomId: UUID
+    let fromName: String
+    let title: String
+    let game: String
+    let seated: Int
+    let capacity: Int
+    let stake: Int
+}
+
+/// 초대 검색 결과(`search_accounts`).
+struct AccountHit: Decodable, Identifiable, Equatable, Sendable {
+    let uid: UUID
+    let nickname: String
+    let tag: Int
+    let avatarStyle: Int
+    let wins: Int
+    let games: Int
+    var id: UUID { uid }
+    var displayName: String { "\(nickname)#\(String(format: "%04d", tag))" }
+}
+
+/// 서버 `start_room`의 응답. 사람끼리면 열린 판, 컴퓨터가 앉았으면 방장 기기의 로컬 컴퓨터 판이다.
+enum RoomStartResponse: Decodable, Equatable, Sendable {
+    case match(MatchRow)
+    case bot(level: String)
+
+    private enum Keys: String, CodingKey { case kind, match, level }
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        if try c.decode(String.self, forKey: .kind) == "bot" {
+            self = .bot(level: try c.decode(String.self, forKey: .level))
+        } else {
+            self = .match(try c.decode(MatchRow.self, forKey: .match))
+        }
+    }
+}
+
+struct LobbyFilters: Equatable, Sendable {
+    var openSeat = true
+    var noPassword = false
+    var affordable = false
+}
