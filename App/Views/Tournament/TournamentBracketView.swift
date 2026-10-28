@@ -8,6 +8,7 @@ struct TournamentBracketView: View {
     @Environment(\.tournamentReduceMotionOverride) private var previewReduceMotion
     private var reduceMotion: Bool { systemReduceMotion || previewReduceMotion }
     @ScaledMetric(relativeTo: .headline) private var headingSize: CGFloat = 18
+    @ScaledMetric(relativeTo: .caption) private var advanceSize: CGFloat = 13
     @Namespace private var advancing
     @State private var promotedCount = 0
 
@@ -55,7 +56,7 @@ struct TournamentBracketView: View {
                     if slot < revealedSlots, let player {
                         if isWinner && promoted(group) {
                             Text("결승 진출")
-                                .font(.system(.caption, design: .rounded, weight: .bold))
+                                .font(.system(size: min(advanceSize, 24), weight: .bold, design: .rounded))
                                 .frame(maxWidth: .infinity, minHeight: 58)
                                 .foregroundStyle(theme.ivory.opacity(0.8))
                         } else {

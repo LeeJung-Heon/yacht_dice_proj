@@ -77,8 +77,11 @@ struct TournamentDrawView: View {
         }
         let phase = Double(index) * .pi / 2
         let t = reduceMotion ? 0 : time.timeIntervalSince(started)
-        return CGPoint(x: drum.midX + cos(t * 2.9 + phase) * (57 + 9 * sin(t * 1.7 + phase)),
-                       y: drum.midY + sin(t * 3.7 + phase) * (58 + 8 * cos(t * 2 + phase)))
+        // 네 공의 간격을 유지하면서 각각 흔들린다. 이름을 가리지 않고 추첨통 안에서만 튄다.
+        let angle = t * 2.9 + phase + 0.12 * sin(t * 3.1 + phase)
+        let radius = 62 + 4 * sin(t * 4.1 + phase)
+        return CGPoint(x: drum.midX + cos(angle) * radius,
+                       y: drum.midY + sin(angle) * radius)
     }
 
     private func ball(_ player: TournamentPlayer) -> some View {

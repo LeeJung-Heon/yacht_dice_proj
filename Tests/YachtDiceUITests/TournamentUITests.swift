@@ -125,7 +125,6 @@ final class TournamentUITests: XCTestCase {
         capture(app, "tournament-champion-reduce-motion")
     }
 
-
     @MainActor func test_내가_우승하면_우승했다라고_보인다() {
         let app = launch("champion", large: true, reduced: true, mine: true)
         let champion = element(app, "tournament.champion")
@@ -134,5 +133,4 @@ final class TournamentUITests: XCTestCase {
         XCTAssertEqual(champion.value as? String, "우승했다")
         capture(app, "tournament-champion-me-ax5")
     }
-
 }
