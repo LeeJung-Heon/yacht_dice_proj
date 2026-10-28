@@ -60,7 +60,8 @@ struct AdminScreen: View {
                 }
             }
         }
-        .paperCard(padding: 14)
+        // 첫 관리 단추가 왼쪽 아래 모서리를 차지한다.
+        .paperCard(ConcentricCards.button(inset: 14))
     }
 }
 
@@ -76,12 +77,21 @@ private struct FlowButtons: View {
         ScrollView(.horizontal, showsIndicators: false) {
             layout {
                 ForEach(actions, id: \.0) { action, title in
-                    Button { run(action) } label: { Text(title).font(.caption.weight(.heavy)).brassButton(prominent: action == "restore", compact: true) }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("admin.\(action).\(index)")
+                    // caption 글자의 작은 단추는 높이가 33pt라 반지름이 16.5로 줄어 카드와 동심이 깨진다.
+                    // 내용 높이를 22pt(= 단추 높이 40 − 작은 단추의 위아래 여백 18) 이상으로 두어 반지름 20을 그대로 쓴다.
+                    Button { run(action) } label: {
+                        Text(title).font(.caption.weight(.heavy))
+                            .frame(minHeight: 2 * ConcentricCards.buttonRadius - 18)
+                            .brassButton(prominent: action == "restore", compact: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("admin.\(action).\(index)")
                 }
             }
+            // 단추의 아랫면 층은 4pt 아래로 그려져 스크롤 뷰 경계에 잘리므로 안쪽에 자리를 두고, 바깥 배치는 그대로 둔다.
+            .padding(.bottom, 4)
         }
+        .padding(.bottom, -4)
     }
 }
 

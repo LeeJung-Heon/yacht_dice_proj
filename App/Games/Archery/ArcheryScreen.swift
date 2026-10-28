@@ -395,7 +395,7 @@ struct ArcheryScreen: View {
                 .buttonStyle(.plain).accessibilityIdentifier("archery.again")
             Button(action: onReturn) { Text("메뉴로").frame(maxWidth: .infinity).brassButton(prominent: false) }
                 .buttonStyle(.plain).accessibilityIdentifier("archery.back")
-        }.foregroundStyle(theme.ink).paperCard(padding: 20)
+        }.foregroundStyle(theme.ink).paperCard(ConcentricCards.button(inset: 20))
     }
 
     private var resultTitle: String {

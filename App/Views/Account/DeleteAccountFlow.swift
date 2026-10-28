@@ -43,7 +43,7 @@ struct DeleteAccountFlow: View {
                             .accessibilityIdentifier("delete.message")
                     }
                 }
-                .paperCard(padding: 22)
+                .paperCard(ConcentricCards.apple)
                 .padding(16)
                 .frame(maxHeight: .infinity, alignment: .top)
             }

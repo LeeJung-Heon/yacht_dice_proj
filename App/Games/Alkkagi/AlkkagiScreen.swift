@@ -419,7 +419,7 @@ struct AlkkagiScreen: View {
                 Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("alkkagi.back")
             }
-            .paperCard(padding: 14).padding(.horizontal, 16)
+            .paperCard(ConcentricCards.button(inset: 14)).padding(.horizontal, 16)
         } else if let result = match.state.roundOutcome, playing == nil {
             VStack(spacing: 8) {
                 Text(result == .draw ? "무승부 · 같은 맵에서 다시 시작" : "\(match.state.roundNumber)라운드 \(resultText(result))")
@@ -433,7 +433,7 @@ struct AlkkagiScreen: View {
                 .buttonStyle(.plain).disabled(!match.isLocalTurn || advancingRound)
                 .accessibilityIdentifier("alkkagi.nextRound")
             }
-            .paperCard(padding: 12).padding(.horizontal, 12)
+            .paperCard(ConcentricCards.button(inset: 12)).padding(.horizontal, 12)
         } else if let placingSeat {
             VStack(spacing: 8) {
                 Text(match.state.map.guide).font(.caption2.weight(.medium)).foregroundStyle(theme.brass)

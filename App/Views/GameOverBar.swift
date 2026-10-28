@@ -23,6 +23,10 @@ struct GameOverBar: View {
             }
     }
 
+    /// 여럿이 한 판은 순위 줄이 카드를 화면 너비로 넓히므로 단추도 너비를 채워 아래 두 모서리를 차지하게 한다.
+    /// 혼자 한 판은 카드가 단추 줄 너비로 줄어 단추가 이미 모서리를 차지한다.
+    private var buttonWidth: CGFloat? { session.participants.count == 1 ? nil : .infinity }
+
     var body: some View {
         VStack(spacing: 12) {
             if let end = session.serverEnd {
@@ -69,7 +73,7 @@ struct GameOverBar: View {
 
             HStack(spacing: 12) {
                 Button(action: onReturnToMenu) {
-                    Label("메뉴로", systemImage: "list.bullet").brassButton(prominent: false)
+                    Label("메뉴로", systemImage: "list.bullet").frame(maxWidth: buttonWidth).brassButton(prominent: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("result.menu")
@@ -78,7 +82,7 @@ struct GameOverBar: View {
                     Button {
                         session.startNewGame()
                     } label: {
-                        Label("새 게임", systemImage: "arrow.clockwise").brassButton(prominent: true)
+                        Label("새 게임", systemImage: "arrow.clockwise").frame(maxWidth: buttonWidth).brassButton(prominent: true)
                     }
                     .buttonStyle(.plain)
                     .disabled(session.isBusy)
@@ -87,7 +91,7 @@ struct GameOverBar: View {
                 }
             }
         }
-        .paperCard(padding: 14)
+        .paperCard(ConcentricCards.button(inset: 14))
         .padding(.horizontal, 16)
     }
 }

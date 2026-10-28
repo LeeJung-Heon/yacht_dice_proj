@@ -63,6 +63,10 @@ extension View {
         modifier(PaperCard(padding: padding, cornerRadius: cornerRadius,
                            fill: fill, bottom: bottom, highlight: highlight))
     }
+    /// 모서리를 차지하는 안쪽 도형과 동심이 되도록 여백과 반지름을 함께 받는다.
+    func paperCard(_ card: ConcentricCard, fill: Color? = nil, bottom: Color? = nil, highlight: Color? = nil) -> some View {
+        paperCard(padding: card.inset, cornerRadius: card.outerRadius, fill: fill, bottom: bottom, highlight: highlight)
+    }
     func brassButton(prominent: Bool = true, compact: Bool = false,
                      foreground: Color? = nil, disabledOpacity: Double = 0.45) -> some View {
         modifier(BrassButton(prominent: prominent, compact: compact,

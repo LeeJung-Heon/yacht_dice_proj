@@ -36,3 +36,34 @@ struct DieChipMetrics: Equatable {
     var wellRadius: CGFloat { plateRadius + gap }
     var wellWidth: CGFloat { dieSize + 2 * inset }
 }
+
+/// 안쪽 도형이 바깥 카드의 모서리를 함께 차지할 때의 치수. 가로·세로 여백이 같고,
+/// 바깥 반지름이 안쪽 반지름에 그 여백을 더한 값이라 모서리의 간격이 가장자리의 간격과 같다.
+struct ConcentricCard: Equatable {
+    let innerRadius: CGFloat
+    let inset: CGFloat
+    var outerRadius: CGFloat { innerRadius + inset }
+}
+
+/// 화면마다 모서리를 차지하는 안쪽 도형과 그 카드의 치수.
+enum ConcentricCards {
+    /// `BrassButton`의 반지름. 일반·작은 단추가 같다.
+    static let buttonRadius: CGFloat = 20
+    /// `SignInWithAppleButton`의 기본 반지름(높이 50에서 6pt).
+    static let appleButtonRadius: CGFloat = 6
+
+    /// 허브 게임 타일과 활쏘기 카드: 왼쪽 위의 게임 배지가 16pt 안쪽에 놓인다.
+    static let hub = ConcentricCard(innerRadius: 10, inset: 16)
+    /// 가위바위보 카드: 아래 모서리에 손 카드나 먼저/나중에 단추가 놓인다. 제목 위쪽만 6pt를 더 둔다.
+    static let opening = ConcentricCard(innerRadius: buttonRadius, inset: 14)
+    static let openingTitleExtra: CGFloat = 6
+    /// 로그인·계정 삭제 카드: 아래 모서리에 Apple 단추가 놓인다.
+    static let apple = ConcentricCard(innerRadius: appleButtonRadius, inset: 22)
+    /// 컵 꾸미기 미리보기: 왼쪽 아래에 컵 번호 표지가 놓인다. 사진 틀의 반지름 24는 그대로다.
+    static let cupPreview = ConcentricCard(innerRadius: 12, inset: 12)
+
+    /// 아래 모서리에 놋쇠 단추가 놓인 카드.
+    static func button(inset: CGFloat) -> ConcentricCard {
+        ConcentricCard(innerRadius: buttonRadius, inset: inset)
+    }
+}

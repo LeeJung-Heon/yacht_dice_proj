@@ -6,6 +6,7 @@ struct ProfileScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var renaming = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var photoMessage: String?
@@ -53,13 +54,17 @@ struct ProfileScreen: View {
                                 .accessibilityIdentifier("profile.name")
                         }
                         Button { renaming = true } label: {
-                            Label("닉네임 바꾸기", systemImage: "pencil").brassButton(prominent: false, compact: true)
+                            Label("닉네임 바꾸기", systemImage: "pencil")
+                                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
+                                .brassButton(prominent: false, compact: true)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("profile.rename")
                     }
                     .frame(maxWidth: .infinity)
-                    .paperCard(padding: 20)
+                    // 큰 글자에서는 닉네임 바꾸기 단추가 카드 너비를 채워 아래 두 모서리를 차지하므로 그때만 단추와 동심인 반지름을 쓴다.
+                    // 보통 글자에서는 단추가 가운데에 떠 있어 기존 반지름 20을 둔다.
+                    .paperCard(padding: 20, cornerRadius: typeSize.isAccessibilitySize ? ConcentricCards.button(inset: 20).outerRadius : 20)
 
                     if !profiles.blocked.isEmpty { blockedCard }
 
