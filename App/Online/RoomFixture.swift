@@ -144,6 +144,8 @@ final class FixtureRoomBackend: RoomBackend {
     func invite(_ id: UUID, to: UUID) async throws {}
     func myInvites() async throws -> [RoomInvite] { invites }
 
+    func myRoom() async throws -> RoomState? { state }
+
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
         invites.removeAll { $0.id == invite }
         guard accept else { return nil }

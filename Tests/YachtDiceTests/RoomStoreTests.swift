@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Supabase
 @testable import YachtDice
 
 @MainActor
@@ -8,6 +9,7 @@ final class RecordingRoomBackend: RoomBackend {
     var stateCalls = 0, heartbeats = 0
     var current: RoomState
     var startResult: RoomStartResponse = .bot(level: "normal")
+    var mine: RoomState?
     init(state: RoomState) { current = state }
     func lobby(game: String, openSeat: Bool, noPassword: Bool, maxStake: Int?) async throws -> [LobbyRoom] {
         lobbyArgs.append((openSeat, noPassword, maxStake)); return []
@@ -27,6 +29,7 @@ final class RecordingRoomBackend: RoomBackend {
     func invite(_ id: UUID, to: UUID) async throws {}
     func myInvites() async throws -> [RoomInvite] { [] }
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? { accept ? current : nil }
+    func myRoom() async throws -> RoomState? { mine }
 }
 
 @Suite("대기실 저장소") @MainActor
@@ -88,5 +91,68 @@ struct RoomStoreTests {
     @Test func 시작_응답은_판_또는_컴퓨터다() throws {
         let bot = try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"hard"}"#.utf8))
         #expect(bot == .bot(level: "hard"))
+    }
+
+    /// 로컬 하네스에서 뽑은 실제 `start_room` 응답(오목, 판돈 1만 원).
+    static let startJSON = #"""
+    {"kind": "match", "match": {"id": "9381f0e8-0257-4384-9ace-c0e29e8f3ff6", "log": {"moves": [], "rulesVersion": 3}, "code": "783832", "game": "omok", "clock": {"end": null, "seen": [null, null], "phase": "opening", "actors": [0, 1], "leftMs": null, "misses": [0, 0], "limitMs": 8000, "present": [false, false], "started": false, "deadline": null, "awaySince": ["2026-10-28T08:13:46.673695+00:00", "2026-10-28T08:13:46.673695+00:00"], "awayUsedMs": [0, 0], "turnMissed": false}, "stake": 10000, "status": "playing", "throws": [], "totals": null, "opening": {"round": 1, "thrown": [false, false]}, "room_id": "59e1599a-2f87-47d1-a60f-a4e38e1d02aa", "host_uid": "723c68d7-76de-4e85-ba4b-3b78a4af288f", "guest_uid": "10c9f0b3-7d2a-4131-8481-ae768f2e3758", "host_name": "짝방장#0902", "turn_seat": null, "created_at": "2026-10-28T17:13:46.673695+09:00", "end_reason": null, "guest_name": "짝손님#6734", "updated_at": "2026-10-28T17:13:46.673695+09:00", "event_count": 0, "host_player": null, "winner_seat": null, "guest_player": null}}
+    """#
+
+    @Test func 시작_응답의_판은_서버_행_모양을_읽고_방_꼬리표를_가진다() throws {
+        let response = try JSONDecoder().decode(RoomStartResponse.self, from: Data(Self.startJSON.utf8))
+        guard case .match(let row) = response else { Issue.record("판이 아니다: \(response)"); return }
+        #expect(row.status == "playing" && row.guestUid != nil && row.game == "omok")
+        #expect(row.roomId != nil, "방 꼬리표를 읽지 않는다")
+        #expect(row.clock != nil && row.opening != nil)
+    }
+
+    @Test func 앉아_있는_동안은_대기실_화면과_상관없이_접속_소식을_보내고_뒤로_가거나_나가면_멈춘다() async throws {
+        let backend = RecordingRoomBackend(state: try state())
+        let store = RoomStore(backend: backend, pollInterval: .seconds(60), heartbeatEvery: 7, keepAliveInterval: .milliseconds(5))
+        try await store.join(try state().id, password: nil)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(backend.heartbeats >= 3, "대기실 화면 없이 접속 소식을 보내지 않는다: \(backend.heartbeats)")
+        store.foreground = false
+        try await Task.sleep(for: .milliseconds(15))
+        let paused = backend.heartbeats
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(backend.heartbeats == paused, "앱이 뒤에 있는데도 보낸다")
+        store.foreground = true
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(backend.heartbeats > paused)
+        await store.leave()
+        try await Task.sleep(for: .milliseconds(15))
+        let left = backend.heartbeats
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(backend.heartbeats == left, "나간 뒤에도 보낸다")
+    }
+
+    @Test func 앱을_다시_열면_앉아_있던_방을_서버에서_찾는다() async throws {
+        let backend = RecordingRoomBackend(state: try state())
+        let store = RoomStore(backend: backend)
+        await store.loadMine()
+        #expect(store.room == nil)
+        backend.mine = try state()
+        await store.loadMine()
+        #expect(store.room?.id == (try state()).id)
+        await store.leave()
+    }
+
+    @Test func 방_만들기의_서버_오류는_한국어로_보인다() {
+        for (message, expected) in [("invalid title", "방 제목은 1–20자다"), ("invalid password", "비밀번호는 숫자 4–8자리다"),
+                                    ("room is playing", "이미 시작한 방이다"), ("invalid capacity", "이 방 설정은 쓸 수 없다. 앱을 업데이트해 주세요")] {
+            let mapped = SupabaseService.mappedError(PostgrestError(message: message))
+            #expect(mapped.localizedDescription == expected, "\(message) → \(mapped.localizedDescription)")
+        }
+    }
+
+    @Test func 서버가_세는_방식으로_제목이_길면_보내기_전에_막는다() async throws {
+        let backend = RecordingRoomBackend(state: try state())
+        let store = RoomStore(backend: backend)
+        // 겹친 이모지 하나는 글자 하나로 보이지만 서버는 코드 포인트 일곱으로 센다.
+        let family = "👨‍👩‍👧‍👦"
+        await #expect(throws: SupabaseService.ServiceError.invalidTitle) {
+            try await store.create(game: .yacht, title: String(repeating: family, count: 3), stake: 10000, password: nil)
+        }
     }
 }

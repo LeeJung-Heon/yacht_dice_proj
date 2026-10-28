@@ -31,6 +31,10 @@ struct LobbyScreen: View {
                     VStack(alignment: .leading, spacing: 12) {
                         topRow
                         if let row = resumable { resumeCard(row) }
+                        if let mine = rooms.room, mine.game == game.rawValue {
+                            ModeCard(icon: "person.2.fill", title: "대기실 · \(mine.title)", subtitle: "\(mine.seats.count)/\(mine.capacity)명 · 앉아 있는 방",
+                                     identifier: "lobby.myRoom", prominent: true) { container.showRoom(game) }
+                        }
                         LobbyFilterBar(filters: Binding(get: { rooms.filters }, set: { rooms.filters = $0 }))
                         if rooms.lobby.isEmpty {
                             Text("열린 방이 없다. 방을 만들어 보자.").font(.callout.weight(.semibold)).foregroundStyle(theme.inkSecondary)
@@ -103,7 +107,8 @@ struct LobbyScreen: View {
             .sheet(isPresented: $showingNickname, onDismiss: { if account.needsNickname { container.showMenu(game) } }) {
                 NicknameSheet(account: account)
             }
-            .task { await enter() }
+            // 로그인·닉네임을 마치면 다시 들어가 목록 읽기를 시작한다.
+            .task(id: account.isSignedIn && !account.needsNickname) { await enter() }
             .onChange(of: rooms.filters) { _, _ in Task { await reload() } }
         }
         .environment(\.theme, theme)

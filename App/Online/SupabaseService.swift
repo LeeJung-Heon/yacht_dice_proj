@@ -261,6 +261,10 @@ final class SupabaseService {
         case "not host": return ServiceError.notHost
         case "room not found": return ServiceError.roomNotFound
         case "account not found": return ServiceError.accountNotFound
+        case "invalid title": return ServiceError.invalidTitle
+        case "invalid password": return ServiceError.invalidPassword
+        case "room is playing": return ServiceError.roomPlaying
+        case "invalid stake", "invalid capacity", "invalid game", "invalid level": return ServiceError.invalidRoomSetting
         case "match in progress": return ServiceError.matchInProgress
         case "match cannot be deleted": return ServiceError.cannotDelete
         case "rules version mismatch": return ServiceError.rulesVersionMismatch
@@ -397,6 +401,7 @@ final class SupabaseService {
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
         case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable, insufficientFunds, stakeChanged
         case roomFull, wrongPassword, notReady, notHost, roomNotFound, accountNotFound
+        case invalidTitle, invalidPassword, roomPlaying, invalidRoomSetting
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -417,6 +422,10 @@ final class SupabaseService {
             case .notHost: "방장만 할 수 있다"
             case .roomNotFound: "방을 찾을 수 없다"
             case .accountNotFound: "그 계정을 초대할 수 없다"
+            case .invalidTitle: "방 제목은 1–20자다"
+            case .invalidPassword: "비밀번호는 숫자 4–8자리다"
+            case .roomPlaying: "이미 시작한 방이다"
+            case .invalidRoomSetting: "이 방 설정은 쓸 수 없다. 앱을 업데이트해 주세요"
             case .deleteFailed: "계정을 지우지 못했다. 잠시 뒤 다시 해 주세요"
             case .transferUnavailable: "이 기기의 기록을 옮길 준비를 하지 못했다. 잠시 뒤 다시 해 주세요"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."

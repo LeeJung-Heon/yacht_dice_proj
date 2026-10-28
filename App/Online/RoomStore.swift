@@ -20,25 +20,46 @@ protocol RoomBackend: AnyObject {
     func invite(_ id: UUID, to: UUID) async throws
     func myInvites() async throws -> [RoomInvite]
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState?
+    func myRoom() async throws -> RoomState?
 }
 
-/// 로비 목록, 앉아 있는 대기실, 받은 초대. 대기실이 보이는 동안 상태를 짧게 다시 읽고 가끔 접속 소식을 보낸다.
+/// 로비 목록, 앉아 있는 대기실, 받은 초대. 대기실이 보이는 동안 상태를 짧게 다시 읽고, 앉아 있는 동안은 화면과 상관없이
+/// (판이나 결과 화면에 있어도) 앱이 앞에 있으면 접속 소식을 보내 쓸기가 자리를 지우지 않게 한다.
 @MainActor
 @Observable
 final class RoomStore {
     private(set) var lobby: [LobbyRoom] = []
-    private(set) var room: RoomState?
+    private(set) var room: RoomState? {
+        didSet { if (oldValue == nil) != (room == nil) { updateKeepAlive() } }
+    }
+    /// 앱이 앞에 있는가. 루트 화면이 scenePhase로 고친다.
+    @ObservationIgnored var foreground = true { didSet { updateKeepAlive() } }
     private(set) var invites: [RoomInvite] = []
     var filters = LobbyFilters()
     @ObservationIgnored private let backend: RoomBackend
     @ObservationIgnored private let pollInterval: Duration
     @ObservationIgnored private let heartbeatEvery: Int
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private let keepAliveInterval: Duration
+    @ObservationIgnored private var keepAliveTask: Task<Void, Never>?
 
-    init(backend: RoomBackend, pollInterval: Duration = .seconds(2), heartbeatEvery: Int = 7) {
+    init(backend: RoomBackend, pollInterval: Duration = .seconds(2), heartbeatEvery: Int = 7, keepAliveInterval: Duration = .seconds(15)) {
         self.backend = backend
         self.pollInterval = pollInterval
         self.heartbeatEvery = heartbeatEvery
+        self.keepAliveInterval = keepAliveInterval
+    }
+
+    private func updateKeepAlive() {
+        guard room != nil, foreground else { keepAliveTask?.cancel(); keepAliveTask = nil; return }
+        guard keepAliveTask == nil else { return }
+        keepAliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let id = self.room?.id else { return }
+                try? await self.backend.heartbeat(id)
+                try? await Task.sleep(for: self.keepAliveInterval)
+            }
+        }
     }
 
     func loadLobby(game: GameID, balance: Int?) async {
@@ -49,11 +70,18 @@ final class RoomStore {
     }
 
     func create(game: GameID, title: String, stake: Int, password: String?) async throws {
+        // 서버는 코드 포인트로 센다. 겹친 이모지처럼 한 글자로 보여도 길 수 있어 같은 방식으로 미리 막는다.
+        guard (1...20).contains(title.trimmingCharacters(in: .whitespaces).unicodeScalars.count) else {
+            throw SupabaseService.ServiceError.invalidTitle
+        }
         let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: 2, password: password)
         room = try await backend.roomState(id)
     }
 
     func join(_ id: UUID, password: String?) async throws { room = try await backend.joinRoom(id, password: password) }
+
+    /// 앱을 다시 열었을 때 서버에 앉아 있는 방을 묻는다. 있으면 그 방으로 돌아갈 수 있다.
+    func loadMine() async { if let mine = try? await backend.myRoom() { room = mine } }
 
     /// 앱을 다시 연 뒤처럼 이미 앉아 있는 방을 읽어 온다.
     func resume(_ id: UUID) async { if let state = try? await backend.roomState(id) { room = state } }
@@ -178,4 +206,5 @@ extension SupabaseService: RoomBackend {
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
         try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept)])
     }
+    func myRoom() async throws -> RoomState? { try await call("my_room", [:]) }
 }

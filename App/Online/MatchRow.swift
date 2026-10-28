@@ -31,6 +31,8 @@ struct MatchRow: Codable, Equatable, Sendable {
     var endReason: String?
     /// 서버가 마지막으로 이 행을 고친 때. 최근 매치 목록의 순서와 날짜에 쓴다.
     var updatedAt: Date?
+    /// 대기실에서 열린 판이면 그 방. 서버만 쓰는 열이라 읽기만 하고 인코드하지 않는다(앱이 쓰면 서버가 거절한다).
+    var roomId: UUID?
 
     enum CodingKeys: String, CodingKey {
         case id, code, log, status, totals, game, opening, clock
@@ -43,17 +45,20 @@ struct MatchRow: Codable, Equatable, Sendable {
         case hostPlayer = "host_player", guestPlayer = "guest_player"
         case winnerSeat = "winner_seat"
         case updatedAt = "updated_at"
+        case roomId = "room_id"
     }
 
     init(id: UUID, code: String, hostUid: UUID, guestUid: UUID?, hostName: String, guestName: String?,
          log: Data, eventCount: Int, status: String, totals: [Int]?, hints: [ThrowHint] = [], turnSeat: Int? = nil,
          game: String = "yacht", hostPlayer: String? = nil, guestPlayer: String? = nil, winnerSeat: Int? = nil,
-         updatedAt: Date? = nil, opening: OpeningStatus? = nil, clock: MatchClock? = nil, endReason: String? = nil) {
+         updatedAt: Date? = nil, opening: OpeningStatus? = nil, clock: MatchClock? = nil, endReason: String? = nil,
+         roomId: UUID? = nil) {
         self.id = id; self.code = code; self.hostUid = hostUid; self.guestUid = guestUid
         self.hostName = hostName; self.guestName = guestName; self.log = log; self.eventCount = eventCount
         self.status = status; self.totals = totals; self.hints = hints; self.turnSeat = turnSeat
         self.game = game; self.hostPlayer = hostPlayer; self.guestPlayer = guestPlayer; self.winnerSeat = winnerSeat
         self.updatedAt = updatedAt; self.opening = opening; self.clock = clock; self.endReason = endReason
+        self.roomId = roomId
     }
 
     init(from decoder: any Decoder) throws {
@@ -81,6 +86,7 @@ struct MatchRow: Codable, Equatable, Sendable {
         winnerSeat = try c.decodeIfPresent(Int.self, forKey: .winnerSeat)
         // 이 디코더의 dateDecodingStrategy는 Supabase SDK가 정하므로 문자열로 받아 직접 푼다.
         updatedAt = (try c.decodeIfPresent(String.self, forKey: .updatedAt)).flatMap(Self.date(fromISO8601:))
+        roomId = try c.decodeIfPresent(UUID.self, forKey: .roomId)
     }
 
     /// Supabase는 `2026-09-10T01:02:03.456789+00:00`처럼 소수 초까지 준다. 없는 형태도 받아 준다.

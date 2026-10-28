@@ -49,6 +49,11 @@ struct HubScreen: View {
                                 }
                         }
 
+                        if let room = container.rooms.room, let game = GameID(rawValue: room.game) {
+                            ModeCard(icon: "person.2.fill", title: "대기실 · \(room.title)", subtitle: "\(game.title) · \(room.seats.count)/\(room.capacity)명",
+                                     identifier: "hub.room", prominent: true) { container.showRoom(game) }
+                        }
+
                         if let saved = container.savedRecord, let game = GameID(rawValue: saved.game) {
                             ModeCard(icon: "bookmark.fill", title: "이어하기 · \(game.title)", subtitle: saved.mode.title,
                                      identifier: "hub.resume", prominent: true) { container.resumeSavedGame() }

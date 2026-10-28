@@ -138,6 +138,8 @@ final class AppContainer {
         }
         await records.reload()
         await wallet.refresh()
+        // 앱을 다시 열었을 때 앉아 있던 대기실을 찾아 허브에서 돌아갈 수 있게 한다.
+        if account.isSignedIn { await rooms.loadMine() }
     }
 
     /// Game Center 식별자는 계정에만 잇는다. 익명 세션에 새로 이으면 나중에 계정으로 옮길 수 없는 연결이 생긴다.
@@ -210,8 +212,7 @@ final class AppContainer {
         guard let room = rooms.room, let game = GameID(rawValue: room.game) else { return }
         switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game)) {
         case .match(let row)?:
-            roomGame = game
-            if !openSupabaseMatch(row) { roomGame = nil }
+            _ = openSupabaseMatch(row)
         case .bot(let level)?:
             roomGame = game
             startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
@@ -221,9 +222,8 @@ final class AppContainer {
 
     /// 손님 쪽: 방장이 시작해 방에 판이 생기면 그 판을 연다.
     func followRoomMatch() async {
-        guard let room = rooms.room, room.isPlaying, let id = room.currentMatch, let game = GameID(rawValue: room.game),
-              (try? await supabase.fetchMatch(id: id)).map({ row in roomGame = game; return openSupabaseMatch(row) }) == true
-        else { return }
+        guard let room = rooms.room, room.isPlaying, let id = room.currentMatch, let row = try? await supabase.fetchMatch(id: id) else { return }
+        _ = openSupabaseMatch(row)
     }
 
     private func startRoomBotGame(_ game: GameID, level: BotDifficulty) {
@@ -258,6 +258,12 @@ final class AppContainer {
 
     /// 수락하면 하던 판을 접고 그 대기실로 간다. 거절하면 다음 초대를 보이고, 없으면 닫는다.
     func respondInvite(_ invite: RoomInvite, accept: Bool) async throws {
+        if accept {
+            // 판돈을 건 판을 말없이 버리지 않게, 진행 중인 온라인 판이 있으면 수락하지 않는다.
+            if onlineMatchInProgress { throw SupabaseService.ServiceError.matchInProgress }
+            // 대기실에서 연 컴퓨터 판이면 그 방을 먼저 대기로 돌린다.
+            if roomGame != nil, rooms.room?.isPlaying == true, rooms.room?.currentMatch == nil { await rooms.finishBot() }
+        }
         try await rooms.respond(invite, accept: accept)
         if focusedInvite == invite.id { focusedInvite = nil }
         guard accept, let game = GameID(rawValue: invite.game) else {
@@ -268,6 +274,24 @@ final class AppContainer {
         stopCurrentGame()
         roomGame = nil
         showRoom(game)
+    }
+
+    /// 지금 화면이 아직 끝나지 않은 온라인 판인가.
+    private var onlineMatchInProgress: Bool {
+        func live<G: Game>(_ match: OnlineMatch<G>) -> Bool {
+            if case .online = match.mode { return match.outcome == nil }
+            return false
+        }
+        switch status {
+        case .playing(let session):
+            guard case .online = session.record.mode else { return false }
+            return session.serverEnd == nil && session.visibleState.phase != .finished
+        case .playingOmok(let match): return live(match)
+        case .playingCupPong(let match): return live(match)
+        case .playingAlkkagi(let match): return live(match)
+        case .playingArchery(let match): return live(match)
+        default: return false
+        }
     }
 
     /// 게임 메뉴의 "온라인"이 연다. 로그인과 닉네임은 로비가 묻는다.
@@ -613,9 +637,22 @@ final class AppContainer {
                                         endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))) }))
     }
 
-    /// 테스트가 전송을 바꿔 끼울 수 있는 핵심. `row.game`으로 요트와 오목을 가른다.
+    /// 테스트가 전송을 바꿔 끼울 수 있는 핵심. 대기실에서 열린 판이면 끝나거나 메뉴로 나갈 때 같은 대기실로 돌아가게 한다.
+    /// 방장의 시작, 손님의 따라 열기, 푸시, 이어하기가 모두 이 길을 지난다.
     @discardableResult
     func openSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport) -> Bool {
+        guard launchSupabaseMatch(row, localUid: localUid, transport: transport) else { return false }
+        if let roomID = row.roomId, let game = GameID(rawValue: row.game) {
+            roomGame = game
+            if rooms.room?.id != roomID { Task { await rooms.resume(roomID) } }
+        } else {
+            roomGame = nil
+        }
+        return true
+    }
+
+    /// `row.game`으로 요트와 오목을 가른다.
+    private func launchSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport) -> Bool {
         guard row.guestUid != nil else { onlineError = "상대가 아직 들어오지 않았다"; return false }
         switch GameID(rawValue: row.game) {
         case .yacht:
