@@ -1,6 +1,6 @@
 import Foundation
 
-/// UI 시험의 고정 로비·대기실·초대. `-fakeLobby`는 시안의 방 여섯을, `-fakeRoom host|guest`는 대기실을(방장이면
+/// UI 시험의 고정 로비·대기실·초대. `-fakeLobby`는 시안의 방 여섯을, `-fakeRoom host|guest|host4|tournament`는 대기실을(2인 방장이면
 /// 상대가 1.5초 뒤 준비 완료가 된다), `-fakeInvite`는 받은 초대 하나를(`-fakeInvite big`이면 판돈 50만 원) 준다. 사람끼리의 시작은 판을 열 수 없어
 /// 컴퓨터 판처럼 돌려준다.
 @MainActor
@@ -10,6 +10,7 @@ final class FixtureRoomBackend: RoomBackend {
     static let roomID = UUID(uuidString: "10000000-0000-4000-8000-0000000000f1")!
     private var state: RoomState?
     private let lobbyRooms: [LobbyRoom]
+    private var lobbyGame = "yacht"
     private var invites: [RoomInvite]
     private let hostScenario: Bool
     private var otherReadyAt: Date?
@@ -26,18 +27,29 @@ final class FixtureRoomBackend: RoomBackend {
         let scenario = arguments.firstIndex(of: "-fakeRoom").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         hostScenario = scenario != "guest"
         lobbyRooms = arguments.contains("-fakeLobby") ? [
-            ("한 판만 하실 분", 1, 50_000, false, "waiting"), ("친구끼리", 1, 100_000, true, "waiting"),
-            ("초보 환영", 1, 10_000, false, "waiting"), ("고수만", 1, 500_000, false, "waiting"),
-            ("퇴근 후 한 판", 1, 50_000, true, "waiting"), ("꽉 찬 방", 2, 100_000, false, "waiting"),
+            ("한 판만 하실 분", 1, 50_000, false, "waiting", 2), ("친구끼리", 1, 100_000, true, "waiting", 2),
+            ("초보 환영", 1, 10_000, false, "waiting", 3), ("고수만", 1, 500_000, false, "waiting", 2),
+            ("퇴근 후 한 판", 3, 50_000, true, "waiting", 4), ("꽉 찬 방", 2, 100_000, false, "waiting", 2),
         ].enumerated().map { index, item in
-            LobbyRoom(id: UUID(uuidString: String(format: "20000000-0000-4000-8000-%012d", index + 1))!, title: item.0, capacity: 2,
+            LobbyRoom(id: UUID(uuidString: String(format: "20000000-0000-4000-8000-%012d", index + 1))!, title: item.0, capacity: item.5,
                       seated: item.1, stake: item.2, locked: item.3, status: item.4)
         } : []
         invites = arguments.contains("-fakeInvite") ? [
             RoomInvite(id: UUID(uuidString: "30000000-0000-4000-8000-000000000001")!, roomId: Self.roomID, fromName: "주사위#0042",
                        title: "친구끼리 한 판", game: "yacht", seated: 1, capacity: 2, stake: Self.argument(after: "-fakeInvite", in: arguments) == "big" ? 500_000 : 100_000),
         ] : []
-        if scenario != nil {
+        if scenario == "host4" || scenario == "tournament" {
+            let tournament = scenario == "tournament"
+            let friend = RoomSeat(seat: 2, uid: UUID(uuidString: "00000000-0000-4000-8000-0000000b10c2")!,
+                                  nickname: "친구", tag: 18, avatarStyle: 2, botLevel: nil, ready: true, present: true, wins: 8, games: 16)
+            let bot = RoomSeat(seat: tournament ? 2 : 3, uid: nil, nickname: nil, tag: nil, avatarStyle: nil,
+                               botLevel: "normal", ready: true, present: true, wins: 0, games: 0)
+            state = RoomState(id: Self.roomID, game: tournament ? "archery" : "yacht",
+                              title: tournament ? "활쏘기 한 판" : "친구끼리 한 판", capacity: 4, stake: 100_000, locked: true,
+                              status: "waiting", hostUid: Self.me, currentMatch: nil,
+                              seats: [Self.seat(0, me: true, ready: true), Self.seat(1, me: false, ready: true)]
+                                + (tournament ? [bot] : [friend, bot]))
+        } else if scenario != nil {
             state = Self.makeState(hostIsMe: hostScenario, otherReady: false, stake: 100_000)
             if hostScenario { otherReadyAt = Date().addingTimeInterval(1.5) }
         }
@@ -79,7 +91,16 @@ final class FixtureRoomBackend: RoomBackend {
     }
 
     func lobby(game: String, openSeat: Bool, noPassword: Bool, maxStake: Int?) async throws -> [LobbyRoom] {
-        lobbyRooms.filter { room in (!openSeat || !room.isFull) && (!noPassword || !room.locked) && (maxStake.map { room.stake <= $0 } ?? true) }
+        lobbyGame = game
+        return lobbyRooms.map { configured($0, game: game) }
+            .filter { room in (!openSeat || !room.isFull) && (!noPassword || !room.locked) && (maxStake.map { room.stake <= $0 } ?? true) }
+    }
+
+    /// 각 게임의 로비에 허용된 인원만 놓는다. 다섯째 4인 방은 활쏘기·오목·알까기에서 토너먼트다.
+    private func configured(_ room: LobbyRoom, game: String) -> LobbyRoom {
+        let supported = RoomCapacity.options(for: GameID(rawValue: game) ?? .yacht).contains(room.capacity)
+        return LobbyRoom(id: room.id, title: room.title, capacity: supported ? room.capacity : 2,
+                         seated: supported ? room.seated : 1, stake: room.stake, locked: room.locked, status: room.status)
     }
 
     func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID {
@@ -89,10 +110,21 @@ final class FixtureRoomBackend: RoomBackend {
     }
 
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState {
-        let room = lobbyRooms.first { $0.id == id }
+        let room = lobbyRooms.first { $0.id == id }.map { configured($0, game: lobbyGame) }
         if room?.isFull == true { throw SupabaseService.ServiceError.roomFull }
         if room?.locked == true, password != "1234" { throw SupabaseService.ServiceError.wrongPassword }
-        state = Self.makeState(hostIsMe: false, otherReady: false, stake: room?.stake ?? 100_000)
+        if let room {
+            var seats = [Self.seat(0, me: false, ready: true), Self.seat(1, me: true, ready: false)]
+            for index in 2...3 where index <= room.seated {
+                seats.append(RoomSeat(seat: index, uid: UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", index))!,
+                                      nickname: "친구", tag: index, avatarStyle: index, botLevel: nil,
+                                      ready: false, present: true, wins: 4, games: 10))
+            }
+            state = RoomState(id: room.id, game: lobbyGame, title: room.title, capacity: room.capacity, stake: room.stake,
+                              locked: room.locked, status: room.status, hostUid: Self.other, currentMatch: nil, seats: seats)
+        } else {
+            state = Self.makeState(hostIsMe: false, otherReady: false, stake: 100_000)
+        }
         return state!
     }
 
@@ -112,8 +144,10 @@ final class FixtureRoomBackend: RoomBackend {
 
     func addBot(_ id: UUID, level: String) async throws -> RoomState {
         let s = try current()
-        guard s.seats.count < s.capacity else { throw SupabaseService.ServiceError.roomFull }
-        let bot = RoomSeat(seat: s.seats.count, uid: nil, nickname: nil, tag: nil, avatarStyle: nil, botLevel: level, ready: true, present: true,
+        guard let index = (0..<s.capacity).first(where: { index in !s.seats.contains { $0.seat == index } }) else {
+            throw SupabaseService.ServiceError.roomFull
+        }
+        let bot = RoomSeat(seat: index, uid: nil, nickname: nil, tag: nil, avatarStyle: nil, botLevel: level, ready: true, present: true,
                            wins: 0, games: 0)
         return try replace(seats: s.seats + [bot])
     }

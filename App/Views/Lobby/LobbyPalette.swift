@@ -10,6 +10,7 @@ enum LobbyPalette {
     static let lockedFill = Color(red: 0.36, green: 0.29, blue: 0.61)
     static let count = Color(red: 0.18, green: 0.42, blue: 0.29)
     static let game = Color(red: 0.42, green: 0.29, blue: 0.18)
+    static let tournament = Color(red: 0.48, green: 0.31, blue: 0.12)
     static let full = Color(red: 0.29, green: 0.21, blue: 0.19)
 }
 
