@@ -594,3 +594,6 @@ revoke execute on function public.prepare_account_deletion(uuid, uuid) from publ
 grant execute on function public.prepare_account_deletion(uuid, uuid) to service_role;
 
 select public.wallet_backfill();
+
+-- join_match 모양이 바뀌었으므로 PostgREST가 함수 목록을 다시 읽게 한다.
+notify pgrst, 'reload schema';
