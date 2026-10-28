@@ -387,7 +387,8 @@ struct AlkkagiScreen: View {
                     Text("· 돌 \(displayedRemaining(seat: seat))").font(.caption2.weight(.heavy)).monospacedDigit()
                     }
                 }
-                .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 0)
+                // 오목·컵퐁 명패와 같은 위아래 여백이라 차례 고리가 아바타와 겹치지 않는다.
+                .padding(.vertical, 8)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 28)
