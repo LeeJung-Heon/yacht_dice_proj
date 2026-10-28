@@ -48,8 +48,8 @@ final class RoomStore {
         }
     }
 
-    func create(game: GameID, title: String, stake: Int, password: String?) async throws {
-        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: 2, password: password)
+    func create(game: GameID, title: String, stake: Int, capacity: Int = 2, password: String?) async throws {
+        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: capacity, password: password)
         room = try await backend.roomState(id)
     }
 

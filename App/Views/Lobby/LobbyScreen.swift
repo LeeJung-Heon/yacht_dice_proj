@@ -59,9 +59,9 @@ struct LobbyScreen: View {
                 .refreshable { await reload() }
                 if showingCreate {
                     DimmedPopup(onDismiss: { showingCreate = false }) {
-                        CreateRoomSheet(game: game, available: balance, defaultTitle: defaultTitle, onCancel: { showingCreate = false }) { title, stake, password in
+                        CreateRoomSheet(game: game, available: balance, defaultTitle: defaultTitle, onCancel: { showingCreate = false }) { title, stake, capacity, password in
                             do {
-                                try await rooms.create(game: game, title: title, stake: stake, password: password)
+                                try await rooms.create(game: game, title: title, stake: stake, capacity: capacity, password: password)
                                 showingCreate = false
                                 container.showRoom(game)
                                 return nil

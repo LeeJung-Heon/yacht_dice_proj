@@ -6,11 +6,12 @@ struct CreateRoomSheet: View {
     let available: Int?
     let defaultTitle: String
     let onCancel: () -> Void
-    let onCreate: (_ title: String, _ stake: Int, _ password: String?) async -> String?
+    let onCreate: (_ title: String, _ stake: Int, _ capacity: Int, _ password: String?) async -> String?
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var title = ""
     @State private var stake = 100_000
+    @State private var capacity = 2
     @State private var locked = false
     @State private var password = ""
     @State private var busy = false
@@ -25,7 +26,7 @@ struct CreateRoomSheet: View {
             field("방 제목") {
                 TextField("방 제목", text: $title)
                     .textFieldStyle(.plain).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
-                    .padding(10).background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 10))
+                    .padding(10).background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: fieldMetrics.innerRadius))
                     .submitLabel(.done)
                     .onChange(of: title) { _, v in if v.count > 20 { title = String(v.prefix(20)) } }
                     .accessibilityIdentifier("create.title")
@@ -34,10 +35,24 @@ struct CreateRoomSheet: View {
                 StakePicker(available: available, selection: $stake, idPrefix: "create.stake")
             }
             field("인원 수") {
-                // 18a는 모든 게임이 2인이다.
-                Text("2명").font(.subheadline.weight(.heavy)).foregroundStyle(theme.brassInk)
-                    .frame(maxWidth: .infinity, minHeight: 40).background(theme.brass, in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityAddTraits([.isButton, .isSelected]).accessibilityIdentifier("create.capacity.2")
+                (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
+                    ForEach(RoomCapacity.options(for: game), id: \.self) { count in
+                        let tournament = RoomCapacity.isTournament(game: game, capacity: count)
+                        Button { capacity = count } label: {
+                            Text(tournament ? "\(count)명 · 토너먼트" : "\(count)명")
+                                .font(.subheadline.weight(.heavy))
+                                .foregroundStyle(capacity == count ? theme.brassInk : theme.ink)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .padding(.horizontal, 6)
+                                .background(capacity == count ? theme.brass : LobbyPalette.well,
+                                            in: RoundedRectangle(cornerRadius: fieldMetrics.innerRadius))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(tournament ? "\(count)명, 토너먼트" : "\(count)명")
+                        .accessibilityAddTraits(capacity == count ? [.isSelected] : [])
+                        .accessibilityIdentifier("create.capacity.\(count)")
+                    }
+                }
             }
             field("비밀번호", deep: locked) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -46,7 +61,7 @@ struct CreateRoomSheet: View {
                     if locked {
                         SecureField("숫자 4–8자리", text: $password)
                             .keyboardType(.numberPad).textFieldStyle(.plain).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
-                            .padding(10).background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 10))
+                            .padding(10).background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: fieldMetrics.innerRadius))
                             .onChange(of: password) { _, v in password = String(v.filter(\.isNumber).prefix(8)) }
                             .accessibilityIdentifier("create.password")
                     }
@@ -60,7 +75,7 @@ struct CreateRoomSheet: View {
                 Button {
                     busy = true
                     Task {
-                        message = await onCreate(title.trimmingCharacters(in: .whitespaces), stake, locked ? password : nil)
+                        message = await onCreate(title.trimmingCharacters(in: .whitespaces), stake, capacity, locked ? password : nil)
                         busy = false
                     }
                 } label: { Text("방 만들기").frame(maxWidth: .infinity).brassButton(prominent: true) }
@@ -75,14 +90,16 @@ struct CreateRoomSheet: View {
         }
     }
 
+    private let fieldMetrics = ConcentricCard(innerRadius: 12, inset: 10)
+
     private func field(_ label: String, deep: Bool = false, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.caption.weight(.heavy)).foregroundStyle(deep ? theme.ivory : theme.inkSecondary)
             content()
         }
-        .padding(10)
+        .padding(fieldMetrics.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(deep ? LobbyPalette.fieldDeep : LobbyPalette.field, in: RoundedRectangle(cornerRadius: 12))
+        .background(deep ? LobbyPalette.fieldDeep : LobbyPalette.field, in: RoundedRectangle(cornerRadius: fieldMetrics.outerRadius))
         .animation(.easeOut(duration: 0.2), value: deep)
     }
 }

@@ -1,6 +1,21 @@
 import Foundation
 import YachtBot
 
+/// 게임마다 고를 수 있는 방 인원과 4인 토너먼트 여부다.
+enum RoomCapacity {
+    static func options(for game: GameID) -> [Int] {
+        switch game {
+        case .yacht: [2, 3, 4]
+        case .archery, .omok, .alkkagi: [2, 4]
+        case .cuppong: [2]
+        }
+    }
+
+    static func isTournament(game: GameID, capacity: Int) -> Bool {
+        capacity == 4 && [.archery, .omok, .alkkagi].contains(game)
+    }
+}
+
 /// 로비 상자 하나(`lobby_rooms`).
 struct LobbyRoom: Decodable, Identifiable, Equatable, Sendable {
     enum Tone: Equatable { case open, locked, full }
