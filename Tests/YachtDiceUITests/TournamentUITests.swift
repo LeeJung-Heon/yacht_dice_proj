@@ -4,12 +4,13 @@ import XCTest
 final class TournamentUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(_ stage: String, large: Bool = false, reduced: Bool = false) -> XCUIApplication {
+    private func launch(_ stage: String, large: Bool = false, reduced: Bool = false, mine: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeAccount", "나#0001", "-fakeWallet",
                                "-fakeTournament", stage, "-UIPreferredContentSizeCategoryName",
                                large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         if reduced { app.launchArguments += ["-tournamentReduceMotion"] }
+        if mine { app.launchArguments += ["-tournamentChampionMe"] }
         app.launch()
         return app
     }
@@ -72,4 +73,66 @@ final class TournamentUITests: XCTestCase {
         XCTAssertEqual(element(app, "tournament.slot.3").label, "칸 4, 주사위#0042")
         capture(app, "tournament-reduce-motion")
     }
+
+    @MainActor func test_우승자는_상금을_받고_완료_단추로_돌아간다() {
+        for large in [false, true] {
+            let app = launch("champion", large: large)
+            let champion = element(app, "tournament.champion")
+            XCTAssertTrue(champion.waitForExistence(timeout: 8))
+            XCTAssertEqual(champion.label, "우승, 주사위#0042")
+            let pot = element(app, "tournament.pot")
+            let paid = NSPredicate { _, _ in pot.exists && pot.label == "40만 원" }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: paid, object: nil)], timeout: 6), .completed)
+            let done = app.buttons["tournament.continue"]
+            if !done.isHittable { app.swipeUp() }
+            XCTAssertTrue(done.isHittable)
+            XCTAssertTrue(onScreen(app, done))
+            capture(app, "tournament-champion\(large ? "-ax5" : "")")
+            done.tap()
+            XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_관전_반응은_두_프로필_옆에_작게_뜬다() {
+        for large in [false, true] {
+            let app = launch("spectator", large: large)
+            XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 8))
+            let react = app.buttons["spectator.react"]
+            XCTAssertTrue(react.isHittable)
+            react.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            app.typeText("👏")
+            for seat in [0, 2] {
+                let badge = element(app, "reaction.badge.\(seat)")
+                XCTAssertTrue(badge.waitForExistence(timeout: 5))
+                XCTAssertLessThanOrEqual(badge.frame.width, 40)
+                XCTAssertLessThanOrEqual(badge.frame.height, 40)
+                XCTAssertTrue(onScreen(app, badge))
+            }
+            XCTAssertFalse(element(app, "reaction.burst").exists)
+            capture(app, "tournament-spectator\(large ? "-ax5" : "")")
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_동작_줄이기의_우승_금액은_최종액으로_나타난다() {
+        let app = launch("champion", large: true, reduced: true)
+        let pot = element(app, "tournament.pot")
+        XCTAssertTrue(pot.waitForExistence(timeout: 8))
+        XCTAssertEqual(pot.label, "40만 원")
+        XCTAssertFalse(element(app, "tournament.coins").exists)
+        capture(app, "tournament-champion-reduce-motion")
+    }
+
+
+    @MainActor func test_내가_우승하면_우승했다라고_보인다() {
+        let app = launch("champion", large: true, reduced: true, mine: true)
+        let champion = element(app, "tournament.champion")
+        XCTAssertTrue(champion.waitForExistence(timeout: 8))
+        XCTAssertEqual(champion.label, "우승, 나#0001")
+        XCTAssertEqual(champion.value as? String, "우승했다")
+        capture(app, "tournament-champion-me-ax5")
+    }
+
 }

@@ -6,6 +6,7 @@ struct TournamentPreviewScreen: View {
     let mode: Mode
     var onDone: () -> Void = {}
     @State private var presentation: TournamentPresentation
+    @State private var reactions: [Int: String] = [:]
     @Environment(\.theme) private var theme
 
     static func mode(from arguments: [String]) -> Mode? {
@@ -23,13 +24,14 @@ struct TournamentPreviewScreen: View {
         case .final, .spectator: stage = .final
         case .champion: stage = .champion
         }
+        let ownChampion = ProcessInfo.processInfo.arguments.contains("-tournamentChampionMe") && stage == .champion
         _presentation = State(initialValue: TournamentPresentation(players: [
             .init(id: 0, name: "나#0001", avatarStyle: 0, isBot: false, isMe: true),
             .init(id: 1, name: "주사위#0042", avatarStyle: 1, isBot: false, isMe: false),
             .init(id: 2, name: "상대#0007", avatarStyle: 2, isBot: false, isMe: false),
             .init(id: 3, name: "컴퓨터 (보통)", avatarStyle: 3, isBot: true, isMe: false)
-        ], bracket: [2, 3, 0, 1], semifinalWinners: stage == .draw || stage == .semifinals ? [nil, nil] : [3, 1],
-           champion: stage == .champion ? 1 : nil, pot: 400000, stage: stage))
+        ], bracket: [2, 3, 0, 1], semifinalWinners: stage == .draw || stage == .semifinals ? [nil, nil] : [3, ownChampion ? 0 : 1],
+           champion: stage == .champion ? (ownChampion ? 0 : 1) : nil, pot: 400000, stage: stage))
     }
 
     var body: some View {
@@ -37,15 +39,38 @@ struct TournamentPreviewScreen: View {
             FeltBackground().accessibilityIdentifier("tournament.screen")
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(presentation.stage == .draw ? "대진을 뽑는다" : presentation.stage == .advance ? "결승으로 올라간다" : "네 명, 한 명의 우승자")
-                        .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("🪙 \(Won.text(presentation.pot))")
-                        .font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(theme.brass)
-                    if presentation.stage == .draw {
-                        TournamentDrawView(presentation: presentation) { presentation.stage = .semifinals }
-                    } else {
+                    if mode == .spectator {
+                        SpectatorBanner { emoji in
+                            guard ReactionBoard.isSingleEmoji(emoji) else { return }
+                            // 고정 관전 좌석 둘의 수신 예시다. 전송이나 서버 구독은 하지 않는다.
+                            reactions[0] = emoji
+                            reactions[2] = "👏"
+                        }
                         TournamentBracketView(presentation: presentation)
+                        Text("함께 보는 사람").font(.caption.weight(.heavy)).foregroundStyle(theme.inkSecondary)
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(presentation.players.filter { [0, 2].contains($0.id) }) { player in
+                                ZStack { TournamentPlayerLabel(player: player) }
+                                    // ReactionOverlay 파일의 프로필 배지만 재사용한다. 전체 화면 물결은 얹지 않는다.
+                                    .reactionBadge(reactions[player.id], seat: player.id)
+                                    .accessibilityElement(children: .contain)
+                                    .accessibilityIdentifier("spectator.viewer.\(player.id)")
+                            }
+                        }
+                        .padding(.top, 4)
+                    } else if presentation.stage == .champion {
+                        TournamentChampionView(presentation: presentation, onDone: onDone)
+                    } else {
+                        Text(presentation.stage == .draw ? "대진을 뽑는다" : presentation.stage == .advance ? "결승으로 올라간다" : "네 명, 한 명의 우승자")
+                            .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("🪙 \(Won.text(presentation.pot))")
+                            .font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(theme.brass)
+                        if presentation.stage == .draw {
+                            TournamentDrawView(presentation: presentation) { presentation.stage = .semifinals }
+                        } else {
+                            TournamentBracketView(presentation: presentation)
+                        }
                     }
                 }
                 .padding(16)
