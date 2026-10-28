@@ -55,6 +55,9 @@ final class RoomStore {
 
     func join(_ id: UUID, password: String?) async throws { room = try await backend.joinRoom(id, password: password) }
 
+    /// 앱을 다시 연 뒤처럼 이미 앉아 있는 방을 읽어 온다.
+    func resume(_ id: UUID) async { if let state = try? await backend.roomState(id) { room = state } }
+
     func leave() async {
         stopPolling()
         if let id = room?.id { try? await backend.leaveRoom(id) }

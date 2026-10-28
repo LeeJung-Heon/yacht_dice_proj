@@ -6,7 +6,6 @@ struct OmokMenu: View {
     private var theme: Theme { inheritedTheme.accented(for: .omok) }
     @State private var names = ["나", "상대"]
     @State private var showingLocalSetup = false
-    @State private var showingOnline = false
 
     var body: some View {
         NavigationStack {
@@ -27,8 +26,8 @@ struct OmokMenu: View {
                             showingLocalSetup = true
                         }
                         ComputerModeCard(game: .omok) { container.startOmokBot($0) }
-                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "방 코드로 친구와 겨룬다", identifier: "menu.omok.online") {
-                            showingOnline = true
+                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다", identifier: "menu.omok.online") {
+                            container.showLobby(.omok)
                         }
                     }.padding(.horizontal, 16).padding(.bottom, 24)
                 }
@@ -40,7 +39,6 @@ struct OmokMenu: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showingOnline) { OnlineMenu(container: container, game: .omok) }
             .sheet(isPresented: $showingLocalSetup) {
                 NavigationStack {
                     Form {

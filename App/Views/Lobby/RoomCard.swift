@@ -1,0 +1,39 @@
+import SwiftUI
+
+/// 로비의 방 상자. 테두리 색이 방 상태를 가른다: 금색은 바로 들어갈 수 있는 방, 보라는 비밀번호 방, 회색은 꽉 찬 방.
+struct RoomCard: View {
+    let room: LobbyRoom
+    let game: GameID
+    @Environment(\.theme) private var theme
+
+    private var border: Color {
+        switch room.tone { case .open: theme.brass; case .locked: LobbyPalette.locked; case .full: LobbyPalette.full }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text((room.locked ? "🔒 " : "") + room.title)
+                .font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                .lineLimit(2).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("🪙 \(Won.text(room.stake))").font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
+            Spacer(minLength: 0)
+            HStack {
+                Image(systemName: game.filledIcon).font(.caption.weight(.bold)).foregroundStyle(theme.ink)
+                    .padding(.horizontal, 6).padding(.vertical, 3).background(LobbyPalette.well, in: Capsule())
+                Spacer()
+                Text("\(room.seated)/\(room.capacity)").font(.caption.weight(.heavy)).monospacedDigit().foregroundStyle(theme.ink)
+                    .padding(.horizontal, 7).padding(.vertical, 3).background(LobbyPalette.well, in: Capsule())
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+        .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(border, lineWidth: 2))
+        .opacity(room.tone == .full ? 0.55 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([room.title, "\(room.seated)/\(room.capacity)명", "판돈 \(Won.text(room.stake))",
+                             room.locked ? "비밀번호 방" : nil, room.tone == .full ? "꽉 찬 방" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+    }
+}

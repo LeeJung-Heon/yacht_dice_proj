@@ -110,6 +110,7 @@ extension DesignCaptureUITests {
                 XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 10))
                 auditReveal(app.buttons["menu.online"], in: app)
                 app.buttons["menu.online"].tap()
+                app.enterCodeMenu()
                 XCTAssertTrue(app.descendants(matching: .any)["online.status"].waitForExistence(timeout: 5))
                 auditCapture(app, "online-\(scenario)", large)
                 if scenario == "legacy" {

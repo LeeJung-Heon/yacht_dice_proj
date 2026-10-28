@@ -6,7 +6,6 @@ struct CupPongMenu: View {
     private var theme: Theme { inheritedTheme.accented(for: .cuppong) }
     @State private var names = ["나", "상대"]
     @State private var showingLocalSetup = false
-    @State private var showingOnline = false
     @State private var showingCustomization = false
 
     var body: some View {
@@ -31,8 +30,8 @@ struct CupPongMenu: View {
                             showingLocalSetup = true
                         }
                         ComputerModeCard(game: .cuppong) { container.startCupPongBot($0) }
-                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "방 코드로 친구와 겨룬다", identifier: "menu.cuppong.online") {
-                            showingOnline = true
+                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다", identifier: "menu.cuppong.online") {
+                            container.showLobby(.cuppong)
                         }
                     }.padding(.horizontal, 16).padding(.bottom, 24)
                 }
@@ -44,7 +43,6 @@ struct CupPongMenu: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showingOnline) { OnlineMenu(container: container, game: .cuppong) }
             .sheet(isPresented: $showingCustomization) { CupPongCustomizationView(service: container.supabase) }
             .sheet(isPresented: $showingLocalSetup) {
                 NavigationStack {

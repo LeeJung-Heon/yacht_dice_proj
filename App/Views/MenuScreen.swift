@@ -10,7 +10,6 @@ struct MenuScreen: View {
     @State private var localNames = ["플레이어 1", "플레이어 2"]
     @State private var showingBotPicker = false
     @State private var showingLocalSetup = false
-    @State private var showingOnline = false
 
     var body: some View {
         NavigationStack {
@@ -59,9 +58,9 @@ struct MenuScreen: View {
                             showingLocalSetup = true
                         }
 
-                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "방 코드로 친구와 겨룬다",
+                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다",
                                  identifier: "menu.online") {
-                            showingOnline = true
+                            container.showLobby(.yacht)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -78,7 +77,6 @@ struct MenuScreen: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showingOnline) { OnlineMenu(container: container, game: .yacht) }
             .sheet(isPresented: $showingLocalSetup) { localSetup }
         }
         .environment(\.theme, theme)

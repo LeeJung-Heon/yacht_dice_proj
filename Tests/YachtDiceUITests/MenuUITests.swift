@@ -211,7 +211,7 @@ extension MenuUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeOnlineMenu", "active"]
         app.launch()
-        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap(); app.enterCodeMenu()
         let resume = app.buttons["online.resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         XCTAssertTrue(resume.label.contains("오목"))
@@ -236,7 +236,7 @@ extension MenuUITests {
             let app = XCUIApplication()
             app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeOnlineMenu", scenario]
             app.launch()
-            XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+            XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap(); app.enterCodeMenu()
             XCTAssertFalse(app.buttons["online.resume"].waitForExistence(timeout: 1))
             if scenario == "legacy" {
                 XCTAssertTrue(app.buttons["online.create"].waitForExistence(timeout: 5))

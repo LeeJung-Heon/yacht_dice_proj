@@ -22,6 +22,10 @@ struct AppRootContent: View {
             switch container.status {
             case .hub:
                 HubScreen(container: container)
+            case .lobby(let game):
+                LobbyScreen(container: container, game: game)
+            case .room(let game):
+                RoomScreen(container: container, game: game)
             case .menu(.yacht):
                 MenuScreen(container: container)
             case .menu(.omok):

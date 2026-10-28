@@ -44,12 +44,15 @@ final class AccountUITests: XCTestCase {
         XCTAssertEqual(profile.label, "주사위#0042")
         app.openYachtMenu()
         app.buttons["menu.online"].tap()
+        app.enterCodeMenu()
         let card = app.descendants(matching: .any)["online.account"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(card.label.contains("주사위#0042"), card.label)
         XCTAssertFalse(app.textFields["online.nickname"].exists)
         capture(app, "account-online-card")
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        // 코드 화면에서 돌아오면 로비이고, 로비의 뒤로가 게임 메뉴로 간다.
+        XCTAssertTrue(app.buttons["lobby.back"].waitForExistence(timeout: 5)); app.buttons["lobby.back"].tap()
         app.buttons["menu.back"].tap()
         XCTAssertTrue(profile.waitForExistence(timeout: 5)); profile.tap()
         XCTAssertTrue(app.staticTexts["profile.name"].waitForExistence(timeout: 5))

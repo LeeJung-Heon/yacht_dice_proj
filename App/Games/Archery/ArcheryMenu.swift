@@ -6,7 +6,6 @@ struct ArcheryMenu: View {
     private var theme: Theme { inheritedTheme.accented(for: .archery) }
     @State private var names = ["나", "상대"]
     @State private var showingLocalSetup = false
-    @State private var showingOnline = false
 
     var body: some View {
         NavigationStack {
@@ -27,8 +26,8 @@ struct ArcheryMenu: View {
                             showingLocalSetup = true
                         }
                         ComputerModeCard(game: .archery) { container.startArcheryBot($0) }
-                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "방 코드로 친구와 겨룬다", identifier: "menu.archery.online") {
-                            showingOnline = true
+                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다", identifier: "menu.archery.online") {
+                            container.showLobby(.archery)
                         }
                     }.padding(.horizontal, 16).padding(.bottom, 24)
                 }
@@ -40,7 +39,6 @@ struct ArcheryMenu: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showingOnline) { OnlineMenu(container: container, game: .archery) }
             .sheet(isPresented: $showingLocalSetup) {
                 NavigationStack {
                     Form {
