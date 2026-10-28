@@ -91,4 +91,76 @@ final class WalletUITests: XCTestCase {
         XCTAssertTrue(onScreen(app, newest), "\(newest.frame)")
         capture(app, "wallet-screen-ax5")
     }
+
+
+    // MARK: - 판돈 고르기와 참가 확인
+
+    @MainActor private func openOnlineMenu(large: Bool = false) -> XCUIApplication {
+        let app = launch(["-fakeOnlineMenu", "legacy", "-fakeWallet"], large: large)
+        if !app.buttons["menu.online"].waitForExistence(timeout: 8) { app.openYachtMenu() }
+        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8)); app.buttons["menu.online"].tap()
+        XCTAssertTrue(app.buttons["online.create"].waitForExistence(timeout: 8))
+        return app
+    }
+
+    @MainActor private func enter(_ app: XCUIApplication, code: String) {
+        let field = app.textFields["online.code"]
+        field.tap(); field.typeText(code)
+        app.buttons["online.join"].tap()
+    }
+
+    @MainActor
+    func test_잔액보다_큰_판돈은_막히고_고른_판돈으로_방을_만든다() {
+        let app = openOnlineMenu()
+        let big = app.buttons["online.stake.500000"]
+        XCTAssertTrue(big.waitForExistence(timeout: 5))
+        XCTAssertFalse(big.isEnabled)
+        XCTAssertTrue(big.label.contains("잔액 부족"), big.label)
+        let create = app.buttons["online.create"]
+        XCTAssertTrue(waitForLabel(create, "10만 원으로 방 만들기"), create.label)
+        app.buttons["online.stake.50000"].tap()
+        XCTAssertTrue(waitForLabel(create, "5만 원으로 방 만들기"), create.label)
+        XCTAssertTrue(app.buttons["online.stake.50000"].isSelected)
+        capture(app, "wallet-stake")
+    }
+
+    @MainActor
+    func test_코드를_넣으면_참가_확인_카드가_판돈을_보이고_돌아가기로_취소한다() {
+        let app = openOnlineMenu()
+        enter(app, code: "123456")
+        let card = element(app, "online.joinConfirm")
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("주사위#0042"), card.label)
+        XCTAssertTrue(card.label.contains("판돈 10만 원"), card.label)
+        XCTAssertTrue(card.label.contains("이기면 +10만 원, 지면 −10만 원"), card.label)
+        XCTAssertTrue(app.buttons["online.joinConfirm.accept"].isEnabled)
+        capture(app, "wallet-join")
+        app.buttons["online.joinConfirm.cancel"].tap()
+        XCTAssertFalse(card.waitForExistence(timeout: 1))
+        XCTAssertTrue(app.textFields["online.code"].exists)
+    }
+
+    @MainActor
+    func test_잔액이_모자라면_참가하기가_막힌다() {
+        let app = openOnlineMenu()
+        enter(app, code: "222222")
+        XCTAssertTrue(element(app, "online.joinConfirm").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["online.joinConfirm.accept"].isEnabled)
+        app.buttons["online.joinConfirm.cancel"].tap()
+        enter(app, code: "111111")
+        XCTAssertTrue(element(app, "online.joinConfirm").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "online.joinConfirm").label.contains("판돈 없음"))
+        XCTAssertTrue(app.buttons["online.joinConfirm.accept"].isEnabled)
+    }
+
+    @MainActor
+    func test_가장_큰_글자에서_판돈_칩이_한_줄씩_쌓인다() {
+        let app = openOnlineMenu(large: true)
+        let small = app.buttons["online.stake.10000"], next = app.buttons["online.stake.50000"]
+        XCTAssertTrue(small.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(next.frame.minY, small.frame.maxY - 1, "판돈 칩이 한 줄씩 쌓이지 않았다")
+        XCTAssertEqual(next.frame.minX, small.frame.minX, accuracy: 1)
+        XCTAssertTrue(onScreen(app, small))
+        capture(app, "wallet-stake-ax5")
+    }
 }

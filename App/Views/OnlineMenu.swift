@@ -36,12 +36,16 @@ struct OnlineMenu: View {
     @State private var waitTask: Task<Void, Never>?
     /// 입장 진행 팝업의 문구. nil이면 팝업이 없다.
     @State private var entryStatus: String?
+    @State private var stake = 100_000
+    /// 코드로 엿본 방. 있으면 코드 입력 대신 참가 확인 카드를 보인다.
+    @State private var peeked: RoomPeek?
 
     private var service: SupabaseService { container.supabase }
     private var account: AccountSession { container.account }
     /// 온라인 방에는 계정의 `닉네임#번호`로 앉는다. 서버도 같은 이름으로 덮어쓴다.
     private var accountName: String { account.displayName ?? "나" }
     private var ready: Bool { account.isSignedIn && !account.needsNickname }
+    private var available: Int? { container.wallet.status?.balance }
 
     var body: some View {
         ZStack {
@@ -58,7 +62,12 @@ struct OnlineMenu: View {
                             if let room = waitingRoom { waitingCard(room) }
                             else {
                                 if cards.contains(.create) { createCard }
-                                if cards.contains(.join) { joinCard }
+                                if cards.contains(.join) {
+                                    if let peeked {
+                                        JoinConfirmCard(peek: peeked, available: available, busy: busy,
+                                                        onAccept: { Task { await joinRoom() } }, onCancel: { self.peeked = nil; codeInput = "" })
+                                    } else { joinCard }
+                                }
                             }
                             matchesCard
                         }
@@ -88,6 +97,11 @@ struct OnlineMenu: View {
         .sheet(isPresented: $showingNickname, onDismiss: {
             if account.needsNickname { dismiss() }
         }) { NicknameSheet(account: account) }
+        // 지갑을 읽으면 쓸 수 있는 판돈 중 기본값을 고르고, 잔액이 줄어 고른 판돈을 못 쓰면 다시 고른다.
+        .onChange(of: available, initial: true) { _, value in
+            if let value, stake > value, let fallback = StakePicker.defaultStake(available: value) { stake = fallback }
+        }
+        .task { await container.wallet.refresh() }
         .task {
             if fixture != nil {
                 resumeWaitingRoomIfAny(); return
@@ -155,13 +169,21 @@ struct OnlineMenu: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("방 만들기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
             Text("코드를 상대에게 알려주면 상대가 들어오는 순간 게임이 시작된다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+            HStack {
+                Text("판돈").font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                Spacer(minLength: 8)
+                if let available { Text("잔액 \(Won.text(available))").font(.caption.weight(.heavy)).foregroundStyle(theme.brass) }
+            }
+            StakePicker(available: available, selection: $stake)
+            Text("이긴 사람이 진 사람의 판돈을 가져간다. 비기면 그대로 돌려받는다.").font(.caption2.weight(.medium)).foregroundStyle(theme.inkSecondary)
             Button {
                 Task { await createRoom() }
             } label: {
-                Label("새 방", systemImage: "plus.circle.fill").frame(maxWidth: .infinity).brassButton(prominent: true)
+                Label(available == nil ? "지갑을 불러오는 중" : "\(Won.text(stake))으로 방 만들기", systemImage: "plus.circle.fill")
+                    .frame(maxWidth: .infinity).brassButton(prominent: true)
             }
             .buttonStyle(.plain)
-            .disabled(busy)
+            .disabled(busy || available.map { stake > $0 } ?? true)
             .accessibilityIdentifier("online.create")
         }
         .paperCard(padding: 14)
@@ -179,7 +201,7 @@ struct OnlineMenu: View {
                     .onChange(of: codeInput) { _, value in codeInput = String(value.filter(\.isNumber).prefix(6)) }
                     .accessibilityIdentifier("online.code")
                 Button {
-                    Task { await joinRoom() }
+                    Task { await peekRoom() }
                 } label: {
                     Text("들어가기").brassButton(prominent: false, compact: true)
                 }
@@ -304,7 +326,7 @@ struct OnlineMenu: View {
         message = nil
         do {
             let room = try await service.createRoom(name: accountName, game: game.rawValue,
-                                                    player: service.linkedPlayer)
+                                                    player: service.linkedPlayer, stake: stake)
             waitingRoom = room
             waitForGuest(room)
         } catch {
@@ -373,6 +395,20 @@ struct OnlineMenu: View {
         await service.reloadMatches()
     }
 
+    /// 들어가기 전에 방장·게임·판돈을 확인 카드로 보인다. 다른 게임의 방이면 카드 없이 알린다.
+    private func peekRoom() async {
+        busy = true
+        defer { busy = false }
+        message = nil
+        do {
+            let peek = try await container.wallet.peekRoom(code: codeInput)
+            if peek.game != game.rawValue { message = SupabaseService.ServiceError.gameMismatch.localizedDescription; return }
+            peeked = peek
+        } catch {
+            message = "들어가지 못했다: 코드를 확인하거나 방이 이미 찼는지 본다"
+        }
+    }
+
     private func joinRoom() async {
         guard fixture == nil else { return }
         busy = true
@@ -382,6 +418,7 @@ struct OnlineMenu: View {
         do {
             let row = try await service.joinRoom(code: codeInput, name: accountName, game: game.rawValue,
                                                 player: service.linkedPlayer)
+            peeked = nil
             await enterGame(row, announcing: "\(row.hostName)의 방에 들어왔다 — 게임을 시작한다")
         } catch {
             entryStatus = nil

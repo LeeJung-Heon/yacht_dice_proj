@@ -209,7 +209,7 @@ final class SupabaseService {
 
     /// 방을 만든다. 호스트는 대기 방을 하나만 가지므로 먼저 이전 대기 방을 지우고, 코드가 겹치면 다시 뽑는다.
     /// `log`는 게임별 빈 로그다 — 요트는 `MatchLog`, 그 외는 게임이 정하는 모양의 JSON.
-    func createRoom(name: String, game: String = "yacht", player: String? = nil) async throws -> MatchRow {
+    func createRoom(name: String, game: String = "yacht", player: String? = nil, stake: Int? = nil) async throws -> MatchRow {
         guard let uid else { throw ServiceError.notSignedIn }
         if myMatches.contains(where: { $0.status == "playing" && $0.clock != nil && ($0.hostUid == uid || $0.guestUid == uid) }) {
             throw ServiceError.matchInProgress
@@ -221,7 +221,7 @@ final class SupabaseService {
             var generator = SystemRandomNumberGenerator()
             for attempt in 0..<5 {
                 let insert = NewMatch(code: MatchRow.makeCode(using: &generator), hostUid: uid, hostName: name,
-                                      log: log, game: game, hostPlayer: player)
+                                      log: log, game: game, hostPlayer: player, stake: stake)
                 do {
                     return try await client.from("matches").insert(insert).select().single().execute().value
                 } catch let error as PostgrestError where error.code == "23505" && attempt < 4 {
@@ -281,6 +281,8 @@ final class SupabaseService {
         let game: String
         let player: String?
         let rulesVersion: Int
+        /// 판돈을 아는 앱이라는 표시. 이것이 없는 예전 앱은 판돈 방에 들어가지 못한다.
+        let stakes = true
 
         init(code: String, name: String, game: String, player: String?) throws {
             self.code = code; self.name = name; self.game = game; self.player = player
@@ -296,7 +298,7 @@ final class SupabaseService {
 
         enum CodingKeys: String, CodingKey {
             case code = "p_code", name = "p_name", game = "p_game", player = "p_player"
-            case rulesVersion = "p_rules_version"
+            case rulesVersion = "p_rules_version", stakes = "p_stakes"
         }
     }
 
@@ -407,9 +409,11 @@ final class SupabaseService {
         let log: JSONValue
         let game: String
         let hostPlayer: String?
+        /// 판돈. 서버가 방을 만드는 순간 방장의 돈을 묶는다. 없으면 돈 없이 둔다.
+        let stake: Int?
         let opening = OpeningStatus.initial
         enum CodingKeys: String, CodingKey {
-            case code, log, game, opening
+            case code, log, game, opening, stake
             case hostUid = "host_uid", hostName = "host_name"
             case hostPlayer = "host_player"
         }
