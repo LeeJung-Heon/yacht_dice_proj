@@ -8,8 +8,6 @@ struct AttendanceCard: View {
     @State private var claiming = false
 
     private var claimed: Bool { wallet.status?.attendanceToday ?? false }
-    /// 단추(반지름 20)가 카드 모서리를 차지하므로 카드 반지름은 단추 반지름에 여백을 더한 값이다.
-    private static let padding: CGFloat = 14
 
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
@@ -41,6 +39,7 @@ struct AttendanceCard: View {
             .accessibilityIdentifier("hub.attendance.claim")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard(padding: Self.padding, cornerRadius: Concentric.outer(inner: 20, inset: Self.padding))
+        // 받기 단추(반지름 20)가 카드 모서리를 차지하므로 카드 반지름은 단추 반지름에 여백을 더한 값이다.
+        .paperCard(ConcentricCards.button(inset: 14))
     }
 }

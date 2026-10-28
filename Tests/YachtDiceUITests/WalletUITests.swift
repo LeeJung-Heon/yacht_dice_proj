@@ -162,6 +162,13 @@ final class WalletUITests: XCTestCase {
         XCTAssertEqual(next.frame.minX, small.frame.minX, accuracy: 1)
         XCTAssertTrue(onScreen(app, small))
         capture(app, "wallet-stake-ax5")
+        // 참가 확인 카드도 큰 글자에서 단추까지 화면 안에 있다.
+        enter(app, code: "123456")
+        let accept = app.buttons["online.joinConfirm.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 5))
+        if !onScreen(app, accept) { app.swipeUp() }
+        XCTAssertTrue(onScreen(app, accept), "\(accept.frame)")
+        capture(app, "wallet-join-ax5")
     }
 
 

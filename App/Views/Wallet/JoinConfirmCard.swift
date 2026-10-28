@@ -48,7 +48,8 @@ struct JoinConfirmCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("online.joinConfirm.cancel")
         }
-        .paperCard(padding: 14)
+        // 참가하기·돌아가기 단추가 아래 모서리를 차지한다.
+        .paperCard(ConcentricCards.button(inset: 14))
     }
 
     private func line(_ title: String, _ value: String) -> some View {
