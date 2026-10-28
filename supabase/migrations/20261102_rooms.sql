@@ -336,3 +336,94 @@ end;
 $$;
 revoke execute on function public.rooms_sweep() from public, anon, authenticated;
 select cron.schedule('rooms-sweep', '15 seconds', $$select public.rooms_sweep()$$);
+
+-- ── 시작과 대기실로 돌아오기 ─────────────────────────────────────────────────
+alter table public.matches add column room_id uuid references public.rooms(id) on delete set null;
+create index matches_room on public.matches(room_id) where room_id is not null;
+
+-- 방장이 시작한다. 사람이 모두 준비·접속 중이고 자리가 다 차야 하며, 판돈은 이 순간 사람마다 묶인다.
+-- 첫 로그는 게임마다 규칙 버전이 달라 방장의 앱이 지금처럼 만들어 보낸다. 컴퓨터가 앉은 2인 방은 방장 기기의
+-- 로컬 컴퓨터 판으로 열고 돈은 오가지 않는다.
+create or replace function public.start_room(p_room uuid, p_log jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  r public.rooms := public.require_room_host(p_room);
+  v_guest uuid; v_bot text; v_filled integer; m public.matches; v_code text;
+begin
+  select count(*) into v_filled from public.room_seats where room_id = p_room;
+  if v_filled < r.capacity or exists (
+       select 1 from public.room_seats s where s.room_id = p_room and s.uid is not null and s.uid <> r.host_uid
+          and (not s.ready or s.seen_at <= now() - interval '30 seconds')) then
+    raise exception 'not ready';
+  end if;
+  update public.room_seats set seen_at = now() where room_id = p_room and uid = r.host_uid;
+  select s.bot_level into v_bot from public.room_seats s where s.room_id = p_room and s.uid is null order by s.seat limit 1;
+  if v_bot is not null then
+    update public.rooms set status = 'playing', current_match = null where id = p_room;
+    return jsonb_build_object('kind', 'bot', 'level', v_bot);
+  end if;
+  select s.uid into v_guest from public.room_seats s where s.room_id = p_room and s.uid <> r.host_uid order by s.seat limit 1;
+  perform public.ensure_match_available(array[r.host_uid, v_guest], null, null);
+  -- 예전 방 코드로 열어 둔 대기 판이 있으면 한 사람 한 대기 판 규칙에 걸리므로 먼저 닫는다(묶인 판돈은 풀린다).
+  delete from public.matches where host_uid = r.host_uid and status = 'waiting';
+  loop
+    v_code := lpad((floor(random() * 1000000))::int::text, 6, '0');
+    begin
+      insert into public.matches(code, host_uid, host_name, game, log, opening, stake, room_id)
+      values (v_code, r.host_uid, public.account_display_name(r.host_uid), r.game, p_log,
+              '{"round":1,"thrown":[false,false]}'::jsonb, r.stake, p_room)
+      returning * into m;
+      exit;
+    exception when unique_violation then
+      if sqlerrm not like '%code%' then raise; end if;
+    end;
+  end loop;
+  perform public.stake_take(m.id, 1::smallint, v_guest, r.stake);
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches
+     set clock = public.clock_step(null,
+           '{"type":"step","phase":"opening","actors":[0,1],"limitMs":8000,"started":false}'::jsonb, now()) -> 'clock',
+         guest_uid = v_guest, guest_name = public.account_display_name(v_guest), status = 'playing'
+   where id = m.id
+   returning * into m;
+  perform set_config('yacht.clock', 'off', true);
+  update public.rooms set status = 'playing', current_match = m.id where id = p_room;
+  return jsonb_build_object('kind', 'match', 'match', to_jsonb(m));
+end;
+$$;
+revoke execute on function public.start_room(uuid, jsonb) from public, anon;
+grant execute on function public.start_room(uuid, jsonb) to authenticated;
+
+-- 판이 끝나면 방을 대기로 되돌리고 모두의 준비를 푼다. 대기실로 돌아올 시간을 주려고 접속 시각도 새로 둔다.
+create or replace function public.room_reopen(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.rooms set status = 'waiting', current_match = null where id = p_room;
+  update public.room_seats set ready = false, seen_at = now() where room_id = p_room and uid is not null;
+end;
+$$;
+revoke execute on function public.room_reopen(uuid) from public, anon, authenticated;
+
+create or replace function public.rooms_match_ended()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.room_id is not null and new.status in ('finished', 'abandoned') then
+    perform public.room_reopen(new.room_id);
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function public.rooms_match_ended() from public, anon, authenticated;
+create trigger rooms_match_ended after update on public.matches
+  for each row when (old.status is distinct from new.status) execute function public.rooms_match_ended();
+
+create or replace function public.finish_room_bot(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_seat(p_room); r public.rooms;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.status = 'playing' and r.current_match is null then perform public.room_reopen(p_room); end if;
+end;
+$$;
+revoke execute on function public.finish_room_bot(uuid) from public, anon;
+grant execute on function public.finish_room_bot(uuid) to authenticated;

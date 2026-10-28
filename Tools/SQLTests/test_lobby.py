@@ -1,6 +1,6 @@
 """P18a 로비·대기실: 방과 좌석, 목록, 들어가기·나가기, 준비, 시작, 초대."""
 import json
-from harness import (account_user, as_user, err, new_user, row, run_tests, sql)
+from harness import (account_user, as_user, err, new_user, row, run_tests, sql, start_play)
 
 
 def make_room(host, game='omok', title='한 판', stake=10000, password=None):
@@ -190,6 +190,100 @@ def test_소식을_보내면_자리와_준비가_그대로다():
     sql('select public.rooms_sweep();')
     g = seat_of(rid, guest)
     assert g['ready'] is True and g['present'] is True
+
+
+
+# --- 시작과 돌아오기 ----------------------------------------------------------
+OMOK_LOG = '{"rulesVersion":3,"moves":[]}'
+
+
+def start(uid, rid, log=OMOK_LOG):
+    return as_user(uid, f"select public.start_room('{rid}', '{log}'::jsonb);")
+
+
+def wallet(uid):
+    w = row('wallets', f"uid = '{uid}'")
+    return (w['balance'], w['held'])
+
+
+def server(q):
+    return sql("set yacht.clock = 'on'; set yacht.opening = 'on';\n" + q)
+
+
+def test_모두_준비되면_방장이_시작해_판돈을_건_판이_열린다():
+    rid, host, guest = pair(stake=50000)
+    assert ready(guest, rid) == 'OK'
+    out = json.loads(start(host, rid))
+    assert out['kind'] == 'match'
+    m = out['match']
+    assert (m['status'], m['host_uid'], m['guest_uid'], m['stake'], m['room_id'], m['game']) == ('playing', host, guest, 50000, rid, 'omok'), m
+    assert m['opening'] is not None and m['clock']['phase'] == 'opening'
+    assert wallet(host) == (950000, 50000) and wallet(guest) == (950000, 50000)
+    st = state(host, rid)
+    assert (st['status'], st['currentMatch']) == ('playing', m['id'])
+
+
+def test_준비가_안_됐거나_접속이_끊긴_사람이_있으면_시작하지_못한다():
+    rid, host, guest = pair()
+    assert 'not ready' in err(host, f"select public.start_room('{rid}', '{OMOK_LOG}'::jsonb);")
+    assert ready(guest, rid) == 'OK'
+    sql(f"update public.room_seats set seen_at = now() - interval '40 seconds' where uid = '{guest}';")
+    assert 'not ready' in err(host, f"select public.start_room('{rid}', '{OMOK_LOG}'::jsonb);")
+    solo = account_user('혼자시작'); r2 = make_room(solo)
+    assert 'not ready' in err(solo, f"select public.start_room('{r2}', '{OMOK_LOG}'::jsonb);")
+
+
+def test_시작_순간_잔액이_모자라면_거절되고_아무_돈도_묶이지_않는다():
+    rid, host, guest = pair(stake=100000)
+    assert ready(guest, rid) == 'OK'
+    sql(f"update public.wallets set balance = 50000 where uid = '{guest}';")
+    assert 'insufficient funds' in err(host, f"select public.start_room('{rid}', '{OMOK_LOG}'::jsonb);")
+    assert wallet(host) == (1000000, 0) and wallet(guest) == (50000, 0)
+    assert state(host, rid)['status'] == 'waiting'
+    assert sql(f"select count(*) from public.matches where room_id = '{rid}'") == '0'
+
+
+def test_방장이_아니면_시작하지_못한다():
+    rid, host, guest = pair()
+    assert ready(guest, rid) == 'OK'
+    assert 'not host' in err(guest, f"select public.start_room('{rid}', '{OMOK_LOG}'::jsonb);")
+
+
+def test_판이_끝나면_방이_대기로_돌아오고_준비가_풀린다():
+    rid, host, guest = pair(stake=10000)
+    assert ready(guest, rid) == 'OK'
+    mid = json.loads(start(host, rid))['match']['id']
+    start_play(mid, host, guest)
+    server(f"update public.matches set clock = clock || jsonb_build_object('misses', '[2,0]'::jsonb, 'deadline', now() - interval '2 seconds') where id = '{mid}';")
+    as_user(guest, f"select public.match_tick('{mid}');")
+    st = state(guest, rid)
+    assert (st['status'], st['currentMatch']) == ('waiting', None), st
+    assert all(x['ready'] is False for x in st['seats'] if x['uid'] != host or True)
+    assert wallet(guest) == (1010000, 0) and wallet(host) == (990000, 0)
+    # 같은 방에서 다시 준비하고 시작할 수 있다.
+    assert ready(guest, rid) == 'OK'
+    assert json.loads(start(host, rid))['kind'] == 'match'
+
+
+def test_컴퓨터가_앉은_방은_판_없이_시작하고_끝내면_대기로_돌아온다():
+    host = account_user('봇과한판'); rid = make_room(host)
+    as_user(host, f"select public.add_room_bot('{rid}', 'normal');")
+    out = json.loads(start(host, rid))
+    assert out == {'kind': 'bot', 'level': 'normal'}, out
+    assert state(host, rid)['status'] == 'playing'
+    assert wallet(host) == (1000000, 0)
+    assert err(host, f"select public.finish_room_bot('{rid}');") == 'OK'
+    assert state(host, rid)['status'] == 'waiting'
+
+
+def test_진행_중인_방은_목록에서_시작됨으로_보인다():
+    rid, host, guest = pair()
+    assert ready(guest, rid) == 'OK'
+    start(host, rid)
+    viewer = account_user('목록보는이')
+    r = next(x for x in lobby(viewer) if x['id'] == rid)
+    assert r['status'] == 'playing'
+    assert all(x['id'] != rid for x in lobby(viewer, open_seat='true'))
 
 
 if __name__ == '__main__':
