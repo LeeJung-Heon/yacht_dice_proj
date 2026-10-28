@@ -226,3 +226,113 @@ end;
 $$;
 revoke execute on function public.leave_room(uuid) from public, anon;
 grant execute on function public.leave_room(uuid) to authenticated;
+
+-- ── 준비·판돈·컴퓨터·접속 소식 ───────────────────────────────────────────────
+create or replace function public.require_room_seat(p_room uuid)
+returns uuid language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account();
+begin
+  if not exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = v_uid) then raise exception 'room not found'; end if;
+  return v_uid;
+end;
+$$;
+revoke execute on function public.require_room_seat(uuid) from public, anon, authenticated;
+
+create or replace function public.require_room_host(p_room uuid)
+returns public.rooms language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_seat(p_room); r public.rooms;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.host_uid <> v_uid then raise exception 'not host'; end if;
+  if r.status <> 'waiting' then raise exception 'room is playing'; end if;
+  return r;
+end;
+$$;
+revoke execute on function public.require_room_host(uuid) from public, anon, authenticated;
+
+-- 쓸 수 있는 돈이 판돈보다 적으면 준비할 수 없다. 판돈은 시작할 때 묶는다.
+create or replace function public.set_ready(p_room uuid, p_ready boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_seat(p_room); r public.rooms;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.status <> 'waiting' then raise exception 'room is playing'; end if;
+  if p_ready and coalesce((select balance from public.wallets where uid = v_uid), 0) < r.stake then
+    raise exception 'insufficient funds';
+  end if;
+  update public.room_seats set ready = p_ready, seen_at = now() where room_id = p_room and uid = v_uid;
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.set_ready(uuid, boolean) from public, anon;
+grant execute on function public.set_ready(uuid, boolean) to authenticated;
+
+-- 판돈이 바뀌면 모두가 바뀐 판돈을 보고 다시 준비하도록 준비를 푼다.
+create or replace function public.set_room_stake(p_room uuid, p_stake integer)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.rooms := public.require_room_host(p_room);
+begin
+  if p_stake is null or p_stake not in (10000, 50000, 100000, 500000) then raise exception 'invalid stake'; end if;
+  update public.rooms set stake = p_stake where id = p_room;
+  update public.room_seats set ready = false where room_id = p_room and uid is not null;
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.set_room_stake(uuid, integer) from public, anon;
+grant execute on function public.set_room_stake(uuid, integer) to authenticated;
+
+create or replace function public.add_room_bot(p_room uuid, p_level text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.rooms := public.require_room_host(p_room); v_seat smallint;
+begin
+  if p_level not in ('easy', 'normal', 'hard') then raise exception 'invalid level'; end if;
+  select min(g.n)::smallint into v_seat from generate_series(0, r.capacity - 1) g(n)
+   where not exists (select 1 from public.room_seats s where s.room_id = p_room and s.seat = g.n);
+  if v_seat is null then raise exception 'room full'; end if;
+  insert into public.room_seats(room_id, seat, bot_level, ready) values (p_room, v_seat, p_level, true);
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.add_room_bot(uuid, text) from public, anon;
+grant execute on function public.add_room_bot(uuid, text) to authenticated;
+
+create or replace function public.remove_room_bot(p_room uuid, p_seat smallint)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.rooms := public.require_room_host(p_room);
+begin
+  delete from public.room_seats where room_id = p_room and seat = p_seat and uid is null;
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.remove_room_bot(uuid, smallint) from public, anon;
+grant execute on function public.remove_room_bot(uuid, smallint) to authenticated;
+
+-- 대기실 화면이 15초마다 보낸다. 60초 넘게 소식이 없으면 쓸기가 자리를 비운다.
+create or replace function public.room_heartbeat(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_seat(p_room);
+begin
+  update public.room_seats set seen_at = now() where room_id = p_room and uid = v_uid;
+end;
+$$;
+revoke execute on function public.room_heartbeat(uuid) from public, anon;
+grant execute on function public.room_heartbeat(uuid) to authenticated;
+
+-- 대기 중인 방에서만 끊긴 사람을 뺀다. 판을 두는 동안에는 대기실 소식을 보내지 않기 때문이다.
+create or replace function public.rooms_sweep()
+returns void language plpgsql security definer set search_path = '' as $$
+declare v record;
+begin
+  for v in select s.room_id, s.uid from public.room_seats s join public.rooms r on r.id = s.room_id
+            where r.status = 'waiting' and s.uid is not null and s.seen_at < now() - interval '60 seconds' loop
+    begin
+      perform 1 from public.rooms where id = v.room_id for update;
+      perform public.room_remove_seat(v.room_id, v.uid);
+    exception when others then
+      raise warning 'room % sweep failed: %', v.room_id, sqlerrm;
+    end;
+  end loop;
+end;
+$$;
+revoke execute on function public.rooms_sweep() from public, anon, authenticated;
+select cron.schedule('rooms-sweep', '15 seconds', $$select public.rooms_sweep()$$);

@@ -117,5 +117,80 @@ def test_앉지_않은_사람은_방_상태를_읽지_못한다():
     assert 'room not found' in err(outsider, f"select public.room_state('{rid}');")
 
 
+
+# --- 준비·판돈·접속·쓸기 -------------------------------------------------------
+def pair(stake=10000, game='omok'):
+    host = account_user('짝방장'); guest = account_user('짝손님')
+    rid = make_room(host, game=game, stake=stake)
+    assert join(guest, rid) == 'OK'
+    return rid, host, guest
+
+
+def ready(uid, rid, value='true'):
+    return err(uid, f"select public.set_ready('{rid}', {value});")
+
+
+def seat_of(rid, uid):
+    return next(x for x in state(uid, rid)['seats'] if x['uid'] == uid)
+
+
+def test_판돈이_바뀌면_모두의_준비가_풀린다():
+    rid, host, guest = pair()
+    assert ready(guest, rid) == 'OK' and seat_of(rid, guest)['ready'] is True
+    assert err(host, f"select public.set_room_stake('{rid}', 50000);") == 'OK'
+    assert seat_of(rid, guest)['ready'] is False and state(host, rid)['stake'] == 50000
+
+
+def test_돈이_모자라면_준비할_수_없다():
+    rid, host, guest = pair(stake=500000)
+    sql(f"update public.wallets set balance = 100000 where uid = '{guest}';")
+    assert 'insufficient funds' in ready(guest, rid)
+    assert seat_of(rid, guest)['ready'] is False
+
+
+def test_방장만_판돈과_컴퓨터를_바꾼다():
+    rid, host, guest = pair()
+    assert 'not host' in err(guest, f"select public.set_room_stake('{rid}', 50000);")
+    assert 'not host' in err(guest, f"select public.add_room_bot('{rid}', 'easy');")
+    host2 = account_user('봇방장')
+    r2 = make_room(host2)
+    assert err(host2, f"select public.add_room_bot('{r2}', 'hard');") == 'OK'
+    bot = [x for x in state(host2, r2)['seats'] if x['botLevel']][0]
+    assert (bot['seat'], bot['botLevel'], bot['ready'], bot['uid']) == (1, 'hard', True, None)
+    assert 'room full' in err(host2, f"select public.add_room_bot('{r2}', 'easy');")
+    assert err(host2, f"select public.remove_room_bot('{r2}', 1::smallint);") == 'OK'
+    assert len(state(host2, r2)['seats']) == 1
+
+
+def test_60초_넘게_소식이_없는_사람은_쓸기가_빼고_방장을_넘긴다():
+    rid, host, guest = pair()
+    assert err(guest, f"select public.room_heartbeat('{rid}');") == 'OK'
+    sql(f"update public.room_seats set seen_at = now() - interval '61 seconds' where uid = '{host}';")
+    assert seat_of(rid, host)['present'] is False
+    sql('select public.rooms_sweep();')
+    st = state(guest, rid)
+    assert st['hostUid'] == guest and [x['uid'] for x in st['seats']] == [guest]
+    assert sql("select count(*) from cron.jobs where name = 'rooms-sweep'") == '1'
+
+
+def test_사람이_없는_방은_쓸기가_지운다():
+    host = account_user('잠든방장')
+    rid = make_room(host)
+    as_user(host, f"select public.add_room_bot('{rid}', 'easy');")
+    sql(f"update public.room_seats set seen_at = now() - interval '2 minutes' where uid = '{host}';")
+    sql('select public.rooms_sweep();')
+    assert row('rooms', f"id = '{rid}'") is None
+
+
+def test_소식을_보내면_자리와_준비가_그대로다():
+    rid, host, guest = pair()
+    assert ready(guest, rid) == 'OK'
+    sql(f"update public.room_seats set seen_at = now() - interval '50 seconds' where uid = '{guest}';")
+    assert err(guest, f"select public.room_heartbeat('{rid}');") == 'OK'
+    sql('select public.rooms_sweep();')
+    g = seat_of(rid, guest)
+    assert g['ready'] is True and g['present'] is True
+
+
 if __name__ == '__main__':
     run_tests(globals())
