@@ -375,7 +375,8 @@ final class SupabaseService {
         guard let uid else { return }
         let rows: LossyMatchRows? = try? await client.from("matches").select()
             .neq("status", value: "finished")
-            .or("host_uid.eq.\(uid.uuidString),guest_uid.eq.\(uid.uuidString)")
+            // 3–4좌석 판은 손님 칸이 비고 좌석별 계정(seat_uids)에만 내가 있다.
+            .or("host_uid.eq.\(uid.uuidString),guest_uid.eq.\(uid.uuidString),seat_uids.cs.{\(uid.uuidString)}")
             .order("updated_at", ascending: false)
             .execute().value
         myMatches = rows?.rows ?? []

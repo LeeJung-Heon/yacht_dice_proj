@@ -36,6 +36,7 @@ extension ServerEnd {
         case .timeout: winnerSeat == localSeat ? "상대가 시간을 넘겨 이겼다" : "시간 초과로 졌다"
         case .away: winnerSeat == localSeat ? "상대가 돌아오지 않아 이겼다" : "돌아오지 않아 졌다"
         case .void: "무효가 된 경기다"
+        case .last: winnerSeat == localSeat ? "다른 사람이 모두 빠져 1등이다" : "남은 사람이 1등으로 끝났다"
         }
     }
 }
