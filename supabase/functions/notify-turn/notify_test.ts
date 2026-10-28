@@ -44,3 +44,10 @@ Deno.test("신고 웹훅은 관리자에게 제목만 보내고 관리 화면 �
   assertEquals(adminPayload(planAdminNotification(report)!), { aps: { alert: { title: "신고가 들어왔어요" }, sound: "default" }, admin: true });
   assertEquals(planAdminNotification(hook()), null);
 });
+
+Deno.test("판돈 다툼은 관리자에게 제목만 보낸다", () => {
+  const dispute = { type: "INSERT", table: "wallet_disputes", record: { id: 1, match_id: "match" }, old_record: null } as unknown as Webhook;
+  assertEquals(planAdminNotification(dispute), { title: "판돈 결과가 엇갈렸어요" });
+  assertEquals(planNotification(dispute), null);
+  assertEquals(planAdminNotification({ ...dispute, type: "UPDATE" }), null);
+});

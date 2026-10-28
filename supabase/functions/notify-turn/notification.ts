@@ -40,9 +40,12 @@ export function notificationPayload(plan: Notification, matchID: string) {
   return { aps: { alert: { title: plan.title }, sound: "default", "thread-id": matchID }, matchID };
 }
 
-/// 신고가 들어오면 관리자 기기에 제목만 보낸다. 누구의 신고인지는 관리 화면에서 본다.
+/// 신고나 판돈 다툼이 생기면 관리자 기기에 제목만 보낸다. 누구의 일인지는 관리 화면과 DB에서 본다.
 export function planAdminNotification(hook: Webhook): { title: string } | null {
-  return hook.table === "reports" && hook.type === "INSERT" ? { title: "신고가 들어왔어요" } : null;
+  if (hook.type !== "INSERT") return null;
+  if (hook.table === "reports") return { title: "신고가 들어왔어요" };
+  if (hook.table === "wallet_disputes") return { title: "판돈 결과가 엇갈렸어요" };
+  return null;
 }
 
 export function adminPayload(plan: { title: string }) {
