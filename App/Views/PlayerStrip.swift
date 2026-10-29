@@ -6,73 +6,178 @@ struct PlayerStrip: View {
     let session: GameSession
     /// 점수판에 보이는 좌석. nil이면 현재 차례.
     var viewedSeat: Int? = nil
+    var dropped: Set<Int> = []
     var onSelect: (Int) -> Void = { _ in }
 
     @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var isGroup: Bool { session.participants.count > 2 }
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(session.participants.indices, id: \.self) { index in
-                let participant = session.participants[index]
-                let total = session.visibleState.scorecards[index].total
-                let isCurrent = session.currentSeat == index
-                    && session.visibleState.phase != .finished
-                let highlighted = isCurrent || session.opening?.winningSeat == index
-                let isViewed = session.currentSeat != nil && (viewedSeat ?? session.visibleState.currentPlayer) == index
-                let dropped = session.visibleState.dropped.contains(index)
-                Button {
-                    onSelect(index)
-                } label: {
-                VStack(spacing: 2) {
-                    HStack(spacing: 4) {
-                        if case .bot = participant { Image(systemName: "cpu.fill").font(.caption2) }
-                        if case .remote = participant {
-                            // 같은 채널에 있으면 초록, 없으면 회색
-                            Circle()
-                                .fill((session.clock?.present[index] ?? session.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5))
-                                .frame(width: 7, height: 7)
-                                .overlay(Circle().strokeBorder(isCurrent ? theme.brassInk : .clear, lineWidth: 1.5))
-                                .accessibilityIdentifier("players.presence.\(index)")
-                                .accessibilityLabel((session.clock?.present[index] ?? session.opponentPresent) ? "접속 중" : "자리 비움")
-                                .awayBadge(session.awayCountdown(for: index), seat: index)
-                        }
-                        SeatAvatar(participant: participant, online: session.record.mode.isOnline)
-                        Text(participant.displayName).font(.caption.weight(.semibold)).lineLimit(1)
-                    }
-                    Text("\(total)")
-                        .font(.system(.subheadline, design: .rounded).weight(.heavy))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                }
-                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .paperCard(padding: 0, cornerRadius: 18,
-                           fill: highlighted ? theme.brass : theme.leather,
-                           bottom: highlighted ? theme.brassDeep : theme.cardBottom)
-                // 점수판에 펼쳐 놓은 좌석은 테두리를 두껍게
-                .overlay(RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(isViewed ? theme.brass : theme.paperLine, lineWidth: isViewed ? 2.5 : 2))
-                // 3–4인 판에서 빠진 사람의 명패는 흐리게 둔다.
-                .opacity(dropped ? 0.5 : 1)
-                .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("players.seat.\(index)")
-                .safetyMenu(participant, online: session.record.mode.isOnline)
-                .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(dropped ? ", 빠짐" : presenceLabel(for: participant, seat: index))")
-                .accessibilityHint("탭하면 이 사람의 점수판을 본다")
-                .clockRing(session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)
-                .reactionBadge(session.reactions?.badge(for: index)?.emoji, seat: index)
-                .openingBubble(session.opening, seat: index)
+        Group {
+            if isGroup && typeSize.isAccessibilitySize {
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .top), GridItem(.flexible(), alignment: .top)], spacing: 8) { seats }
+            } else {
+                HStack(spacing: 8) { seats }
             }
         }
         .padding(.horizontal, 16)
     }
 
+    private var seats: some View {
+        ForEach(session.participants.indices, id: \.self) { index in
+            let participant = session.participants[index]
+            let total = session.visibleState.scorecards[index].total
+            // 화면이 넘긴 빠짐과 서버가 로그에 적은 빠짐을 함께 본다.
+            let isDropped = dropped.contains(index) || session.visibleState.dropped.contains(index)
+            let isCurrent = session.currentSeat == index
+                && session.visibleState.phase != .finished && !isDropped
+            let highlighted = !isDropped && (isCurrent || session.opening?.winningSeat == index)
+            let isViewed = session.currentSeat != nil && (viewedSeat ?? session.visibleState.currentPlayer) == index
+            Button {
+                onSelect(index)
+            } label: {
+                Group {
+                    if isGroup && typeSize.isAccessibilitySize {
+                        accessibleGroupContent(participant, index: index, total: total, dropped: isDropped)
+                    } else {
+                        VStack(spacing: 2) {
+                            if isGroup {
+                                if session.record.mode.isOnline {
+                                    SeatAvatar(participant: participant, online: true, size: 24)
+                                } else {
+                                    AvatarView(style: index, photo: nil, size: 24)
+                                }
+                            }
+                            HStack(spacing: 4) {
+                                if case .bot = participant, !isGroup { Image(systemName: "cpu.fill").font(.caption2) }
+                                if case .remote = participant {
+                                    // 같은 채널에 있으면 초록, 없으면 회색
+                                    Circle()
+                                        .fill((session.clock?.present[index] ?? session.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5))
+                                        .frame(width: 7, height: 7)
+                                        .overlay(Circle().strokeBorder(isCurrent ? theme.brassInk : .clear, lineWidth: 1.5))
+                                        .accessibilityIdentifier("players.presence.\(index)")
+                                        .accessibilityLabel((session.clock?.present[index] ?? session.opponentPresent) ? "접속 중" : "자리 비움")
+                                        .awayBadge(session.awayCountdown(for: index), seat: index)
+                                }
+                                if !isGroup { SeatAvatar(participant: participant, online: session.record.mode.isOnline) }
+                                Text(participant.displayName)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(isGroup ? nil : 1)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: isGroup)
+                            }
+                            Text("\(total)")
+                                .font(.system(.subheadline, design: .rounded).weight(.heavy))
+                                .monospacedDigit()
+                                .contentTransition(reduceMotion ? .identity : .numericText())
+                            if isDropped {
+                                Text("빠짐").font(.caption2.weight(.bold))
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: Concentric.inner(outer: 18, inset: 6)))
+                            }
+                        }
+                    }
+                }
+                .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
+                .frame(maxWidth: .infinity, minHeight: isGroup ? (typeSize.isAccessibilitySize ? 154 : 108) : nil)
+                .padding(.horizontal, isGroup ? 6 : 0)
+                .padding(.vertical, 6)
+                .paperCard(padding: 0, cornerRadius: 18,
+                           fill: highlighted ? theme.brass : (isGroup && isViewed ? LobbyPalette.fieldDeep : theme.leather),
+                           bottom: highlighted ? theme.brassDeep : theme.cardBottom,
+                           highlight: isGroup ? .clear : nil)
+                // 기존 2인 명패의 점수판 선택 테두리를 유지한다. 다인 명패는 면 색으로 가른다.
+                .overlay(RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(isGroup ? .clear : (isViewed ? theme.brass : theme.paperLine), lineWidth: isViewed ? 2.5 : 2))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(isGroup ? "player.strip.\(index)" : "players.seat.\(index)")
+            .safetyMenu(participant, online: session.record.mode.isOnline)
+            .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))\(isDropped ? ", 빠짐" : "")")
+            .accessibilityHint("탭하면 이 사람의 점수판을 본다")
+            .clockRing(isDropped ? nil : session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)
+            .reactionBadge(session.reactions?.badge(for: index)?.emoji, seat: index)
+            .openingBubble(session.opening, seat: index)
+            .opacity(isDropped ? 0.48 : 1)
+        }
+    }
+
+    private func accessibleGroupContent(_ participant: Participant, index: Int, total: Int, dropped: Bool) -> some View {
+        HStack(spacing: 8) {
+            VStack(spacing: 6) {
+                if session.record.mode.isOnline {
+                    SeatAvatar(participant: participant, online: true, size: 24)
+                } else {
+                    AvatarView(style: index, photo: nil, size: 24)
+                }
+                Text("\(total)").font(.caption2.weight(.heavy)).monospacedDigit()
+            }
+            VStack(spacing: 4) {
+                Text(participant.displayName.replacingOccurrences(of: "#", with: "\n#").replacingOccurrences(of: " (", with: "\n("))
+                    .font(.caption2.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if dropped {
+                    Text("빠짐").font(.caption2.weight(.bold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: Concentric.inner(outer: 18, inset: 6)))
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     private func presenceLabel(for participant: Participant, seat: Int) -> String {
         guard case .remote = participant else { return "" }
         return (session.clock?.present[seat] ?? session.opponentPresent) ? ", 접속 중" : ", 자리 비움"
+    }
+}
+
+/// 실제 명패를 고정된 세션으로 확인한다. 판을 시작하거나 기록을 저장하지 않는다.
+struct FakeGroupStripScreen: View {
+    let count: Int
+    @State private var session: GameSession?
+    @State private var selected: Int?
+    @State private var loadFailed = false
+
+    static var countArgument: Int? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-fakeGroupStrip"), arguments.count > index + 1,
+              let count = Int(arguments[index + 1]), (3...4).contains(count) else { return nil }
+        return count
+    }
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text("남은 사람끼리 이어 간다").font(.headline).multilineTextAlignment(.center).padding(.horizontal, 16)
+            if let session {
+                PlayerStrip(session: session, viewedSeat: selected, dropped: [2]) { selected = $0 }
+                if let selected {
+                    Text("\(session.participants[selected].displayName) 점수판을 본다")
+                        .font(.caption).multilineTextAlignment(.center).padding(.horizontal, 16)
+                }
+            } else if loadFailed {
+                Text("명패를 불러오지 못했다")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(Theme.felt.ink)
+        .background(Theme.felt.table.ignoresSafeArea())
+        .task {
+            guard session == nil else { return }
+            do {
+                let names = ["나#0001", "주사위#0042", "상대#0007"]
+                let participants: [Participant] = names.map { .human(name: $0) } + (count == 4 ? [.bot(.normal)] : [])
+                let record = MatchRecord(mode: .passAndPlay(names: names), participants: participants, log: MatchLog(playerCount: count))
+                session = GameSession(driver: LocalDriver(), stage: DiceStage(library: try TrajectoryLibrary.bundled()), record: record)
+            } catch { loadFailed = true }
+        }
     }
 }
