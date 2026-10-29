@@ -60,6 +60,15 @@ extension AppContainer {
                 clock.awayUsedMs[1] = 241_000
             }
             transport.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil, serverNow: now, eventCount: 0, revision: now))
+            if log.needsOpening, ProcessInfo.processInfo.arguments.contains("-fakeGroupRetry") {
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    guard !Task.isCancelled else { return }
+                    var retry = OpeningStatus(round: 2, thrown: [false, false, false, true])
+                    retry.active = [0, 1, 2, 3]; retry.lastHands = [0, 0, 0, 0]; retry.redo = "allSame"
+                    hub.openingUpdates.send(retry)
+                }
+            }
             if scenario.hasPrefix("drop-") {
                 let reason = String(scenario.dropFirst(5))
                 // 실제 수신 경로로 시계와 빠짐 로그를 흘려 화면 연결을 시험한다.

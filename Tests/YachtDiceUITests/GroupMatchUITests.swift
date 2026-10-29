@@ -5,12 +5,12 @@ final class GroupMatchUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
-    private func launch(_ scenario: String, large: Bool) -> XCUIApplication {
+    private func launch(_ scenario: String, large: Bool, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeAccount", "나#0001", "-fakeWallet",
                                "-fakeMatchMoney", "win", "-fakeGroupMatch", scenario,
                                "-UIPreferredContentSizeCategoryName",
-                               large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
+                               large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"] + extra
         app.launch()
         return app
     }
@@ -37,6 +37,18 @@ final class GroupMatchUITests: XCTestCase {
         for i in frames.indices { for j in frames.indices where j > i {
             XCTAssertFalse(frames[i].intersects(frames[j]), "\(ids[i])와 \(ids[j])가 겹친다")
         } }
+    }
+
+    @MainActor
+    func test_AX5_다시_내기_안내_뒤에_손_단추가_돌아온다() {
+        let app = launch("opening", large: true, extra: ["-fakeGroupRetry"])
+        XCTAssertTrue(app.staticTexts["모두 같은 손이라 다시 낸다"].waitForExistence(timeout: 8))
+        capture(app, "group-opening-retry-ax5")
+        let rock = app.buttons["multi.hand.rock"]
+        XCTAssertTrue(rock.waitForHittable(timeout: 5))
+        assertInside(app, ["multi.hand.rock", "multi.hand.scissors", "multi.hand.paper"])
+        XCTAssertEqual(element(app, "multi.message").label, "모두 함께 손을 낸다")
+        capture(app, "group-opening-retry-ready-ax5")
     }
 
     @MainActor

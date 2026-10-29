@@ -134,6 +134,25 @@ final class MultiOpeningUITests: XCTestCase {
     @MainActor func test_fourSeatsAllPhasesAX5() { checkPhases(count: 4, large: true) }
 
     @MainActor
+    func test_AX5_짧은_영역에서도_손과_방향_단추가_보인다() {
+        for count in [3, 4] {
+            for phase in ["throwing", "direction"] {
+                let app = launch(count, phase, large: true, extra: ["-fakeMultiOpeningHeight", "700"])
+                let controls = phase == "throwing" ? ["multi.hand.rock", "multi.hand.scissors", "multi.hand.paper"]
+                    : ["multi.direction.clockwise", "multi.direction.counterclockwise"]
+                capture(app, "multi-\(count)-\(phase)-short-ax5")
+                assertSeats(app, count: count)
+                assertControls(app, controls, count: count)
+                let viewport = app.scrollViews.firstMatch.frame
+                for id in controls { XCTAssertLessThanOrEqual(app.buttons[id].frame.maxY, viewport.maxY) }
+                app.buttons[controls[0]].tap()
+                XCTAssertTrue(app.buttons[controls[0]].waitForNonExistence(timeout: 3))
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
     func test_otherChooserWaitsAndLocalSeatRotatesToBottom() {
         let app = launch(4, "direction", large: true, extra: ["-fakeMultiOpeningMe", "2", "-fakeMultiOpeningChooser", "1"])
         assertSeats(app, count: 4, me: 2)

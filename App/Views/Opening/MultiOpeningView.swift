@@ -32,7 +32,8 @@ struct MultiOpeningView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let compact = typeSize.isAccessibilitySize && geometry.size.width < 400
+            // 폭이 넓어도 세로 여유가 적으면 세 줄 좌석과 두 방향 단추가 함께 들어가게 줄인다.
+            let compact = typeSize.isAccessibilitySize && (geometry.size.width < 400 || geometry.size.height < 820)
             ScrollView {
                 VStack(spacing: compact ? 8 : (typeSize.isAccessibilitySize ? 12 : 24)) {
                     VStack(spacing: 8) {
@@ -68,7 +69,7 @@ struct MultiOpeningView: View {
                             .accessibilityIdentifier("multi.order")
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, compact ? 12 : 16)
+                .padding(.horizontal, 16).padding(.vertical, compact ? 8 : 16)
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
@@ -340,6 +341,13 @@ private struct MultiOpeningHandBubble: View {
 struct FakeMultiOpeningScreen: View {
     @State var presentation: MultiOpeningPresentation
 
+    private var constrainedHeight: CGFloat? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-fakeMultiOpeningHeight"), arguments.count > index + 1,
+              let height = Double(arguments[index + 1]), height >= 640 else { return nil }
+        return CGFloat(height)
+    }
+
     static func presentation(arguments: [String] = ProcessInfo.processInfo.arguments) -> MultiOpeningPresentation? {
         guard let flag = arguments.firstIndex(of: "-fakeMultiOpening"), arguments.count > flag + 2,
               let count = Int(arguments[flag + 1]), (3...4).contains(count) else { return nil }
@@ -386,5 +394,8 @@ struct FakeMultiOpeningScreen: View {
             guard case .choosingDirection(let chooser) = presentation.phase else { return }
             presentation.phase = .decided(order: presentation.orderedSeats(startingAt: chooser, clockwise: clockwise).map(\.id))
         })
+        .frame(height: constrainedHeight)
+        .clipped()
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
