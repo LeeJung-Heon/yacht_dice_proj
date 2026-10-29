@@ -637,32 +637,37 @@ struct SupabaseE2ETests {
         #expect(await leaked == nil, "낯선 계정의 브로드캐스트가 참가자에게 닿았다")
     }
 
-    /// 토너먼트는 계정(Apple 로그인)만 열 수 있어 익명 E2E 계정으로는 시작하지 못한다. 서비스 키로 두 익명 사용자를 사람 참가자로
-    /// 둔 토너먼트 행 하나를 넣고(무효 단계라 15초 쓸기가 대진을 열지 않는다) 끝에 지운다. 운영 반영 때 서비스 키를
-    /// `TEST_RUNNER_YACHT_SUPABASE_SERVICE_KEY`로 함께 준다.
+    private struct TournamentIDRow: Decodable { let id: UUID }
+
+    /// a가 사람 참가자로 읽을 수 있는 무효 단계 토너먼트가 생기고 b도 그 상태를 읽을 수 있을 때까지 기다린다.
+    /// 익명 E2E 계정은 새로 만든 계정이라 읽히는 토너먼트는 반영 스크립트가 넣은 그 행뿐이다.
+    private func waitForTournament(_ a: SupabaseService, _ b: SupabaseService, within limit: Duration) async throws -> UUID? {
+        let deadline = ContinuousClock.now + limit
+        while ContinuousClock.now < deadline {
+            let rows: [TournamentIDRow] = (try? await a.client.from("tournaments").select("id")
+                .eq("stage", value: "void").limit(1).execute().value) ?? []
+            if let id = rows.first?.id, (try? await b.tournamentState(id)) != nil { return id }
+            try await Task.sleep(for: .seconds(1))
+        }
+        return nil
+    }
+
+    /// 토너먼트는 계정(Apple 로그인)만 열 수 있어 익명 E2E 계정으로는 시작하지 못한다. 서비스 키를 시험 프로세스와 결과 묶음에
+    /// 남기지 않으려고, 시험은 두 익명 계정의 uid를 로그에 `E2E_TOURNAMENT_UIDS <uid0> <uid1>` 한 줄로 찍고 반영 스크립트가
+    /// 그 줄을 보고 둘을 사람 참가자로 둔 무효 단계 토너먼트 행(15초 쓸기가 대진을 열지 않는다)을 운영에 넣기를 90초까지
+    /// 기다린다. 행은 스크립트가 시험이 끝난 뒤 지운다(스크래치패드 e2e-tournament-feed.sh와 두 SQL 틀). 스크립트 없이 돌리면
+    /// 건너뛰지 않고 실패해 빠뜨림을 드러낸다.
     @Test("토너먼트 참가자 둘은 tournament:<id> 비공개 채널로 응원을 주고받고 낯선 계정은 구독하지 못한다")
     func 토너먼트_응원_채널() async throws {
-        let key = try #require(ProcessInfo.processInfo.environment["YACHT_SUPABASE_SERVICE_KEY"],
-                               "토너먼트 행을 넣을 서비스 키를 TEST_RUNNER_YACHT_SUPABASE_SERVICE_KEY로 주어야 한다")
-        let admin = SupabaseClient(supabaseURL: SupabaseConfig.url, supabaseKey: key,
-                                   options: .init(auth: .init(storage: MemoryStorage(), autoRefreshToken: false)))
         let a = SupabaseService(client: makeClient()), b = SupabaseService(client: makeClient())
         await a.signIn(); await b.signIn()
         let ua = try #require(a.uid), ub = try #require(b.uid)
-        let id = UUID()
-        func entrant(_ seat: Int, _ uid: UUID?) -> AnyJSON {
-            .object(["seat": .integer(seat), "uid": uid.map { .string($0.uuidString) } ?? .null, "name": .string(uid == nil ? "컴퓨터 (보통)" : "E2E \(seat)"),
-                     "avatarStyle": .null, "bot": uid == nil ? .string("normal") : .null])
-        }
-        let emptyGame: AnyJSON = .object(["players": .array([.null, .null]), "match": .null, "winner": .null, "how": .null])
-        let row: [String: AnyJSON] = [
-            "id": .string(id.uuidString), "game": .string(Archery.id), "stake": .null,
-            "log": .object(["rulesVersion": .integer(Archery.rulesVersion), "moves": .array([])]),
-            "entrants": .array([entrant(0, ua), entrant(1, ub), entrant(2, nil), entrant(3, nil)]),
-            "bracket": .array([0, 1, 2, 3].map { .integer($0) }), "games": .array([emptyGame, emptyGame, emptyGame]),
-            "stage": .string("void"), "money": .string("none")
-        ]
-        try await admin.from("tournaments").insert(row).execute()
+        // 버퍼 없이 바로 써서 xcodebuild 로그를 지켜보는 스크립트가 기다리는 동안 이 줄을 본다.
+        FileHandle.standardOutput.write(Data("E2E_TOURNAMENT_UIDS \(ua.uuidString.lowercased()) \(ub.uuidString.lowercased())\n".utf8))
+        let id = try #require(try await waitForTournament(a, b, within: .seconds(90)),
+                              "90초 안에 두 계정이 참가자인 토너먼트가 보이지 않았다(반영 스크립트가 E2E_TOURNAMENT_UIDS 줄을 보고 행을 넣어야 한다)")
+        let state = try await a.tournamentState(id)
+        #expect(state.seat(of: ua) == 0 && state.seat(of: ub) == 1 && state.stage == .void, "넣은 토너먼트의 참가자 칸이 다르다")
         let ca = SupabaseCheerChannel(client: a.client, tournamentID: id), cb = SupabaseCheerChannel(client: b.client, tournamentID: id)
         let stranger = SupabaseService(client: makeClient(maxRetryAttempts: 1))
         await stranger.signIn()
@@ -692,7 +697,6 @@ struct SupabaseE2ETests {
             Issue.record("응원 채널 시험이 멈췄다: \(error)")
         }
         await ca.close(); await cb.close(); await cs.close()
-        try await admin.from("tournaments").delete().eq("id", value: id.uuidString).execute()
     }
 
     @Test("Realtime 없이 폴링만으로도 상대의 턴이 도착한다")
