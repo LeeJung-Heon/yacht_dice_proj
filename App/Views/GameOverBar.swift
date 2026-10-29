@@ -23,6 +23,12 @@ struct GameOverBar: View {
             }
     }
 
+    /// 3–4인 온라인 판은 순위대로, 빠진 사람은 "빠짐"과 함께 아래에 둔다.
+    private var groupRows: [GroupStanding] {
+        GroupStanding.rows(state: session.visibleState, participants: session.participants, end: session.serverEnd,
+                           localSeat: session.localSeat)
+    }
+
     /// 여럿이 한 판은 순위 줄이 카드를 화면 너비로 넓히므로 단추도 너비를 채워 아래 두 모서리를 차지하게 한다.
     /// 혼자 한 판은 카드가 단추 줄 너비로 줄어 단추가 이미 모서리를 차지한다.
     private var buttonWidth: CGFloat? { session.participants.count == 1 ? nil : .infinity }
@@ -47,6 +53,31 @@ struct GameOverBar: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("result.total")
                 .accessibilityLabel("최종 점수 \(ranking[0].total)점")
+            } else if session.isGroup {
+                VStack(spacing: 6) {
+                    ForEach(Array(groupRows.enumerated()), id: \.element.seat) { place, row in
+                        HStack(spacing: 8) {
+                            if let rank = row.rank {
+                                if rank == 1 {
+                                    Image(systemName: "trophy.fill").foregroundStyle(theme.brass)
+                                } else {
+                                    Text("\(rank)위").foregroundStyle(theme.inkSecondary)
+                                }
+                            }
+                            Text(row.name).foregroundStyle(theme.ink).lineLimit(1)
+                            Spacer()
+                            if row.dropped {
+                                Text("빠짐").font(.caption.weight(.bold)).foregroundStyle(theme.inkSecondary)
+                            }
+                            Text("\(row.total)점").monospacedDigit().foregroundStyle(theme.ink)
+                                .fontWeight(.heavy)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier(row.rank == nil ? "result.score.\(row.seat)" : "result.rank.\(place)")
+                        .accessibilityLabel("\(row.rank.map { "\($0)위 " } ?? "")\(row.name) \(row.total)점\(row.dropped ? ", 빠짐" : "")")
+                    }
+                }
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
             } else {
                 VStack(spacing: 6) {
                     ForEach(Array(ranking.enumerated()), id: \.offset) { place, entry in

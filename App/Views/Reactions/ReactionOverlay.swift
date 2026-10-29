@@ -21,10 +21,10 @@ struct ReactionOverlay: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .onChange(of: board.bursts.last?.id) { _, _ in
-            guard let burst = board.bursts.last, burst.seat == board.remoteSeat else { return }
+            guard let burst = board.bursts.last, let name = board.name(for: burst.seat) else { return }
             Haptics.shared.play(.selection)
             if UIAccessibility.isVoiceOverRunning {
-                AccessibilityNotification.Announcement("\(board.remoteName): \(burst.emoji)").post()
+                AccessibilityNotification.Announcement("\(name): \(burst.emoji)").post()
             }
         }
     }

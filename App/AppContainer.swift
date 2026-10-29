@@ -121,6 +121,7 @@ final class AppContainer {
             openFakeOnlineClock(game: game, scenario: argument("-fakeClockScenario") ?? "turn")
         }
         if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
+        if let scenario = argument("-fakeGroupMatch") { openFakeGroupMatch(scenario: scenario) }
         if arguments.contains("-fakeRoom") {
             status = .room(argument("-fakeRoom") == "tournament" ? .archery : .yacht)
             Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
@@ -183,7 +184,9 @@ final class AppContainer {
         guard case .online(let id) = session.record.mode, let uuid = UUID(uuidString: id) else { return }
         let outcome: LocalOutcome
         if let end = session.serverEnd { outcome = end.winnerSeat.map { .win(seat: $0) } ?? .draw }
-        else if session.visibleState.phase == .finished { outcome = session.winnerSeat.map { .win(seat: $0) } ?? .draw }
+        else if session.visibleState.phase == .finished {
+            outcome = .yacht(session.visibleState, people: session.participants.indices.filter { !session.participants[$0].isBot })
+        }
         else { outcome = .unfinished }
         await wallet.track(match: uuid, outcome: outcome, serverEnded: session.serverEnd != nil)
     }
@@ -367,7 +370,17 @@ final class AppContainer {
         status = .hub
     }
 
+    /// 3–4인 온라인 판이 아직 끝나지 않았고 내가 빠지지 않았다. 이때 판을 떠나면 그 판에서 빠지므로, 나가기 확인 팝업이 이 값을 본다.
+    var groupMatchInProgress: Bool {
+        guard case .playing(let session) = status else { return false }
+        return session.isGroupInProgress
+    }
+
     func returnToMenu() {
+        // 3–4인 판 도중 나가면 서버에 알려 나를 빠짐으로 두고(나머지는 이어 둔다) 같은 대기실로 간다. 2인 판은 지금처럼 이어할 수 있게 둔다.
+        if case .playing(let session) = status, session.isGroupInProgress {
+            Task { await session.leave() }
+        }
         let game = currentGame ?? .yacht
         // 대기실에서 연 판이면 같은 대기실로 돌아간다. 컴퓨터 판을 도중에 나가도 방은 대기로 돌린다.
         if let roomGame, rooms.room != nil {
@@ -666,11 +679,14 @@ final class AppContainer {
 
     /// `row.game`으로 요트와 오목을 가른다.
     private func launchSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport) -> Bool {
-        guard row.guestUid != nil else { onlineError = "상대가 아직 들어오지 않았다"; return false }
+        // 3–4좌석 판은 손님 칸이 늘 비어 있고 좌석은 seat_uids·seats에 있다.
+        guard row.guestUid != nil || row.seatCount > 2 else { onlineError = "상대가 아직 들어오지 않았다"; return false }
         switch GameID(rawValue: row.game) {
         case .yacht:
+            let group = row.seatCount > 2
             return openOnlineMatch(matchID: row.id.uuidString, localID: localUid.uuidString,
-                                   players: row.seats(localUid: localUid), matchData: row.log, transport: transport)
+                                   players: row.seats(localUid: localUid), matchData: row.log, transport: transport,
+                                   groupSeats: group ? row.groupSeats : [], groupOpening: group ? row.opening : nil)
         case .omok:
             if case .playingOmok(let match) = status, match.mode == .online(matchID: row.id.uuidString) { return true }
             let participants = seatParticipants(localID: localUid.uuidString, players: row.seats(localUid: localUid))
@@ -730,7 +746,8 @@ final class AppContainer {
     /// 새 로그는 transport 스트림으로 들어오고 있는 세션이 재생한다.
     @discardableResult
     func openOnlineMatch(matchID: String, localID: String, players: [SeatPlayer],
-                         matchData: Data?, transport: any TurnTransport) -> Bool {
+                         matchData: Data?, transport: any TurnTransport,
+                         groupSeats: [GroupSeat] = [], groupOpening: OpeningStatus? = nil) -> Bool {
         if case .playing(let session) = status, session.record.mode == .online(matchID: matchID) {
             return true
         }
@@ -751,15 +768,17 @@ final class AppContainer {
         }
         onlineError = nil
         let record = MatchRecord(mode: .online(matchID: matchID), participants: participants, log: log)
-        launch(record, transport: transport)
+        launch(record, transport: transport, groupSeats: groupSeats, groupOpening: groupOpening)
         return true
     }
 
-    private func launch(_ record: MatchRecord, transport: (any TurnTransport)? = nil) {
+    private func launch(_ record: MatchRecord, transport: (any TurnTransport)? = nil,
+                        groupSeats: [GroupSeat] = [], groupOpening: OpeningStatus? = nil) {
         guard let stage else { return }
         stage.reset()
         let session = GameSession(driver: LocalDriver(), stage: stage, record: record, transport: transport,
-                                  openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice)
+                                  openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice,
+                                  groupSeats: groupSeats, groupOpening: groupOpening)
         session.onFinished = { [weak self, weak session] in
             Task { await self?.records.reload() }
             if let session { Task { await self?.trackMoney(session) } }

@@ -32,6 +32,14 @@ struct GameScreen: View {
             .overlay { if let reactions = session.reactions { ReactionOverlay(board: reactions) } }
             .clockScreenPresence(session.setOnScreen)
             .openingLayer(session.opening, seatNames: session.participants.map(\.displayName))
+            // 3–4인 판의 선공은 모두가 함께 내는 가위바위보로 정한다. 정해질 때까지 판을 덮는다.
+            .overlay {
+                if let multi = session.multiOpening {
+                    MultiOpeningView(presentation: multi.presentation,
+                                     onThrow: { hand in Task { await multi.throwHand(hand) } },
+                                     onChoose: { clockwise in Task { await multi.choose(clockwise: clockwise) } })
+                }
+            }
             .environment(\.theme, theme)
     }
 

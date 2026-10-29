@@ -145,7 +145,7 @@ struct MatchRow: Codable, Equatable, Sendable {
     /// 좌석은 항상 [호스트, 게스트]. 내 uid가 어느 쪽인지로 human/remote를 정한다.
     func seats(localUid: UUID) -> [SeatPlayer] {
         if seatCount > 2, !groupSeats.isEmpty {
-            return groupSeats.map { SeatPlayer(id: $0.uid?.uuidString, name: $0.name) }
+            return groupSeats.map { SeatPlayer(id: $0.uid?.uuidString, name: $0.name, bot: $0.bot) }
         }
         return [SeatPlayer(id: hostUid.uuidString, name: hostName),
                 SeatPlayer(id: guestUid?.uuidString, name: guestName)]
@@ -160,11 +160,11 @@ struct MatchRow: Codable, Equatable, Sendable {
     /// 이 행의 로그를 요트 로그로 읽는다. 요트 행이 아니거나 디코드에 실패하면 nil.
     func yachtLog() -> MatchLog? { game == "yacht" ? try? MatchLog.decoded(from: log) : nil }
 
-    /// 앱이 열 기록. 게스트가 없는 대기 방이거나 요트 행이 아니면 아직 열 수 없다.
+    /// 앱이 열 기록. 게스트가 없는 2좌석 대기 방이거나 요트 행이 아니면 아직 열 수 없다. 3–4좌석 판은 손님 칸이 늘 비어 있다.
     func record(localUid: UUID) -> MatchRecord? {
-        guard let log = yachtLog(), guestUid != nil else { return nil }
+        guard let log = yachtLog(), guestUid != nil || seatCount > 2 else { return nil }
         let participants = seatParticipants(localID: localUid.uuidString, players: seats(localUid: localUid))
-        guard participants.contains(where: \.isHuman), log.playerCount == 2 else { return nil }
+        guard participants.contains(where: \.isHuman), log.playerCount == seatCount, participants.count == seatCount else { return nil }
         return MatchRecord(mode: .online(matchID: id.uuidString), participants: participants, log: log)
     }
 

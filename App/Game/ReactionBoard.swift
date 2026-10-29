@@ -26,9 +26,13 @@ final class ReactionBoard {
     static let defaultBurstDuration: Duration = .milliseconds(3300)
 
     let localSeat: Int
-    let remoteSeat: Int
-    /// 상대의 표시 이름. VoiceOver 알림에 쓴다.
-    let remoteName: String
+    /// 원격 좌석들. 2좌석 판은 하나, 3–4좌석 판은 다른 사람 좌석 모두다(컴퓨터 좌석은 반응을 보내지 않는다).
+    let remoteSeats: [Int]
+    /// 원격 좌석의 표시 이름. VoiceOver 알림에 쓴다.
+    let remoteNames: [Int: String]
+    /// 첫 원격 좌석. 2좌석 판의 상대다.
+    var remoteSeat: Int { remoteSeats[0] }
+    var remoteName: String { remoteNames[remoteSeat] ?? "" }
     /// 지금 떠오르는 반응. 정한 시간이 지나면 빠진다.
     private(set) var bursts: [Burst] = []
     /// 좌석별 배지.
@@ -47,15 +51,25 @@ final class ReactionBoard {
     /// 마지막으로 차례가 바뀐 수. 이보다 앞선 수에서 보낸 배지는 이미 지난 차례의 것이다.
     private var turnChangedAt = Int.min
 
-    init(localSeat: Int, remoteSeat: Int, remoteName: String, transport: any TurnTransport,
+    init(localSeat: Int, remoteSeats: [Int: String], transport: any TurnTransport,
          cooldown: Duration = ReactionBoard.defaultCooldown, burstDuration: Duration = ReactionBoard.defaultBurstDuration) {
+        precondition(!remoteSeats.isEmpty, "반응을 주고받을 원격 좌석이 없다")
         self.localSeat = localSeat
-        self.remoteSeat = remoteSeat
-        self.remoteName = remoteName
+        self.remoteSeats = remoteSeats.keys.sorted()
+        self.remoteNames = remoteSeats
         self.transport = transport
         self.cooldown = cooldown
         self.burstDuration = burstDuration
     }
+
+    convenience init(localSeat: Int, remoteSeat: Int, remoteName: String, transport: any TurnTransport,
+                     cooldown: Duration = ReactionBoard.defaultCooldown, burstDuration: Duration = ReactionBoard.defaultBurstDuration) {
+        self.init(localSeat: localSeat, remoteSeats: [remoteSeat: remoteName], transport: transport,
+                  cooldown: cooldown, burstDuration: burstDuration)
+    }
+
+    /// 그 좌석이 원격 좌석이면 표시 이름.
+    func name(for seat: Int) -> String? { remoteNames[seat] }
 
     /// 이모지 하나만 참이다. 보내는 쪽과 받는 쪽이 같은 판정을 써서 이 통로로 글자가 오가지 않는다.
     /// 첫 스칼라가 이모지로 그려지는 것이어야 하고(글자 뒤에 피부색이나 결합 부호를 붙인 것은 거짓), 나머지 스칼라도 이모지·연결자·
@@ -93,7 +107,9 @@ final class ReactionBoard {
             self?.canSend = true
         }
         show(text, seat: localSeat, eventCount: eventCount)
-        let transport = transport, reaction = Reaction(emoji: text, eventCount: eventCount)
+        // 상대가 하나면 받는 쪽이 보낸 좌석을 알므로 지금처럼 좌석을 싣지 않는다.
+        let transport = transport
+        let reaction = Reaction(emoji: text, eventCount: eventCount, seat: remoteSeats.count > 1 ? localSeat : nil)
         Task { await transport.sendReaction(reaction) }
         return true
     }
@@ -130,11 +146,16 @@ final class ReactionBoard {
 
     private func receive(_ reaction: Reaction) {
         guard Self.isSingleEmoji(reaction.emoji) else { return }
+        // 상대가 여럿이면 실린 좌석이 원격 좌석일 때만 받는다. 상대가 하나면 좌석이 없어도 그 상대다.
+        let seat: Int
+        if let claimed = reaction.seat, remoteSeats.contains(claimed) { seat = claimed }
+        else if remoteSeats.count == 1, reaction.seat == nil || reaction.seat == remoteSeat { seat = remoteSeat }
+        else { return }
         let now = ContinuousClock.now
         // 받는 쪽은 간격의 2/3만 본다. 간격을 지켜 보낸 둘이 망이 흔들려 조금 가깝게 닿아도 버리지 않는다.
-        if let last = lastReceived[remoteSeat], now - last < cooldown * 2 / 3 { return }
-        lastReceived[remoteSeat] = now
-        show(reaction.emoji, seat: remoteSeat, eventCount: reaction.eventCount)
+        if let last = lastReceived[seat], now - last < cooldown * 2 / 3 { return }
+        lastReceived[seat] = now
+        show(reaction.emoji, seat: seat, eventCount: reaction.eventCount)
     }
 
     private func show(_ emoji: String, seat: Int, eventCount: Int) {

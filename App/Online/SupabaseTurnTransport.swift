@@ -93,6 +93,8 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     private var pollTask: Task<Void, Never>?
     private let lock = NSLock()
     private var lastSeenCount = 0
+    /// 마지막으로 흘린 로그의 빠짐 수. 서버는 사건 수를 그대로 둔 채 빠짐만 더하므로 이것이 늘어도 새 것이다.
+    private var lastSeenDrops = 0
     /// presence ref → uid. 같은 uid가 기기 둘로 들어와도 한 사람으로 센다.
     private var present: [String: String] = [:]
     /// 보내지 못한 마지막 갱신. 폴링 주기마다 다시 보낸다.
@@ -286,14 +288,29 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         deliver(RemoteUpdate(log: row.log, eventCount: row.eventCount, hints: row.hints), fastPath: false)
     }
 
+    /// 사건 수가 늘었거나, 3–4좌석 판에서 서버가 빠짐을 더했으면 흘린다. 빠짐은 내가 앞서 둔 수보다 앞선 사건에 적힐 수 있어
+    /// 사건 수가 내 것보다 작아도 흘린다(받는 쪽이 내 수와 맞춰 본다). 2좌석 로그에는 빠짐이 없어 지금과 같다.
     private func deliver(_ update: RemoteUpdate, fastPath: Bool) {
+        let drops = Self.dropCount(in: update.log)
         let isNew: Bool = lock.withLock {
-            guard !sendsClosed, update.eventCount > lastSeenCount else { return false }
-            lastSeenCount = update.eventCount
+            guard !sendsClosed, update.eventCount > lastSeenCount || drops > lastSeenDrops else { return false }
+            lastSeenCount = max(lastSeenCount, update.eventCount)
+            lastSeenDrops = max(lastSeenDrops, drops)
             if fastPath { _fastPathDeliveries += 1 }
             return true
         }
         if isNew { continuation.yield(update) }
+    }
+
+    private struct DropsPeek: Decodable { let drops: [JSONValue]? }
+    /// 게임을 모르는 채 로그의 `drops` 길이만 읽는다. 요트 3–4좌석 판만 이 키를 쓴다.
+    static func dropCount(in log: Data) -> Int {
+        (try? JSONDecoder().decode(DropsPeek.self, from: log))?.drops?.count ?? 0
+    }
+
+    func leaveMatch() async throws {
+        struct Params: Encodable { let p_match: UUID }
+        try await client.rpc("leave_match", params: Params(p_match: matchID)).execute()
     }
 
     /// 채널로 먼저 보내고 DB를 갱신한다. 채널로 보내지 못해도 DB 경로가 받치므로 이유만 남긴다.
@@ -348,8 +365,10 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
                 return
             } catch {
                 guard !lock.withLock({ sendsClosed }), !Task.isCancelled else { throw URLError(.cancelled) }
-                if error is PostgrestError {
+                if let error = error as? PostgrestError {
                     lock.withLock { lastSendError = "\(error)" }
+                    // 3–4좌석 판에서 아직 모르는 빠짐 때문에 거절된 쓰기는 다시 읽으라는 뜻이다.
+                    if let rejection = GroupWriteRejection(rawValue: error.message) { throw rejection }
                     throw error
                 }
                 lastError = error

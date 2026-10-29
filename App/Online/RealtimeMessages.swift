@@ -28,18 +28,21 @@ struct MoveMessage: Codable, Equatable {
 struct ReactionMessage: Codable, Equatable {
     let emoji: String
     let eventCount: Int
+    /// 보낸 좌석. 3–4좌석 판에만 있고, 2좌석 판의 메시지에는 키가 없다.
+    let seat: Int?
 
     enum CodingKeys: String, CodingKey {
-        case emoji
+        case emoji, seat
         case eventCount = "event_count"
     }
 
     init(_ reaction: Reaction) {
         emoji = reaction.emoji
         eventCount = reaction.eventCount
+        seat = reaction.seat
     }
 
-    var reaction: Reaction { Reaction(emoji: emoji, eventCount: eventCount) }
+    var reaction: Reaction { Reaction(emoji: emoji, eventCount: eventCount, seat: seat) }
 }
 
 /// 채널의 클라이언트 브로드캐스트 `live`. 확정 전의 손놀림이며 상태는 게임별 JSON 그대로다.

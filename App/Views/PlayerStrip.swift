@@ -19,6 +19,7 @@ struct PlayerStrip: View {
                     && session.visibleState.phase != .finished
                 let highlighted = isCurrent || session.opening?.winningSeat == index
                 let isViewed = session.currentSeat != nil && (viewedSeat ?? session.visibleState.currentPlayer) == index
+                let dropped = session.visibleState.dropped.contains(index)
                 Button {
                     onSelect(index)
                 } label: {
@@ -52,13 +53,15 @@ struct PlayerStrip: View {
                 // 점수판에 펼쳐 놓은 좌석은 테두리를 두껍게
                 .overlay(RoundedRectangle(cornerRadius: 18)
                     .strokeBorder(isViewed ? theme.brass : theme.paperLine, lineWidth: isViewed ? 2.5 : 2))
+                // 3–4인 판에서 빠진 사람의 명패는 흐리게 둔다.
+                .opacity(dropped ? 0.5 : 1)
                 .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("players.seat.\(index)")
                 .safetyMenu(participant, online: session.record.mode.isOnline)
-                .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))")
+                .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(dropped ? ", 빠짐" : presenceLabel(for: participant, seat: index))")
                 .accessibilityHint("탭하면 이 사람의 점수판을 본다")
                 .clockRing(session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(session.reactions?.badge(for: index)?.emoji, seat: index)
