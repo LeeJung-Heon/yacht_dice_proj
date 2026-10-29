@@ -20,7 +20,7 @@ final class TournamentFlowUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    /// 빈 좌석 3을 컴퓨터(보통)로 채우고 방장이 시작한다.
+    /// 빈 좌석 3을 컴퓨터(보통)로 채우고 방장이 시작 확인 팝업까지 거쳐 시작한다.
     @MainActor private func start(_ app: XCUIApplication) {
         let bot = app.buttons["room.seat.3.bot"]
         XCTAssertTrue(bot.waitForExistence(timeout: 8))
@@ -33,6 +33,9 @@ final class TournamentFlowUITests: XCTestCase {
         let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)
         wait(for: [enabled], timeout: 5)
         start.tap()
+        let confirm = app.buttons["room.tournament.confirm.start"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
     }
 
     /// 동작 줄이기면 추첨이 2초 안에 끝나 칸을 보기 전에 판이 열리므로, 이 시험만 추첨 연출을 끝까지 보인다.

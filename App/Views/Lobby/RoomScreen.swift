@@ -10,6 +10,8 @@ struct RoomScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingStake = false
     @State private var showingInvite = false
+    @State private var showingTournamentRules = false
+    @State private var tournamentToStart: RoomState?
     @State private var message: String?
     @State private var busy = false
 
@@ -18,6 +20,11 @@ struct RoomScreen: View {
     private var me: UUID? { container.myUid }
     private var iAmHost: Bool { room?.hostUid == me && me != nil }
     private var mySeat: RoomSeat? { room?.seat(of: me) }
+    private var showingPopup: Bool { showingStake || showingInvite || tournamentToStart != nil }
+
+    private func isTournament(_ room: RoomState) -> Bool {
+        RoomCapacity.isTournament(game: game, capacity: room.capacity)
+    }
 
     var body: some View {
         NavigationStack {
@@ -28,6 +35,7 @@ struct RoomScreen: View {
                         header(room).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
                         ScrollView {
                             VStack(alignment: .leading, spacing: room.capacity > 2 ? 8 : 12) {
+                                if isTournament(room) { tournamentGuide }
                                 ForEach(0..<room.capacity, id: \.self) { index in
                                     let seat = room.seats.first { $0.seat == index }
                                     SeatCard(seat: seat, index: index, isHost: seat?.uid == room.hostUid && seat?.uid != nil, iAmHost: iAmHost,
@@ -47,7 +55,7 @@ struct RoomScreen: View {
                         // 상단 조건과 아래 세 단추는 고정하고, AX5에서도 좌석 목록만 스크롤한다.
                         bottomBar(room).padding(.horizontal, 16).padding(.vertical, 8)
                     }
-                    .accessibilityHidden(showingStake || showingInvite)
+                    .accessibilityHidden(showingPopup)
                 } else {
                     ScrollView { RoomLoadingPlaceholder(kind: .seats).padding(16) }
                 }
@@ -59,6 +67,9 @@ struct RoomScreen: View {
                         InviteSearchSheet(rooms: rooms, game: game, onClose: { showingInvite = false })
                     }
                 }
+                if let terms = tournamentToStart {
+                    DimmedPopup(onDismiss: { tournamentToStart = nil }) { tournamentConfirmation(terms) }
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -66,8 +77,8 @@ struct RoomScreen: View {
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
-            // 판돈·초대 팝업 동안 잔액 툴바를 숨긴다.
-            .toolbar(showingStake || showingInvite ? .hidden : .visible, for: .navigationBar)
+            // 팝업 동안 잔액 툴바를 숨긴다.
+            .toolbar(showingPopup ? .hidden : .visible, for: .navigationBar)
             .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
         }
         .environment(\.theme, theme)
@@ -80,9 +91,87 @@ struct RoomScreen: View {
         .onChange(of: room) { old, value in
             if value == nil || value?.seat(of: me) == nil { container.showLobby(game); return }
             if old == nil, scenePhase == .active { rooms.startPolling() }
+            if let terms = tournamentToStart, value != terms {
+                tournamentToStart = nil
+                message = "대기실이 바뀌었다. 조건을 확인하고 다시 시작하자."
+            }
             // 손님은 방장이 시작해 판이 생기는 순간 그 판을 연다.
             if old?.isPlaying == false, value?.isPlaying == true, value?.currentMatch != nil || value?.currentTournament != nil, !iAmHost {
                 Task { await container.followRoomMatch() }
+            }
+        }
+    }
+
+    private var tournamentGuide: some View {
+        let metrics = ConcentricCard(innerRadius: 12, inset: 12)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("4명이 모이면 대진을 무작위로 정해 준결승 둘을 동시에 둔다.")
+                .font(.footnote.weight(.semibold)).foregroundStyle(theme.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("room.tournament.guide")
+            Button { showingTournamentRules.toggle() } label: {
+                HStack(spacing: 8) {
+                    Text(showingTournamentRules ? "규칙 접기" : "규칙 보기")
+                    Spacer(minLength: 0)
+                    Image(systemName: showingTournamentRules ? "chevron.up" : "chevron.down").accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                .padding(.horizontal, 10).frame(minHeight: 44)
+                .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: metrics.innerRadius))
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("room.tournament.rules")
+            .accessibilityValue(showingTournamentRules ? "펼침" : "접힘")
+            .accessibilityHint("판돈과 관전, 기권 규칙을 보거나 접는다")
+            if showingTournamentRules {
+                tournamentRule("사람이 건 판돈은 우승자가 모두 가져간다.", id: "prize")
+                tournamentRule("컴퓨터는 판돈을 내지 않는다.", id: "bots")
+                tournamentRule("컴퓨터가 우승하면 사람 가운데 가장 높이 오른 사람이 받는다.", id: "botWinner")
+                tournamentRule("준결승에서 지면 결승을 관전할 수 있다.", id: "watch")
+                tournamentRule("판에서 나가면 기권이다.", id: "leave")
+            }
+        }
+        .padding(metrics.inset).frame(maxWidth: .infinity, alignment: .leading)
+        .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: metrics.outerRadius))
+    }
+
+    private func tournamentRule(_ text: String, id: String) -> some View {
+        Text(text).font(.footnote.weight(.medium)).foregroundStyle(theme.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("room.tournament.rule.\(id)")
+    }
+
+    private func tournamentConfirmation(_ terms: RoomState) -> some View {
+        let humans = terms.seats.filter { !$0.isBot }.count
+        let pot = terms.stake * humans
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("토너먼트를 시작할까?").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("room.tournament.confirm.title")
+            Text("판돈 🪙 \(Won.text(terms.stake))씩, 우승자가 🪙 \(Won.text(pot))을 가져간다")
+                .font(.body.weight(.heavy)).foregroundStyle(theme.brass).fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("판돈 \(Won.text(terms.stake))씩, 우승자가 \(Won.text(pot))을 가져간다")
+                .accessibilityIdentifier("room.tournament.confirm.prize")
+            Text("사람 \(humans)명 · 컴퓨터 \(terms.seats.count - humans)명")
+                .font(.footnote.weight(.semibold)).foregroundStyle(theme.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("room.tournament.confirm.seats")
+            Text("컴퓨터는 판돈을 내지 않는다. 컴퓨터가 우승하면 사람 가운데 가장 높이 오른 사람이 받는다.")
+                .font(.footnote.weight(.medium)).foregroundStyle(theme.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
+                Button { tournamentToStart = nil } label: {
+                    Text("취소").frame(maxWidth: .infinity).brassButton(prominent: false)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("room.tournament.confirm.cancel")
+                Button {
+                    tournamentToStart = nil
+                    guard room == terms, iAmHost, terms.canStart, !terms.isPlaying else {
+                        message = "대기실이 바뀌었다. 조건을 확인하고 다시 시작하자."
+                        return
+                    }
+                    act { try await container.startRoom() }
+                } label: {
+                    Text("시작한다").frame(maxWidth: .infinity).brassButton(prominent: true)
+                }
+                .buttonStyle(.plain).disabled(busy).accessibilityIdentifier("room.tournament.confirm.start")
+                .accessibilityHint("확인한 판돈으로 토너먼트를 시작한다")
             }
         }
     }
@@ -124,13 +213,25 @@ struct RoomScreen: View {
     private func bottomBar(_ room: RoomState) -> some View {
         // 큰 글자에서는 나가기·판돈을 한 줄에, 시작(준비)을 그 아래 한 줄에 둔다.
         let large = dynamicTypeSize.isAccessibilitySize
+        let tournament = isTournament(room)
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
                 leaveButton
                 stakeButton(room)
-                if !large { primaryButton(room) }
+                if !large && !tournament { primaryButton(room) }
             }
-            if large { primaryButton(room).frame(maxWidth: .infinity) }
+            if tournament {
+                HStack(spacing: 12) {
+                    if !room.isPlaying, room.seats.count < room.capacity {
+                        Text("\(room.capacity - room.seats.count)자리 남았다")
+                            .font(.caption.weight(.semibold)).foregroundStyle(theme.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("room.tournament.remaining")
+                    }
+                    primaryButton(room).frame(maxWidth: .infinity)
+                }
+            } else if large { primaryButton(room).frame(maxWidth: .infinity) }
         }
     }
 
@@ -159,15 +260,22 @@ struct RoomScreen: View {
         if room.isPlaying, room.currentMatch != nil || room.currentTournament != nil, mySeat != nil {
             // 사람끼리 판이나 토너먼트를 도중에 나와 대기실에 왔으면 그리로 다시 들어간다.
             Button { Task { await container.followRoomMatch() } } label: {
-                Text("판으로").frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil).brassButton(prominent: true, compact: true)
+                Text(isTournament(room) ? "토너먼트로 돌아가기" : "판으로")
+                    .lineLimit(isTournament(room) ? 2 : 1).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize || isTournament(room) ? .infinity : nil)
+                    .brassButton(prominent: true, compact: true)
             }
             .buttonStyle(.plain).accessibilityIdentifier("room.rejoin")
         } else if iAmHost {
-            Button { act { try await container.startRoom() } } label: {
-                Text("시작").frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil).brassButton(prominent: true, compact: true)
+            Button {
+                if isTournament(room) { tournamentToStart = room }
+                else { act { try await container.startRoom() } }
+            } label: {
+                Text("시작").frame(maxWidth: dynamicTypeSize.isAccessibilitySize || isTournament(room) ? .infinity : nil).brassButton(prominent: true, compact: true)
             }
             .buttonStyle(.plain).disabled(busy || !room.canStart || room.isPlaying).accessibilityIdentifier("room.start")
-            .accessibilityHint(room.canStart ? "모인 사람과 판을 시작한다" : "사람이 모이고 모두 준비하면 시작할 수 있다")
+            .accessibilityHint(room.canStart ? (isTournament(room) ? "판돈을 확인하고 토너먼트를 시작한다" : "모인 사람과 판을 시작한다") : "사람이 모이고 모두 준비하면 시작할 수 있다")
         } else {
             let ready = mySeat?.ready ?? false
             Button { act { try await rooms.setReady(!ready) } } label: {

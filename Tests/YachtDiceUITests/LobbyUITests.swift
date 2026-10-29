@@ -356,6 +356,98 @@ final class LobbyUITests: XCTestCase {
     }
 
     @MainActor
+    func test_토너먼트_안내를_펼쳐_규칙을_읽고_남은_자리를_본다() {
+        for large in [false, true] {
+            let app = launch(["-fakeRoom", "tournament"], large: large)
+            let summary = element(app, "room.tournament.guide")
+            XCTAssertTrue(summary.waitForExistence(timeout: 8))
+            XCTAssertTrue(summary.label.contains("대진을 무작위로 정해 준결승 둘을 동시에"))
+            XCTAssertEqual(element(app, "room.tournament.remaining").label, "1자리 남았다")
+            XCTAssertFalse(app.buttons["room.start"].isEnabled)
+            XCTAssertTrue(onScreen(app, app.buttons["room.start"]))
+            capture(app, "room-tournament-guide" + (large ? "-ax5" : ""))
+            let rules = app.buttons["room.tournament.rules"]
+            revealRoomItem(app, rules); rules.tap()
+            XCTAssertEqual(rules.value as? String, "펼침")
+            for (id, text) in [("prize", "우승자가 모두"), ("bots", "컴퓨터는 판돈을 내지 않는다"),
+                               ("botWinner", "사람 가운데 가장 높이 오른 사람이"),
+                               ("watch", "결승을 관전"), ("leave", "나가면 기권")] {
+                let rule = element(app, "room.tournament.rule.\(id)")
+                revealRoomItem(app, rule)
+                XCTAssertTrue(rule.label.contains(text))
+                XCTAssertTrue(onScreen(app, rule))
+            }
+            capture(app, "room-tournament-rules" + (large ? "-ax5" : ""))
+            revealRoomItem(app, rules); rules.tap()
+            XCTAssertFalse(element(app, "room.tournament.rule.prize").exists)
+            let remove = app.buttons["room.seat.2.removeBot"]
+            revealRoomItem(app, remove); remove.tap()
+            wait(for: [expectation(for: NSPredicate(format: "label == %@", "2자리 남았다"),
+                                   evaluatedWith: element(app, "room.tournament.remaining"))], timeout: 5)
+            XCTAssertFalse(app.buttons["room.start"].isEnabled)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_토너먼트는_컴퓨터를_뺀_판돈을_확인하고_시작한다() {
+        for (large, humans) in [(false, 2), (true, 2), (false, 4)] {
+            let app = launch(["-fakeRoom", "tournament"] + (humans == 4 ? ["-fakeTournamentHumans", "4"] : []), large: large)
+            XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+            if humans == 2 {
+                let bot = app.buttons["room.seat.3.bot"]
+                revealRoomItem(app, bot); bot.tap()
+                let normal = app.buttons["room.bot.normal"]
+                XCTAssertTrue(normal.waitForExistence(timeout: 5)); normal.tap()
+            }
+            let start = app.buttons["room.start"]
+            XCTAssertTrue(start.waitForHittable(timeout: 8)); start.tap()
+            let prize = element(app, "room.tournament.confirm.prize")
+            XCTAssertTrue(prize.waitForExistence(timeout: 5))
+            XCTAssertEqual(prize.label, "판돈 10만 원씩, 우승자가 \(humans * 10)만 원을 가져간다")
+            XCTAssertTrue(onScreen(app, prize))
+            let captureName = "room-tournament-confirm" + (humans == 4 ? "-four-humans" : large ? "-ax5" : "")
+            capture(app, captureName)
+            XCTAssertTrue(element(app, "room.tournament.confirm.seats").label.contains("사람 \(humans)명"))
+            let cancel = app.buttons["room.tournament.confirm.cancel"]
+            let confirm = app.buttons["room.tournament.confirm.start"]
+            revealRoomItem(app, confirm)
+            XCTAssertTrue(onScreen(app, confirm) && confirm.isEnabled)
+            capture(app, captureName + "-actions")
+            revealRoomItem(app, cancel); cancel.tap()
+            XCTAssertTrue(prize.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(element(app, "room.title").exists)
+            start.tap()
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5)); revealRoomItem(app, confirm); confirm.tap()
+            XCTAssertTrue(element(app, "archery.field").waitForExistence(timeout: 15), "확인 뒤 기존 시작 동작으로 이어지지 않았다")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_요트_네_명은_토너먼트_확인_없이_시작한다() {
+        let app = launch(["-fakeRoom", "solo4"])
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForHittable(timeout: 8)); start.tap()
+        XCTAssertTrue(app.buttons["action.roll"].waitForExistence(timeout: 15))
+        XCTAssertFalse(element(app, "room.tournament.confirm.prize").exists)
+    }
+
+    private func revealRoomItem(_ app: XCUIApplication, _ item: XCUIElement) {
+        let scroll = app.scrollViews.containing(.any, identifier: item.identifier).firstMatch
+        for _ in 0..<12 {
+            if item.exists, scroll.frame.insetBy(dx: 0, dy: 4).contains(item.frame), item.isHittable { return }
+            let down = item.exists && item.frame.minY < scroll.frame.minY
+            let distance = down ? scroll.frame.minY - item.frame.minY + 8 : item.frame.maxY - scroll.frame.maxY + 8
+            let step = min(0.4, max(0.12, distance / scroll.frame.height))
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5 + (down ? step : -step))),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(item.exists && item.isHittable, item.identifier)
+    }
+
+    @MainActor
     func test_로비_상자는_다인_인원과_토너먼트를_읽는다() {
         let yacht = launch(["-fakeLobby"])
         openLobby(yacht)

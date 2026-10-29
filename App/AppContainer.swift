@@ -42,7 +42,7 @@ final class AppContainer {
     let rooms: RoomStore
     /// 토너먼트 상태·대진 판·응원 채널. 고정 대기실이면 고정 토너먼트다.
     let tournaments: any TournamentBackend
-    /// 지금 따라가는 토너먼트. 대기실로 나가도 멈춘 채 남아 "판으로"로 다시 들어오면 같은 세션을 쓴다.
+    /// 지금 따라가는 토너먼트. 대기실로 나가도 멈춘 채 남아 "토너먼트로 돌아가기"로 다시 들어오면 같은 세션을 쓴다.
     private(set) var tournament: TournamentSession?
     /// 지금 화면의 판이 토너먼트 대진 판이면 그 id. 메뉴로 갈 때 대기실 대신 토너먼트 화면으로 간다.
     private var tournamentMatchID: UUID?
