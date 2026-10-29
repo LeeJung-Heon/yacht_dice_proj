@@ -133,12 +133,19 @@ final class OwnSmallScreenUITests: XCTestCase {
         let banner = element(app, "group.turn.banner")
         XCTAssertTrue(banner.waitForExistence(timeout: 3))
         capture(app, "match-turn-\(suffix)")
-        assertInside(app, ["group.turn.banner", "header.menu", "header.turn", "header.status"])
+        assertInside(app, ["group.turn.banner", "header.menu", "header.turn"])
         XCTAssertTrue(banner.waitForNonExistence(timeout: 5))
-        if large { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
+        // 3인 이상은 머리말 상태 대신 명패 아래 차례 줄이 누구 차례인지 말한다.
+        let turnLine = element(app, "group.turn.current")
+        if large {
+            let scroll = app.scrollViews.firstMatch
+            for _ in 0..<8 where !scroll.frame.contains(turnLine.frame) { scroll.swipeDown(velocity: .slow) }
+        }
         capture(app, "match-remote-header-\(suffix)")
+        assertInside(app, ["header.menu", "header.turn", "group.turn.current"])
+        XCTAssertTrue(turnLine.label.hasSuffix("차례"), turnLine.label)
         XCTAssertLessThanOrEqual(element(app, "header.turn").frame.height, turnHeight + 1, "상대 차례에서 턴 글자가 꺾인다")
-        XCTAssertFalse(element(app, "header.turn").frame.intersects(element(app, "header.status").frame))
+        XCTAssertFalse(element(app, "header.turn").frame.intersects(turnLine.frame))
         app.terminate()
     }
 
