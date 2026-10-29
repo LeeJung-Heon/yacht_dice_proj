@@ -187,6 +187,9 @@ final class OnlineMatch<G: Game> {
         let snapshot = state
         let move = await Task.detached { substitute(snapshot) }.value
         guard serverEnd == nil, isLocalTurn, turn == log.moves.count, clockSession.isOnScreen, G.canApply(move, to: state) else { return }
+        // 컴퓨터 좌석 판이면 대신 둔 수 뒤는 컴퓨터 차례다. 이 기기가 두지 않으면 아무도 두지 않아 판이 끝없이 늘어난다.
+        // 재생 중 표시를 내린 뒤에 부르도록 먼저 선언한다(defer는 선언의 역순으로 실행된다).
+        defer { scheduleComputer() }
         isReplaying = true
         defer { isReplaying = false }
         await onRemoteMove?(move, nil)
@@ -506,6 +509,9 @@ final class OnlineMatch<G: Game> {
             if theirs.moves.count > mine.count { lastTransportError = "상대의 기록이 내 기록과 어긋난다" }
             return
         }
+        // 컴퓨터 좌석 판에서 재생한 수 뒤가 컴퓨터 차례면(활쏘기 라운드가 바뀌어 같은 쪽이 이어 쏠 때처럼) 이 기기가 이어 둔다.
+        // 재생 중 표시를 내린 뒤에 부르도록 가장 먼저 선언한다(defer는 선언의 역순으로 실행된다).
+        defer { scheduleComputer() }
         isReplaying = true
         defer { isReplaying = false }
         // 상대의 마지막 수로 판이 끝났을 수 있다. 로그를 알린 뒤에 부르려고 먼저 선언한다.
