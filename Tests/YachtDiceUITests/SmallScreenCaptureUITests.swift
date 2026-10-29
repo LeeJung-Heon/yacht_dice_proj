@@ -68,7 +68,8 @@ final class SmallScreenCaptureUITests: XCTestCase {
         reveal(yacht, in: app); yacht.tap()
         let online = app.buttons["menu.online"]
         reveal(online, in: app); online.tap()
-        XCTAssertTrue(element(app, "lobby.screen").waitForExistence(timeout: 10))
+        // 배경은 읽기에서 숨기므로 읽는 중에도 늘 있는 머리말로 로비가 열렸는지 본다.
+        XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 10))
     }
 
     @MainActor
