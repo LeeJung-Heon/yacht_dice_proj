@@ -26,6 +26,8 @@ struct AppRootContent: View {
                 FakeGroupStripScreen(count: count)
             } else if let presentation = FakeMultiOpeningScreen.presentation() {
                 FakeMultiOpeningScreen(presentation: presentation)
+            } else if let scenario = GroupOverlayFixture.requested(in: ProcessInfo.processInfo.arguments) {
+                GroupOverlayFixture(scenario: scenario)
             } else {
                 switch container.status {
                 case .hub:
