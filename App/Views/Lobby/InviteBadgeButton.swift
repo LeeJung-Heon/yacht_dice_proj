@@ -5,15 +5,18 @@ struct InviteBadgeButton: View {
     let count: Int
     let action: () -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.isNarrowScreen) private var narrowScreen
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var compact: Bool { narrowScreen && typeSize.isAccessibilitySize }
 
     var body: some View {
         Button(action: action) {
-            Text("✉️").font(.title3)
+            Text("✉️").font(compact ? .system(size: 26) : .title3)
                 .frame(width: 44, height: 44)
                 .background(LobbyPalette.card, in: Circle())
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
-                        Text("\(count)").font(.caption2.weight(.heavy)).monospacedDigit().foregroundStyle(.white)
+                        Text("\(count)").font(compact ? .system(size: 12, weight: .heavy) : .caption2.weight(.heavy)).monospacedDigit().foregroundStyle(.white)
                             .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
                             .background(theme.error, in: Capsule())
                             .offset(x: 4, y: -4)

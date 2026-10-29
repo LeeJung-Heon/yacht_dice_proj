@@ -5,6 +5,9 @@ struct ProfileButton: View {
     let account: AccountSession
     var onSignIn: () -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.isNarrowScreen) private var narrowScreen
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var compact: Bool { narrowScreen && typeSize.isAccessibilitySize }
 
     var body: some View {
         Group {
@@ -22,10 +25,17 @@ struct ProfileButton: View {
 
     private var label: some View {
         HStack(spacing: 6) {
-            Image(systemName: "person.crop.circle.fill").font(.title3.weight(.bold)).foregroundStyle(theme.brass)
+            Image(systemName: "person.crop.circle.fill")
+                .font(compact ? .system(size: 28, weight: .bold) : .title3.weight(.bold)).foregroundStyle(theme.brass)
                 .accessibilityHidden(true)
             if let name = account.displayName {
-                AccountNameText(name: name, tagIdentifier: "hub.profile.tag")
+                if compact {
+                    Text(name.replacingOccurrences(of: "#", with: "\n#"))
+                        .lineLimit(2).minimumScaleFactor(0.85).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("hub.profile.name")
+                } else {
+                    AccountNameText(name: name, tagIdentifier: "hub.profile.tag")
+                }
             } else {
                 Text(account.isSignedIn ? "닉네임 정하기" : "로그인")
             }

@@ -40,14 +40,28 @@ final class GroupResultUITests: XCTestCase {
             let app = launch(["-fakeGroupResult", fixture], large: large)
             XCTAssertTrue(element(app, "group.result").waitForExistence(timeout: 8))
             let screen = app.windows.firstMatch.frame
+            let scroll = app.scrollViews.containing(.any, identifier: "group.result.row.0").firstMatch
+            capture(app, "group-result-\(fixture)\(large ? "-ax5" : "")-top")
             var previous: CGRect?
             for (seat, label) in rows {
                 let row = element(app, "group.result.row.\(seat)")
                 XCTAssertTrue(row.exists)
                 XCTAssertEqual(row.label, label)
-                XCTAssertTrue(screen.contains(row.frame), "순위 줄이 잘린다: \(fixture), \(row.frame)")
                 if let previous { XCTAssertLessThan(previous.maxY, row.frame.minY) }
                 previous = row.frame
+            }
+            // 좁은 화면에서는 목록을 넘겨 모든 순위의 이름·점수·금액을 온전히 읽는다.
+            for (seat, _) in rows {
+                let row = element(app, "group.result.row.\(seat)")
+                XCTAssertGreaterThanOrEqual(scroll.frame.height, row.frame.height)
+                for _ in 0..<8 {
+                    if scroll.frame.contains(row.frame) { break }
+                    if row.frame.minY < scroll.frame.minY { scroll.swipeDown() }
+                    else { scroll.swipeUp() }
+                }
+                XCTAssertTrue(row.isHittable && scroll.frame.contains(row.frame),
+                              "스크롤한 순위 줄이 잘린다: \(fixture), \(row.frame)")
+                XCTAssertTrue(screen.contains(app.buttons["group.result.return"].frame))
             }
             let loser = element(app, "group.result.row.2")
             for seat in winners {
@@ -75,6 +89,12 @@ final class GroupResultUITests: XCTestCase {
                 XCTAssertFalse(frames[seat].isEmpty)
                 for other in (seat + 1)..<count { XCTAssertFalse(frames[seat].intersects(frames[other])) }
                 if !large { XCTAssertEqual(frames[seat].midY, frames[0].midY, accuracy: 2) }
+                if large, app.windows.firstMatch.frame.width < 400 {
+                    let name = element(app, "players.name.\(seat)")
+                    let score = element(app, "players.score.\(seat)")
+                    XCTAssertTrue(frames[seat].contains(name.frame) && frames[seat].contains(score.frame))
+                    XCTAssertFalse(name.frame.intersects(score.frame), "점수가 이름을 밀어내지 않는다")
+                }
             }
             if large {
                 XCTAssertEqual(frames[0].minY, frames[1].minY, accuracy: 2)

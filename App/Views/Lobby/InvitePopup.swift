@@ -6,6 +6,7 @@ struct InvitePopup: View {
     let container: AppContainer
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isNarrowScreen) private var narrowScreen
     @State private var busy = false
     @State private var message: String?
 
@@ -30,11 +31,13 @@ struct InvitePopup: View {
         let available = container.wallet.status?.balance
         let short = available.map { $0 < invite.stake } ?? false
         let large = dynamicTypeSize.isAccessibilitySize
+        let compact = large && narrowScreen
         let chips = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
         let buttons = large ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("\(invite.fromName) 님의 초대").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                Text("\(invite.fromName)\(compact ? "\n" : " ")님의 초대")
+                    .font(.system(compact ? .caption : .title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(invite.title).font(.headline.weight(.heavy)).foregroundStyle(theme.brassInk).lineLimit(2)
                     .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)

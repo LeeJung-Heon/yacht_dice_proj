@@ -3,6 +3,9 @@ import SwiftUI
 /// 메뉴의 모드 카드. 카드 전체가 버튼이다.
 struct ModeCard<Accessory: View>: View {
     @Environment(\.theme) private var theme
+    @Environment(\.isNarrowScreen) private var narrowScreen
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var compact: Bool { narrowScreen && typeSize.isAccessibilitySize }
     let icon: String
     let title: String
     let subtitle: String
@@ -18,7 +21,7 @@ struct ModeCard<Accessory: View>: View {
             Button(action: action) {
                 HStack(spacing: 14) {
                     Image(systemName: icon)
-                        .font(.title2.weight(.heavy))
+                        .font(compact ? .system(size: 28, weight: .heavy) : .title2.weight(.heavy))
                         .symbolVariant(.fill)
                         .foregroundStyle(prominent ? theme.brassInk : theme.brass)
                         .frame(width: 36)
@@ -28,7 +31,7 @@ struct ModeCard<Accessory: View>: View {
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.heavy))
+                        .font(compact ? .system(size: 14, weight: .heavy) : .caption.weight(.heavy))
                         .foregroundStyle(prominent ? theme.brassInk : theme.inkSecondary)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }

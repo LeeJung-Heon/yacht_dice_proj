@@ -7,6 +7,8 @@ struct InviteSearchSheet: View {
     let onClose: () -> Void
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isNarrowScreen) private var narrowScreen
+    private var compact: Bool { narrowScreen && dynamicTypeSize.isAccessibilitySize }
     @State private var query = ""
     @State private var hits: [AccountHit] = []
     @State private var searched = false
@@ -20,8 +22,8 @@ struct InviteSearchSheet: View {
                 Text("초대하기").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                 Spacer(minLength: 8)
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.subheadline.weight(.heavy)).foregroundStyle(theme.inkSecondary)
-                        .frame(width: 32, height: 32).background(LobbyPalette.field, in: Circle())
+                    Image(systemName: "xmark").font(compact ? .system(size: 20, weight: .heavy) : .subheadline.weight(.heavy)).foregroundStyle(theme.inkSecondary)
+                        .frame(width: compact ? 44 : 32, height: compact ? 44 : 32).background(LobbyPalette.field, in: Circle())
                 }
                 .buttonStyle(.plain).accessibilityLabel("닫기").accessibilityIdentifier("invite.close")
             }
@@ -81,6 +83,6 @@ struct InviteSearchSheet: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: 12))
+        .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: compact ? ConcentricCards.button(inset: 10).outerRadius : 12))
     }
 }
