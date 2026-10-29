@@ -48,7 +48,7 @@ struct RoomScreen: View {
                         bottomBar(room).padding(.horizontal, 16).padding(.vertical, 8)
                     }
                 } else {
-                    ProgressView().tint(theme.brass)
+                    ScrollView { RoomLoadingPlaceholder(kind: .seats).padding(16) }
                 }
                 if showingStake, let room {
                     DimmedPopup(onDismiss: { showingStake = false }) { stakePopup(room) }
@@ -78,6 +78,7 @@ struct RoomScreen: View {
         // 방이 닫혔거나 내가 빠졌으면 로비로, 판이 열리면 그 판으로 간다.
         .onChange(of: room) { old, value in
             if value == nil || value?.seat(of: me) == nil { container.showLobby(game); return }
+            if old == nil, scenePhase == .active { rooms.startPolling() }
             // 손님은 방장이 시작해 판이 생기는 순간 그 판을 연다.
             if old?.isPlaying == false, value?.isPlaying == true, value?.currentMatch != nil, !iAmHost {
                 Task { await container.followRoomMatch() }

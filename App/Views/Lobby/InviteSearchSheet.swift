@@ -37,20 +37,23 @@ struct InviteSearchSheet: View {
             .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 12))
             ForEach(hits) { hit in row(hit) }
             if searched, hits.isEmpty, !query.isEmpty {
-                Text("찾는 닉네임이 없다.").font(.footnote.weight(.medium)).foregroundStyle(theme.inkSecondary)
+                RoomEmptyMessage(title: "찾는 닉네임이 없다", symbol: "magnifyingglass", artworkLabel: "빈 검색 결과", identifier: "invite.search.empty")
             }
             if let message {
                 Text(message).font(.footnote.weight(.semibold)).foregroundStyle(theme.error).accessibilityIdentifier("invite.message")
             }
         }
         .onAppear { focused = true }
+        .onSubmit { focused = false }
         // 입력이 잠시 멈추면 찾는다. 지운 글자는 목록도 비운다.
         .task(id: query) {
             let text = query.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { hits = []; searched = false; return }
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            hits = await rooms.search(text, game: game)
+            let result = await rooms.search(text, game: game)
+            guard !Task.isCancelled else { return }
+            hits = result
             searched = true
         }
     }

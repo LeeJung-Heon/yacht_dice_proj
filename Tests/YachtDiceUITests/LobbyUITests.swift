@@ -570,4 +570,108 @@ final class LobbyUITests: XCTestCase {
         for id in ["invite.accept", "invite.decline"] { XCTAssertTrue(onScreen(app, app.buttons[id]), id) }
         capture(app, "invite-ax5")
     }
+
+    @MainActor
+    func test_빈_로비의_그림과_단추로_방을_만든다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby", "-fakeLobbyScenario", "empty"], large: large)
+            openLobby(app)
+            let empty = element(app, "lobby.empty")
+            XCTAssertTrue(empty.waitForExistence(timeout: 5))
+            XCTAssertEqual(empty.label, "열린 방이 없다")
+            for id in ["lobby.empty.art", "lobby.empty", "lobby.create"] { XCTAssertTrue(onScreen(app, element(app, id)), id) }
+            XCTAssertFalse(app.buttons["lobby.filters.clear"].exists)
+            capture(app, large ? "lobby-empty-ax5" : "lobby-empty")
+            app.buttons["lobby.create"].tap()
+            XCTAssertTrue(app.buttons["create.submit"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_조건에_맞는_방이_없으면_필터를_풀어_다시_본다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby", "-fakeLobbyScenario", "filtered"], large: large)
+            openLobby(app)
+            app.buttons["lobby.filter.noPassword"].tap()
+            let clear = app.buttons["lobby.filters.clear"]
+            XCTAssertTrue(clear.waitForExistence(timeout: 5))
+            XCTAssertEqual(element(app, "lobby.empty").label, "조건에 맞는 방이 없다")
+            if !onScreen(app, clear) { app.swipeUp() }
+            XCTAssertTrue(onScreen(app, clear))
+            capture(app, large ? "lobby-empty-filtered-ax5" : "lobby-empty-filtered")
+            clear.tap()
+            XCTAssertTrue(app.buttons["lobby.room.\(Self.roomIDs[1])"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["lobby.filter.openSeat"].isSelected)
+            XCTAssertFalse(app.buttons["lobby.filter.noPassword"].isSelected)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_처음_읽는_로비와_대기실은_자리표시를_보인다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby", "-fakeLobbyScenario", "loading"] + (large ? ["-roomStateReduceMotion"] : []), large: large)
+            openLobby(app)
+            let loading = element(app, "lobby.loading")
+            XCTAssertTrue(loading.waitForExistence(timeout: 5))
+            XCTAssertFalse(element(app, "lobby.empty").exists)
+            capture(app, large ? "lobby-loading-ax5" : "lobby-loading")
+            XCTAssertTrue(loading.waitForNonExistence(timeout: 15))
+            XCTAssertTrue(app.buttons["lobby.room.\(Self.roomIDs[0])"].exists)
+            app.terminate()
+
+            let room = launch(["-fakeRoom", "host", "-fakeRoomLoading"] + (large ? ["-roomStateReduceMotion"] : []), large: large)
+            let seats = element(room, "room.loading")
+            XCTAssertTrue(seats.waitForExistence(timeout: 5))
+            capture(room, large ? "room-loading-ax5" : "room-loading")
+            XCTAssertTrue(seats.waitForNonExistence(timeout: 20))
+            XCTAssertTrue(element(room, "room.title").exists)
+            room.terminate()
+        }
+    }
+
+    @MainActor
+    func test_목록을_못_읽으면_다시_읽는다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby", "-fakeLobbyScenario", "error-once"], large: large)
+            openLobby(app)
+            let retry = app.buttons["lobby.retry"]
+            XCTAssertTrue(retry.waitForExistence(timeout: 5))
+            XCTAssertEqual(element(app, "lobby.error").label, "목록을 읽지 못했다")
+            XCTAssertTrue(onScreen(app, retry))
+            capture(app, large ? "lobby-error-ax5" : "lobby-error")
+            retry.tap()
+            XCTAssertTrue(app.buttons["lobby.room.\(Self.roomIDs[0])"].waitForExistence(timeout: 5))
+            XCTAssertFalse(element(app, "lobby.error").exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_초대_검색과_받은_초대의_빈_상태를_보인다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby"], large: large)
+            XCTAssertTrue(app.buttons["hub.invites"].waitForHittable(timeout: 8))
+            app.buttons["hub.invites"].tap()
+            XCTAssertTrue(element(app, "invite.empty").waitForExistence(timeout: 5))
+            for id in ["invite.empty.art", "invite.empty", "invite.close"] { XCTAssertTrue(onScreen(app, element(app, id)), id) }
+            capture(app, large ? "invite-empty-ax5" : "invite-empty")
+            app.buttons["invite.close"].tap()
+            openLobby(app)
+            app.buttons["lobby.create"].tap()
+            XCTAssertTrue(app.buttons["create.submit"].waitForExistence(timeout: 5)); app.buttons["create.submit"].tap()
+            let invite = app.buttons["room.seat.1.invite"]
+            XCTAssertTrue(invite.waitForHittable(timeout: 8)); invite.tap()
+            let field = app.textFields["invite.search"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("없는이름\n")
+            let empty = element(app, "invite.search.empty")
+            XCTAssertTrue(empty.waitForExistence(timeout: 5))
+            if !onScreen(app, empty) { app.swipeUp() }
+            XCTAssertTrue(onScreen(app, empty))
+            capture(app, large ? "invite-search-empty-ax5" : "invite-search-empty")
+            app.terminate()
+        }
+    }
+
 }

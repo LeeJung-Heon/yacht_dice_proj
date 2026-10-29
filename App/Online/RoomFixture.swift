@@ -14,6 +14,10 @@ final class FixtureRoomBackend: RoomBackend {
     private var invites: [RoomInvite]
     private let hostScenario: Bool
     private var otherReadyAt: Date?
+    private let lobbyScenario: String?
+    private let slowRoom: Bool
+    private var delayedRoom = false
+    private var lobbyReads = 0
 
     private static func argument(after flag: String, in arguments: [String]) -> String? {
         arguments.firstIndex(of: flag).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
@@ -24,6 +28,8 @@ final class FixtureRoomBackend: RoomBackend {
     }
 
     init(arguments: [String]) {
+        lobbyScenario = Self.argument(after: "-fakeLobbyScenario", in: arguments)
+        slowRoom = arguments.contains("-fakeRoomLoading")
         let scenario = arguments.firstIndex(of: "-fakeRoom").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         hostScenario = scenario != "guest"
         lobbyRooms = arguments.contains("-fakeLobby") ? [
@@ -99,8 +105,12 @@ final class FixtureRoomBackend: RoomBackend {
     }
 
     func lobby(game: String, openSeat: Bool, noPassword: Bool, maxStake: Int?) async throws -> [LobbyRoom] {
+        lobbyReads += 1
+        if lobbyScenario == "loading", lobbyReads == 1 { try await Task.sleep(for: .seconds(10)) }
+        if lobbyScenario == "error-once", lobbyReads == 1 { throw URLError(.notConnectedToInternet) }
         lobbyGame = game
-        return lobbyRooms.map { configured($0, game: game) }
+        let candidates = lobbyScenario == "empty" ? [] : lobbyScenario == "filtered" ? lobbyRooms.filter(\.locked) : lobbyRooms
+        return candidates.map { configured($0, game: game) }
             .filter { room in (!openSeat || !room.isFull) && (!noPassword || !room.locked) && (maxStake.map { room.stake <= $0 } ?? true) }
     }
 
@@ -137,7 +147,13 @@ final class FixtureRoomBackend: RoomBackend {
     }
 
     func leaveRoom(_ id: UUID) async throws { state = nil }
-    func roomState(_ id: UUID) async throws -> RoomState { try current() }
+    func roomState(_ id: UUID) async throws -> RoomState {
+        if slowRoom, !delayedRoom {
+            delayedRoom = true
+            try await Task.sleep(for: .seconds(15))
+        }
+        return try current()
+    }
 
     func setReady(_ id: UUID, ready: Bool) async throws -> RoomState {
         try replace(seats: try current().seats.map { $0.uid == Self.me ? Self.updated($0, ready: ready) : $0 })

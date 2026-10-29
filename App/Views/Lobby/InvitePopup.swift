@@ -19,7 +19,7 @@ struct InvitePopup: View {
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("받은 초대가 없다").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+            RoomEmptyMessage(title: "받은 초대가 없다", symbol: "envelope.open.fill", artworkLabel: "빈 초대장", identifier: "invite.empty")
             Button { container.closeInvites() } label: { Text("닫기").frame(maxWidth: .infinity).brassButton(prominent: false, compact: true) }
                 .buttonStyle(.plain).accessibilityIdentifier("invite.close")
         }
