@@ -145,6 +145,11 @@ final class MultiOpeningUITests: XCTestCase {
                 assertControls(app, controls, count: count)
                 let viewport = app.scrollViews.firstMatch.frame
                 for id in controls { XCTAssertLessThanOrEqual(app.buttons[id].frame.maxY, viewport.maxY) }
+                if phase == "direction" {
+                    // 좌석은 짧은 이름 한 줄로 보이지만 접근성 이름은 번호와 난이도까지 읽는다.
+                    XCTAssertTrue(element(app, "multi.seat.2").label.hasPrefix("상대#0007"))
+                    if count == 4 { XCTAssertTrue(element(app, "multi.seat.3").label.hasPrefix("컴퓨터 (보통)")) }
+                }
                 app.buttons[controls[0]].tap()
                 XCTAssertTrue(app.buttons[controls[0]].waitForNonExistence(timeout: 3))
                 app.terminate()

@@ -37,21 +37,14 @@ final class VoiceOverAuditUITests: XCTestCase {
         }
     }
 
-    /// 큰 글자에서 세로 여유가 적으면(폭 400pt 미만이나 높이 820pt 미만) 가위바위보는 제목을 빼고 압축 배치를 쓴다.
-    /// 기본 글자는 늘 제목을 그리므로 반드시 있어야 하고, 큰 글자는 제목이 그려졌을 때만 맨 앞에 읽혀야 한다.
-    @MainActor private func multiTitle(_ app: XCUIApplication, large: Bool) -> [String] {
-        let title = element(app, "multi.title")
-        if !large { XCTAssertTrue(title.exists, "기본 글자의 가위바위보에 제목이 없다") }
-        return title.exists ? ["multi.title"] : []
-    }
-
     @MainActor
     func test_여럿_손_고르기는_제목_상태_좌석_단추_순서로_읽는다() {
         for large in [false, true] {
             let app = launch(["-fakeMultiOpening", "4", "throwing"], large: large)
             XCTAssertTrue(app.buttons["multi.hand.rock"].waitForExistence(timeout: 8))
-            audit(app, ids: multiTitle(app, large: large) + ["multi.message", "multi.seat.2", "multi.seat.1", "multi.seat.3", "multi.seat.0",
-                                                            "multi.hands.title", "multi.hand.rock", "multi.hand.scissors", "multi.hand.paper"],
+            // 큰 글자의 압축 배치는 제목을 그리지 않지만 VoiceOver는 제목부터 읽는다.
+            audit(app, ids: ["multi.title", "multi.message", "multi.seat.2", "multi.seat.1", "multi.seat.3", "multi.seat.0",
+                             "multi.hands.title", "multi.hand.rock", "multi.hand.scissors", "multi.hand.paper"],
                   name: "voiceover-multi" + (large ? "-ax5" : ""))
             XCTAssertEqual(app.buttons["multi.hand.rock"].label, "바위")
             XCTAssertEqual(app.buttons["multi.hand.scissors"].label, "가위")
@@ -83,7 +76,7 @@ final class VoiceOverAuditUITests: XCTestCase {
         }
         let app = launch(["-fakeMultiOpening", "4", "direction"], large: true)
         XCTAssertTrue(app.buttons["multi.direction.clockwise"].waitForExistence(timeout: 8))
-        audit(app, ids: ["multi.message", "multi.seat.2", "multi.seat.1", "multi.seat.3", "multi.seat.0",
+        audit(app, ids: ["multi.title", "multi.message", "multi.seat.2", "multi.seat.1", "multi.seat.3", "multi.seat.0",
                          "multi.direction.clockwise", "multi.direction.counterclockwise"], name: "voiceover-direction-ax5")
         XCTAssertEqual(app.buttons["multi.direction.counterclockwise"].label,
                        "반시계 방향, 첫 번째 나#0001, 두 번째 컴퓨터 (보통), 세 번째 상대#0007, 네 번째 주사위#0042")
@@ -91,7 +84,7 @@ final class VoiceOverAuditUITests: XCTestCase {
         XCTAssertTrue(element(app, "multi.order").waitForExistence(timeout: 5))
         XCTAssertEqual(element(app, "multi.order").label,
                        "차례 순서, 첫 번째 나#0001, 두 번째 컴퓨터 (보통), 세 번째 상대#0007, 네 번째 주사위#0042")
-        audit(app, ids: multiTitle(app, large: true) + ["multi.message", "multi.seat.2", "multi.seat.1", "multi.seat.3", "multi.seat.0", "multi.order"],
+        audit(app, ids: ["multi.title", "multi.message", "multi.seat.2", "multi.seat.1", "multi.seat.3", "multi.seat.0", "multi.order"],
               name: "voiceover-order-ax5")
     }
 
