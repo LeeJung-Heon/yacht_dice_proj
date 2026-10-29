@@ -74,6 +74,17 @@ struct GroupMatchDecodingTests {
         #expect(row.seats(localUid: row.hostUid).count == 2)
     }
 
+    @Test func 좌석별_빠짐_이유를_읽고_보존한다() throws {
+        let source = Self.openingClock.replacingOccurrences(of: #""end":null"#,
+            with: #""end":null,"dropReasons":[null,"timeout","away","deleted"]"#)
+        let clock = try JSONDecoder().decode(MatchClock.self, from: Data(source.utf8))
+        #expect(clock.dropReasons == [nil, "timeout", "away", "deleted"])
+        let restored = try JSONDecoder().decode(MatchClock.self, from: JSONEncoder().encode(clock))
+        #expect(restored.dropReasons == [nil, "timeout", "away", "deleted"])
+        let broken = source.replacingOccurrences(of: #"[null,"timeout","away","deleted"]"#, with: #"[null,"timeout"]"#)
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(MatchClock.self, from: Data(broken.utf8)) }
+    }
+
     @Test func 시계의_칸_수가_좌석과_다르면_거절한다() throws {
         let broken = Self.openingClock.replacingOccurrences(of: #""misses":[0,0,0,0]"#, with: #""misses":[0,0,0]"#)
         #expect(throws: (any Error).self) { try JSONDecoder().decode(MatchClock.self, from: Data(broken.utf8)) }

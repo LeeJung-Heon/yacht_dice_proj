@@ -14,6 +14,7 @@ struct SeatCard: View {
     var onRemoveBot: () -> Void = {}
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var showingSafety = false
 
     private var cardMetrics: ConcentricCard { ConcentricCard(innerRadius: compact ? 16 : 18, inset: compact ? 10 : 12) }
     private var avatarSize: CGFloat { compact ? 32 : 36 }
@@ -29,11 +30,17 @@ struct SeatCard: View {
         // 큰 글자에서는 이름·승률·상태를 줄마다 두어 닉네임이 잘리지 않게 한다.
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: compact ? 6 : 10))
         return layout {
-            if seat.isBot {
-                Image(systemName: "cpu").font(.system(size: avatarSize * 0.55, weight: .bold)).foregroundStyle(theme.brassInk)
-                    .frame(width: avatarSize, height: avatarSize).background(theme.brass, in: Circle()).accessibilityHidden(true)
-            } else {
-                AvatarView(style: seat.avatarStyle ?? 0, photo: nil, size: avatarSize).accessibilityHidden(true)
+            HStack {
+                if seat.isBot {
+                    Image(systemName: "cpu").font(.system(size: avatarSize * 0.55, weight: .bold)).foregroundStyle(theme.brassInk)
+                        .frame(width: avatarSize, height: avatarSize).background(theme.brass, in: Circle()).accessibilityHidden(true)
+                } else {
+                    AvatarView(style: seat.avatarStyle ?? 0, photo: nil, size: avatarSize).accessibilityHidden(true)
+                }
+                if dynamicTypeSize.isAccessibilitySize, safetyTarget(seat) != nil {
+                    Spacer()
+                    moreButton(seat)
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(seat.displayName + (isHost ? " 👑" : "")).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
@@ -54,6 +61,7 @@ struct SeatCard: View {
                 }
                     .buttonStyle(.plain).accessibilityLabel("컴퓨터 빼기").accessibilityIdentifier("room.seat.\(index).removeBot")
             }
+            if !dynamicTypeSize.isAccessibilitySize, safetyTarget(seat) != nil { moreButton(seat) }
         }
         .padding(cardMetrics.inset)
         .frame(maxWidth: .infinity, minHeight: compact ? 56 : 60, alignment: .leading)
@@ -65,6 +73,19 @@ struct SeatCard: View {
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityIdentifier("room.seat.\(index)")
         }
+        .safetyMenu(uid: safetyTarget(seat), isPresented: $showingSafety)
+    }
+
+    private func safetyTarget(_ seat: RoomSeat) -> UUID? { isMe || seat.isBot ? nil : seat.uid }
+
+    private func moreButton(_ seat: RoomSeat) -> some View {
+        Button { showingSafety = true } label: {
+            Image(systemName: "ellipsis").font(.system(size: 20, weight: .semibold)).foregroundStyle(theme.ink)
+                .frame(width: 44, height: 44)
+                .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: cardMetrics.innerRadius))
+        }
+        .buttonStyle(.plain).accessibilityLabel("\(seat.displayName) 신고·차단")
+        .accessibilityIdentifier("room.seat.\(index).more")
     }
 
     private func status(_ seat: RoomSeat) -> String {

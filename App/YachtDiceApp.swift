@@ -36,6 +36,18 @@ struct AppRootContent: View {
                     LobbyScreen(container: container, game: game)
                 case .room(let game):
                     RoomScreen(container: container, game: game)
+                case .codeMenu(let game):
+                    NavigationStack {
+                        OnlineMenu(container: container, game: game)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button { container.showLobby(game) } label: { Image(systemName: "chevron.left") }
+                                        .accessibilityLabel("로비로")
+                                }
+                            }
+                            .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
+                    }
+                    .environment(\.theme, Theme.felt).tint(Theme.felt.brass)
                 case .menu(.yacht):
                     MenuScreen(container: container)
                 case .menu(.omok):
@@ -54,19 +66,24 @@ struct AppRootContent: View {
                         default: container.returnToMenu()
                         }
                     })
+                        .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingOmok(let match):
                     OmokScreen(match: match, onReturn: { container.returnToMenu() })
+                        .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingCupPong(let match):
                     CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
+                        .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingAlkkagi(let match):
                     AlkkagiScreen(match: match, onReturn: { container.returnToMenu() })
+                        .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playing(let session):
                     if let stage = container.currentStage {
-                        GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() })
+                        GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() },
+                                   groupMatchInProgress: container.groupMatchInProgress, groupStake: container.rooms.room?.stake ?? 0)
                             .id(ObjectIdentifier(session))
                     }
                 case .failed(let message):
