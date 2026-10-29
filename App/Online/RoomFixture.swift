@@ -63,6 +63,13 @@ final class FixtureRoomBackend: RoomBackend {
                               status: "waiting", hostUid: Self.me, currentMatch: nil,
                               seats: [Self.seat(0, me: true, ready: true), Self.seat(1, me: false, ready: true)]
                                 + (tournament ? [bot] : [friend, bot]))
+            if tournament, Self.argument(after: "-fakeTournamentHumans", in: arguments) == "4", let s = state {
+                let fourth = RoomSeat(seat: 3, uid: UUID(uuidString: "00000000-0000-4000-8000-0000000b10c3")!,
+                                      nickname: "동료", tag: 19, avatarStyle: 3, botLevel: nil, ready: true, present: true, wins: 3, games: 10)
+                state = RoomState(id: s.id, game: s.game, title: s.title, capacity: s.capacity, stake: s.stake,
+                                  locked: s.locked, status: s.status, hostUid: s.hostUid, currentMatch: nil,
+                                  seats: Array(s.seats.prefix(2)) + [friend, fourth])
+            }
         } else if scenario != nil {
             state = Self.makeState(hostIsMe: hostScenario, otherReady: false, stake: 100_000)
             if hostScenario { otherReadyAt = Date().addingTimeInterval(1.5) }
