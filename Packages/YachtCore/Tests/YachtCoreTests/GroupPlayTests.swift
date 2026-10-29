@@ -68,6 +68,25 @@ struct GroupPlayTests {
         #expect(state.standings[1] == 3, "빠진 사람은 꼴찌다: \(state.standings)")
     }
 
+    @Test func 마지막_바퀴의_마지막_좌석이_빠지면_판이_끝난다() throws {
+        // 좌석 0부터 시계 방향으로 열두 바퀴를 두고, 마지막 바퀴에서 0·1이 둔 뒤 마지막 차례인 2가 빠진다.
+        var events: [Event] = []
+        var state = try log(players: 3, first: 0, direction: 1).state
+        while !(state.currentPlayer == 2 && state.scorecards[2].openCategories.count == 1) {
+            let t = turn(state); events += t; for e in t { state = state.applying(e) }
+        }
+        #expect(state.scorecards[0].isComplete && state.scorecards[1].isComplete && !state.scorecards[2].isComplete)
+        let dropped = try log(players: 3, first: 0, direction: 1, drops: [.init(seat: 2, at: events.count)], events: events)
+        #expect(dropped.state.phase == .finished, "남은 사람의 점수판이 다 찼는데 판이 끝나지 않았다")
+        #expect(dropped.isFinished)
+        #expect(dropped.state.standings[2] == 3, "빠진 사람은 꼴찌다: \(dropped.state.standings)")
+        #expect(!dropped.state.canApply(.rolled([1, 1, 1, 1, 1])), "끝난 판에 더 둘 수 없다")
+        // 같은 일을 보이는 상태에서 차례대로 빼도 끝난다(앱이 재생 중에 받는 길).
+        #expect(state.dropping(2).phase == .finished)
+        let roundTrip = try MatchLog.decoded(from: dropped.encoded())
+        #expect(roundTrip.isFinished)
+    }
+
     @Test func 선공이_빠지면_한_바퀴의_끝이_다음_남은_좌석으로_옮겨진다() throws {
         let log = try log(players: 3, first: 0, direction: 1, drops: [.init(seat: 0, at: 0)])
         var state = log.state

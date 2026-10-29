@@ -60,12 +60,15 @@ public struct GameState: Equatable, Codable, Sendable {
     }
 
     /// 서버가 빠뜨린 좌석을 뺀다. 그 좌석 차례였으면 방향대로 다음 남은 좌석으로 넘긴다.
+    /// 빠진 뒤 남은 좌석의 점수판이 모두 찼으면(마지막 바퀴의 마지막 차례가 빠졌으면) 그 자리에서 판이 끝난다 —
+    /// 둘 사람이 없어 `.gameEnded`를 쓸 차례가 오지 않으므로, 빠짐으로 끝난 판은 그 사건 없이 끝난 것으로 본다.
     public func dropping(_ seat: Int) -> GameState {
         guard (0..<playerCount).contains(seat), !dropped.contains(seat) else { return self }
         var next = self
         let wasLead = seat == leadSeat
         next.dropped.append(seat)
         if next.phase != .finished, next.currentPlayer == seat { next.advance(from: seat, opensRound: !wasLead) }
+        if next.phase != .finished, next.isAllScored { next.phase = .finished }
         return next
     }
 
