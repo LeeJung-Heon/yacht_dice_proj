@@ -298,7 +298,12 @@ $$;
 create or replace function public.open_pair_match(p_game text, p_log jsonb, p_host uuid, p_guest uuid, p_guest_bot text,
                                                   p_room uuid, p_tournament uuid, p_bracket_game smallint)
 returns public.matches language plpgsql security definer set search_path = '' as $$
-declare m public.matches; v_code text; v_clock jsonb;
+declare
+  m public.matches; v_code text; v_clock jsonb;
+  -- 판 끝 트리거(계정 삭제의 끝내기 포함)에서도 불리므로 바깥 쓰기의 설정을 끝에서 그대로 되돌린다.
+  v_prev_clock text := current_setting('yacht.clock', true);
+  v_prev_opening text := current_setting('yacht.opening', true);
+  v_prev_tournament text := current_setting('yacht.tournament', true);
 begin
   if p_host is null or (p_guest is null) = (p_guest_bot is null) then raise exception 'invalid seat'; end if;
   -- 대진 판을 여는 동안은 토너먼트의 한 사람 한 경기 검사(결승을 기다리는 사람)를 건너뛴다.
@@ -327,9 +332,10 @@ begin
          guest_name = case when p_guest is null then public.bot_name(p_guest_bot) else public.account_display_name(p_guest) end
    where id = m.id
    returning * into m;
-  perform set_config('yacht.clock', 'off', true);
   if p_guest_bot is not null then perform public.pair_bot_rps(m.id, now()); end if;
-  perform set_config('yacht.tournament', 'off', true);
+  perform set_config('yacht.clock', coalesce(v_prev_clock, ''), true);
+  perform set_config('yacht.opening', coalesce(v_prev_opening, ''), true);
+  perform set_config('yacht.tournament', coalesce(v_prev_tournament, ''), true);
   select * into m from public.matches where id = m.id;
   return m;
 end;
@@ -1052,3 +1058,267 @@ begin
   return public.clock_tick_as(p_match, now());
 end;
 $$;
+
+-- ── 토너먼트 판돈과 결과 확인 ─────────────────────────────────────────────────────
+-- 단계 순위: 우승 1, 결승의 다른 쪽 2, 나머지(준결승 탈락·둘 다 없어 떨어진 사람) 3.
+create or replace function public.tournament_ranks(t public.tournaments)
+returns jsonb language sql immutable set search_path = '' as $$
+  select jsonb_agg(jsonb_build_object('seat', s, 'rank',
+           case when s = t.champion then 1
+                when t.games -> 2 -> 'players' @> jsonb_build_array(s) then 2
+                else 3 end) order by s)
+    from generate_series(0, 3) s;
+$$;
+revoke execute on function public.tournament_ranks(public.tournaments) from public, anon, authenticated;
+
+-- 사람만 센 1등들이 묶음 합과 계정을 지운 사람이 남긴 forfeit을 똑같이 나누고, 남는 원은 방 좌석 순서대로 준다.
+-- 사람이 모두 같은 순위이거나 1등의 묶음이 없으면 모두 돌려준다(18b settle_ranked와 같은 조건). 합은 언제나 0이다.
+create or replace function public.tournament_settle(p_tournament uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  t public.tournaments; v_ranks jsonb; v_best integer; v_winners integer[]; v_pot bigint; v_k integer;
+  v_share bigint; v_rest bigint; h public.tournament_holds; i integer := 0; v_got bigint; v_balance bigint;
+begin
+  select * into t from public.tournaments where id = p_tournament for update;
+  v_ranks := public.tournament_ranks(t);
+  with humans as (
+    select (r ->> 'seat')::integer seat, (r ->> 'rank')::integer rnk from jsonb_array_elements(v_ranks) r
+     where t.entrants -> (r ->> 'seat')::integer ->> 'bot' is null)
+  select min(rnk) into v_best from humans;
+  with humans as (
+    select (r ->> 'seat')::integer seat, (r ->> 'rank')::integer rnk from jsonb_array_elements(v_ranks) r
+     where t.entrants -> (r ->> 'seat')::integer ->> 'bot' is null)
+  select array_agg(seat order by seat) into v_winners from humans where rnk = v_best;
+  if v_winners is null
+     or (select count(*) from public.tournament_holds where tournament_id = p_tournament and seat = any(v_winners)) <> array_length(v_winners, 1)
+     or not exists (select 1 from jsonb_array_elements(v_ranks) r
+                     where t.entrants -> (r ->> 'seat')::integer ->> 'bot' is null and (r ->> 'rank')::integer <> v_best) then
+    perform public.tournament_hold_release(p_tournament);
+    update public.tournaments set money = 'refunded', money_due = null where id = p_tournament;
+    return 'refunded';
+  end if;
+  select coalesce(sum(amount), 0) + t.forfeit into v_pot from public.tournament_holds where tournament_id = p_tournament;
+  v_k := array_length(v_winners, 1);
+  v_share := v_pot / v_k;
+  v_rest := v_pot % v_k;
+  for h in select * from public.tournament_holds where tournament_id = p_tournament order by seat loop
+    if h.seat = any(v_winners) then
+      i := i + 1;
+      v_got := v_share + case when i <= v_rest then 1 else 0 end;
+      update public.wallets set held = held - h.amount, balance = balance + h.amount where uid = h.uid;
+      perform public.wallet_credit(h.uid, v_got - h.amount, 'win', t.game, p_tournament, '4인 토너먼트');
+    else
+      update public.wallets set held = held - h.amount where uid = h.uid returning balance + held into v_balance;
+      insert into public.wallet_entries(uid, amount, balance_after, kind, game, match_id, opponent)
+      values (h.uid, -h.amount, v_balance, 'loss', t.game, p_tournament, '4인 토너먼트');
+    end if;
+  end loop;
+  delete from public.tournament_holds where tournament_id = p_tournament;
+  update public.tournaments set money = 'settled', money_due = null where id = p_tournament;
+  return 'settled';
+end;
+$$;
+revoke execute on function public.tournament_settle(uuid) from public, anon, authenticated;
+
+-- 서버가 끝낸 대진 판(timeout·away·void)은 그대로 믿는다. 앱이 끝낸 판(finished·end_reason null)은 그 판의 사람 좌석
+-- 보고가 모두 판과 같아야 정산하고, 하나라도 다르면 묶음을 모두 돌려주고 관리자에게 알린다(대진은 이어진다).
+-- 끝났는데 보고가 모자라면 10분을 기다린다(tournament_money_force).
+create or replace function public.tournament_money_evaluate(p_tournament uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare t public.tournaments; v_bad uuid;
+begin
+  select * into t from public.tournaments where id = p_tournament for update;
+  if t.id is null or t.money not in ('held', 'pending') then return t.money; end if;
+  select m.id into v_bad
+    from public.matches m join public.match_reports r on r.match_id = m.id
+   where m.tournament_id = p_tournament and m.status = 'finished' and m.end_reason is null
+     and (not r.finished or r.winner is distinct from m.winner_seat)
+   order by m.created_at limit 1;
+  if v_bad is not null then
+    perform public.tournament_hold_release(p_tournament);
+    update public.tournaments set money = 'disputed', money_due = null where id = p_tournament;
+    insert into public.wallet_disputes(match_id) values (v_bad);
+    return 'disputed';
+  end if;
+  if t.stage = 'void' then
+    perform public.tournament_hold_release(p_tournament);
+    update public.tournaments set money = 'refunded', money_due = null where id = p_tournament;
+    return 'refunded';
+  end if;
+  if t.stage <> 'finished' then return t.money; end if;
+  if not exists (
+       select 1 from public.matches m, generate_series(0, case when m.guest_bot is null then 1 else 0 end) s
+        where m.tournament_id = p_tournament and m.status = 'finished' and m.end_reason is null
+          and not exists (select 1 from public.match_reports r where r.match_id = m.id and r.seat = s)) then
+    return public.tournament_settle(p_tournament);
+  end if;
+  update public.tournaments set money = 'pending', money_due = coalesce(money_due, now() + interval '10 minutes')
+   where id = p_tournament;
+  return 'pending';
+end;
+$$;
+revoke execute on function public.tournament_money_evaluate(uuid) from public, anon, authenticated;
+
+-- 다툼이 없으면 보고가 모자라도 대진대로 정산한다.
+create or replace function public.tournament_money_force(p_tournament uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if public.tournament_money_evaluate(p_tournament) = 'pending' then
+    perform public.tournament_settle(p_tournament);
+  end if;
+end;
+$$;
+revoke execute on function public.tournament_money_force(uuid) from public, anon, authenticated;
+
+create or replace function public.tournament_sweep()
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_id uuid;
+begin
+  for v_id in select id from public.tournaments where stage in ('semifinals', 'final') loop
+    -- 한 토너먼트의 오류가 같은 쓸기에서 처리한 다른 토너먼트까지 되돌리지 않도록 따로 묶는다.
+    begin
+      perform public.tournament_advance(v_id);
+    exception when others then
+      raise warning 'tournament_sweep %: %', v_id, sqlerrm;
+    end;
+  end loop;
+  for v_id in select id from public.tournaments where money = 'pending' and money_due < now() loop
+    begin
+      perform public.tournament_money_force(v_id);
+    exception when others then
+      raise warning 'tournament money %: %', v_id, sqlerrm;
+    end;
+  end loop;
+end;
+$$;
+
+-- 토너먼트 대진 판(stake null)의 보고도 사람 좌석이면 저장하고 토너먼트 돈을 다시 판정한다.
+create or replace function public.report_match_result(p_match uuid, p_finished boolean, p_winner smallint)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); m public.matches; v_seat smallint;
+begin
+  select * into m from public.matches where id = p_match;
+  v_seat := public.seat_in(m, v_uid);
+  if v_uid is null or v_seat is null then raise exception 'not a player'; end if;
+  if m.stake is null and m.tournament_id is null then return; end if;
+  if m.seat_count > 2 and (m.seats -> v_seat::integer ->> 'dropped')::boolean then return; end if;
+  insert into public.match_reports(match_id, seat, finished, winner) values (p_match, v_seat, p_finished, p_winner)
+  on conflict (match_id, seat) do update set finished = excluded.finished, winner = excluded.winner, reported_at = now();
+  if m.tournament_id is not null then
+    perform public.tournament_money_evaluate(m.tournament_id);
+  else
+    perform public.settlement_evaluate(p_match);
+  end if;
+end;
+$$;
+
+-- 사람 참가자의 이 토너먼트 돈 줄(정산 전이면 null)을 싣는다.
+create or replace function public.tournament_state(p_tournament uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare t public.tournaments; v_uid uuid := (select auth.uid()); e public.wallet_entries;
+begin
+  select * into t from public.tournaments where id = p_tournament;
+  if t.id is null or not public.is_tournament_entrant(t.id, v_uid) then raise exception 'tournament not found'; end if;
+  select * into e from public.wallet_entries
+   where match_id = t.id and uid = v_uid and kind in ('win', 'loss') order by id desc limit 1;
+  return jsonb_build_object(
+    'id', t.id, 'roomId', t.room_id, 'game', t.game, 'stake', t.stake,
+    'pot', coalesce(t.stake, 0) * (select count(*) from jsonb_array_elements(t.entrants) x where x ->> 'bot' is null),
+    'stage', t.stage, 'bracket', to_jsonb(t.bracket), 'entrants', t.entrants, 'games', t.games, 'champion', t.champion,
+    'money', jsonb_build_object('state', t.money, 'amount', e.amount, 'balanceAfter', e.balance_after));
+end;
+$$;
+
+-- ── 계정 삭제 ───────────────────────────────────────────────────────────────────
+-- 지갑이 지워지기 전에 보고를 기다리던 토너먼트를 대진대로 정산한다.
+create or replace function public.tournament_force_for(p_uid uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_id uuid;
+begin
+  for v_id in select t.id from public.tournaments t
+               where t.money = 'pending'
+                 and exists (select 1 from public.tournament_holds h where h.tournament_id = t.id and h.uid = p_uid) loop
+    perform public.tournament_money_force(v_id);
+  end loop;
+end;
+$$;
+revoke execute on function public.tournament_force_for(uuid) from public, anon, authenticated;
+
+-- 계정을 지운 참가자: 묶음은 지갑이 지워지기 전에 토너먼트로 옮겨(forfeit) 1등에게 가게 하고,
+-- 참가자 칸은 대리 계정 "탈퇴한 사용자"로 바꿔 left로 둔다(아직 열리지 않은 판은 상대가 올라간다).
+create or replace function public.tournament_leave_deleted(p_tournament uuid, p_uid uuid, p_ghost uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare t public.tournaments; s integer; h public.tournament_holds;
+begin
+  select * into t from public.tournaments where id = p_tournament for update;
+  select (e ->> 'seat')::integer into s from jsonb_array_elements(t.entrants) e where (e ->> 'uid')::uuid = p_uid;
+  if s is null then return; end if;
+  delete from public.tournament_holds where tournament_id = p_tournament and seat = s returning * into h;
+  if h.tournament_id is not null then
+    update public.wallets set held = held - h.amount where uid = h.uid;
+  end if;
+  update public.tournaments
+     set forfeit = forfeit + coalesce(h.amount, 0),
+         entrants = jsonb_set(entrants, array[s::text],
+           entrants -> s || jsonb_build_object('uid', p_ghost, 'name', '탈퇴한 사용자', 'avatarStyle', null, 'left', true))
+   where id = p_tournament;
+  perform public.tournament_advance(p_tournament);
+end;
+$$;
+revoke execute on function public.tournament_leave_deleted(uuid, uuid, uuid) from public, anon, authenticated;
+
+-- 18b prepare_account_deletion을 옮겨 와 settlement_force_for 다음에 토너먼트 정산과 참가자 바꾸기를 더한다.
+create or replace function public.prepare_account_deletion(p_uid uuid, p_ghost uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_match uuid;
+begin
+  if p_uid is null or p_ghost is null or p_uid = p_ghost then raise exception 'invalid deletion'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_uid::text, 0));
+  -- 지갑이 지워지기 전에 보고를 기다리던 판돈 판을 판대로 정산해 상대가 판돈을 받는다.
+  perform public.settlement_force_for(p_uid);
+  -- 토너먼트도 보고를 기다리던 것을 먼저 정산하고, 묶음은 토너먼트로 옮겨 참가자 칸을 "탈퇴한 사용자"로 바꾼다.
+  -- 그 사람의 진행 중 대진 판은 아래의 2좌석 갈래가 상대 승리로 끝내고, 그 끝 트리거가 대진을 잇는다.
+  perform public.tournament_force_for(p_uid);
+  for v_match in select t.id from public.tournaments t
+                  where exists (select 1 from jsonb_array_elements(t.entrants) e where (e ->> 'uid')::uuid = p_uid) loop
+    perform public.tournament_leave_deleted(v_match, p_uid, p_ghost);
+  end loop;
+  -- N좌석 판은 지우는 사람만 빠지고 이어진다.
+  for v_match in select m.id from public.matches m
+                  where m.status = 'playing' and m.clock is not null and m.seat_count > 2 and p_uid = any(m.seat_uids) loop
+    perform public.group_leave_deleted(v_match, p_uid);
+  end loop;
+  perform set_config('yacht.transfer', 'on', true);
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches m
+     set status = 'finished',
+         winner_seat = case when m.host_uid = p_uid then 1 else 0 end,
+         end_reason = 'away',
+         clock = m.clock || jsonb_build_object('end', jsonb_build_object('reason', 'away', 'winner', case when m.host_uid = p_uid then 1 else 0 end), 'deadline', null)
+   where m.status = 'playing' and m.clock is not null and m.seat_count = 2 and p_uid in (m.host_uid, m.guest_uid);
+  delete from public.matches where host_uid = p_uid and status = 'waiting';
+  update public.matches set host_uid = p_ghost, host_name = '탈퇴한 사용자', host_player = null where host_uid = p_uid;
+  update public.matches set guest_uid = p_ghost, guest_name = '탈퇴한 사용자', guest_player = null where guest_uid = p_uid;
+  -- N좌석 판의 좌석도 대리 계정 "탈퇴한 사용자"로 바꿔 남은 사람들의 판과 전적에 남긴다.
+  update public.matches m
+     set seat_uids = array_replace(m.seat_uids, p_uid, p_ghost),
+         seats = (select jsonb_agg(case when e ->> 'uid' = p_uid::text
+                                        then e || jsonb_build_object('uid', p_ghost, 'name', '탈퇴한 사용자', 'avatarStyle', null)
+                                        else e end order by (e ->> 'seat')::integer)
+                    from jsonb_array_elements(m.seats) e)
+   where p_uid = any(m.seat_uids);
+  -- 예전 익명 uid로 둔 좌석에 남은 내 Game Center 식별자도 지운다. 남겨 두면 연결을 지운 뒤 누구나 그 식별자를 이어 그 판을 읽는다.
+  update public.matches set host_player = null where host_player in (select player from public.profiles where uid = p_uid);
+  update public.matches set guest_player = null where guest_player in (select player from public.profiles where uid = p_uid);
+  perform set_config('yacht.clock', 'off', true);
+  perform set_config('yacht.transfer', 'off', true);
+  delete from public.profiles where uid = p_uid;
+  delete from public.cuppong_designs where owner_uid = p_uid;
+  delete from public.device_tokens where uid = p_uid;
+  delete from public.blocks where blocker = p_uid or blocked = p_uid;
+  delete from public.reports where reporter = p_uid or target = p_uid;
+  delete from public.account_photos where uid = p_uid;
+end;
+$$;
+revoke execute on function public.prepare_account_deletion(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.prepare_account_deletion(uuid, uuid) to service_role;

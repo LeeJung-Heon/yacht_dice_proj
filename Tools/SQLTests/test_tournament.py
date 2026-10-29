@@ -616,5 +616,171 @@ def test_쓸기가_놓친_끝을_이어_받는다():
     assert games(tid)[0]['winner'] == 2
 
 
+# --- 작업 4: 토너먼트 판돈과 결과 확인 ---------------------------------------------
+def report(uid, mid, winner, finished=True):
+    w = 'null' if winner is None else winner
+    return err(uid, f"select public.report_match_result('{mid}', {str(finished).lower()}, {w}::smallint);")
+
+
+def money(tid):
+    return tget(tid)['money']
+
+
+def entry(uid, tid):
+    out = sql(f"""select json_build_array(kind, amount, opponent, match_id) from public.wallet_entries
+                   where uid = '{uid}' and match_id = '{tid}' and kind in ('win', 'loss')""")
+    return json.loads(out) if out else None
+
+
+def delete_account(uid):
+    ghost = harness.new_user()
+    sql(f"set role service_role; select public.prepare_account_deletion('{uid}', '{ghost}');")
+    return ghost
+
+
+def final_of(tid):
+    return games(tid)[2]['match']
+
+
+def test_사람_넷이면_우승자가_네_판돈을_모두_받고_합이_0이다():
+    rid, people, tid, t = started4()
+    time_out(t['games'][0]['match'], 1)
+    time_out(t['games'][1]['match'], 1)
+    assert money(tid) == 'held'
+    time_out(final_of(tid), 1)
+    t2 = tget(tid)
+    assert (t2['stage'], t2['champion'], t2['money']) == ('finished', 2, 'settled'), t2
+    assert wallet(people[2]) == (1030000, 0)
+    for uid in (people[0], people[1], people[3]):
+        assert wallet(uid) == (990000, 0), uid
+    assert sum(sum(wallet(u)) for u in people) == 4000000
+    assert entry(people[2], tid) == ['win', 30000, '4인 토너먼트', tid]
+    assert entry(people[0], tid) == ['loss', -10000, '4인 토너먼트', tid]
+    assert holds(tid) == ''
+
+
+def test_우승자가_컴퓨터면_가장_높이_올라간_사람이_받는다():
+    bot_hands('1:2222')
+    rid, people, tid, t = started4(humans=2, bots=2, draw='0,2,1,3')
+    a, b = t['games'][0]['match'], t['games'][1]['match']
+    assert t['games'][0]['players'] == [0, 2] and t['games'][1]['players'] == [1, 3], t['games']
+    play_out(a, 0)
+    assert report(people[0], a, 0) == 'OK'
+    time_out(b, 0)
+    f = final_of(tid)
+    assert match(f)['guest_bot'] == 'normal' and tget(tid)['games'][2]['players'] == [0, 3]
+    assert err(people[0], f"select public.leave_match('{f}');") == 'OK'
+    t2 = tget(tid)
+    assert (t2['champion'], t2['money']) == (3, 'settled'), t2
+    assert wallet(people[0]) == (1010000, 0) and wallet(people[1]) == (990000, 0)
+
+
+def test_사람이_모두_같은_단계에서_떨어지면_모두_돌려받는다():
+    bot_hands('1:2222')
+    rid, people, tid, t = started4(humans=2, bots=2, draw='0,2,1,3', coin='0')
+    time_out(t['games'][0]['match'], 0)
+    time_out(t['games'][1]['match'], 0)
+    t2 = tget(tid)
+    assert (t2['stage'], t2['champion'], t2['money']) == ('finished', 2, 'refunded'), t2
+    assert wallet(people[0]) == (1000000, 0) and wallet(people[1]) == (1000000, 0)
+
+
+def reported_semis():
+    """두 준결승을 앱이 끝내고 결승은 서버가 끝낸다(우승 좌석 2). 보고는 아직 없다."""
+    rid, people, tid, t = started4()
+    a, b = t['games'][0]['match'], t['games'][1]['match']
+    play_out(a, 0)
+    play_out(b, 0)
+    time_out(final_of(tid), 1)
+    return people, tid, a, b
+
+
+def test_앱이_끝낸_판은_사람_보고가_모두_같아야_바로_정산한다():
+    people, tid, a, b = reported_semis()
+    t2 = tget(tid)
+    assert (t2['stage'], t2['champion'], t2['money']) == ('finished', 2, 'pending'), t2
+    assert t2['money_due'] is not None
+    for uid, mid in [(people[2], a), (people[3], a), (people[0], b)]:
+        assert report(uid, mid, 0) == 'OK'
+    assert money(tid) == 'pending'
+    assert report(people[1], b, 0) == 'OK'
+    assert money(tid) == 'settled'
+    assert wallet(people[2]) == (1030000, 0)
+
+
+def test_보고가_다르면_모두_돌려주고_관리자에게_알리며_대진은_이어진다():
+    rid, people, tid, t = started4()
+    a, b = t['games'][0]['match'], t['games'][1]['match']
+    play_out(a, 0)
+    assert report(people[3], a, 1) == 'OK'
+    assert money(tid) == 'disputed'
+    for uid in people:
+        assert wallet(uid) == (1000000, 0), uid
+    assert sql(f"select count(*) from public.wallet_disputes where match_id = '{a}'") == '1'
+    assert sql("select count(*) from net.calls where body ->> 'table' = 'wallet_disputes'") == '1'
+    play_out(b, 0)
+    f = final_of(tid)
+    assert f is not None and match(f)['status'] == 'playing'
+    time_out(f, 1)
+    assert (tget(tid)['stage'], money(tid)) == ('finished', 'disputed')
+    assert all(wallet(uid) == (1000000, 0) for uid in people)
+
+
+def test_보고가_모자라도_10분_뒤_대진대로_정산한다():
+    people, tid, a, b = reported_semis()
+    assert report(people[2], a, 0) == 'OK'
+    sql('select public.tournament_sweep();')
+    assert money(tid) == 'pending'
+    sql(f"update public.tournaments set money_due = now() - interval '1 second' where id = '{tid}';")
+    sql('select public.tournament_sweep();')
+    assert money(tid) == 'settled'
+    assert wallet(people[2]) == (1030000, 0) and wallet(people[1]) == (990000, 0)
+
+
+def test_판_중에_계정을_지우면_판돈은_판에_남고_상대가_올라간다():
+    rid, people, tid, t = started4()
+    a, b = t['games'][0]['match'], t['games'][1]['match']
+    opening_to_play(a, 0)
+    assert move(people[2], a, 1) == 'OK'
+    ghost = delete_account(people[2])
+    m = match(a)
+    assert (m['status'], m['end_reason'], m['winner_seat'], m['host_uid']) == ('finished', 'away', 1, ghost), m
+    t2 = tget(tid)
+    assert (t2['games'][0]['winner'], t2['games'][0]['how']) == (3, 'played'), t2['games']
+    assert t2['forfeit'] == 10000 and holds(tid) == '0,1,3', t2
+    e = t2['entrants'][2]
+    assert (e['name'], e['uid'], e['left'], e['bot']) == ('탈퇴한 사용자', ghost, True, None), e
+    sql(f"delete from auth.users where id = '{people[2]}';")
+    time_out(b, 1)
+    time_out(final_of(tid), 1)
+    t3 = tget(tid)
+    assert (t3['champion'], t3['money']) == (3, 'settled'), t3
+    assert wallet(people[3]) == (1030000, 0)
+    assert wallet(people[0]) == (990000, 0) and wallet(people[1]) == (990000, 0)
+
+
+def test_결승을_기다리던_사람이_계정을_지우면_결승_상대가_올라간다():
+    rid, people, tid, t = started4()
+    time_out(t['games'][0]['match'], 1)
+    delete_account(people[2])
+    sql(f"delete from auth.users where id = '{people[2]}';")
+    time_out(t['games'][1]['match'], 1)
+    t2 = tget(tid)
+    assert t2['games'][2] == {'players': [2, 0], 'match': None, 'winner': 0, 'how': 'present'}, t2['games']
+    assert (t2['champion'], t2['stage'], t2['money']) == (0, 'finished', 'settled'), t2
+    assert wallet(people[0]) == (1030000, 0)
+
+
+def test_내_돈_결과를_토너먼트_상태로_읽는다():
+    rid, people, tid, t = started4()
+    assert tstate(people[0], tid)['money'] == {'state': 'held', 'amount': None, 'balanceAfter': None}
+    time_out(t['games'][0]['match'], 1)
+    time_out(t['games'][1]['match'], 1)
+    time_out(final_of(tid), 1)
+    assert tstate(people[2], tid)['money'] == {'state': 'settled', 'amount': 30000, 'balanceAfter': 1030000}
+    m = tstate(people[1], tid)['money']
+    assert (m['state'], m['amount'], m['balanceAfter']) == ('settled', -10000, 990000), m
+
+
 if __name__ == '__main__':
     run_tests(dict(globals()))
