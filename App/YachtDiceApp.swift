@@ -19,7 +19,11 @@ struct AppRootContent: View {
 
     var body: some View {
         ThemedRoot {
-            if let presentation = FakeMultiOpeningScreen.presentation() {
+            if let presentation = FakeGroupResultScreen.presentation() {
+                FakeGroupResultScreen(presentation: presentation)
+            } else if let count = FakeGroupStripScreen.countArgument {
+                FakeGroupStripScreen(count: count)
+            } else if let presentation = FakeMultiOpeningScreen.presentation() {
                 FakeMultiOpeningScreen(presentation: presentation)
             } else {
                 switch container.status {
