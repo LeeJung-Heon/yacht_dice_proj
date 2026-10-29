@@ -9,8 +9,10 @@ import Supabase
 /// iOS가 앱을 뒤로 보내거나 화면을 잠그면 소켓이 끊기고 그 사이의 변경은 다시 오지 않으므로 몇 초마다 행을 직접 읽는 폴링이
 /// 항상 같이 돈다. 여러 길이 같은 로그를 거듭 주더라도 `lastSeenCount`로 걸러 한 번만 흘린다.
 /// 같은 채널의 Presence로 상대가 붙어 있는지를, 채널 상태로 연결이 살아 있는지를, `live`로 확정 전의 손놀림을 흘린다.
-/// 내 갱신이 실패하면 재시도하고, 그래도 안 되면 폴링 주기마다 다시 보낸다. 갱신은 서버의 `event_count`가 더 작을 때만
-/// 걸려, 빠른 길로 내 수를 먼저 받은 상대가 그 위에 둔 새 로그를 늦게 도착한 내 옛 갱신이 덮지 못한다.
+/// 내 갱신이 실패하면 재시도하고, 그래도 안 되면 폴링 주기마다 다시 보낸다. 2좌석 판의 갱신은 서버의 `event_count`가 더 작을
+/// 때만 걸려, 빠른 길로 내 수를 먼저 받은 상대가 그 위에 둔 새 로그를 늦게 도착한 내 옛 갱신이 덮지 못한다. 3–4좌석 판은
+/// 쓰는 기기가 여럿이라 그것으로 모자라다 — 같은 사건을 다르게 쓴 두 기기 가운데 진 쪽의 더 긴 쓰기가 이긴 쪽을 덮는다. 그래서
+/// 이어 붙인 서버 사건 수(`baseCount`)와 정확히 같을 때만 고치고, 바뀐 행이 없으면 경합에 진 것으로 알려 다시 읽게 한다.
 /// 관전 전송(`spectating`)은 받기만 한다 — 수·접속 소식·시계·손놀림·반응을 보내지 않고 채널 Presence에도 오르지 않는다.
 final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     static let pollInterval: Duration = .seconds(3)
@@ -18,6 +20,8 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     private let client: SupabaseClient
     private let matchID: UUID
     private let spectating: Bool
+    /// 3–4좌석 판인가. 서버 행에서 읽은 갱신은 빠른 길로 먼저 받은 같은 사건 수의 갱신과 따로 한 번 더 흘린다.
+    private let groupMatch: Bool
     private let openingUpdates: OpeningStatusChannel
     private let clockUpdates: MatchClockChannel
     var clock: AsyncStream<ClockUpdate> { clockUpdates.stream }
@@ -101,6 +105,8 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     private var pollTask: Task<Void, Never>?
     private let lock = NSLock()
     private var lastSeenCount = 0
+    /// 서버 행에서 읽었거나 내 쓰기가 걸려 확인된 마지막 사건 수. 3–4좌석 판만 쓴다.
+    private var lastConfirmedCount = 0
     /// 마지막으로 흘린 로그의 빠짐 수. 서버는 사건 수를 그대로 둔 채 빠짐만 더하므로 이것이 늘어도 새 것이다.
     private var lastSeenDrops = 0
     /// presence ref → uid. 같은 uid가 기기 둘로 들어와도 한 사람으로 센다.
@@ -118,10 +124,11 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     /// 빠른 길이나 순간 상태를 보내지 못한 이유. 진단용이며, 보내지 못해도 DB 경로가 받친다.
     private(set) var lastBroadcastError: String?
 
-    init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true, initialOpening: OpeningStatus? = nil, initialClock: ClockUpdate? = nil,
-         spectating: Bool = false) {
+    init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true, initialOpening: OpeningStatus? = nil,
+         initialClock: ClockUpdate? = nil, groupMatch: Bool = false, spectating: Bool = false) {
         self.client = client
         self.matchID = matchID
+        self.groupMatch = groupMatch
         self.spectating = spectating
         self.openingUpdates = OpeningStatusChannel(initialOpening)
         self.clockUpdates = MatchClockChannel(initialClock)
@@ -300,16 +307,24 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
 
     /// 사건 수가 늘었거나, 3–4좌석 판에서 서버가 빠짐을 더했으면 흘린다. 빠짐은 내가 앞서 둔 수보다 앞선 사건에 적힐 수 있어
     /// 사건 수가 내 것보다 작아도 흘린다(받는 쪽이 내 수와 맞춰 본다). 2좌석 로그에는 빠짐이 없어 지금과 같다.
+    /// 3–4좌석 판은 서버 행에서 읽은 갱신을 확인된 사건 수보다 클 때 한 번 더 흘린다 — 빠른 길로 먼저 본 로그나 경합에 진 내
+    /// 쓰기와 같은 사건 수여도 서버가 실제로 가진 역사는 다를 수 있다.
     private func deliver(_ update: RemoteUpdate, fastPath: Bool) {
         let drops = Self.dropCount(in: update.log)
         let isNew: Bool = lock.withLock {
-            guard !sendsClosed, update.eventCount > lastSeenCount || drops > lastSeenDrops else { return false }
+            guard !sendsClosed else { return false }
+            let confirmedNew = groupMatch && !fastPath && update.eventCount > lastConfirmedCount
+            guard update.eventCount > lastSeenCount || drops > lastSeenDrops || confirmedNew else { return false }
             lastSeenCount = max(lastSeenCount, update.eventCount)
             lastSeenDrops = max(lastSeenDrops, drops)
+            if !fastPath { lastConfirmedCount = max(lastConfirmedCount, update.eventCount) }
             if fastPath { _fastPathDeliveries += 1 }
             return true
         }
-        if isNew { continuation.yield(update) }
+        guard isNew else { return }
+        var delivered = update
+        delivered.confirmed = !fastPath
+        continuation.yield(delivered)
     }
 
     private struct DropsPeek: Decodable { let drops: [JSONValue]? }
@@ -336,7 +351,8 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         }
         try await send(TurnUpdate(log: payload.log, hints: payload.hints, eventCount: payload.eventCount,
                                   status: payload.finished ? "finished" : "playing",
-                                  turnSeat: payload.turnSeat, winnerSeat: payload.winnerSeat, totals: payload.totals))
+                                  turnSeat: payload.turnSeat, winnerSeat: payload.winnerSeat, totals: payload.totals,
+                                  baseCount: payload.baseCount))
     }
 
     func sendReaction(_ reaction: Reaction) async {
@@ -374,6 +390,9 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
                 try await conditionalUpdate(update)
                 lock.withLock { clearPending(upTo: update.eventCount); lastSendError = nil }
                 return
+            } catch GroupWriteRejection.lostRace {
+                // 다시 보내도 같은 결과다. 보류에 넣지 않고 부른 쪽이 서버 기록을 다시 읽게 한다.
+                throw GroupWriteRejection.lostRace
             } catch {
                 guard !lock.withLock({ sendsClosed }), !Task.isCancelled else { throw URLError(.cancelled) }
                 if let error = error as? PostgrestError {
@@ -396,9 +415,24 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         throw lastError!
     }
 
-    /// 서버의 `event_count`가 보낼 값보다 작을 때만 고친다. 이미 같거나 더 새 로그면 아무 행도 바뀌지 않고 성공한다.
+    /// 2좌석 판은 서버의 `event_count`가 보낼 값보다 작을 때만 고친다. 이미 같거나 더 새 로그면 아무 행도 바뀌지 않고 성공한다.
+    /// 3–4좌석 판은 이어 붙인 사건 수와 정확히 같고 진행 중일 때만 고치고, 바뀐 행이 없으면 경합에 진 것으로 던진다.
     private func conditionalUpdate(_ update: TurnUpdate) async throws {
         guard !lock.withLock({ sendsClosed }), !Task.isCancelled else { throw URLError(.cancelled) }
+        if let base = update.baseCount {
+            struct Changed: Decodable { let id: UUID }
+            let changed: [Changed] = try await client.from("matches").update(update)
+                .eq("id", value: matchID.uuidString).eq("event_count", value: base).eq("status", value: "playing")
+                .select("id").execute().value
+            guard !changed.isEmpty else {
+                // 서버 행이 내가 아는 사건 수가 아니다. 그 위로는 확인하지 않은 것으로 돌려 다음 다시 읽기가 행을 흘리게 한다
+                // (폴링이 늦게 보낸 내 쓰기가 걸려 행이 앞서 있어도 받는 쪽이 확인된 수를 따라잡는다).
+                lock.withLock { lastConfirmedCount = min(lastConfirmedCount, base) }
+                throw GroupWriteRejection.lostRace
+            }
+            lock.withLock { lastConfirmedCount = max(lastConfirmedCount, update.eventCount) }
+            return
+        }
         try await client.from("matches").update(update)
             .eq("id", value: matchID.uuidString).lt("event_count", value: update.eventCount).execute()
     }
@@ -414,6 +448,9 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
             try await conditionalUpdate(update)
             lock.withLock { clearPending(upTo: update.eventCount); lastSendError = nil }
         } catch is PostgrestError {
+            lock.withLock { clearPending(upTo: update.eventCount) }
+        } catch GroupWriteRejection.lostRace {
+            // 그 사이 다른 기기가 썼다. 바로 뒤의 폴링이 서버 기록을 흘려 받는 쪽이 맞춘다.
             lock.withLock { clearPending(upTo: update.eventCount) }
         } catch {}
 
@@ -431,6 +468,8 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         let turnSeat: Int?
         let winnerSeat: Int?
         let totals: [Int]?
+        /// 조건에만 쓰고 보내지 않는다.
+        var baseCount: Int? = nil
         enum CodingKeys: String, CodingKey {
             case log, status, totals
             case hints = "throws"

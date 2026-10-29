@@ -191,6 +191,25 @@ final class ArcheryUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["archery.hint"].exists)
     }
 
+    /// 컴퓨터가 쏜 뒤 탄착을 비추던 카메라가 돌아오기 전에 화면을 그려도, 같은 라운드의 활과 과녁 자리는 첫 차례와 같다.
+    @MainActor
+    func test_컴퓨터가_쏜_뒤에도_활은_조준_화면의_제자리에_뜬다() {
+        let app = start(bot: true, reduceMotion: true)
+        let bow = app.descendants(matching: .any)["archery.bow"]
+        let target = app.descendants(matching: .any)["archery.target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        let first = (bow: bow.frame, target: target.frame)
+        shoot(app)
+        let computerShot = NSPredicate { _, _ in
+            app.descendants(matching: .any)["players.seat.1"].label.contains("남은 2발") && bow.exists
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: computerShot, object: nil)], timeout: 12), .completed)
+        XCTAssertEqual(app.staticTexts["header.status"].label.prefix(2), "1R")
+        capture(app, "fix-bow-after-computer")
+        XCTAssertEqual(target.frame, first.target, "컴퓨터가 쏜 뒤 과녁 영역이 탄착 화면의 크기로 남았다")
+        XCTAssertEqual(bow.frame, first.bow, "컴퓨터가 쏜 뒤 활이 조준 화면의 제자리에 없다")
+    }
+
     @MainActor
     func test_가장_큰_글자에서_머리글_명패_바람이_화면_안이다() {
         let app = start(largest: true)

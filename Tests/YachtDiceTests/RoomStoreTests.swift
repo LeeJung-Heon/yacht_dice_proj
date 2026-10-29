@@ -23,7 +23,15 @@ final class RecordingRoomBackend: RoomBackend {
     func heartbeat(_ id: UUID) async throws { heartbeats += 1 }
     func addBot(_ id: UUID, level: String) async throws -> RoomState { current }
     func removeBot(_ id: UUID, seat: Int) async throws -> RoomState { current }
-    func start(_ id: UUID, log: JSONValue) async throws -> RoomStartResponse { startResult }
+    /// 시작할 때 보낸 첫 로그.
+    var startedLogs: [JSONValue] = []
+    /// 있으면 실제 서버처럼 보낸 첫 로그를 이 행에 그대로 담아 돌려준다.
+    var echoRow: MatchRow?
+    func start(_ id: UUID, log: JSONValue) async throws -> RoomStartResponse {
+        startedLogs.append(log)
+        if var row = echoRow { row.log = try JSONEncoder().encode(log); return .match(row) }
+        return startResult
+    }
     func finishBot(_ id: UUID) async throws {}
     func search(_ query: String, game: String) async throws -> [AccountHit] { [] }
     func invite(_ id: UUID, to: UUID) async throws {}
@@ -140,6 +148,7 @@ struct RoomStoreTests {
 
     @Test func 방_만들기의_서버_오류는_한국어로_보인다() {
         for (message, expected) in [("invalid title", "방 제목은 1–20자다"), ("invalid password", "비밀번호는 숫자 4–8자리다"),
+                                    ("log seats mismatch", "판을 열지 못했다. 앱을 업데이트해 주세요"),
                                     ("room is playing", "이미 시작한 방이다"), ("invalid capacity", "이 방 설정은 쓸 수 없다. 앱을 업데이트해 주세요")] {
             let mapped = SupabaseService.mappedError(PostgrestError(message: message))
             #expect(mapped.localizedDescription == expected, "\(message) → \(mapped.localizedDescription)")

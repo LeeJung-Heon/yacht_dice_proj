@@ -172,7 +172,9 @@ struct ArcheryScreen: View {
     private func field(scene: ArcheryScene) -> some View {
         GeometryReader { geometry in
             let scale: CGFloat = typeSize.isAccessibilitySize ? 0.5 : 1
-            let target = scene.targetRect(in: geometry.size)
+            // 상대·컴퓨터의 발을 그린 뒤 이 화면이 먼저 다시 그려지고 카메라는 그 뒤 resetAim에서야 조준으로 돌아온다.
+            // 탄착 카메라로 자리를 잡으면 활이 아래 가장자리나 그 밖으로 밀린 채 남으므로, 조준 화면의 배치는 그 라운드의 조준 시점으로 정한다.
+            let target = scene.aimTargetRect(round: match.state.round, elevatedTarget: typeSize.isAccessibilitySize, in: geometry.size)
             let center = CGPoint(x: geometry.size.width / 2, y: target.maxY + 66 * scale + 14)
             ZStack(alignment: .top) {
                 ArcheryFieldView(scene: scene)

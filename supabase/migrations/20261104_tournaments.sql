@@ -34,6 +34,8 @@ create trigger matches_guard_tournament before insert or update on public.matche
 
 -- 컴퓨터 차례의 마감이 지나도 컴퓨터는 놓침을 세지 않는다. 컴퓨터 수를 올릴 기기가 사람 하나뿐이므로
 -- 사람이 접속해 있으면 마감만 늘리고, 없으면 사람의 자리 비움 몫을 흘려 다 쓰면 컴퓨터가 이긴다(첫 수 전이면 무효).
+-- 18b 20261103의 N좌석 갈래(컴퓨터 차례에 남은 사람이 아무도 없으면 남은 사람마다 자리 비움 몫을 쓰고, 누구든 돌아오면
+-- 모두의 몫이 멈추며, 모두의 몫이 다해야 무효)는 이 재정의가 지우지 않도록 그대로 옮겨 둔다.
 create or replace function public.clock_step(p_clock jsonb, p_event jsonb, p_now timestamptz)
 returns jsonb language plpgsql stable set search_path = '' set "TimeZone" = 'UTC' as $$
 declare
@@ -69,6 +71,17 @@ begin
           used := (c -> 'awayUsedMs' ->> s)::bigint + greatest(0, floor(extract(epoch from (p_now - since_at)) * 1000)::bigint);
           c := jsonb_set(c, array['awayUsedMs', s::text], to_jsonb(used));
           c := jsonb_set(c, array['awaySince', s::text], 'null');
+        end if;
+        -- 컴퓨터 차례에 모두 자리를 비워 함께 쓰던 몫은 누구든 돌아오면 모두 멈춘다. 돌아온 기기가 컴퓨터를 둔다.
+        if grp and c ->> 'phase' = 'play' and coalesce((c -> 'bots' ->> (c -> 'actors' ->> 0)::integer)::boolean, false) then
+          for i in 0..n - 1 loop
+            since_at := (c -> 'awaySince' ->> i)::timestamptz;
+            if since_at is not null then
+              used := (c -> 'awayUsedMs' ->> i)::bigint + greatest(0, floor(extract(epoch from (p_now - since_at)) * 1000)::bigint);
+              c := jsonb_set(c, array['awayUsedMs', i::text], to_jsonb(used));
+              c := jsonb_set(c, array['awaySince', i::text], 'null');
+            end if;
+          end loop;
         end if;
         if c -> 'actors' @> jsonb_build_array(s) then
           -- 혼자 두는 차례는 가위바위보에서도 남은 시간을 이어 받는다. 마감 직전에 나갔다 돌아와 새 시간을 받지 못한다.
@@ -161,8 +174,21 @@ begin
         c := public.clock_step(c, jsonb_build_object('type', 'presence', 'seat', chosen_seat, 'present', false), next_at) -> 'clock';
       elsif chosen = 'away' then
         if grp then
+          actor := (c -> 'actors' ->> 0)::integer;
+          if c ->> 'phase' = 'play' and coalesce((c -> 'bots' ->> actor)::boolean, false) then
+            -- 컴퓨터 차례에 함께 쓰던 몫이 다한 사람은 몫을 접는다. 접속해 있거나 몫이 남은 사람이 없으면 무효다.
+            since_at := (c -> 'awaySince' ->> chosen_seat)::timestamptz;
+            used := (c -> 'awayUsedMs' ->> chosen_seat)::bigint
+              + greatest(0, floor(extract(epoch from (next_at - since_at)) * 1000)::bigint);
+            c := jsonb_set(c, array['awayUsedMs', chosen_seat::text], to_jsonb(used));
+            c := jsonb_set(c, array['awaySince', chosen_seat::text], 'null');
+            if not exists (select 1 from generate_series(0, n - 1) o
+                            where not (c -> 'bots' ->> o)::boolean and not (c -> 'dropped' ->> o)::boolean
+                              and ((c -> 'present' ->> o)::boolean or c -> 'awaySince' ->> o is not null)) then
+              c := c || jsonb_build_object('end', jsonb_build_object('reason', 'void', 'winner', null), 'deadline', null);
+            end if;
           -- 다른 남은 사람이 접속해 있으면 몫을 다 쓴 사람만 빠진다. 아무도 없으면 무효다.
-          if (c ->> 'started')::boolean and exists (
+          elsif (c ->> 'started')::boolean and exists (
                select 1 from generate_series(0, n - 1) o
                 where o <> chosen_seat and (c -> 'present' ->> o)::boolean
                   and not (c -> 'bots' ->> o)::boolean and not (c -> 'dropped' ->> o)::boolean) then
@@ -184,15 +210,19 @@ begin
       else
         actor := (c -> 'actors' ->> 0)::integer;
         if grp and (c -> 'bots' ->> actor)::boolean then
-          -- 컴퓨터 차례는 운전 기기의 다음 쓰기를 기다린다. 대신 둘 사람이 아무도 접속해 있지 않으면 무효다.
-          if exists (select 1 from generate_series(0, n - 1) o
-                      where (c -> 'present' ->> o)::boolean and not (c -> 'bots' ->> o)::boolean
-                        and not (c -> 'dropped' ->> o)::boolean) then
-            c := c || jsonb_build_object('deadline',
-              (c ->> 'deadline')::timestamptz + interval '1 millisecond' * (c ->> 'limitMs')::integer);
-          else
-            c := c || jsonb_build_object('end', jsonb_build_object('reason', 'void', 'winner', null), 'deadline', null);
+          -- 컴퓨터 차례는 운전 기기의 다음 쓰기를 기다리며 마감만 늘린다. 대신 둘 사람이 아무도 접속해 있지 않으면
+          -- 이때부터 남은 사람마다 P15의 자리 비움 몫을 쓰고, 모두의 몫이 다하면 무효다(위 몫 소진).
+          if not exists (select 1 from generate_series(0, n - 1) o
+                          where (c -> 'present' ->> o)::boolean and not (c -> 'bots' ->> o)::boolean
+                            and not (c -> 'dropped' ->> o)::boolean) then
+            for i in 0..n - 1 loop
+              if not (c -> 'bots' ->> i)::boolean and not (c -> 'dropped' ->> i)::boolean and c -> 'awaySince' ->> i is null then
+                c := jsonb_set(c, array['awaySince', i::text], to_jsonb(next_at));
+              end if;
+            end loop;
           end if;
+          c := c || jsonb_build_object('deadline',
+            (c ->> 'deadline')::timestamptz + interval '1 millisecond' * (c ->> 'limitMs')::integer);
         elsif coalesce((c -> 'bots' ->> actor)::boolean, false) then
           -- 컴퓨터 좌석 2좌석 판의 컴퓨터 차례: 놓침을 세지 않는다. 사람이 없으면 그때부터 사람의 자리 비움 몫이 흐른다.
           if not (c -> 'present' ->> (1 - actor))::boolean and c -> 'awaySince' ->> (1 - actor) is null then
@@ -733,6 +763,9 @@ begin
     select s.uid into v_guest from public.room_seats s where s.room_id = p_room and s.uid <> r.host_uid order by s.seat limit 1;
     perform public.ensure_match_available(array[r.host_uid, v_guest], null, null);
   else
+    -- 18b 20261103과 같다: 앱은 첫 로그의 playerCount로 좌석을 재생한다. 방 인원과 다르면 아무도 두지 못하는 판이 열린다.
+    -- 토너먼트(위에서 tournament_start로 갈라진 4인 활쏘기·오목·알까기)와 사람 하나뿐인 컴퓨터 판은 여기에 오지 않는다.
+    if p_log -> 'playerCount' is distinct from to_jsonb(r.capacity::integer) then raise exception 'log seats mismatch'; end if;
     select array_agg(uid order by seat), array_agg(uid is null order by seat),
            jsonb_agg(jsonb_build_object(
              'seat', seat, 'uid', uid,
@@ -999,6 +1032,7 @@ $$;
 revoke execute on function public.tournament_busy(uuid[]) from public, anon, authenticated;
 
 -- 한 사람 한 경기: 결승을 기다리는 사람도 다른 판을 열지 못한다. 대진 판을 여는 동안(yacht.tournament)만 건너뛴다.
+-- 18b 20261103과 같이 N좌석 판은 빠지지 않은 좌석만 센다(match_holds). 대진 판은 2좌석이라 방장과 손님을 그대로 센다.
 create or replace function public.ensure_match_available(p_uids uuid[], p_exclude uuid default null, p_self uuid default null)
 returns void language plpgsql security definer set search_path = '' as $$
 declare person uuid;
@@ -1009,12 +1043,14 @@ begin
   if exists (select 1 from public.matches m
               where m.status = 'playing' and m.clock is not null
                 and (p_exclude is null or m.id <> p_exclude)
-                and (m.host_uid = any(p_uids) or m.guest_uid = any(p_uids) or m.seat_uids && p_uids)) then
+                and (m.host_uid = any(p_uids) or m.guest_uid = any(p_uids) or m.seat_uids && p_uids)
+                and public.match_holds(m, p_uids)) then
     -- 바쁜 쪽이 방을 연 사람뿐이면 들어오는 사람에게는 그 방이 없는 것과 같다.
     if p_self is not null and not exists (select 1 from public.matches m
               where m.status = 'playing' and m.clock is not null
                 and (p_exclude is null or m.id <> p_exclude)
-                and (m.host_uid = p_self or m.guest_uid = p_self or p_self = any(m.seat_uids))) then
+                and (m.host_uid = p_self or m.guest_uid = p_self or p_self = any(m.seat_uids))
+                and public.match_holds(m, array[p_self])) then
       raise exception 'room not found';
     end if;
     raise exception 'match in progress';

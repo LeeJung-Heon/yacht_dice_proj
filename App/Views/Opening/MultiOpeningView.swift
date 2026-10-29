@@ -32,24 +32,25 @@ struct MultiOpeningView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let compact = typeSize.isAccessibilitySize && geometry.size.width < 400
             ScrollView {
-                VStack(spacing: typeSize.isAccessibilitySize ? 12 : 24) {
+                VStack(spacing: compact ? 8 : (typeSize.isAccessibilitySize ? 12 : 24)) {
                     VStack(spacing: 8) {
-                        if !typeSize.isAccessibilitySize || !isChoosing {
+                        if !compact && (!typeSize.isAccessibilitySize || !isChoosing) {
                             Text("가위바위보")
                                 .font(.system(typeSize.isAccessibilitySize ? .headline : .title, design: .rounded, weight: .heavy))
                         }
                         Text(message)
-                            .font(.caption.weight(.semibold))
+                            .font((compact ? Font.caption2 : .caption).weight(.semibold))
                             .foregroundStyle(theme.inkSecondary)
                             .accessibilityIdentifier("multi.message")
                     }
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    table
+                    table(compact: compact)
                     if canThrow { handControls }
                     if case .choosingDirection(let chooser) = presentation.phase, chooser == me?.id {
-                        directionControls(chooser: chooser)
+                        directionControls(chooser: chooser, compact: compact)
                     }
                     if case .decided(let order) = presentation.phase {
                         let preview = order.compactMap { id in presentation.seats.first { $0.id == id }?.name }.joined(separator: " → ")
@@ -64,7 +65,7 @@ struct MultiOpeningView: View {
                             .accessibilityIdentifier("multi.order")
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 16).padding(.vertical, compact ? 12 : 16)
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
@@ -77,15 +78,15 @@ struct MultiOpeningView: View {
         }
     }
 
-    private var table: some View {
-        VStack(spacing: 12) {
+    private func table(compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 12) {
             if aroundTable.count == 4 {
-                seatRow([aroundTable[2]])
-                seatRow([aroundTable[1], aroundTable[3]])
+                seatRow([aroundTable[2]], compact: compact)
+                seatRow([aroundTable[1], aroundTable[3]], compact: compact)
             } else if aroundTable.count == 3 {
-                seatRow([aroundTable[1], aroundTable[2]])
+                seatRow([aroundTable[1], aroundTable[2]], compact: compact)
             }
-            if let bottom = aroundTable.first { seatRow([bottom]) }
+            if let bottom = aroundTable.first { seatRow([bottom], compact: compact) }
         }
         .background {
             RoundedRectangle(cornerRadius: 72)
@@ -96,11 +97,11 @@ struct MultiOpeningView: View {
         }
     }
 
-    private func seatRow(_ seats: [MultiOpeningSeat]) -> some View {
+    private func seatRow(_ seats: [MultiOpeningSeat], compact: Bool) -> some View {
         HStack(spacing: 12) {
             if seats.count == 1 { Spacer(minLength: 0) }
             ForEach(seats) { seat in
-                seatCard(seat).containerRelativeFrame(.horizontal) { width, _ in
+                seatCard(seat, compact: compact).containerRelativeFrame(.horizontal) { width, _ in
                     (min(width, 520) - 44) / 2
                 }
             }
@@ -136,25 +137,33 @@ struct MultiOpeningView: View {
         return visibleHand(seat)?.title ?? "기다린다"
     }
 
-    private func seatCard(_ seat: MultiOpeningSeat) -> some View {
+    private func seatCard(_ seat: MultiOpeningSeat, compact: Bool) -> some View {
         let highlighted = isHighlighted(seat)
         let dimmed = seat.out && ordinal(seat) == nil && !isChoosing
         return Group {
             if typeSize.isAccessibilitySize {
-                // 글자를 줄이지 않고 아바타·손 옆으로 이름을 접어 세 줄의 좌석을 화면 안에 둔다.
-                HStack(spacing: 8) {
+                // 아바타·손 옆으로 이름과 번호를 접어 세 줄의 좌석을 화면 안에 둔다.
+                HStack(spacing: compact ? 4 : 8) {
                     VStack(spacing: 4) {
-                        AvatarView(style: seat.avatarStyle, photo: nil, size: 32)
+                        AvatarView(style: seat.avatarStyle, photo: nil, size: compact ? 28 : 32)
                         if let number = ordinal(seat) {
-                            orderBadge(number)
+                            orderBadge(number, compact: compact)
                         } else if case .throwing = presentation.phase, seat.thrown, !seat.out {
-                            Text("냈다").font(.caption2.weight(.semibold))
+                            if compact {
+                                // 좁은 좌석에서는 확인 표시로 제출 상태를 보이고 전체 뜻은 접근성 이름으로 읽힌다.
+                                Image(systemName: "checkmark.circle.fill").font(.system(size: 24)).foregroundStyle(theme.brass)
+                            } else {
+                                Text("냈다").font(.caption2.weight(.semibold))
+                            }
                         } else if !isChoosing {
-                            MultiOpeningHandBubble(hand: visibleHand(seat))
+                            MultiOpeningHandBubble(hand: visibleHand(seat), compact: compact)
                         }
                     }
+                    .fixedSize(horizontal: compact, vertical: compact)
                     Text(seat.name.replacingOccurrences(of: "#", with: "\n#").replacingOccurrences(of: " (", with: "\n("))
                         .font(.caption2.weight(.bold))
+                        .lineLimit(compact ? 2 : nil)
+                        .minimumScaleFactor(compact ? 0.75 : 1)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                 }
@@ -179,11 +188,11 @@ struct MultiOpeningView: View {
         return parts.joined(separator: ", ")
     }
 
-    private func orderBadge(_ number: Int) -> some View {
+    private func orderBadge(_ number: Int, compact: Bool = false) -> some View {
         Text("\(number)")
-            .font(.system(.headline, design: .rounded, weight: .heavy))
+            .font(compact ? .system(size: 20, weight: .heavy, design: .rounded) : .system(.headline, design: .rounded, weight: .heavy))
             .foregroundStyle(theme.brassInk)
-            .frame(minWidth: 38, minHeight: 38)
+            .frame(minWidth: compact ? 28 : 38, minHeight: compact ? 28 : 38)
             .background(theme.brass, in: RoundedRectangle(cornerRadius: Concentric.inner(outer: 22, inset: 8)))
     }
 
@@ -239,8 +248,8 @@ struct MultiOpeningView: View {
         .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: ConcentricCards.opening.outerRadius))
     }
 
-    private func directionControls(chooser: Int) -> some View {
-        VStack(spacing: 12) {
+    private func directionControls(chooser: Int, compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 12) {
             ForEach([true, false], id: \.self) { clockwise in
                 let title = clockwise ? "시계 방향" : "반시계 방향"
                 let seats = presentation.orderedSeats(startingAt: chooser, clockwise: clockwise)
@@ -254,8 +263,8 @@ struct MultiOpeningView: View {
                 Button { onChoose(clockwise) } label: {
                     VStack(spacing: 6) {
                         Label(title, systemImage: clockwise ? "arrow.clockwise" : "arrow.counterclockwise")
-                            .font(.subheadline.weight(.heavy))
-                        Text(displayPreview).font(.caption2.weight(.semibold))
+                            .font((compact ? Font.caption2 : .subheadline).weight(.heavy))
+                        Text(displayPreview).font(compact ? .system(size: 20, weight: .semibold) : .caption2.weight(.semibold))
                     }
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
@@ -293,6 +302,7 @@ private struct MultiOpeningClock: View {
 /// OpeningBubble의 상아색 말풍선과 같은 크기·꼬리. 손 공개는 모든 좌석에 같은 전환을 적용한다.
 private struct MultiOpeningHandBubble: View {
     let hand: Hand?
+    var compact = false
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private var reduceMotion: Bool {
         systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-fakeMultiOpeningReduceMotion")
@@ -300,9 +310,9 @@ private struct MultiOpeningHandBubble: View {
 
     var body: some View {
         Text(hand?.symbol ?? "?")
-            .font(.system(size: 23, weight: .heavy, design: .rounded))
+            .font(.system(size: compact ? 19 : 23, weight: .heavy, design: .rounded))
             .foregroundStyle(Color(red: 0.20, green: 0.12, blue: 0.08))
-            .frame(width: 40, height: 38)
+            .frame(width: compact ? 28 : 40, height: compact ? 28 : 38)
             .background(Color(red: 0.97, green: 0.94, blue: 0.85), in: RoundedRectangle(cornerRadius: 14))
             .overlay(alignment: .bottomTrailing) {
                 UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 1, bottomTrailingRadius: 1, topTrailingRadius: 2)

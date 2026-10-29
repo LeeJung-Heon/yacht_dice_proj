@@ -149,6 +149,12 @@ final class MatchClockSession {
         reschedule()
         onClock?()
     }
+    /// 3–4좌석 판의 여럿 가위바위보 마감. 서버 시각을 맞춘 뒤에만 있다.
+    func openingDeadline() -> ContinuousClock.Instant? {
+        guard serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, clock.phase == .opening,
+              let deadline = clock.deadline else { return nil }
+        return serverTime.instant(for: deadline)
+    }
     func turnCountdown(for seat: Int) -> OpeningSession.Countdown? {
         guard serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, clock.phase == .play, clock.actors.contains(seat),
               clock.present.indices.contains(seat), clock.present[seat], let deadline = clock.deadline else { return nil }

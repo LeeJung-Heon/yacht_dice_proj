@@ -4,12 +4,15 @@ import SwiftUI
 struct BalanceChip: View {
     let balance: Int
     @Environment(\.theme) private var theme
+    @Environment(\.isNarrowScreen) private var narrowScreen
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationLink(value: WalletRoute.wallet) {
             HStack(spacing: 5) {
                 Text("🪙").accessibilityHidden(true)
                 Text(Won.text(balance)).monospacedDigit()
+                    .minimumScaleFactor(narrowScreen && typeSize.isAccessibilitySize ? 0.5 : 1)
             }
             .font(.caption.weight(.heavy))
             .foregroundStyle(theme.brass)

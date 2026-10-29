@@ -6,6 +6,8 @@ struct GameScreen: View {
     let session: GameSession
     let stage: DiceStage
     var onReturnToMenu: () -> Void = {}
+    var groupMatchInProgress = false
+    var groupStake = 0
 
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .yacht) }
@@ -19,11 +21,14 @@ struct GameScreen: View {
     /// 점수판에 펼친 좌석. nil이면 현재 차례를 따라간다.
     @State private var viewedSeat: Int?
     /// 턴이 바뀔 때 잠깐 보이는 배너.
-    @State private var turnBanner: String?
+    @State private var turnBanner: Int?
     @State private var bannerTask: Task<Void, Never>?
     /// 상대가 방금 기록한 칸과 점수. 헤더 아래에 잠깐 뜬다.
     @State private var scoreToast: String?
     @State private var toastTask: Task<Void, Never>?
+    @State private var showingLeave = false
+    @State private var dropToast: GameSession.SeatDrop?
+    @State private var dropTask: Task<Void, Never>?
 
     // 이모지 키보드가 열려도 판이 줄어들지 않는다 — 판 크기는 던지는 힘(컵퐁)과 터치 좌표가 기대는 값이다.
     var body: some View {
@@ -40,7 +45,21 @@ struct GameScreen: View {
                                      onChoose: { clockwise in Task { await multi.choose(clockwise: clockwise) } })
                 }
             }
+            .onlineSafetyHint(active: session.record.mode.isOnline && session.opening == nil && session.multiOpening == nil
+                              && session.serverEnd == nil && session.visibleState.phase != .finished
+                              && turnBanner == nil && dropToast == nil && !showingLeave)
+            // 판 전체를 덮어 머리말과 주사위에도 입력이 가지 않게 한다.
+            .overlay {
+                if showingLeave {
+                    LeaveGroupMatchPopup(stake: groupStake, started: session.groupMatchStarted,
+                                         onLeave: { showingLeave = false; onReturnToMenu() },
+                                         onStay: { showingLeave = false })
+                }
+            }
             .environment(\.theme, theme)
+            .onDisappear {
+                bannerTask?.cancel(); toastTask?.cancel(); dropTask?.cancel(); disconnectTask?.cancel()
+            }
     }
 
     /// 주사위 무대가 차지하는 화면 높이 비율. 큰 글자에서 판이 끝나면 결과 카드(판돈 줄 포함)가 들어가도록 무대를 줄인다.
@@ -110,14 +129,26 @@ struct GameScreen: View {
                     }
                 }
             }
-            .overlay {
-                if session.serverEnd == nil, let turnBanner {
-                    TurnBanner(text: turnBanner)
-                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+            .overlay(alignment: session.participants.count > 2 ? .top : .center) {
+                if session.serverEnd == nil, dropToast == nil, let seat = turnBanner {
+                    let participant = session.participants[seat]
+                    if session.participants.count > 2 {
+                        GroupTurnBanner(name: participant.displayName, isBot: participant.isBot,
+                                        isMe: participant.isHuman && session.isLocalTurn)
+                            .padding(.top, 16)
+                            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    } else {
+                        TurnBanner(text: participant.isHuman && session.isLocalTurn ? "내 차례" : "\(participant.displayName)의 차례")
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
                 }
             }
             .overlay(alignment: .top) {
-                if session.serverEnd == nil, let scoreToast {
+                if let dropToast {
+                    GroupDropToast(name: session.participants[dropToast.seat].displayName,
+                                   reason: .init(rawValue: dropToast.reason ?? "left") ?? .left)
+                        .padding(.top, 118)
+                } else if session.serverEnd == nil, let scoreToast {
                     ScoreToast(text: scoreToast)
                         .padding(.top, session.participants.count > 1 ? 118 : 60)
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -145,6 +176,15 @@ struct GameScreen: View {
             let name = session.participants[commit.seat].displayName
             showScoreToast("\(name): \(commit.category.displayName) \(commit.points)점 기록")
         }
+        .onChange(of: session.lastDrop) { old, drop in
+            guard let drop, session.isGroup, session.participants.indices.contains(drop.seat) else { return }
+            // 시계가 로그보다 늦으면 같은 알림의 이유만 바꾸고 수명을 다시 시작하지 않는다.
+            if old?.id == drop.id {
+                if dropToast?.id == drop.id { dropToast = drop }
+                return
+            }
+            showDropToast(drop)
+        }
         .onChange(of: reduceMotion, initial: true) { _, newValue in
             session.reduceMotion = newValue
         }
@@ -159,14 +199,22 @@ struct GameScreen: View {
     private func showTurnBanner(for seat: Int) {
         guard session.currentSeat != nil, session.participants.count > 1, session.visibleState.phase != .finished,
               !session.pendingHandoff else { return }
-        let participant = session.participants[seat]
-        let text = participant.isHuman && session.isLocalTurn ? "내 차례" : "\(participant.displayName)의 차례"
         bannerTask?.cancel()
-        withAnimation(reduceMotion ? nil : .spring(duration: 0.3)) { turnBanner = text }
+        let animation: Animation? = reduceMotion ? (session.participants.count > 2 ? .easeOut(duration: 0.2) : nil) : .spring(duration: 0.3)
+        withAnimation(animation) { turnBanner = seat }
         bannerTask = Task {
             try? await Task.sleep(for: .milliseconds(1600))
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { turnBanner = nil }
+            withAnimation(reduceMotion && session.participants.count <= 2 ? nil : .easeOut(duration: 0.25)) { turnBanner = nil }
+        }
+    }
+
+    private func showDropToast(_ drop: GameSession.SeatDrop) {
+        dropTask?.cancel()
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3)) { dropToast = drop }
+        dropTask = Task {
+            do { try await Task.sleep(for: .milliseconds(2200)) } catch { return }
+            withAnimation(.easeOut(duration: 0.25)) { dropToast = nil }
         }
     }
 
@@ -183,7 +231,9 @@ struct GameScreen: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Button(action: onReturnToMenu) {
+            Button {
+                if groupMatchInProgress { showingLeave = true } else { onReturnToMenu() }
+            } label: {
                 Image(systemName: "chevron.left").font(.headline).foregroundStyle(theme.ivory)
                     .frame(width: 32, height: 32)
             }

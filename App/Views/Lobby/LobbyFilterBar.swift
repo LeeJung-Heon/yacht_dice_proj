@@ -4,6 +4,9 @@ import SwiftUI
 struct LobbyFilterBar: View {
     @Binding var filters: LobbyFilters
     @Environment(\.theme) private var theme
+    @Environment(\.isNarrowScreen) private var narrowScreen
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var compact: Bool { narrowScreen && typeSize.isAccessibilitySize }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -16,9 +19,9 @@ struct LobbyFilterBar: View {
 
     private func toggle(_ icon: String, _ name: String, _ id: String, _ on: Binding<Bool>) -> some View {
         Button { on.wrappedValue.toggle() } label: {
-            Image(systemName: icon).font(.body.weight(.bold))
+            Image(systemName: icon).font(compact ? .system(size: 24, weight: .bold) : .body.weight(.bold))
                 .foregroundStyle(on.wrappedValue ? theme.brassInk : theme.inkSecondary)
-                .frame(width: 44, height: 38)
+                .frame(width: 44, height: compact ? 44 : 38)
                 .background(on.wrappedValue ? theme.brass : LobbyPalette.well, in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)

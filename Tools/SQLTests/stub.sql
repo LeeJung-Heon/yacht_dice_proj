@@ -16,6 +16,7 @@ create schema realtime; grant usage on schema realtime to authenticated;
 create table realtime.messages(id serial primary key, extension text, topic text, payload jsonb);
 alter table realtime.messages enable row level security;
 grant select, insert on realtime.messages to authenticated;
+grant usage on sequence realtime.messages_id_seq to authenticated;
 create function realtime.topic() returns text language sql stable as $$select current_setting('test.topic',true)$$;
 create table realtime.sent(id serial primary key, topic text, op text, rec jsonb, at timestamptz default clock_timestamp());
 create function realtime.broadcast_changes(topic_name text, event_name text, operation text, table_name text, table_schema text, new record, old record, level text default 'ROW')

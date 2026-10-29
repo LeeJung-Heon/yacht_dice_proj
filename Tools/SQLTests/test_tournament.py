@@ -869,5 +869,48 @@ def test_컴퓨터끼리_결승이면_결승_웹훅이_없다():
     assert sql(f"select count(*) from net.calls where body ->> 'table' = 'tournaments'") == '0'
 
 
+# --- 18b 최종 수정과 함께 돌기 -----------------------------------------------------
+# 20261104가 다시 정의한 start_room·ensure_match_available이 18b의 첫 로그 인원 검사와 빠진 좌석 판정을 지우지 않고,
+# 그 둘이 토너먼트를 막지도 않는지 본다. 요트 3–4좌석 판 도우미는 18b 시험에서 빌린다(모듈로 들여와 그쪽 시험은 돌지 않는다).
+import test_group as group
+
+
+def tournament_with_bots(host, title='토너먼트'):
+    rid = as_user(host, f"select public.create_room('archery', '{title}', 10000, 4::smallint, null);")
+    for _ in range(3):
+        as_user(host, f"select public.add_room_bot('{rid}', 'normal');")
+    return rid
+
+
+def test_토너먼트_시작은_요트_다인_판의_첫_로그_인원_검사를_받지_않는다():
+    # 대진 판은 2좌석이라 4인 방이어도 첫 로그에 playerCount가 없다. 'log seats mismatch'는 요트 3–4좌석 판에만 걸린다.
+    assert 'playerCount' not in T_LOG
+    rid, people = tournament_room(humans=4)
+    t = start_t(people[0], rid)
+    assert t['kind'] == 'tournament', t
+    for g in t['tournament']['games'][:2]:
+        m = match(g['match'])
+        assert m['seat_count'] == 2 and m['log'] == json.loads(T_LOG), m
+    rid, p = group.group_room(humans=4, bots=0)
+    assert 'log seats mismatch' in err(p[0], f"select public.start_room('{rid}', '{T_LOG}'::jsonb);")
+
+
+def test_N좌석_판에서_빠진_사람은_토너먼트를_열고_남은_사람은_막힌다():
+    mid, p = group.playing(4)
+    assert group.first_move(p[0], mid) == 'OK'
+    assert err(p[0], f"select public.leave_match('{mid}');") == 'OK'
+    assert group.match(mid)['status'] == 'playing'
+    t = start_t(p[0], tournament_with_bots(p[0]))
+    assert t['kind'] == 'tournament', t
+    rid2 = tournament_with_bots(p[1], '남은사람')
+    assert 'match in progress' in err(p[1], f"select public.start_room('{rid2}', '{T_LOG}'::jsonb);")
+    # 빠진 방장은 이제 대진 판(사람 대 컴퓨터 준결승)에 앉아 있으므로 다른 방에서 판을 열지 못한다.
+    r3 = as_user(p[0], "select public.create_room('omok', '딴판', 10000, 2::smallint, null);")
+    g3 = account_user('딴손님')
+    assert err(g3, f"select public.join_room('{r3}', null);") == 'OK'
+    assert err(g3, f"select public.set_ready('{r3}', true);") == 'OK'
+    assert 'match in progress' in err(p[0], f"select public.start_room('{r3}', '{OMOK_LOG}'::jsonb);")
+
+
 if __name__ == '__main__':
     run_tests(dict(globals()))

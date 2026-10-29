@@ -15,6 +15,8 @@ final class AppContainer {
         /// 그 게임의 로비와, 앉아 있는 대기실.
         case lobby(GameID)
         case room(GameID)
+        /// 예전 방 코드 흐름을 확인하는 시험 전용 진입점이다.
+        case codeMenu(GameID)
         case playing(GameSession)
         case playingOmok(OnlineMatch<Omok>)
         case playingCupPong(OnlineMatch<CupPong>)
@@ -63,8 +65,10 @@ final class AppContainer {
 
     var currentStage: DiceStage? { stage }
 
+    /// `roomBackend`는 시험이 대기실 서버를 바꿔 끼우는 자리다. 없으면 인자에 따라 고정 대기실이나 Supabase를 쓴다.
     init(store: MatchStore = .default,
-         arguments: [String] = ProcessInfo.processInfo.arguments) {
+         arguments: [String] = ProcessInfo.processInfo.arguments,
+         roomBackend: (any RoomBackend)? = nil) {
         self.store = store
         let gameCenter = GameCenterService()
         let supabase = SupabaseService()
@@ -77,8 +81,8 @@ final class AppContainer {
         let fixtureWallet = FixtureWalletBackend.wanted(arguments)
         self.wallet = WalletStore(backend: fixtureWallet ? FixtureWalletBackend(arguments: arguments) : supabase,
                                   isAccount: fixtureWallet ? { true } : { [weak account] in account?.isSignedIn ?? false })
-        self.fixtureRooms = FixtureRoomBackend.wanted(arguments)
-        self.rooms = RoomStore(backend: fixtureRooms ? FixtureRoomBackend(arguments: arguments) : supabase)
+        self.fixtureRooms = roomBackend == nil && FixtureRoomBackend.wanted(arguments)
+        self.rooms = RoomStore(backend: roomBackend ?? (fixtureRooms ? FixtureRoomBackend(arguments: arguments) : supabase))
         self.tournaments = fixtureRooms ? FixtureTournamentBackend(arguments: arguments) : supabase
         // 고정 화면에서는 서버 세션이 없으므로 내 좌석에도 아바타가 보이도록 고정 uid를 쓴다.
         let fixtureProfiles = FixtureProfileBackend.wanted(arguments)
@@ -98,6 +102,7 @@ final class AppContainer {
         if arguments.contains("-resetMatch") {
             try? store.clear()
         }
+        if arguments.contains("-resetSafetyHint") { UserDefaults.standard.removeObject(forKey: "hasSeenOnlineSafetyHint") }
         do {
             stage = DiceStage(library: try TrajectoryLibrary.bundled())
             status = .hub
@@ -134,9 +139,13 @@ final class AppContainer {
         if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
         if let scenario = argument("-fakeGroupMatch") { openFakeGroupMatch(scenario: scenario) }
         if arguments.contains("-fakeRoom") {
-            status = .room(argument("-fakeRoom") == "tournament" ? .archery : .yacht)
+            // 작은 화면 시험에서 같은 고정 방의 허브 복귀 카드도 확인한다.
+            if !arguments.contains("-fakeRoomHub") {
+                status = .room(argument("-fakeRoom") == "tournament" ? .archery : .yacht)
+            }
             Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
         }
+        if let raw = argument("-openCodeMenu"), let game = GameID(rawValue: raw) { status = .codeMenu(game) }
     }
 
     /// 허브가 뜰 때마다 부른다. 로그인과 신원 잇기는 처음 한 번뿐이고, 전적만 매번 다시 읽는다.
@@ -207,7 +216,7 @@ final class AppContainer {
     /// 지금 보고 있는 게임. 허브에 있거나 열 수 없는 상태면 nil.
     var currentGame: GameID? {
         switch status {
-        case .menu(let game), .lobby(let game), .room(let game), .tournament(let game): game
+        case .menu(let game), .lobby(let game), .room(let game), .codeMenu(let game), .tournament(let game): game
         case .playing: .yacht
         case .playingOmok: .omok
         case .playingCupPong: .cuppong
@@ -226,10 +235,12 @@ final class AppContainer {
     /// 대기실의 방장이 시작을 누른다. 사람끼리면 서버가 연 판을, 컴퓨터가 앉았으면 돈 없는 로컬 컴퓨터 판을 연다.
     func startRoom() async throws {
         guard let room = rooms.room, let game = GameID(rawValue: room.game) else { return }
-        switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game)) {
+        // 서버는 받은 첫 로그를 그대로 판 행에 담으므로 방 인원만큼의 좌석으로 보낸다.
+        switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game, playerCount: room.capacity)) {
         case .match(let row)?:
-            // 고정 대기실의 3–4인 시작은 서버 없이 고정 판으로 연다(UI 시험).
-            if fixtureRooms, row.seatCount > 2 { openFakeGroupMatch(scenario: "opening", roomID: row.roomId) } else { _ = openSupabaseMatch(row) }
+            // 고정 대기실의 3–4인 시작은 서버 없이 고정 판으로 열되, 실제 서버처럼 앱이 보낸 첫 로그를 쓴다(UI 시험).
+            if fixtureRooms, row.seatCount > 2 { openFakeGroupMatch(scenario: "opening", roomID: row.roomId, startedLog: row.log) }
+            else { _ = openSupabaseMatch(row) }
         case .bot(let level)?:
             roomGame = game
             startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
@@ -774,7 +785,7 @@ final class AppContainer {
                                     initialClock: row.clock.map { ClockUpdate(clock: $0, status: row.status, winnerSeat: row.winnerSeat,
                                         serverNow: nil, eventCount: row.eventCount, revision: row.updatedAt,
                                         endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))) },
-                                    spectating: spectating),
+                                    groupMatch: row.seatCount > 2, spectating: spectating),
                                  spectating: spectating)
     }
 

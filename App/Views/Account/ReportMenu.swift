@@ -1,35 +1,20 @@
 import SwiftUI
 
-/// 온라인 판의 상대 명패를 길게 누르면 나오는 신고·차단 메뉴. 내 좌석과 컴퓨터에는 붙지 않는다.
+/// 온라인 판과 대기실의 상대에게 같은 신고·차단 동작을 제공한다. 내 좌석과 컴퓨터에는 붙지 않는다.
 struct SafetyMenu: ViewModifier {
-    let participant: Participant
-    let online: Bool
+    let target: UUID?
     var includeCupPhotos = false
+    var isPresented: Binding<Bool> = .constant(false)
     @Environment(ProfileStore.self) private var store: ProfileStore?
     @State private var confirmingBlock = false
     @State private var done: String?
 
-    private var target: UUID? {
-        guard case .remote = participant else { return nil }
-        return SeatAvatar.uid(for: participant, online: online, myUid: nil)
-    }
-
     func body(content: Content) -> some View {
-        if let target, let store {
+        if let target, let store, target != store.myUid() {
             content
-                .contextMenu {
-                    Button { act { try await store.report(target, kind: "photo"); done = "신고했다" } } label: { Label("사진 신고", systemImage: "photo") }
-                        .accessibilityIdentifier("report.photo")
-                    Button { act { try await store.report(target, kind: "nickname"); done = "신고했다" } } label: { Label("닉네임 신고", systemImage: "textformat") }
-                        .accessibilityIdentifier("report.nickname")
-                    if includeCupPhotos {
-                        Button { act { try await store.report(target, kind: "cuppong"); done = "신고했다" } } label: { Label("컵 사진 신고", systemImage: "cup.and.saucer") }
-                            .accessibilityIdentifier("report.cuppong")
-                    }
-                    Button { act { try await store.report(target, kind: "other"); done = "신고했다" } } label: { Label("기타 신고", systemImage: "exclamationmark.bubble") }
-                        .accessibilityIdentifier("report.other")
-                    Button(role: .destructive) { confirmingBlock = true } label: { Label("차단", systemImage: "hand.raised") }
-                        .accessibilityIdentifier("block.ask")
+                .contextMenu { actions(target: target, store: store) }
+                .confirmationDialog("신고·차단", isPresented: isPresented, titleVisibility: .visible) {
+                    actions(target: target, store: store)
                 }
                 .confirmationDialog("이 사람을 차단할까?", isPresented: $confirmingBlock, titleVisibility: .visible) {
                     Button("차단", role: .destructive) { act { try await store.setBlocked(target, true); done = "차단했다" } }
@@ -48,6 +33,22 @@ struct SafetyMenu: ViewModifier {
         }
     }
 
+    @ViewBuilder
+    private func actions(target: UUID, store: ProfileStore) -> some View {
+        Button { act { try await store.report(target, kind: "photo"); done = "신고했다" } } label: { Label("사진 신고", systemImage: "photo") }
+            .accessibilityIdentifier("report.photo")
+        Button { act { try await store.report(target, kind: "nickname"); done = "신고했다" } } label: { Label("닉네임 신고", systemImage: "textformat") }
+            .accessibilityIdentifier("report.nickname")
+        if includeCupPhotos {
+            Button { act { try await store.report(target, kind: "cuppong"); done = "신고했다" } } label: { Label("컵 사진 신고", systemImage: "cup.and.saucer") }
+                .accessibilityIdentifier("report.cuppong")
+        }
+        Button { act { try await store.report(target, kind: "other"); done = "신고했다" } } label: { Label("기타 신고", systemImage: "exclamationmark.bubble") }
+            .accessibilityIdentifier("report.other")
+        Button(role: .destructive) { confirmingBlock = true } label: { Label("차단", systemImage: "hand.raised") }
+            .accessibilityIdentifier("block.ask")
+    }
+
     private func act(_ work: @escaping @MainActor () async throws -> Void) {
         Task { do { try await work() } catch { done = error.localizedDescription } }
     }
@@ -55,6 +56,11 @@ struct SafetyMenu: ViewModifier {
 
 extension View {
     func safetyMenu(_ participant: Participant, online: Bool, includeCupPhotos: Bool = false) -> some View {
-        modifier(SafetyMenu(participant: participant, online: online, includeCupPhotos: includeCupPhotos))
+        let target: UUID? = if case .remote = participant { SeatAvatar.uid(for: participant, online: online, myUid: nil) } else { nil }
+        return modifier(SafetyMenu(target: target, includeCupPhotos: includeCupPhotos))
+    }
+
+    func safetyMenu(uid: UUID?, isPresented: Binding<Bool>) -> some View {
+        modifier(SafetyMenu(target: uid, isPresented: isPresented))
     }
 }

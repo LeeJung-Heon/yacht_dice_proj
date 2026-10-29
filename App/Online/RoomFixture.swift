@@ -182,10 +182,11 @@ final class FixtureRoomBackend: RoomBackend {
             return .bots(levels: s.seats.filter(\.isBot).sorted { $0.seat < $1.seat }.compactMap(\.botLevel))
         }
         if s.capacity > 2 {
-            // 사람 여럿의 3–4인 방은 가위바위보부터 시작하는 N좌석 판 행을 준다. 앱은 고정 모드에서 이 행을 고정 판으로 연다.
+            // 사람 여럿의 3–4인 방은 가위바위보부터 시작하는 N좌석 판 행을 준다. 실제 서버처럼 앱이 보낸 첫 로그를 그대로 담고,
+            // 앱은 고정 모드에서 이 행을 고정 판으로 연다.
             let seats = s.seats.sorted { $0.seat < $1.seat }
             var row = MatchRow(id: UUID(), code: "000000", hostUid: Self.me, guestUid: nil, hostName: "나#0001", guestName: nil,
-                               log: (try? MatchLog.awaitingOpening(playerCount: s.capacity).encoded()) ?? Data(), eventCount: 0,
+                               log: try JSONEncoder().encode(log), eventCount: 0,
                                status: "playing", totals: nil, roomId: s.id)
             row.seatCount = s.capacity
             row.seatUids = seats.map(\.uid)

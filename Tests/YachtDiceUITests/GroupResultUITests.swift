@@ -40,14 +40,28 @@ final class GroupResultUITests: XCTestCase {
             let app = launch(["-fakeGroupResult", fixture], large: large)
             XCTAssertTrue(element(app, "group.result").waitForExistence(timeout: 8))
             let screen = app.windows.firstMatch.frame
+            let scroll = app.scrollViews.containing(.any, identifier: "group.result.row.0").firstMatch
+            capture(app, "group-result-\(fixture)\(large ? "-ax5" : "")-top")
             var previous: CGRect?
             for (seat, label) in rows {
                 let row = element(app, "group.result.row.\(seat)")
                 XCTAssertTrue(row.exists)
                 XCTAssertEqual(row.label, label)
-                XCTAssertTrue(screen.contains(row.frame), "순위 줄이 잘린다: \(fixture), \(row.frame)")
                 if let previous { XCTAssertLessThan(previous.maxY, row.frame.minY) }
                 previous = row.frame
+            }
+            // 좁은 화면에서는 목록을 넘겨 모든 순위의 이름·점수·금액을 온전히 읽는다.
+            for (seat, _) in rows {
+                let row = element(app, "group.result.row.\(seat)")
+                XCTAssertGreaterThanOrEqual(scroll.frame.height, row.frame.height)
+                for _ in 0..<8 {
+                    if scroll.frame.contains(row.frame) { break }
+                    if row.frame.minY < scroll.frame.minY { scroll.swipeDown() }
+                    else { scroll.swipeUp() }
+                }
+                XCTAssertTrue(row.isHittable && scroll.frame.contains(row.frame),
+                              "스크롤한 순위 줄이 잘린다: \(fixture), \(row.frame)")
+                XCTAssertTrue(screen.contains(app.buttons["group.result.return"].frame))
             }
             let loser = element(app, "group.result.row.2")
             for seat in winners {
@@ -75,6 +89,12 @@ final class GroupResultUITests: XCTestCase {
                 XCTAssertFalse(frames[seat].isEmpty)
                 for other in (seat + 1)..<count { XCTAssertFalse(frames[seat].intersects(frames[other])) }
                 if !large { XCTAssertEqual(frames[seat].midY, frames[0].midY, accuracy: 2) }
+                if large, app.windows.firstMatch.frame.width < 400 {
+                    let name = element(app, "players.name.\(seat)")
+                    let score = element(app, "players.score.\(seat)")
+                    XCTAssertTrue(frames[seat].contains(name.frame) && frames[seat].contains(score.frame))
+                    XCTAssertFalse(name.frame.intersects(score.frame), "점수가 이름을 밀어내지 않는다")
+                }
             }
             if large {
                 XCTAssertEqual(frames[0].minY, frames[1].minY, accuracy: 2)
@@ -106,5 +126,25 @@ final class GroupResultUITests: XCTestCase {
         XCTAssertTrue(element(app, "group.result.row.3").label.contains("돈 없음"))
         XCTAssertTrue(app.windows.firstMatch.frame.contains(app.buttons["group.result.return"].frame))
         capture(app, "group-result-pending-ax5")
+    }
+
+    @MainActor
+    func test실제_판의_정산_대기와_반환을_표시한다() {
+        for state in ["pending", "refunded"] {
+            let app = launch(["-fakeGroupMatch", "result", "-fakeMatchMoney", state], large: true)
+            let mine = element(app, "group.result.row.0")
+            XCTAssertTrue(mine.waitForExistence(timeout: 10))
+            if state == "pending" {
+                XCTAssertTrue(app.staticTexts["결과를 확인하고 있다"].exists)
+                XCTAssertTrue(mine.label.contains("금액 확인 중"))
+                XCTAssertFalse(mine.label.contains("받음"))
+            } else {
+                for seat in 0..<3 { XCTAssertTrue(element(app, "group.result.row.\(seat)").label.contains("변동 없음")) }
+            }
+            XCTAssertTrue(element(app, "group.result.row.3").label.contains("돈 없음"))
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(app.buttons["group.result.return"].frame))
+            capture(app, "group-match-result-\(state)-ax5")
+            app.terminate()
+        }
     }
 }

@@ -269,14 +269,17 @@ final class SupabaseService {
         case "match cannot be deleted": return ServiceError.cannotDelete
         case "rules version mismatch": return ServiceError.rulesVersionMismatch
         case "game mismatch": return ServiceError.gameMismatch
+        case "log seats mismatch": return ServiceError.logSeatsMismatch
         default: return error
         }
     }
 
-    static func initialLog(for game: String) throws -> JSONValue {
+    /// 새 판의 첫 로그. 요트는 앉을 인원(대기실의 방 인원)만큼의 좌석으로 연다 — 서버는 3–4좌석 방에서 인원이 다르면
+    /// `log seats mismatch`로 거절하고, 앱도 인원이 다른 로그로는 판을 열지 않는다. 다른 게임은 늘 2인이다.
+    static func initialLog(for game: String, playerCount: Int = 2) throws -> JSONValue {
         let data: Data
         switch game {
-        case "yacht": data = try MatchLog.awaitingOpening(playerCount: 2).encoded()
+        case "yacht": data = try MatchLog.awaitingOpening(playerCount: playerCount).encoded()
         case Omok.id: data = try MoveLog<Omok>.awaitingOpening().encoded()
         case CupPong.id: data = try MoveLog<CupPong>.awaitingOpening().encoded()
         case Alkkagi.id: data = try MoveLog<Alkkagi>.awaitingOpening().encoded()
@@ -402,7 +405,7 @@ final class SupabaseService {
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
         case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable, insufficientFunds, stakeChanged
         case roomFull, wrongPassword, notReady, notHost, roomNotFound, accountNotFound
-        case invalidTitle, invalidPassword, roomPlaying, invalidRoomSetting
+        case invalidTitle, invalidPassword, roomPlaying, invalidRoomSetting, logSeatsMismatch
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -427,6 +430,7 @@ final class SupabaseService {
             case .invalidPassword: "비밀번호는 숫자 4–8자리다"
             case .roomPlaying: "이미 시작한 방이다"
             case .invalidRoomSetting: "이 방 설정은 쓸 수 없다. 앱을 업데이트해 주세요"
+            case .logSeatsMismatch: "판을 열지 못했다. 앱을 업데이트해 주세요"
             case .deleteFailed: "계정을 지우지 못했다. 잠시 뒤 다시 해 주세요"
             case .transferUnavailable: "이 기기의 기록을 옮길 준비를 하지 못했다. 잠시 뒤 다시 해 주세요"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."

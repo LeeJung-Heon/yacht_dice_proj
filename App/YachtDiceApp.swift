@@ -18,6 +18,7 @@ struct AppRootContent: View {
     let container: AppContainer
     @Environment(\.scenePhase) private var scenePhase
     @State private var tournamentPreviewDismissed = false
+    @State private var narrowScreen = false
 
     var body: some View {
         ThemedRoot {
@@ -41,6 +42,18 @@ struct AppRootContent: View {
                     LobbyScreen(container: container, game: game)
                 case .room(let game):
                     RoomScreen(container: container, game: game)
+                case .codeMenu(let game):
+                    NavigationStack {
+                        OnlineMenu(container: container, game: game)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button { container.showLobby(game) } label: { Image(systemName: "chevron.left") }
+                                        .accessibilityLabel("로비로")
+                                }
+                            }
+                            .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
+                    }
+                    .environment(\.theme, Theme.felt).tint(Theme.felt.brass)
                 case .menu(.yacht):
                     MenuScreen(container: container)
                 case .menu(.omok):
@@ -63,21 +76,26 @@ struct AppRootContent: View {
                         }
                     }, tournament: tournamentContext(match.mode))
                         .environment(\.tournamentSpectators, container.tournament?.spectators)
+                        .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingOmok(let match):
                     OmokScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode))
                         .environment(\.tournamentSpectators, container.tournament?.spectators)
+                        .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingCupPong(let match):
                     CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
+                        .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingAlkkagi(let match):
                     AlkkagiScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode))
                         .environment(\.tournamentSpectators, container.tournament?.spectators)
+                        .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playing(let session):
                     if let stage = container.currentStage {
-                        GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() })
+                        GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() },
+                                   groupMatchInProgress: container.groupMatchInProgress, groupStake: container.rooms.room?.stake ?? 0)
                             .id(ObjectIdentifier(session))
                     }
                 case .failed(let message):
@@ -94,6 +112,8 @@ struct AppRootContent: View {
         }
         // 다섯 게임의 결과 카드가 판돈 결과를 읽는다.
         .environment(container.wallet)
+        .environment(\.isNarrowScreen, narrowScreen)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 400 } action: { narrowScreen = $0 }
         // 앉아 있는 대기실의 접속 소식은 앱이 앞에 있는 동안만 보낸다.
         .onChange(of: scenePhase) { _, phase in container.rooms.foreground = phase == .active }
     }

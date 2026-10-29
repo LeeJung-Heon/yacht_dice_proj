@@ -47,6 +47,22 @@ struct BotPlayerTests {
         #expect(plan == [.roll])
     }
 
+    @Test("빈 칸이 없으면 계획이 비어 있다", arguments: BotDifficulty.allCases)
+    func 빈_칸이_없으면_계획이_비어_있다(difficulty: BotDifficulty) {
+        // 끝을 알리지 않은 채 다 찬 점수판의 차례(빠짐으로 끝나야 했던 판을 옛 앱이 열면 생긴다).
+        var state = GameState(playerCount: 1)
+        for category in ScoreCategory.allCases {
+            state = state.applying(.rolled(state.rollableIndices.map { _ in 2 }))
+            state = state.applying(.committed(category, category.score(state.dice))).applying(.turnAdvanced)
+        }
+        #expect(state.scorecards[0].isComplete && state.phase == .awaitingFirstRoll)
+        var rng = SeededRNG(state: 1)
+        let bot = BotPlayer(difficulty: difficulty)
+        #expect(bot.plan(state, using: &rng).isEmpty, "기록할 칸이 없는데 굴리려 한다")
+        let rolled = state.applying(.rolled([1, 2, 3, 4, 5]))
+        #expect(bot.plan(rolled, using: &rng).isEmpty, "기록할 칸이 없는데 기록하려 한다")
+    }
+
     @Test("굴림이 남았으면 고정 조정 뒤 굴린다 — 어려움은 6 셋을 고정")
     func 고정_후_굴림() {
         var rng = SeededRNG(state: 1)
