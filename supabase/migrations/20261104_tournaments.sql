@@ -15,6 +15,8 @@ alter table public.matches add column bracket_game smallint
 create index matches_tournament on public.matches(tournament_id) where tournament_id is not null;
 
 -- 앱은 컴퓨터 좌석과 토너먼트 꼬리표를 넣거나 바꾸지 못하고, 컴퓨터 좌석에 사람을 앉히지 못한다.
+-- 대진 판은 첫 수 전에 앱이 끝내지 못한다. 가위바위보 전에 비김을 거듭 쓰면 재대국이 끝없이 열리고 이겼다고 쓸 수도 있다.
+-- 시간 초과·나감·무효 같은 서버 판정은 security definer 함수의 시계 쓰기라 이 검사에 걸리지 않는다.
 create or replace function public.matches_guard_tournament()
 returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -25,6 +27,10 @@ begin
     raise exception 'tournament is fixed';
   end if;
   if new.guest_bot is not null and new.guest_uid is not null then raise exception 'tournament is fixed'; end if;
+  if current_user = 'authenticated' and tg_op = 'UPDATE' and old.tournament_id is not null and old.status = 'playing'
+     and new.status is distinct from old.status and not coalesce((old.clock ->> 'started')::boolean, false) then
+    raise exception 'match not started';
+  end if;
   return new;
 end;
 $$;
@@ -530,8 +536,35 @@ grant execute on function public.tournament_state(uuid) to authenticated;
 alter table public.rooms add column current_tournament uuid references public.tournaments(id) on delete set null;
 grant select (current_tournament) on public.rooms to authenticated;
 
+-- 앉은 앱이 알린 그 방 게임의 규칙 버전. 대진 판은 방장 앱이 보낸 첫 로그로 열리므로, 토너먼트 시작은 사람 좌석의 버전이
+-- 모두 첫 로그와 같아야 한다(다르면 다른 사람 앱이 판을 열지 못해 접속 소식이 없고, 방장만 자리에 있어 판돈을 가져간다).
+-- 2인 방과 요트 방은 적기만 하고 보지 않는다(열지 못한 판은 무효로 돌려받는다). 알리지 않은 예전 앱의 좌석은 null이다.
+alter table public.room_seats add column rules_version integer;
+
+-- 앱이 알린 {게임: 규칙 버전} 가운데 그 키의 정수. 없거나 정수가 아니면 null이다.
+create or replace function public.room_rules_version(p_versions jsonb, p_key text)
+returns integer language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(p_versions -> p_key) = 'number'
+                   and (p_versions ->> p_key)::numeric = trunc((p_versions ->> p_key)::numeric)
+                   and (p_versions ->> p_key)::numeric between -2147483648 and 2147483647
+              then (p_versions ->> p_key)::integer end;
+$$;
+revoke execute on function public.room_rules_version(jsonb, text) from public, anon, authenticated;
+
+-- 대진 판의 첫 로그: 수가 비었고 선공이 없으며 규칙 버전이 정수다. 맞으면 그 버전, 아니면 null이다.
+create or replace function public.tournament_log_version(p_log jsonb)
+returns integer language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(p_log) = 'object' and p_log -> 'moves' = '[]'::jsonb
+                   and coalesce(p_log -> 'opening', 'null'::jsonb) = 'null'::jsonb
+              then public.room_rules_version(p_log, 'rulesVersion') end;
+$$;
+revoke execute on function public.tournament_log_version(jsonb) from public, anon, authenticated;
+
 -- 활쏘기·오목·알까기는 인원 2 또는 4(4는 곧 토너먼트), 요트는 2–4, 컵퐁은 2다.
-create or replace function public.create_room(p_game text, p_title text, p_stake integer, p_capacity smallint, p_password text default null)
+-- p_rules_versions는 앱의 게임별 규칙 버전({"archery":2,…})이다. 방장 좌석에 그 방 게임의 것을 적는다.
+drop function if exists public.create_room(text, text, integer, smallint, text);
+create or replace function public.create_room(p_game text, p_title text, p_stake integer, p_capacity smallint, p_password text default null,
+                                              p_rules_versions jsonb default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare v_uid uuid := public.require_room_player(); v_id uuid; v_salt text; v_title text := btrim(coalesce(p_title, ''));
 begin
@@ -549,10 +582,13 @@ begin
   values (p_game, v_title, p_capacity, p_stake, v_salt,
           case when p_password is null then null else public.room_password_hash(v_salt, p_password) end, v_uid)
   returning id into v_id;
-  insert into public.room_seats(room_id, seat, uid) values (v_id, 0, v_uid);
+  insert into public.room_seats(room_id, seat, uid, rules_version)
+  values (v_id, 0, v_uid, public.room_rules_version(p_rules_versions, p_game));
   return v_id;
 end;
 $$;
+revoke execute on function public.create_room(text, text, integer, smallint, text, jsonb) from public, anon;
+grant execute on function public.create_room(text, text, integer, smallint, text, jsonb) to authenticated;
 
 create or replace function public.room_state(p_room uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -628,11 +664,16 @@ end;
 $$;
 
 -- 예전 앱(토너먼트를 모르는 빌드)은 토너먼트 방(인원 4의 활쏘기·오목·알까기)에 앉지 못하고 업데이트 안내를 받는다.
+-- 앉는 앱은 게임별 규칙 버전(p_rules_versions)을 알리고, 좌석에 그 방 게임의 것을 적는다.
 drop function if exists public.join_room(uuid, text);
+drop function if exists public.join_room(uuid, text, boolean);
 drop function if exists public.respond_invite(uuid, boolean);
+drop function if exists public.respond_invite(uuid, boolean, boolean);
 drop function if exists public.room_take_seat(uuid, uuid, text, boolean);
+drop function if exists public.room_take_seat(uuid, uuid, text, boolean, boolean);
 
-create or replace function public.room_take_seat(p_room uuid, p_uid uuid, p_password text, p_check_password boolean, p_tournaments boolean)
+create or replace function public.room_take_seat(p_room uuid, p_uid uuid, p_password text, p_check_password boolean, p_tournaments boolean,
+                                                 p_rules_versions jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare r public.rooms; v_seat smallint;
 begin
@@ -642,6 +683,11 @@ begin
     raise exception 'room not found';
   end if;
   if exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = p_uid) then
+    -- 이미 앉은 사람이 다시 들어오면(앱을 업데이트한 뒤처럼) 새로 알린 버전으로 고친다.
+    if p_rules_versions is not null then
+      update public.room_seats set rules_version = public.room_rules_version(p_rules_versions, r.game)
+       where room_id = p_room and uid = p_uid;
+    end if;
     return public.room_state(p_room);
   end if;
   if r.capacity = 4 and r.game in ('omok', 'alkkagi', 'archery') and not coalesce(p_tournaments, false) then
@@ -655,22 +701,25 @@ begin
    where not exists (select 1 from public.room_seats s where s.room_id = p_room and s.seat = g.n);
   if v_seat is null then raise exception 'room full'; end if;
   perform public.room_leave_others(p_uid, p_room);
-  insert into public.room_seats(room_id, seat, uid) values (p_room, v_seat, p_uid);
+  insert into public.room_seats(room_id, seat, uid, rules_version)
+  values (p_room, v_seat, p_uid, public.room_rules_version(p_rules_versions, r.game));
   return public.room_state(p_room);
 end;
 $$;
-revoke execute on function public.room_take_seat(uuid, uuid, text, boolean, boolean) from public, anon, authenticated;
+revoke execute on function public.room_take_seat(uuid, uuid, text, boolean, boolean, jsonb) from public, anon, authenticated;
 
-create or replace function public.join_room(p_room uuid, p_password text default null, p_tournaments boolean default false)
+create or replace function public.join_room(p_room uuid, p_password text default null, p_tournaments boolean default false,
+                                            p_rules_versions jsonb default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 begin
-  return public.room_take_seat(p_room, public.require_room_player(), p_password, true, p_tournaments);
+  return public.room_take_seat(p_room, public.require_room_player(), p_password, true, p_tournaments, p_rules_versions);
 end;
 $$;
-revoke execute on function public.join_room(uuid, text, boolean) from public, anon;
-grant execute on function public.join_room(uuid, text, boolean) to authenticated;
+revoke execute on function public.join_room(uuid, text, boolean, jsonb) from public, anon;
+grant execute on function public.join_room(uuid, text, boolean, jsonb) to authenticated;
 
-create or replace function public.respond_invite(p_invite uuid, p_accept boolean, p_tournaments boolean default false)
+create or replace function public.respond_invite(p_invite uuid, p_accept boolean, p_tournaments boolean default false,
+                                                 p_rules_versions jsonb default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_uid uuid := public.require_room_player(); i public.room_invites; v_state jsonb;
 begin
@@ -680,20 +729,29 @@ begin
     delete from public.room_invites where id = p_invite;
     return null;
   end if;
-  v_state := public.room_take_seat(i.room_id, v_uid, null, false, p_tournaments);
+  v_state := public.room_take_seat(i.room_id, v_uid, null, false, p_tournaments, p_rules_versions);
   delete from public.room_invites where id = p_invite;
   return v_state;
 end;
 $$;
-revoke execute on function public.respond_invite(uuid, boolean, boolean) from public, anon;
-grant execute on function public.respond_invite(uuid, boolean, boolean) to authenticated;
+revoke execute on function public.respond_invite(uuid, boolean, boolean, jsonb) from public, anon;
+grant execute on function public.respond_invite(uuid, boolean, boolean, jsonb) to authenticated;
 
 -- 4인 활쏘기·오목·알까기 방을 시작하면 서버가 대진을 뽑아 두 준결승을 연다.
 -- 사람이 둘 이상이면 사람마다 방 판돈을 토너먼트에 묶고(하나라도 모자라면 아무것도 묶이지 않는다), 하나면 돈 없이 연다.
+-- 세 대진 판은 방장 앱이 보낸 첫 로그로 열리므로 그 모양(빈 수·선공 없음·정수 규칙 버전)을 보고, 방장 아닌 사람 좌석이
+-- 알린 버전이 모두 그 버전과 같아야 한다. 판 행에는 서버가 읽는 두 키만 남긴 로그를 담는다.
 create or replace function public.tournament_start(r public.rooms, p_log jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare t public.tournaments; v_uids uuid[]; v_entrants jsonb; v_bracket smallint[]; v_human record; v_humans integer;
+declare
+  t public.tournaments; v_uids uuid[]; v_entrants jsonb; v_bracket smallint[]; v_human record; v_humans integer;
+  v_version integer := public.tournament_log_version(p_log);
 begin
+  if v_version is null then raise exception 'invalid log'; end if;
+  if exists (select 1 from public.room_seats s
+              where s.room_id = r.id and s.uid is not null and s.uid <> r.host_uid and s.rules_version is distinct from v_version) then
+    raise exception 'rules version mismatch';
+  end if;
   select array_agg(uid order by seat) filter (where uid is not null), count(*) filter (where uid is not null),
          jsonb_agg(jsonb_build_object(
            'seat', seat, 'uid', uid,
@@ -707,7 +765,8 @@ begin
   delete from public.matches where host_uid = any(v_uids) and status = 'waiting';
   v_bracket := public.tournament_draw();
   insert into public.tournaments(room_id, game, stake, log, entrants, bracket, games, money)
-  values (r.id, r.game, case when v_humans >= 2 then r.stake end, p_log, v_entrants, v_bracket, '[]'::jsonb,
+  values (r.id, r.game, case when v_humans >= 2 then r.stake end,
+          jsonb_build_object('rulesVersion', v_version, 'moves', '[]'::jsonb), v_entrants, v_bracket, '[]'::jsonb,
           case when v_humans >= 2 then 'held' else 'none' end)
   returning * into t;
   t.games := jsonb_build_array(
@@ -1062,7 +1121,9 @@ begin
 end;
 $$;
 
--- 대진 판에서 스스로 나가면 바로 진다(첫 수 전이면 무효로 자리에 있던 상대가 올라간다). 일반 2좌석 판은 이어하기로 남는다.
+-- 대진 판에서 스스로 나가면 첫 수 전이어도 바로 진다. 상대가 아직 추첨 연출 중이라 접속 소식이 없어도 상대가 올라간다
+-- (판돈은 토너먼트에 묶여 판 자체에는 돈이 없다). "둘 다 없으면 둘 다 떨어진다"는 서버가 판정한 몫 소진에만 남는다.
+-- 일반 2좌석 판은 이어하기로 남는다.
 create or replace function public.leave_match(p_match uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare m public.matches; v_uid uuid := (select auth.uid()); s smallint; c jsonb;
@@ -1078,9 +1139,7 @@ begin
   if m.seat_count = 2 then
     if m.status = 'playing' and m.clock is not null and m.clock ->> 'end' is null then
       c := jsonb_set(m.clock, array['present', s::text], 'false'::jsonb);
-      c := c || jsonb_build_object('deadline', null, 'end',
-        case when (c ->> 'started')::boolean then jsonb_build_object('reason', 'away', 'winner', 1 - s)
-             else jsonb_build_object('reason', 'void', 'winner', null) end);
+      c := c || jsonb_build_object('deadline', null, 'end', jsonb_build_object('reason', 'away', 'winner', 1 - s));
       perform public.clock_store(p_match, c);
     end if;
     return public.clock_tick_as(p_match, now());
@@ -1445,3 +1504,5 @@ drop trigger if exists tournaments_final_webhook on public.tournaments;
 create trigger tournaments_final_webhook after update of stage on public.tournaments
   for each row when (old.stage = 'semifinals' and new.stage = 'final')
   execute function public.matches_turn_webhook();
+
+notify pgrst, 'reload schema';

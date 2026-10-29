@@ -181,14 +181,18 @@ def test_앱은_컴퓨터_좌석과_토너먼트_꼬리표를_바꿀_수_없다(
 T_LOG = '{"rulesVersion":1,"moves":[]}'
 
 
+# 새 앱이 앉을 때 알리는 게임별 규칙 버전. T_LOG의 버전과 같다.
+NEW_APP = '{"yacht":1,"omok":1,"cuppong":1,"alkkagi":1,"archery":1}'
+
+
 def tournament_room(humans=4, bots=0, stake=10000, game='archery'):
     """방장(좌석 0)과 새 앱 손님들이 앉아 준비하고 컴퓨터가 뒤를 채운 4인 방."""
     host = account_user('방장')
-    rid = as_user(host, f"select public.create_room('{game}', '토너먼트', {stake}, 4::smallint, null);")
+    rid = as_user(host, f"select public.create_room('{game}', '토너먼트', {stake}, 4::smallint, null, '{NEW_APP}'::jsonb);")
     people = [host]
     for i in range(humans - 1):
         g = account_user(f'손님{i}')
-        assert err(g, f"select public.join_room('{rid}', null, true);") == 'OK'
+        assert err(g, f"select public.join_room('{rid}', null, true, '{NEW_APP}'::jsonb);") == 'OK'
         assert err(g, f"select public.set_ready('{rid}', true);") == 'OK'
         people.append(g)
     for _ in range(bots):
@@ -408,8 +412,10 @@ def opening_to_play(mid, first):
 
 
 def play_out(mid, winner_seat):
-    """두 사람이 가위바위보를 마치고 앱이 판을 끝낸다. winner_seat이 None이면 비김이다."""
+    """두 사람이 가위바위보를 마치고 좌석 0이 첫 수를 둔 뒤 앱이 판을 끝낸다. winner_seat이 None이면 비김이다.
+    대진 판은 첫 수 전에 앱이 끝내지 못한다."""
     m = opening_to_play(mid, 0)
+    assert move(m['host_uid'], mid, 1) == 'OK'
     w = 'null' if winner_seat is None else winner_seat
     assert err(m['host_uid'], f"""update public.matches set event_count = event_count + 1, turn_seat = null, status = 'finished',
         winner_seat = {w} where id = '{mid}';""") == 'OK'
@@ -567,12 +573,12 @@ def test_판_도중_나가면_상대가_올라간다():
     assert (m['status'], m['end_reason'], m['winner_seat']) == ('finished', 'away', 1), m
     assert m['clock']['present'][0] is False
     assert (games(tid)[0]['winner'], games(tid)[0]['how']) == (3, 'played')
-    # 첫 수 전에 나가면 무효이고 자리에 있던 상대가 올라간다.
+    # 첫 수 전에 나가도 나간 사람이 지고 상대가 올라간다.
     present(people[0], b); present(people[1], b)
     assert err(people[1], f"select public.leave_match('{b}');") == 'OK'
     m = match(b)
-    assert (m['status'], m['end_reason']) == ('abandoned', 'void'), m
-    assert (games(tid)[1]['winner'], games(tid)[1]['how']) == (0, 'present')
+    assert (m['status'], m['end_reason'], m['winner_seat']) == ('finished', 'away', 0), m
+    assert (games(tid)[1]['winner'], games(tid)[1]['how']) == (0, 'played')
     assert tget(tid)['stage'] == 'final'
 
 
@@ -910,6 +916,169 @@ def test_N좌석_판에서_빠진_사람은_토너먼트를_열고_남은_사람
     assert err(g3, f"select public.join_room('{r3}', null);") == 'OK'
     assert err(g3, f"select public.set_ready('{r3}', true);") == 'OK'
     assert 'match in progress' in err(p[0], f"select public.start_room('{r3}', '{OMOK_LOG}'::jsonb);")
+
+
+# --- 최종 검토 수정 ----------------------------------------------------------------
+# 방장 앱이 보낸 첫 로그를 다른 사람 앱이 열 수 없으면 아무도 접속하지 못해 "자리에 있던 쪽" 규칙으로 방장이 판돈을 가져간다.
+# 앉을 때 앱이 게임별 규칙 버전을 알리고, 토너먼트 시작은 첫 로그 모양과 사람 좌석의 버전을 본다.
+def versions(v=1):
+    return f'{{"yacht":{v},"omok":{v},"cuppong":{v},"alkkagi":{v},"archery":{v}}}'
+
+
+def versioned_room(guest_versions, host_version=1, game='archery', bots=0):
+    """방장(좌석 0)이 host_version으로 방을 만들고, 손님마다 알린 버전(None이면 알리지 않음)으로 앉아 준비한다."""
+    host = account_user('방장')
+    hv = 'null' if host_version is None else f"'{versions(host_version)}'::jsonb"
+    rid = as_user(host, f"select public.create_room('{game}', '토너먼트', 10000, 4::smallint, null, {hv});")
+    people = [host]
+    for i, v in enumerate(guest_versions):
+        g = account_user(f'손님{i}')
+        gv = 'null' if v is None else f"'{versions(v)}'::jsonb"
+        assert err(g, f"select public.join_room('{rid}', null, true, {gv});") == 'OK'
+        assert err(g, f"select public.set_ready('{rid}', true);") == 'OK'
+        people.append(g)
+    for _ in range(bots):
+        as_user(host, f"select public.add_room_bot('{rid}', 'normal');")
+    return rid, people
+
+
+def seat_versions(rid):
+    return sql(f"select string_agg(coalesce(rules_version::text, 'null'), ',' order by seat) from public.room_seats where room_id = '{rid}'")
+
+
+def try_start(host, rid, log, draw='0,1,2,3'):
+    fix('tournament_draw', draw)
+    fix('tournament_coin', None)
+    return err(host, f"select public.start_room('{rid}', '{log}'::jsonb);")
+
+
+def nothing_started(rid, people):
+    assert sql("select count(*) from public.tournaments") == '0'
+    assert sql("select count(*) from public.matches where tournament_id is not null") == '0'
+    assert sql(f"select status from public.rooms where id = '{rid}'") == 'waiting'
+    for uid in people:
+        assert wallet(uid) == (1000000, 0), uid
+
+
+def test_앉을_때_알린_게임별_규칙_버전을_좌석에_적는다():
+    rid, people = versioned_room([1, 2, None], host_version=1)
+    assert seat_versions(rid) == '1,1,2,null'
+    # 이미 앉은 사람이 다시 들어오면(앱을 업데이트한 뒤처럼) 새로 알린 버전으로 고친다.
+    assert err(people[2], f"select public.join_room('{rid}', null, true, '{versions(1)}'::jsonb);") == 'OK'
+    assert seat_versions(rid) == '1,1,1,null'
+    # 초대 수락도 같은 길이다. 방이 차 있으면 한 자리를 비운다.
+    assert err(people[3], f"select public.leave_room('{rid}');") == 'OK'
+    friend = account_user('초대손님')
+    assert err(people[0], f"select public.invite_to_room('{rid}', '{friend}');") == 'OK'
+    inv = json.loads(as_user(friend, "select public.my_invites();"))[0]['id']
+    assert err(friend, f"select public.respond_invite('{inv}', true, true, '{versions(3)}'::jsonb);") == 'OK'
+    assert seat_versions(rid) == '1,1,1,3'
+    # 정수가 아닌 버전은 적지 않는다.
+    odd = account_user('이상한앱')
+    rid2 = as_user(odd, """select public.create_room('omok', '둘', 10000, 2::smallint, null, '{"omok":"3"}'::jsonb);""")
+    assert seat_versions(rid2) == 'null'
+
+
+def test_대진_판_첫_로그는_빈_수와_선공_없는_정수_규칙_버전만_받는다():
+    rid, people = versioned_room([1, 1, 1])
+    for bad in ['{"rulesVersion":1,"moves":[{"x":1,"y":1}]}',
+                '{"rulesVersion":1,"moves":[],"opening":{"firstSeat":0,"seed":1}}',
+                '{"rulesVersion":"1","moves":[]}',
+                '{"rulesVersion":1.5,"moves":[]}',
+                '{"moves":[]}',
+                '{"rulesVersion":1}',
+                '[1]']:
+        assert 'invalid log' in try_start(people[0], rid, bad), bad
+    nothing_started(rid, people)
+    # 서버가 읽는 두 키만 남겨 대진 판을 연다.
+    assert try_start(people[0], rid, '{"rulesVersion":1,"moves":[],"opening":null,"extra":7}') == 'OK'
+    logs = sql("select string_agg(distinct log::text, ' | ') from public.matches where tournament_id is not null")
+    assert json.loads(logs) == {'rulesVersion': 1, 'moves': []}, logs
+    assert json.loads(sql("select log from public.tournaments"))== {'rulesVersion': 1, 'moves': []}
+
+
+def test_사람_좌석의_규칙_버전이_첫_로그와_다르면_토너먼트를_시작하지_않는다():
+    rid, people = versioned_room([1, 2, 1])
+    assert 'rules version mismatch' in try_start(people[0], rid, T_LOG)
+    nothing_started(rid, people)
+    # 버전을 알리지 않고 앉은 사람도 같다.
+    rid2, people2 = versioned_room([1, None, 1])
+    assert 'rules version mismatch' in try_start(people2[0], rid2, T_LOG)
+    # 다시 들어와 같은 버전을 알리면 시작한다.
+    assert err(people[2], f"select public.join_room('{rid}', null, true, '{versions(1)}'::jsonb);") == 'OK'
+    assert try_start(people[0], rid, T_LOG) == 'OK'
+    assert sql("select stage from public.tournaments") == 'semifinals'
+
+
+def test_방장이_남이_열_수_없는_로그로_시작하면_거절하고_판돈을_묶지_않는다():
+    # 탐침: 다른 셋은 규칙 버전 1인데 방장이 999로 시작하면, 아무도 판을 열지 못한 채 방장만 자리에 있어 방장이 판돈을 모두 가져갔다.
+    rid, people = versioned_room([1, 1, 1])
+    assert 'rules version mismatch' in try_start(people[0], rid, '{"rulesVersion":999,"moves":[]}')
+    nothing_started(rid, people)
+
+
+def test_사람이_하나면_버전_검사는_첫_로그_모양만_본다():
+    rid, people = versioned_room([], host_version=None, bots=3)
+    assert 'invalid log' in try_start(people[0], rid, '{"rulesVersion":1,"moves":[1]}')
+    assert try_start(people[0], rid, '{"rulesVersion":5,"moves":[]}') == 'OK'
+
+
+def test_2인_방과_요트_방은_좌석의_규칙_버전을_보지_않는다():
+    host = account_user('둘방장')
+    rid = as_user(host, f"select public.create_room('archery', '둘', 10000, 2::smallint, null, '{versions(1)}'::jsonb);")
+    guest = account_user('둘손님')
+    assert err(guest, f"select public.join_room('{rid}', null, true, '{versions(9)}'::jsonb);") == 'OK'
+    assert err(guest, f"select public.set_ready('{rid}', true);") == 'OK'
+    assert err(host, f"select public.start_room('{rid}', '{T_LOG}'::jsonb);") == 'OK'
+    rid, p = group.group_room(humans=3, bots=0)
+    assert err(p[1], f"select public.join_room('{rid}', null, true, '{versions(9)}'::jsonb);") == 'OK'
+    assert err(p[0], f"select public.start_room('{rid}', '{group.yacht_log(3)}'::jsonb);") == 'OK'
+
+
+# 첫 수 전에 스스로 나가도 나간 사람이 진다. 상대가 추첨 연출(약 8초) 중이라 아직 접속 소식이 없어도 상대가 올라간다.
+def test_첫_수_전에_나가면_상대가_아직_들어오지_않았어도_상대가_올라간다():
+    rid, people, tid, t = started4()
+    a = t['games'][0]['match']
+    present(people[2], a)
+    assert err(people[2], f"select public.leave_match('{a}');") == 'OK'
+    m = match(a)
+    assert (m['status'], m['end_reason'], m['winner_seat']) == ('finished', 'away', 1), m
+    assert m['clock']['present'][0] is False
+    assert (games(tid)[0]['winner'], games(tid)[0]['how']) == (3, 'played'), games(tid)[0]
+    # 가위바위보 전 컴퓨터 판에서 나가도 컴퓨터가 올라간다.
+    bot_hands('1:2222')
+    rid, people, tid, t = started4(humans=3, bots=1, draw='0,1,2,3')
+    b = t['games'][1]['match']
+    assert err(people[2], f"select public.leave_match('{b}');") == 'OK'
+    assert (games(tid)[1]['winner'], games(tid)[1]['how']) == (3, 'played'), games(tid)[1]
+
+
+# 앱이 첫 수 전에 대진 판을 끝내면(비김을 거듭 쓰면 재대국이 끝없이 열리고, 가위바위보 전에 이겼다고 쓸 수도 있다) 서버가 거절한다.
+def test_대진_판은_첫_수_전에_앱이_끝내지_못한다():
+    rid, people, tid, t = started4()
+    a = t['games'][0]['match']
+    finish = "update public.matches set event_count = event_count + 1, turn_seat = null, status = 'finished', winner_seat = {w} where id = '{m}';"
+    # 가위바위보 전
+    for w in ('null', '0', '1'):
+        assert 'match not started' in err(people[2], finish.format(w=w, m=a)), w
+    # 가위바위보 뒤 첫 수 전
+    opening_to_play(a, 0)
+    assert 'match not started' in err(people[2], finish.format(w='null', m=a))
+    assert match(a)['status'] == 'playing'
+    assert sql(f"select count(*) from public.matches where tournament_id = '{tid}' and bracket_game = 0") == '1'
+    # 첫 수 뒤에는 앱이 끝낸다.
+    assert move(people[2], a, 1) == 'OK'
+    assert err(people[3], finish.format(w='null', m=a)) == 'OK'
+    assert sql(f"select count(*) from public.matches where tournament_id = '{tid}' and bracket_game = 0") == '2'
+    # 서버가 판정하는 길(첫 수 전 몫 소진의 무효)은 그대로다.
+    void_out(t['games'][1]['match'], (True, False))
+    assert (games(tid)[1]['winner'], games(tid)[1]['how']) == (0, 'present')
+    # 대진 판이 아닌 2인 판은 그대로 끝낼 수 있다.
+    host = account_user('둘방장'); guest = account_user('둘손님')
+    mid, c = harness.open_room(host, game='archery')
+    assert harness.join(guest, c, game='archery') == 'OK'
+    harness.start_play(mid, host, guest)
+    assert err(host, finish.format(w='0', m=mid)) == 'OK'
 
 
 if __name__ == '__main__':
