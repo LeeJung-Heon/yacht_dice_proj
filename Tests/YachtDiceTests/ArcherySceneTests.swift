@@ -61,6 +61,25 @@ struct ArcherySceneTests {
         #expect(scene.predictionPoint(in: .zero) == nil)
     }
 
+    @Test("조준 배치는 카메라가 탄착이나 앞 라운드에 남아 있어도 그 라운드의 조준 시점을 쓴다")
+    func aimLayoutIgnoresLiveCamera() {
+        let scene = ArcheryScene()
+        let size = CGSize(width: 402, height: 557)
+        for round in [1, 2, 3, 4] {
+            for elevated in [false, true] {
+                scene.setRound(round); scene.showAim(elevatedTarget: elevated)
+                let aimed = scene.targetRect(in: size)
+                scene.setRound(1)
+                scene.showImpact(.init(x: 300, y: 450))
+                #expect(scene.targetRect(in: size) != aimed, "탄착 카메라가 조준과 같으면 이 검사가 뜻이 없다")
+                let rect = scene.aimTargetRect(round: round, elevatedTarget: elevated, in: size)
+                for (a, b) in [(rect.minX, aimed.minX), (rect.minY, aimed.minY), (rect.width, aimed.width), (rect.height, aimed.height)] {
+                    #expect(abs(a - b) < 0.01, "\(round)R 조준 배치 \(rect)가 조준 카메라의 \(aimed)와 다르다")
+                }
+            }
+        }
+    }
+
     @Test("과녁은 실제 반경과 라운드 거리에 놓인다")
     func distances() throws {
         let scene = ArcheryScene()

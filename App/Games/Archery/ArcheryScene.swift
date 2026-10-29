@@ -30,9 +30,26 @@ final class ArcheryScene {
     }
 
     func showAim(elevatedTarget: Bool = false) {
-        setCamera(fieldOfView: 35, eye: [0, 1.65, 0], at: [0, 1.5 - (elevatedTarget ? meters * 0.064 : 0), -meters])
+        setCamera(fieldOfView: Self.aimFieldOfView, eye: Self.aimEye, at: Self.aimFocus(meters: meters, elevatedTarget: elevatedTarget))
         arrow.isEnabled = false
         prediction = nil; predictedGround = nil
+    }
+
+    private static let aimFieldOfView: Float = 35
+    private static let aimEye: SIMD3<Float> = [0, 1.65, 0]
+    private static func aimFocus(meters: Float, elevatedTarget: Bool) -> SIMD3<Float> {
+        [0, 1.5 - (elevatedTarget ? meters * 0.064 : 0), -meters]
+    }
+    /// 조준 시점 계산에만 쓰고 화면에는 붙이지 않는 카메라다.
+    private let aimViewer = Entity()
+
+    /// 그 라운드의 조준 카메라로 본 과녁 사각형이다. 지금 카메라가 비행·탄착을 비추고 있어도 바꾸지 않고 따로 계산한다.
+    /// 활·과녁 영역·바람 깃발은 조준 화면에만 있으므로, 카메라가 그린 뒤에야 조준으로 돌아와도 이 값으로 자리를 잡는다.
+    func aimTargetRect(round: Int, elevatedTarget: Bool = false, in size: CGSize) -> CGRect {
+        let meters = Float(Archery.distance(round: round)) / 1000
+        aimViewer.look(at: Self.aimFocus(meters: meters, elevatedTarget: elevatedTarget), from: Self.aimEye, relativeTo: nil)
+        let viewer = aimViewer.transformMatrix(relativeTo: nil)
+        return Self.targetRect(meters: meters) { Self.project($0, viewer: viewer, fieldOfView: Self.aimFieldOfView, in: size) }
     }
 
     func showPrediction(_ impact: Archery.Impact?, ground: Archery.Frame? = nil) {
@@ -41,11 +58,15 @@ final class ArcheryScene {
 
     /// 카메라의 실제 위치·회전·화각으로 SwiftUI의 점 좌표에 투영한다.
     private func project(_ position: SIMD3<Float>, in size: CGSize) -> CGPoint? {
+        let fov = camera.components[PerspectiveCameraComponent.self]?.fieldOfViewInDegrees ?? Self.aimFieldOfView
+        return Self.project(position, viewer: camera.transformMatrix(relativeTo: nil), fieldOfView: fov, in: size)
+    }
+
+    private static func project(_ position: SIMD3<Float>, viewer: float4x4, fieldOfView: Float, in size: CGSize) -> CGPoint? {
         guard size.width > 0, size.height > 0 else { return nil }
-        let local = camera.transformMatrix(relativeTo: nil).inverse * SIMD4<Float>(position, 1)
+        let local = viewer.inverse * SIMD4<Float>(position, 1)
         guard local.z < -0.02 else { return nil }
-        let fov = camera.components[PerspectiveCameraComponent.self]?.fieldOfViewInDegrees ?? 35
-        let focal = size.height / (2 * tan(CGFloat(fov) * .pi / 360))
+        let focal = size.height / (2 * tan(CGFloat(fieldOfView) * .pi / 360))
         return CGPoint(x: size.width / 2 + CGFloat(local.x / -local.z) * focal,
                        y: size.height / 2 - CGFloat(local.y / -local.z) * focal)
     }
@@ -65,8 +86,12 @@ final class ArcheryScene {
     }
 
     func targetRect(in size: CGSize) -> CGRect {
-        guard let upperLeft = project([-0.64, 2.14, -meters], in: size),
-              let lowerRight = project([0.64, 0.86, -meters], in: size) else { return .zero }
+        Self.targetRect(meters: meters) { project($0, in: size) }
+    }
+
+    private static func targetRect(meters: Float, project: (SIMD3<Float>) -> CGPoint?) -> CGRect {
+        guard let upperLeft = project([-0.64, 2.14, -meters]),
+              let lowerRight = project([0.64, 0.86, -meters]) else { return .zero }
         return CGRect(x: upperLeft.x, y: upperLeft.y, width: lowerRight.x - upperLeft.x, height: lowerRight.y - upperLeft.y)
     }
 
