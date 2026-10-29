@@ -242,5 +242,164 @@ def test_2좌석_판은_방향_고르기를_쓰지_않는다():
     assert o == {'round': 1, 'thrown': [True, True], 'winner': 0, 'last': {'round': 1, 'hands': [0, 2]}}, o
 
 
+# --- 작업 3: N좌석 서버 시계와 빠짐 ----------------------------------------------
+def playing(humans, bots=0, hands=None, clockwise=True, present=True):
+    """모두 접속한 채 좌석 0이 가위바위보를 이겨 방향을 고른 판. 컴퓨터는 hands로 진다(기본 가위)."""
+    n = humans + bots
+    spec = hands or ','.join(f'{s}:2222' for s in range(humans, n))
+    mid, p = opened(humans, bots=bots, hands=spec if bots else None)
+    if present:
+        for uid in p:
+            as_user(uid, f"select public.match_presence('{mid}', true);")
+    if hands is None:
+        for i, uid in enumerate(p):
+            assert throw(uid, mid, 0 if i == 0 else 2) == 'OK'
+        assert err(p[0], f"select public.rps_choose_direction('{mid}', {'true' if clockwise else 'false'});") == 'OK'
+    return mid, p
+
+
+def first_move(uid, mid):
+    """좌석 주인이 첫 굴림을 둔다(시작됨으로 바뀐다)."""
+    return err(uid, f"""update public.matches set event_count = event_count + 1,
+        log = jsonb_set(log, '{{events}}', (log -> 'events') || '[{{"rolled":{{"_0":[1,2,3,4,5]}}}}]'::jsonb) where id = '{mid}';""")
+
+
+def miss_out(mid, seat, by):
+    """그 좌석이 두 번 놓친 채 세 번째 마감이 지났다."""
+    n = match(mid)['seat_count']
+    misses = [2 if s == seat else 0 for s in range(n)]
+    server(f"update public.matches set clock = clock || jsonb_build_object('misses', '{json.dumps(misses)}'::jsonb, 'deadline', now() - interval '2 seconds') where id = '{mid}';")
+    return as_user(by, f"select public.match_tick('{mid}');")
+
+
+def test_4인에서_한_사람이_세_번_놓치면_빠지고_나머지가_이어_둔다():
+    mid, p = playing(4)
+    assert first_move(p[0], mid) == 'OK'
+    miss_out(mid, 0, p[1])
+    m = match(mid)
+    assert m['status'] == 'playing', m['status']
+    assert (m['seats'][0]['dropped'], m['seats'][0]['rank'], m['seats'][0]['dropReason']) == (True, 4, 'timeout'), m['seats'][0]
+    assert m['log']['drops'] == [{'seat': 0, 'at': m['event_count']}], m['log'].get('drops')
+    assert (m['turn_seat'], m['clock']['phase'], m['clock']['actors'], m['clock']['dropped']) == (1, 'play', [1], [True, False, False, False]), m['clock']
+
+
+def test_빠진_사람_차례면_방향대로_다음_좌석으로_넘어간다():
+    mid, p = playing(4, clockwise=False)
+    assert first_move(p[0], mid) == 'OK'
+    miss_out(mid, 0, p[1])
+    assert match(mid)['turn_seat'] == 3
+
+
+def test_사람이_하나_남으면_그_사람이_1등으로_끝난다():
+    mid, p = playing(2, bots=1)
+    assert first_move(p[0], mid) == 'OK'
+    miss_out(mid, 0, p[1])
+    m = match(mid)
+    assert (m['status'], m['end_reason'], m['winner_seat']) == ('finished', 'last', 1), (m['status'], m['end_reason'], m['winner_seat'])
+    assert [x['rank'] for x in m['seats']] == [3, 1, 2], m['seats']
+    rid = m['room_id']
+    assert sql(f"select status from public.rooms where id = '{rid}'") == 'waiting'
+
+
+def test_컴퓨터_차례는_놓침을_세지_않는다():
+    mid, p = playing(2, bots=1, hands='2:0')
+    for i, uid in enumerate(p):
+        assert throw(uid, mid, 2) == 'OK'
+    m = match(mid)
+    assert m['turn_seat'] == 2 and m['clock']['actors'] == [2], m['clock']
+    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() - interval '2 seconds') where id = '{mid}';")
+    as_user(p[0], f"select public.match_tick('{mid}');")
+    m = match(mid)
+    assert (m['status'], m['clock']['misses'], m['clock']['dropped']) == ('playing', [0, 0, 0], [False, False, False]), m['clock']
+    assert sql(f"select (clock ->> 'deadline')::timestamptz > now() from public.matches where id = '{mid}'") == 't'
+
+
+def test_컴퓨터_차례에_사람이_모두_없으면_무효다():
+    mid, p = playing(2, bots=1, hands='2:0')
+    for uid in p:
+        assert throw(uid, mid, 2) == 'OK'
+    for uid in p:
+        as_user(uid, f"select public.match_presence('{mid}', false);")
+    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() - interval '2 seconds') where id = '{mid}';")
+    as_user(p[0], f"select public.match_tick('{mid}');")
+    m = match(mid)
+    assert (m['status'], m['end_reason']) == ('abandoned', 'void'), (m['status'], m['end_reason'])
+
+
+def test_자리_비움을_다_쓴_사람은_빠지고_다른_사람이_있으면_이어진다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    as_user(p[0], f"select public.match_presence('{mid}', false);")
+    server(f"update public.matches set clock = clock || jsonb_build_object('awayUsedMs', '[300000,0,0]'::jsonb, 'awaySince', jsonb_build_array(now() - interval '1 second', null, null)) where id = '{mid}';")
+    as_user(p[1], f"select public.match_tick('{mid}');")
+    m = match(mid)
+    assert (m['status'], m['seats'][0]['dropReason'], m['turn_seat']) == ('playing', 'away', 1), (m['status'], m['seats'][0], m['turn_seat'])
+
+
+def test_남은_사람이_모두_자리를_비우면_무효다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    for uid in p:
+        as_user(uid, f"select public.match_presence('{mid}', false);")
+    server(f"update public.matches set clock = clock || jsonb_build_object('awayUsedMs', '[300000,0,0]'::jsonb, 'awaySince', jsonb_build_array(now() - interval '1 second', null, null)) where id = '{mid}';")
+    as_user(p[1], f"select public.match_tick('{mid}');")
+    m = match(mid)
+    assert (m['status'], m['end_reason']) == ('abandoned', 'void'), (m['status'], m['end_reason'])
+
+
+def test_스스로_나가면_바로_빠진다():
+    mid, p = playing(4)
+    assert first_move(p[0], mid) == 'OK'
+    assert err(p[1], f"select public.leave_match('{mid}');") == 'OK'
+    m = match(mid)
+    assert (m['seats'][1]['dropped'], m['seats'][1]['dropReason'], m['turn_seat']) == (True, 'left', 0), m['seats'][1]
+    assert err(p[0], f"select public.leave_match('{mid}');") == 'OK'
+    m = match(mid)
+    assert (m['turn_seat'], m['status'], [d['seat'] for d in m['log']['drops']]) == (2, 'playing', [1, 0]), (m['turn_seat'], m['log'])
+    assert [x['rank'] for x in m['seats']][:2] == [3, 4], m['seats']
+
+
+def test_가위바위보_중에_나가면_판_전체가_무효다():
+    mid, p = opened(3)
+    assert err(p[2], f"select public.leave_match('{mid}');") == 'OK'
+    m = match(mid)
+    assert (m['status'], m['end_reason']) == ('abandoned', 'void')
+    assert all(wallet(uid) == (1000000, 0) for uid in p)
+
+
+def test_세_번째로_늦게_둔_사람도_빠진다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    server(f"update public.matches set clock = clock || jsonb_build_object('misses', '[2,0,0]'::jsonb, 'deadline', now() - interval '3 seconds') where id = '{mid}';")
+    assert err(p[0], f"update public.matches set event_count = event_count + 2, turn_seat = 1 where id = '{mid}';") == 'OK'
+    m = match(mid)
+    assert (m['seats'][0]['dropped'], m['turn_seat'], m['status']) == (True, 1, 'playing'), (m['seats'][0], m['turn_seat'])
+
+
+def test_앱은_로그의_빠짐_기록을_지우지_못한다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    miss_out(mid, 0, p[1])
+    assert 'drops are fixed' in err(p[1], f"update public.matches set log = log - 'drops' where id = '{mid}';")
+    assert 'drops are fixed' in err(p[1], f"""update public.matches set log = jsonb_set(log, '{{drops}}', '[]'::jsonb) where id = '{mid}';""")
+    assert err(p[1], f"update public.matches set totals = '{{1,2,3}}' where id = '{mid}';") == 'OK'
+
+
+def test_빠진_사람의_기기는_더_두지_못한다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    assert err(p[2], f"select public.leave_match('{mid}');") == 'OK'
+    assert 'seat dropped' in first_move(p[2], mid)
+    assert first_move(p[0], mid) == 'OK'
+
+
+def test_셋째_좌석도_접속_소식과_시계를_쓴다():
+    mid, p = opened(4)
+    as_user(p[3], f"select public.match_presence('{mid}', true);")
+    c = match(mid)['clock']
+    assert c['present'] == [False, False, False, True] and c['seen'][3] is not None, c
+    assert 'phase' in json.loads(as_user(p[2], f"select public.match_tick('{mid}');"))['clock']
+
+
 if __name__ == '__main__':
     run_tests(globals())

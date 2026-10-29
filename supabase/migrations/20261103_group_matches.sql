@@ -604,3 +604,549 @@ begin
 end;
 $$;
 revoke execute on function public.clock_tick_as(uuid, timestamptz) from public, anon, authenticated;
+
+-- ── N좌석 서버 시계와 빠짐 ─────────────────────────────────────────────────────
+-- N좌석 판은 한 사람이 빠져도 끝나지 않는다. 빠진 좌석은 시계의 dropped·dropReasons, 좌석 정보의 dropped·rank·
+-- dropReason, 로그의 drops([{seat, at}], at은 빠진 순간의 사건 수)에 남고, 그 좌석 차례였으면 방향대로 다음 남은
+-- 좌석으로 넘어간다. 사람이 하나 남으면 그 사람이 1등으로 끝나고(last), 첫 수 전에 깨지거나 남은 사람이 모두
+-- 자리를 비우면 무효(void)다. 2좌석 시계에는 dropped 키가 없고 지금 규칙(상대 승리로 끝)을 그대로 따른다.
+alter table public.matches drop constraint if exists matches_end_reason_check;
+alter table public.matches add constraint matches_end_reason_check
+  check (end_reason in ('timeout', 'away', 'void', 'last'));
+
+-- from 다음의 남은 좌석. 방향 1은 좌석 번호가 커지는 쪽(시계 방향), -1은 반대다. 컴퓨터는 빠지지 않으므로 남는다.
+create or replace function public.group_next_seat(p_dropped jsonb, p_from integer, p_direction integer)
+returns integer language sql immutable set search_path = '' as $$
+  select ((p_from + p_direction * k) % x.n + x.n) % x.n
+    from (select jsonb_array_length(p_dropped) as n) x, generate_series(1, x.n) k
+   where not (p_dropped ->> (((p_from + p_direction * k) % x.n + x.n) % x.n))::boolean
+   order by k limit 1;
+$$;
+revoke execute on function public.group_next_seat(jsonb, integer, integer) from public, anon;
+grant execute on function public.group_next_seat(jsonb, integer, integer) to authenticated;
+
+-- N좌석 시계에서 한 좌석을 뺀다. 표를 읽지 않는다. p_advance가 참이고 그 좌석 차례였으면 다음 남은 좌석의 차례로
+-- 넘긴다(시각은 빠진 순간). 수를 둔 뒤의 늦음으로 빠질 때는 부른 쪽이 새 차례를 주므로 넘기지 않는다.
+create or replace function public.clock_drop(p_clock jsonb, p_seat integer, p_reason text, p_direction integer,
+                                             p_now timestamptz, p_advance boolean)
+returns jsonb language plpgsql stable set search_path = '' set timezone = 'UTC' as $$
+declare c jsonb := p_clock; n integer := jsonb_array_length(p_clock -> 'present'); remaining integer[]; nxt integer;
+begin
+  if c ->> 'end' is not null or (c -> 'dropped' ->> p_seat)::boolean then return c; end if;
+  -- 첫 수 전에 깨진 판은 사람 수와 상관없이 무효다(P15의 무효와 같다).
+  if not (c ->> 'started')::boolean then
+    return c || jsonb_build_object('end', jsonb_build_object('reason', 'void', 'winner', null), 'deadline', null);
+  end if;
+  c := jsonb_set(c, array['dropped', p_seat::text], 'true'::jsonb);
+  c := jsonb_set(c, array['dropReasons', p_seat::text], to_jsonb(p_reason));
+  c := jsonb_set(c, array['awaySince', p_seat::text], 'null'::jsonb);
+  select array_agg(s order by s) into remaining from generate_series(0, n - 1) s
+   where not (c -> 'bots' ->> s)::boolean and not (c -> 'dropped' ->> s)::boolean;
+  -- 컴퓨터는 세지 않는다. 사람이 하나 남으면 그 사람이 1등이다.
+  if coalesce(array_length(remaining, 1), 0) <= 1 then
+    return c || jsonb_build_object('end', jsonb_build_object('reason', 'last', 'winner', remaining[1]), 'deadline', null);
+  end if;
+  if p_advance and c -> 'actors' @> jsonb_build_array(p_seat) then
+    nxt := public.group_next_seat(c -> 'dropped', p_seat, coalesce(p_direction, 1));
+    c := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', c ->> 'phase', 'actors', jsonb_build_array(nxt),
+      'limitMs', (c ->> 'limitMs')::integer), p_now) -> 'clock';
+  end if;
+  return c;
+end;
+$$;
+revoke execute on function public.clock_drop(jsonb, integer, text, integer, timestamptz, boolean) from public, anon;
+grant execute on function public.clock_drop(jsonb, integer, text, integer, timestamptz, boolean) to authenticated;
+
+-- 시계 배열을 좌석 수만큼 돈다. N좌석(dropped 키가 있는 시계)은 결과에 이번에 빠진 좌석 drops를 더하고,
+-- tick 사건의 direction으로 다음 차례를 고른다. 컴퓨터 좌석은 늘 접속 중이고 놓침을 세지 않으며, 컴퓨터 차례의
+-- 마감이 지나면 대신 둘 사람이 접속해 있는 한 마감만 늘린다.
+create or replace function public.clock_step(p_clock jsonb, p_event jsonb, p_now timestamptz)
+returns jsonb language plpgsql stable set search_path = '' set timezone = 'UTC' as $$
+declare
+  c jsonb := coalesce(p_clock, '{"phase":"opening","actors":[],"limitMs":8000,"deadline":null,"leftMs":null,"turnMissed":false,"misses":[0,0],"present":[false,false],"seen":[null,null],"awayUsedMs":[0,0],"awaySince":[null,null],"started":false,"end":null}'::jsonb);
+  expired jsonb := '[]';
+  drops jsonb := '[]';
+  kind text := p_event ->> 'type';
+  grp boolean;
+  n integer;
+  dir integer := coalesce((p_event ->> 'direction')::integer, 1);
+  s integer; i integer; moved integer; actor integer; chosen_seat integer;
+  on_screen boolean; was_present boolean;
+  actors jsonb; deadline timestamptz; since_at timestamptz; seen_at timestamptz;
+  next_at timestamptz; candidate timestamptz; chosen text;
+  used bigint; left_ms bigint; missed integer; limit_ms integer;
+begin
+  grp := c ? 'dropped';
+  n := jsonb_array_length(c -> 'present');
+  if c ->> 'end' is not null then
+    return jsonb_build_object('clock', c, 'expired', expired) || case when grp then jsonb_build_object('drops', drops) else '{}'::jsonb end;
+  end if;
+  if kind = 'presence' then
+    s := (p_event ->> 'seat')::integer;
+    on_screen := (p_event ->> 'present')::boolean;
+    if s is null or s < 0 or s >= n or on_screen is null then raise exception 'invalid presence'; end if;
+    was_present := (c -> 'present' ->> s)::boolean;
+    c := jsonb_set(c, array['seen', s::text], to_jsonb(p_now));
+    if was_present is distinct from on_screen then
+      c := jsonb_set(c, array['present', s::text], to_jsonb(on_screen));
+      if on_screen then
+        since_at := (c -> 'awaySince' ->> s)::timestamptz;
+        if since_at is not null then
+          used := (c -> 'awayUsedMs' ->> s)::bigint + greatest(0, floor(extract(epoch from (p_now - since_at)) * 1000)::bigint);
+          c := jsonb_set(c, array['awayUsedMs', s::text], to_jsonb(used));
+          c := jsonb_set(c, array['awaySince', s::text], 'null');
+        end if;
+        if c -> 'actors' @> jsonb_build_array(s) then
+          -- 혼자 두는 차례는 가위바위보에서도 남은 시간을 이어 받는다. 마감 직전에 나갔다 돌아와 새 시간을 받지 못한다.
+          if jsonb_array_length(c -> 'actors') = 1 then
+            left_ms := coalesce((c ->> 'leftMs')::bigint, (c ->> 'limitMs')::bigint);
+            c := c || jsonb_build_object('deadline', p_now + interval '1 millisecond' * left_ms, 'leftMs', null);
+          elsif c ->> 'deadline' is null then
+            c := c || jsonb_build_object('deadline', p_now + interval '1 millisecond' * (c ->> 'limitMs')::integer);
+          end if;
+        end if;
+      elsif c -> 'actors' @> jsonb_build_array(s) then
+        c := jsonb_set(c, array['awaySince', s::text], to_jsonb(p_now));
+        if jsonb_array_length(c -> 'actors') = 1 then
+          deadline := (c ->> 'deadline')::timestamptz;
+          left_ms := greatest(0, floor(extract(epoch from (deadline - p_now)) * 1000)::bigint);
+          c := c || jsonb_build_object('leftMs', left_ms, 'deadline', null);
+        end if;
+      end if;
+    end if;
+  elsif kind = 'step' then
+    moved := (p_event ->> 'moved')::integer;
+    if moved is not null and not (c ->> 'turnMissed')::boolean
+       and not coalesce((c -> 'bots' ->> moved)::boolean, false) and not coalesce((c -> 'dropped' ->> moved)::boolean, false) then
+      deadline := (c ->> 'deadline')::timestamptz;
+      missed := case when deadline is not null and p_now <= deadline + interval '1500 milliseconds'
+                     then 0 else (c -> 'misses' ->> moved)::integer + 1 end;
+      c := jsonb_set(c, array['misses', moved::text], to_jsonb(missed));
+      if missed >= 3 then
+        if grp then
+          c := public.clock_drop(c, moved, 'timeout', dir, p_now, false);
+          if (c -> 'dropped' ->> moved)::boolean then drops := drops || jsonb_build_array(moved); end if;
+          if c ->> 'end' is not null then
+            return jsonb_build_object('clock', c, 'expired', expired, 'drops', drops);
+          end if;
+        else
+          c := c || jsonb_build_object('end', jsonb_build_object('reason', 'timeout', 'winner', 1 - moved), 'deadline', null);
+          return jsonb_build_object('clock', c, 'expired', expired);
+        end if;
+      end if;
+    end if;
+    actors := p_event -> 'actors';
+    limit_ms := (p_event ->> 'limitMs')::integer;
+    for s in 0..n - 1 loop
+      since_at := (c -> 'awaySince' ->> s)::timestamptz;
+      if since_at is not null and not actors @> jsonb_build_array(s) then
+        used := (c -> 'awayUsedMs' ->> s)::bigint + greatest(0, floor(extract(epoch from (p_now - since_at)) * 1000)::bigint);
+        c := jsonb_set(c, array['awayUsedMs', s::text], to_jsonb(used));
+        c := jsonb_set(c, array['awaySince', s::text], 'null');
+      end if;
+    end loop;
+    c := c || jsonb_build_object('phase', p_event ->> 'phase', 'actors', actors, 'limitMs', limit_ms,
+      'turnMissed', false, 'deadline', null, 'leftMs', null,
+      'started', (c ->> 'started')::boolean or coalesce((p_event ->> 'started')::boolean, false));
+    for actor in select value::integer from jsonb_array_elements_text(actors) loop
+      if (c -> 'present' ->> actor)::boolean then
+        c := c || jsonb_build_object('deadline', p_now + interval '1 millisecond' * limit_ms);
+      else
+        if c -> 'awaySince' ->> actor is null then c := jsonb_set(c, array['awaySince', actor::text], to_jsonb(p_now)); end if;
+        if jsonb_array_length(actors) = 1 then c := c || jsonb_build_object('leftMs', limit_ms); end if;
+      end if;
+    end loop;
+  elsif kind = 'tick' then
+    for s in 0..n - 1 loop
+      seen_at := greatest((c -> 'seen' ->> s)::timestamptz, (p_event -> 'seen' ->> s)::timestamptz);
+      c := jsonb_set(c, array['seen', s::text], coalesce(to_jsonb(seen_at), 'null'::jsonb));
+    end loop;
+    loop
+      next_at := null; chosen := null; chosen_seat := null;
+      -- 동시 사건은 나감 → 몫 소진 → 마감 순서다. 실제로 먼저인 사건이 언제나 우선이다.
+      for s in 0..n - 1 loop
+        if (c -> 'present' ->> s)::boolean and not coalesce((c -> 'bots' ->> s)::boolean, false)
+           and not coalesce((c -> 'dropped' ->> s)::boolean, false) then
+          candidate := (c -> 'seen' ->> s)::timestamptz + interval '25 seconds';
+          if candidate <= p_now and (next_at is null or candidate < next_at) then
+            next_at := candidate; chosen := 'absence'; chosen_seat := s;
+          end if;
+        end if;
+      end loop;
+      for s in 0..n - 1 loop
+        candidate := (c -> 'awaySince' ->> s)::timestamptz
+          + interval '1 millisecond' * greatest(0, 300000 - (c -> 'awayUsedMs' ->> s)::bigint);
+        if candidate <= p_now and (next_at is null or candidate < next_at) then
+          next_at := candidate; chosen := 'away'; chosen_seat := s;
+        end if;
+      end loop;
+      candidate := (c ->> 'deadline')::timestamptz + interval '1500 milliseconds';
+      if candidate <= p_now and (next_at is null or candidate < next_at) then next_at := candidate; chosen := 'deadline'; end if;
+      exit when chosen is null;
+      if chosen = 'absence' then
+        c := public.clock_step(c, jsonb_build_object('type', 'presence', 'seat', chosen_seat, 'present', false), next_at) -> 'clock';
+      elsif chosen = 'away' then
+        if grp then
+          -- 다른 남은 사람이 접속해 있으면 몫을 다 쓴 사람만 빠진다. 아무도 없으면 무효다.
+          if (c ->> 'started')::boolean and exists (
+               select 1 from generate_series(0, n - 1) o
+                where o <> chosen_seat and (c -> 'present' ->> o)::boolean
+                  and not (c -> 'bots' ->> o)::boolean and not (c -> 'dropped' ->> o)::boolean) then
+            c := public.clock_drop(c, chosen_seat, 'away', dir, next_at, true);
+            drops := drops || jsonb_build_array(chosen_seat);
+          else
+            c := c || jsonb_build_object('end', jsonb_build_object('reason', 'void', 'winner', null), 'deadline', null);
+          end if;
+        elsif (c ->> 'started')::boolean and (c -> 'present' ->> (1 - chosen_seat))::boolean then
+          c := c || jsonb_build_object('end', jsonb_build_object('reason', 'away', 'winner', 1 - chosen_seat), 'deadline', null);
+        else
+          c := c || jsonb_build_object('end', jsonb_build_object('reason', 'void', 'winner', null), 'deadline', null);
+        end if;
+      elsif c ->> 'phase' = 'opening' then
+        for actor in select value::integer from jsonb_array_elements_text(c -> 'actors') loop
+          if (c -> 'present' ->> actor)::boolean then expired := expired || jsonb_build_array(actor); end if;
+        end loop;
+        c := c || '{"deadline":null}'::jsonb;
+      else
+        actor := (c -> 'actors' ->> 0)::integer;
+        if grp and (c -> 'bots' ->> actor)::boolean then
+          -- 컴퓨터 차례는 운전 기기의 다음 쓰기를 기다린다. 대신 둘 사람이 아무도 접속해 있지 않으면 무효다.
+          if exists (select 1 from generate_series(0, n - 1) o
+                      where (c -> 'present' ->> o)::boolean and not (c -> 'bots' ->> o)::boolean
+                        and not (c -> 'dropped' ->> o)::boolean) then
+            c := c || jsonb_build_object('deadline',
+              (c ->> 'deadline')::timestamptz + interval '1 millisecond' * (c ->> 'limitMs')::integer);
+          else
+            c := c || jsonb_build_object('end', jsonb_build_object('reason', 'void', 'winner', null), 'deadline', null);
+          end if;
+        else
+          missed := (c -> 'misses' ->> actor)::integer + 1;
+          c := jsonb_set(c, array['misses', actor::text], to_jsonb(missed));
+          c := c || jsonb_build_object('turnMissed', true,
+            'deadline', (c ->> 'deadline')::timestamptz + interval '1 millisecond' * (c ->> 'limitMs')::integer);
+          if missed >= 3 then
+            if grp then
+              c := public.clock_drop(c, actor, 'timeout', dir, next_at, true);
+              if (c -> 'dropped' ->> actor)::boolean then drops := drops || jsonb_build_array(actor); end if;
+            else
+              c := c || jsonb_build_object('end', jsonb_build_object('reason', 'timeout', 'winner', 1 - actor), 'deadline', null);
+            end if;
+          end if;
+        end if;
+      end if;
+      exit when c ->> 'end' is not null;
+    end loop;
+  else
+    raise exception 'invalid clock event';
+  end if;
+  return jsonb_build_object('clock', c, 'expired', expired) || case when grp then jsonb_build_object('drops', drops) else '{}'::jsonb end;
+end;
+$$;
+
+-- 좌석 수만큼의 마지막 접속 소식. 2좌석은 지금과 같은 두 칸이다.
+create or replace function public.clock_seen(p_match uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_agg((select p.seen_at from public.match_presence p where p.match_id = p_match and p.seat = s) order by s)
+    from generate_series(0, coalesce((select m.seat_count from public.matches m where m.id = p_match), 2) - 1) s;
+$$;
+revoke execute on function public.clock_seen(uuid) from public, anon, authenticated;
+
+-- 판 행 하나의 tick 사건. N좌석은 빠진 차례를 넘길 방향을 함께 준다.
+create or replace function public.clock_tick_event(m public.matches)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('type', 'tick', 'seen', public.clock_seen(m.id))
+    || case when m.seat_count > 2 then jsonb_build_object('direction', coalesce((m.opening ->> 'direction')::integer, 1))
+            else '{}'::jsonb end;
+$$;
+revoke execute on function public.clock_tick_event(public.matches) from public, anon, authenticated;
+
+-- 시계가 뺀 좌석을 판 행에 옮긴다(표를 쓰지 않고 고친 행을 돌려준다). 좌석 정보에 빠짐·순위·까닭을, 로그에
+-- {seat, at}을 더하고, 차례가 넘어갔으면 turn_seat을 맞추며, 끝났으면 상태·승자·까닭과 남은 좌석의 순위를 채운다.
+create or replace function public.group_drop_row(m public.matches, p_clock jsonb, p_drops jsonb, p_at integer)
+returns public.matches language plpgsql stable set search_path = '' as $$
+declare s integer; v_rank integer; v_winner integer; x record; reason text := p_clock -> 'end' ->> 'reason';
+begin
+  for s in select value::integer from jsonb_array_elements_text(coalesce(p_drops, '[]'::jsonb)) loop
+    continue when (m.seats -> s ->> 'dropped')::boolean;
+    -- 꼴찌부터 채운다: 빠지는 순간 아직 남아 있던 좌석 수(자기 포함)가 그 좌석의 순위다.
+    select count(*) into v_rank from jsonb_array_elements(m.seats) e where not (e ->> 'dropped')::boolean;
+    m.seats := jsonb_set(m.seats, array[s::text], (m.seats -> s)
+      || jsonb_build_object('dropped', true, 'rank', v_rank, 'dropReason', p_clock -> 'dropReasons' -> s));
+    m.log := jsonb_set(m.log, '{drops}', coalesce(m.log -> 'drops', '[]'::jsonb)
+      || jsonb_build_array(jsonb_build_object('seat', s, 'at', p_at)));
+  end loop;
+  if reason = 'last' then
+    v_winner := (p_clock -> 'end' ->> 'winner')::integer;
+    m.seats := jsonb_set(m.seats, array[v_winner::text, 'rank'], '1'::jsonb);
+    -- 남은 컴퓨터는 그 아래에 총점 순으로 선다(같으면 같은 순위).
+    for x in select g as seat, 1 + rank() over (order by coalesce(m.totals[g + 1], 0) desc) as r
+               from generate_series(0, m.seat_count - 1) g
+              where g <> v_winner and not (m.seats -> g ->> 'dropped')::boolean loop
+      m.seats := jsonb_set(m.seats, array[x.seat::text, 'rank'], to_jsonb(x.r));
+    end loop;
+  end if;
+  m.clock := p_clock;
+  if reason is not null then
+    m.status := case when reason = 'void' then 'abandoned' else 'finished' end;
+    m.winner_seat := (p_clock -> 'end' ->> 'winner')::smallint;
+    m.end_reason := reason;
+  elsif jsonb_array_length(coalesce(p_drops, '[]'::jsonb)) > 0 and p_clock ->> 'phase' = 'play'
+        and jsonb_array_length(p_clock -> 'actors') = 1 then
+    m.turn_seat := (p_clock -> 'actors' ->> 0)::smallint;
+  end if;
+  return m;
+end;
+$$;
+revoke execute on function public.group_drop_row(public.matches, jsonb, jsonb, integer) from public, anon, authenticated;
+
+-- clock_store에 이번에 빠진 좌석을 함께 넘긴다. 2좌석은 지금과 같게 쓴다.
+create or replace function public.clock_store_drops(p_match uuid, p_clock jsonb, p_drops jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+declare m public.matches; reason text := p_clock -> 'end' ->> 'reason';
+begin
+  select * into m from public.matches where id = p_match for update;
+  if m.status <> 'playing' or m.clock is null then return; end if;
+  p_clock := public.clock_settle(p_clock, m.game, m.totals);
+  -- 살아 있음만 바뀐 경우에는 matches를 쓰지 않아 브로드캐스트가 늘지 않는다.
+  if (m.clock - 'seen') is not distinct from (p_clock - 'seen') then return; end if;
+  perform set_config('yacht.clock', 'on', true);
+  if m.seat_count > 2 then
+    m := public.group_drop_row(m, p_clock, p_drops, m.event_count);
+    update public.matches set clock = m.clock, status = m.status, winner_seat = m.winner_seat, end_reason = m.end_reason,
+      seats = m.seats, log = m.log, turn_seat = m.turn_seat
+      where id = p_match;
+  else
+    update public.matches set clock = p_clock,
+      status = case when reason = 'void' then 'abandoned' when reason is not null then 'finished' else status end,
+      winner_seat = case when reason is not null then (p_clock -> 'end' ->> 'winner')::smallint else winner_seat end,
+      end_reason = reason
+      where id = p_match;
+  end if;
+  perform set_config('yacht.clock', 'off', true);
+end;
+$$;
+revoke execute on function public.clock_store_drops(uuid, jsonb, jsonb) from public, anon, authenticated;
+
+create or replace function public.clock_store(p_match uuid, p_clock jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.clock_store_drops(p_match, p_clock, '[]'::jsonb);
+end;
+$$;
+revoke execute on function public.clock_store(uuid, jsonb) from public, anon, authenticated;
+
+-- 앱의 수 쓰기. 2좌석은 지금과 같고, N좌석은 시계가 뺀 좌석을 행에 옮기고 빠진 사람의 기기가 더 두지 못하게 한다.
+create or replace function public.matches_tick_turn()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare c jsonb; r jsonb; reason text; mover integer; drops jsonb := '[]'; g public.matches; grp boolean := old.seat_count > 2;
+begin
+  if old.clock is null or old.opening ->> 'firstSeat' is null or old.status <> 'playing'
+     or current_setting('yacht.clock', true) = 'on' then return new; end if;
+  -- 차례가 빈 진행 판은 마감도 몫 소진도 없어 영원히 남으므로, 끝내는 쓰기만 차례를 비운다.
+  if new.status = 'playing' and new.turn_seat is null then raise exception 'turn seat required'; end if;
+  mover := public.seat_in(old, (select auth.uid()));
+  -- 빠진 사람의 기기가 뒤늦게 쓴 수가 로그에 섞이면 남은 사람들의 차례가 어긋난다.
+  if grp and mover is not null and (old.seats -> mover ->> 'dropped')::boolean then raise exception 'seat dropped'; end if;
+  if new.turn_seat is distinct from old.turn_seat or (new.game <> 'yacht' and new.event_count > old.event_count)
+     or new.event_count > old.event_count or new.status = 'finished' then
+    -- 쓸기가 늦어져도 이미 지난 세 번째 마감이나 몫 소진을 뒤늦은 수로 피하지 못한다.
+    r := public.clock_step(old.clock, public.clock_tick_event(old), now());
+    c := r -> 'clock'; drops := coalesce(r -> 'drops', '[]'::jsonb);
+    -- 차례 주인이 직접 둔 수는 접속 소식이기도 하다. 심장 박동 하나를 놓쳐 나감으로 보인 사이의 수를 놓친 수로 세지 않는다.
+    if c ->> 'end' is null and mover is not null and c -> 'actors' @> jsonb_build_array(mover) then
+      insert into public.match_presence(match_id, seat, seen_at) values (old.id, mover, now())
+        on conflict (match_id, seat) do update set seen_at = excluded.seen_at;
+      c := public.clock_step(c, jsonb_build_object('type', 'presence', 'seat', mover, 'present', true), now()) -> 'clock';
+    end if;
+    if new.turn_seat is distinct from old.turn_seat or new.game <> 'yacht' or new.status = 'finished' then
+      -- 앱이 아직 모르는 빠짐으로 빠진 좌석에 차례를 넘기면 방향대로 다음 남은 좌석으로 고친다.
+      if grp and new.turn_seat is not null and (c -> 'dropped' ->> new.turn_seat::integer)::boolean then
+        new.turn_seat := public.group_next_seat(c -> 'dropped', new.turn_seat, coalesce((old.opening ->> 'direction')::integer, 1));
+      end if;
+      r := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play',
+        'actors', case when new.turn_seat is null then '[]'::jsonb else jsonb_build_array(new.turn_seat) end,
+        'limitMs', public.turn_limit_ms(new.game), 'moved', old.turn_seat, 'started', true), now());
+      c := r -> 'clock'; drops := drops || coalesce(r -> 'drops', '[]'::jsonb);
+    elsif c ->> 'end' is null then
+      -- 요트의 굴림·고정도 첫 수다. 차례 주인이 그대로이면 마감은 새로 채우지 않는다.
+      c := c || '{"started":true}'::jsonb;
+    end if;
+    c := public.clock_settle(c, new.game, new.totals);
+    reason := c -> 'end' ->> 'reason';
+    if grp then
+      if reason is null and new.status = 'finished' then
+        c := c || jsonb_build_object('deadline', null, 'leftMs', null, 'actors', '[]'::jsonb,
+          'awaySince', (select jsonb_agg(null::text) from generate_series(1, old.seat_count)));
+      end if;
+      -- 이 쓰기의 수까지가 빠진 사람의 수다(늦게 둔 세 번째 수도 받아 들인 뒤 뺀다).
+      g := public.group_drop_row(new, c, drops, new.event_count);
+      new.seats := g.seats; new.log := g.log; new.turn_seat := g.turn_seat; new.clock := g.clock;
+      new.status := g.status; new.winner_seat := g.winner_seat; new.end_reason := g.end_reason;
+    else
+      if reason is not null then
+        new.status := case when reason = 'void' then 'abandoned' else 'finished' end;
+        new.winner_seat := (c -> 'end' ->> 'winner')::smallint;
+        new.end_reason := reason;
+      elsif new.status = 'finished' then
+        c := c || '{"deadline":null,"leftMs":null,"actors":[],"awaySince":[null,null]}'::jsonb;
+      end if;
+      new.clock := c;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+-- 앱은 PostgREST로 로그 전체를 덮어쓰므로, 서버가 적은 빠짐 기록을 지우거나 바꾸지 못하게 한다. 빠짐을 아직
+-- 모르는 기기의 쓰기도 여기서 걸러져 다시 읽게 된다. 부른 역할을 봐야 하므로 SECURITY DEFINER로 두지 않는다.
+create or replace function public.matches_guard_drops()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if current_user = 'authenticated'
+     and ((tg_op = 'INSERT' and new.log ? 'drops')
+          or (tg_op = 'UPDATE' and coalesce(new.log -> 'drops', '[]'::jsonb) is distinct from coalesce(old.log -> 'drops', '[]'::jsonb))) then
+    raise exception 'drops are fixed';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.matches_guard_drops() from public, anon, authenticated;
+create trigger matches_guard_drops before insert or update of log on public.matches
+  for each row execute function public.matches_guard_drops();
+
+-- 이미 행을 잠근 감싸개와 쓸기에서 쓰는 내부 판정이다. 마감이 지난 가위바위보는 접속 중인 사람의 손을 대신 내고,
+-- 고를 사람이 고르지 않으면 2좌석은 "먼저", N좌석은 시계 방향으로 정한다. N좌석에서 시계가 뺀 좌석은 행에 옮긴다.
+create or replace function public.clock_tick_as(p_match uuid, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; result jsonb; c jsonb; expired jsonb; s integer; r integer; winner integer;
+begin
+  select * into m from public.matches where id = p_match for update;
+  c := m.clock;
+  if m.status = 'playing' and c is not null then
+    result := public.clock_step(c, public.clock_tick_event(m), p_now);
+    c := result -> 'clock'; expired := result -> 'expired';
+    perform public.clock_store_drops(p_match, c, coalesce(result -> 'drops', '[]'::jsonb));
+    if c ->> 'end' is null and jsonb_array_length(expired) > 0 then
+      r := (m.opening ->> 'round')::integer;
+      winner := coalesce((m.opening ->> 'winner')::integer, (m.opening ->> 'chooser')::integer);
+      if winner is not null and m.seat_count > 2 then
+        perform public.group_rps_choose(p_match, true, winner::smallint, p_now);
+      elsif winner is not null then
+        perform public.rps_choose_as(p_match, true, winner::smallint, p_now);
+      else
+        for s in select value::integer from jsonb_array_elements_text(expired) loop
+          select * into m from public.matches where id = p_match;
+          if m.seat_count > 2 then
+            if m.status = 'playing' and (m.opening ->> 'round')::integer = r and not m.opening ? 'chooser'
+               and m.opening -> 'active' @> to_jsonb(s) and not (m.opening -> 'thrown' ->> s)::boolean then
+              perform public.group_rps_throw(p_match, floor(random() * 3)::smallint, s::smallint, p_now);
+            end if;
+          elsif m.status = 'playing' and (m.opening ->> 'round')::integer = r
+             and m.opening ->> 'winner' is null and not (m.opening -> 'thrown' ->> s)::boolean then
+            perform public.rps_throw_as(p_match, floor(random() * 3)::smallint, s::smallint, p_now);
+          end if;
+        end loop;
+      end if;
+      select * into m from public.matches where id = p_match;
+      c := m.clock;
+    end if;
+  end if;
+  select * into m from public.matches where id = p_match;
+  return jsonb_build_object('clock', c, 'now', p_now, 'status', m.status,
+    'winnerSeat', m.winner_seat, 'eventCount', m.event_count, 'revision', m.updated_at);
+end;
+$$;
+revoke execute on function public.clock_tick_as(uuid, timestamptz) from public, anon, authenticated;
+
+-- 공개 시계 RPC는 셋째·넷째 좌석의 사람도 부른다.
+create or replace function public.match_tick(p_match uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  if public.seat_in(m, v_uid) is null then raise exception 'not a participant'; end if;
+  return public.clock_tick_as(p_match, now());
+end;
+$$;
+revoke execute on function public.match_tick(uuid) from public, anon;
+grant execute on function public.match_tick(uuid) to authenticated;
+
+create or replace function public.match_presence(p_match uuid, p_present boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid()); s smallint; result jsonb; c jsonb;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  if p_present is null then raise exception 'invalid presence'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  s := public.seat_in(m, v_uid);
+  if s is null then raise exception 'not a participant'; end if;
+  -- 새 소식으로 오래 끊긴 구간을 지우지 않도록 이전 소식부터 먼저 판정한다.
+  result := public.clock_tick_as(p_match, now());
+  c := result -> 'clock';
+  if c = 'null'::jsonb or c ->> 'end' is not null or result ->> 'status' <> 'playing' then return result; end if;
+  -- 빠진 사람의 접속 소식은 남은 사람들의 접속으로 치지 않는다.
+  if coalesce((c -> 'dropped' ->> s::integer)::boolean, false) then return result; end if;
+  insert into public.match_presence(match_id, seat, seen_at) values(p_match, s, now())
+    on conflict (match_id, seat) do update set seen_at = excluded.seen_at;
+  c := public.clock_step(c, jsonb_build_object('type', 'presence', 'seat', s, 'present', p_present), now()) -> 'clock';
+  perform public.clock_store(p_match, c);
+  return public.clock_tick_as(p_match, now());
+end;
+$$;
+revoke execute on function public.match_presence(uuid, boolean) from public, anon;
+grant execute on function public.match_presence(uuid, boolean) to authenticated;
+
+create or replace function public.clock_sweep()
+returns void language plpgsql security definer set search_path = '' as $$
+declare m public.matches; seen jsonb; due boolean; s integer;
+begin
+  for m in select * from public.matches where status = 'playing' and clock is not null loop
+    seen := public.clock_seen(m.id);
+    due := coalesce((m.clock ->> 'deadline')::timestamptz + interval '1500 milliseconds' <= now(), false);
+    for s in 0..m.seat_count - 1 loop
+      continue when coalesce((m.clock -> 'dropped' ->> s)::boolean, false);
+      due := due or coalesce((m.clock -> 'awaySince' ->> s)::timestamptz
+        + interval '1 millisecond' * greatest(0, 300000 - (m.clock -> 'awayUsedMs' ->> s)::bigint) <= now(), false)
+        or ((m.clock -> 'present' ->> s)::boolean and coalesce(greatest((m.clock -> 'seen' ->> s)::timestamptz,
+          (seen ->> s)::timestamptz) + interval '25 seconds' <= now(), false));
+    end loop;
+    -- 한 판의 오류가 같은 쓸기에서 처리한 다른 판까지 되돌리지 않도록 판마다 따로 묶는다.
+    if due then
+      begin
+        perform public.clock_tick_as(m.id, now());
+      exception when others then
+        raise warning 'clock_sweep %: %', m.id, sqlerrm;
+      end;
+    end if;
+  end loop;
+end;
+$$;
+revoke execute on function public.clock_sweep() from public, anon, authenticated;
+
+-- N좌석 판에서 스스로 나가면 바로 빠진다(첫 수 전이면 판 전체가 무효다). 2좌석은 지금의 기권 흐름을 쓴다.
+create or replace function public.leave_match(p_match uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid()); s smallint; c jsonb;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  s := public.seat_in(m, v_uid);
+  if s is null then raise exception 'not a participant'; end if;
+  if m.seat_count = 2 then raise exception 'not a group match'; end if;
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match;
+  if m.status = 'playing' and m.clock is not null and m.clock ->> 'end' is null
+     and not (m.seats -> s::integer ->> 'dropped')::boolean then
+    c := public.clock_drop(m.clock, s, 'left', coalesce((m.opening ->> 'direction')::integer, 1), now(), true);
+    perform public.clock_store_drops(p_match, c,
+      case when (c -> 'dropped' ->> s::integer)::boolean then jsonb_build_array(s) else '[]'::jsonb end);
+  end if;
+  return public.clock_tick_as(p_match, now());
+end;
+$$;
+revoke execute on function public.leave_match(uuid) from public, anon;
+grant execute on function public.leave_match(uuid) to authenticated;
