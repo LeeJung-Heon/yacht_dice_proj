@@ -31,10 +31,11 @@ struct LobbyScreen: View {
                         topRow
                         if let row = resumable { resumeCard(row) }
                         if let mine = rooms.room, mine.game == game.rawValue {
-                            ModeCard(icon: "person.2.fill", title: "대기실 · \(mine.title)", subtitle: "\(mine.seats.count)/\(mine.capacity)명 · 앉아 있는 방",
-                                     identifier: "lobby.myRoom", prominent: true) { container.showRoom(game) }
+                            myRoomCard(mine)
                         }
                         LobbyFilterBar(filters: Binding(get: { rooms.filters }, set: { rooms.filters = $0 }))
+                            // 글자 없는 아이콘이 고정 폭 단추 밖으로 커지지 않게 한다.
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         if rooms.lobby.isEmpty {
                             Text("열린 방이 없다. 방을 만들어 보자.").font(.callout.weight(.semibold)).foregroundStyle(theme.inkSecondary)
                                 .frame(maxWidth: .infinity, minHeight: 120).accessibilityIdentifier("lobby.empty")
@@ -112,10 +113,51 @@ struct LobbyScreen: View {
     }
 
     private var topRow: some View {
-        HStack {
-            Text("열린 방").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
-            Spacer()
-            if let balance { BalanceChip(balance: balance) }
+        // 잔액을 줄임표로 줄이지 않고, 한 줄에 안 들어갈 때만 아래로 옮긴다.
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                lobbyTitle.fixedSize()
+                Spacer()
+                if let balance { BalanceChip(balance: balance).fixedSize() }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                lobbyTitle
+                if let balance { BalanceChip(balance: balance).fixedSize() }
+            }
+        }
+    }
+
+    private var lobbyTitle: some View {
+        Text("열린 방").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+    }
+
+    @ViewBuilder private func myRoomCard(_ room: RoomState) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // 큰 글자에서는 그림과 제목을 나눠 그림이 카드 모서리나 글자를 덮지 않게 한다.
+            Button { container.showRoom(game) } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "person.2.fill").font(.system(size: 24, weight: .heavy))
+                        Text("대기실").font(.headline.weight(.heavy))
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: 20, weight: .heavy))
+                    }
+                    Text(room.title).font(.headline.weight(.heavy))
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("lobby.myRoom.title")
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(room.seats.count)/\(room.capacity)명 · 앉아 있는 방").fixedSize()
+                        Text("\(room.seats.count)/\(room.capacity)명\n앉아 있는 방").fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.caption.weight(.medium))
+                }
+                .foregroundStyle(theme.brassInk)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .paperCard(padding: 14, cornerRadius: 22, fill: theme.brass, bottom: theme.brassDeep, highlight: theme.ink.opacity(0.18))
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("lobby.myRoom")
+        } else {
+            ModeCard(icon: "person.2.fill", title: "대기실 · \(room.title)", subtitle: "\(room.seats.count)/\(room.capacity)명 · 앉아 있는 방",
+                     identifier: "lobby.myRoom", prominent: true) { container.showRoom(game) }
         }
     }
 
