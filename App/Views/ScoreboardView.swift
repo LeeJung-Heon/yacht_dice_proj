@@ -19,6 +19,13 @@ struct ScoreboardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if session.participants.count > 2 {
+                Text("\(session.participants[shownSeat].displayName) 점수판")
+                    .font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity).padding(.bottom, 8)
+                    .accessibilityIdentifier("group.scoreboard.title")
+            }
             ForEach(ScoreCategory.upperCases, id: \.self) { row($0) }
             subtotalRow
             rule(weight: 1)

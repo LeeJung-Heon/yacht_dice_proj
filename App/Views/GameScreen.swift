@@ -11,7 +11,10 @@ struct GameScreen: View {
 
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .yacht) }
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool {
+        systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-fakeGroupReduceMotion")
+    }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// 채널이 3초 넘게 끊겨 있을 때만 띠를 보인다. 짧은 재접속은 조용히 지나간다.
@@ -57,6 +60,12 @@ struct GameScreen: View {
                 }
             }
             .environment(\.theme, theme)
+            .transaction { transaction in
+                if reduceMotion && session.participants.count > 2 {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+            }
             .onDisappear {
                 bannerTask?.cancel(); toastTask?.cancel(); dropTask?.cancel(); disconnectTask?.cancel()
             }
@@ -64,39 +73,29 @@ struct GameScreen: View {
 
     /// 주사위 무대가 차지하는 화면 높이 비율. 큰 글자에서 판이 끝나면 결과 카드(판돈 줄 포함)가 들어가도록 무대를 줄인다.
     private var stageFraction: CGFloat {
+        if scrollsGroup { return 0.22 }
         if dynamicTypeSize.isAccessibilitySize, session.visibleState.phase == .finished || session.serverEnd != nil { return 0.18 }
-        return session.participants.count > 1 ? 0.37 : 0.41
+        return session.participants.count > 2 ? 0.33 : (session.participants.count > 1 ? 0.37 : 0.41)
+    }
+
+    private var scrollsGroup: Bool { session.participants.count > 2 && dynamicTypeSize.isAccessibilitySize }
+    private var groupFinished: Bool {
+        session.participants.count > 2 && (session.visibleState.phase == .finished || session.serverEnd != nil)
     }
 
     private var layout: some View {
         GeometryReader { geometry in
             ZStack {
                 FeltBackground()
-                VStack(spacing: 0) {
-                    header
-                    if session.participants.count > 1 {
-                        PlayerStrip(session: session, viewedSeat: viewedSeat) { seat in
-                            viewedSeat = seat == session.visibleState.currentPlayer ? nil : seat
-                        }
-                        .padding(.vertical, 8).zIndex(1)
-                    }
-                    DiceStageView(stage: stage) { slot in
-                        Task { await session.send(.toggleHold(slot)) }
-                    }
-                    .frame(height: geometry.size.height * stageFraction)
-                    .contentShape(Rectangle())
-                    .gesture(throwGesture)
-                    Group {
-                        if session.visibleState.phase == .finished || session.serverEnd != nil {
-                            GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
-                        } else {
-                            ActionBarView(session: session)
-                        }
-                    }
-                    .padding(.vertical, 12)
+                if groupFinished {
+                    GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
+                } else if scrollsGroup {
+                    // 큰 글자에서는 명패부터 점수판까지 이어서 넘겨 모든 조작에 닿게 한다.
                     ScrollView {
-                        ScoreboardView(session: session, seat: viewedSeat)
+                        matchContents(height: geometry.size.height)
                     }
+                } else {
+                    matchContents(height: geometry.size.height)
                 }
             }
             .overlay(alignment: .top) {
@@ -195,6 +194,45 @@ struct GameScreen: View {
         }
     }
 
+    private func matchContents(height: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            header
+            if session.participants.count > 1 {
+                PlayerStrip(session: session, viewedSeat: viewedSeat) { seat in
+                    viewedSeat = seat == session.visibleState.currentPlayer ? nil : seat
+                }
+                .padding(.vertical, 8).zIndex(1)
+            }
+            if session.participants.count > 2, session.currentSeat != nil {
+                Text("\(session.currentParticipant.displayName) 차례")
+                    .font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("group.turn.current")
+            }
+            DiceStageView(stage: stage) { slot in
+                Task { await session.send(.toggleHold(slot)) }
+            }
+            .frame(height: height * stageFraction)
+            .contentShape(Rectangle())
+            // 큰 글자의 세로 넘김이 던지기로 해석되지 않게 한다. 굴리기 단추는 그대로 쓴다.
+            .gesture(throwGesture, including: scrollsGroup ? .subviews : .all)
+            Group {
+                if session.visibleState.phase == .finished || session.serverEnd != nil {
+                    GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
+                } else {
+                    ActionBarView(session: session)
+                }
+            }
+            .padding(.vertical, 12)
+            if scrollsGroup {
+                ScoreboardView(session: session, seat: viewedSeat)
+            } else {
+                ScrollView { ScoreboardView(session: session, seat: viewedSeat) }
+            }
+        }
+    }
+
     /// 2인 이상일 때 턴이 바뀌면 누구 차례인지 1.6초 동안 크게 보여준다. 패스앤플레이는 핸드오프가 대신한다.
     private func showTurnBanner(for seat: Int) {
         guard session.currentSeat != nil, session.participants.count > 1, session.visibleState.phase != .finished,
@@ -260,10 +298,10 @@ struct GameScreen: View {
             Spacer()
             if session.visibleState.phase == .finished || session.serverEnd != nil {
                 Text("게임 종료").font(.headline).foregroundStyle(theme.brass)
-            } else if session.currentSeat != nil, case .bot = session.currentParticipant {
+            } else if session.participants.count <= 2, session.currentSeat != nil, case .bot = session.currentParticipant {
                 Text("컴퓨터가 생각 중").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
                     .accessibilityIdentifier("header.status")
-            } else if session.currentSeat != nil, case .remote = session.currentParticipant {
+            } else if session.participants.count <= 2, session.currentSeat != nil, case .remote = session.currentParticipant {
                 Text("상대 차례").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .accessibilityIdentifier("header.status")

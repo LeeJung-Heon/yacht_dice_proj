@@ -22,7 +22,7 @@ extension AppContainer {
             log = started
         } else {
             log = scenario == "result" ? Self.finishedGroupLog()
-                : scenario == "opening" ? MatchLog.awaitingOpening(playerCount: 4) : Self.openedGroupLog()
+                : scenario == "opening" ? MatchLog.awaitingOpening(playerCount: 4) : Self.openedGroupLog(firstSeat: scenario == "presence" ? 1 : 0)
         }
         guard let data = try? log.encoded() else { return }
         var row = MatchRow(id: UUID(), code: "000000", hostUid: me, guestUid: nil, hostName: names[0], guestName: nil,
@@ -42,13 +42,33 @@ extension AppContainer {
         if log.isFinished {
             Task { await trackMoney(session) }
         } else {
+            if scenario == "play", ProcessInfo.processInfo.arguments.contains("-fakeGroupAutoPlay") {
+                playFixtureOpponents(hub: hub, session: session)
+            }
             let now = Date()
             var clock = MatchClock(phase: log.needsOpening ? .opening : .play, actors: log.needsOpening ? [0, 1, 2] : [0],
                                    limitMs: log.needsOpening ? 8000 : 60000, deadline: now.addingTimeInterval(60),
                                    misses: [0, 0, 0, 0], present: [true, true, true, true], seen: [now, now, now, now],
                                    awayUsedMs: [0, 0, 0, 0], awaySince: [nil, nil, nil, nil], started: true)
             clock.dropped = [false, false, false, false]; clock.bots = [false, false, false, true]
+            if scenario == "presence" {
+                clock.actors = [1]
+                clock.deadline = nil
+                clock.leftMs = clock.limitMs
+                clock.present[1] = false
+                clock.awaySince[1] = now
+                clock.awayUsedMs[1] = 241_000
+            }
             transport.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil, serverNow: now, eventCount: 0, revision: now))
+            if log.needsOpening, ProcessInfo.processInfo.arguments.contains("-fakeGroupRetry") {
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    guard !Task.isCancelled else { return }
+                    var retry = OpeningStatus(round: 2, thrown: [false, false, false, true])
+                    retry.active = [0, 1, 2, 3]; retry.lastHands = [0, 0, 0, 0]; retry.redo = "allSame"
+                    hub.openingUpdates.send(retry)
+                }
+            }
             if scenario.hasPrefix("drop-") {
                 let reason = String(scenario.dropFirst(5))
                 // 실제 수신 경로로 시계와 빠짐 로그를 흘려 화면 연결을 시험한다.
@@ -66,9 +86,45 @@ extension AppContainer {
         }
     }
 
-    private static func openedGroupLog() -> MatchLog {
+    /// 완주 화면 시험에서만 사람 둘의 수를 실제 수신 경로로 보낸다. 컴퓨터는 기존 운전 기기가 둔다.
+    private func playFixtureOpponents(hub: InMemoryGroupHub, session: GameSession) {
+        Task { [weak self, weak session] in
+            var lastTurn: Int?
+            while let self, let session, case .playing(let current) = self.status, current === session {
+                guard var log = hub.log, !log.isFinished else { return }
+                let state = log.state
+                let turn = state.turnIndex * 4 + state.currentPlayer
+                if lastTurn != turn, var clock = session.clock {
+                    let now = Date()
+                    clock.actors = [state.currentPlayer]
+                    clock.deadline = now.addingTimeInterval(60)
+                    hub.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil,
+                                        serverNow: now, eventCount: log.events.count, revision: now))
+                    lastTurn = turn
+                }
+                if [1, 2].contains(state.currentPlayer), !session.isBusy,
+                   session.visibleState == state {
+                    if state.phase == .awaitingFirstRoll {
+                        log.append(.rolled(Array(repeating: state.currentPlayer + 2, count: state.rollableIndices.count)))
+                    } else if let category = ScoreCategory.allCases.first(where: { state.allows(.commit($0)) }) {
+                        let event = Event.committed(category, category.score(state.dice))
+                        log.append(event)
+                        log.append(state.applying(event).isAllScored ? .gameEnded : .turnAdvanced)
+                    }
+                    if let data = try? log.encoded() {
+                        try? hub.write(.init(log: data, eventCount: log.events.count, hints: [],
+                                             turnSeat: log.isFinished ? nil : log.state.currentPlayer,
+                                             winnerSeat: nil, finished: log.isFinished), from: state.currentPlayer)
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+        }
+    }
+
+    private static func openedGroupLog(firstSeat: Int = 0) -> MatchLog {
         var log = MatchLog.awaitingOpening(playerCount: 4)
-        log.open(.init(firstSeat: 0, seed: 1, direction: 1))
+        log.open(.init(firstSeat: firstSeat, seed: 1, direction: 1))
         return log
     }
 
