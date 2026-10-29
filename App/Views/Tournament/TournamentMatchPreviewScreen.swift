@@ -39,21 +39,24 @@ struct TournamentMatchPreviewScreen: View {
                     var random = SplitMix(seed: seed)
                     return ArcheryBot.move(for: state, level: Archery.currentSeat(state) == 1 ? .hard : .normal, using: &random)
                 }) { match in
-                    ArcheryScreen(match: match, onReturn: onDone, onAgain: onDone, tournament: configuration.context)
+                    ArcheryScreen(match: match, onReturn: onDone, onAgain: onDone, tournament: configuration.context,
+                                  tournamentMatchInProgress: !configuration.context.spectating && match.outcome == nil)
                 }
             case .omok:
                 TournamentBotMatch(log: Self.omokLog, choose: { state, seed in
                     var random = SplitMix(seed: seed)
                     return OmokBot.move(for: state, level: Omok.currentSeat(state) == 1 ? .hard : .normal, using: &random)
                 }) { match in
-                    OmokScreen(match: match, onReturn: onDone, tournament: configuration.context)
+                    OmokScreen(match: match, onReturn: onDone, tournament: configuration.context,
+                                  tournamentMatchInProgress: !configuration.context.spectating && match.outcome == nil)
                 }
             case .alkkagi:
                 TournamentBotMatch(log: Self.alkkagiLog, choose: { state, seed in
                     var random = SplitMix(seed: seed)
                     return AlkkagiBot.move(for: state, level: Alkkagi.currentSeat(state) == 1 ? .hard : .normal, using: &random)
                 }) { match in
-                    AlkkagiScreen(match: match, onReturn: onDone, tournament: configuration.context)
+                    AlkkagiScreen(match: match, onReturn: onDone, tournament: configuration.context,
+                                  tournamentMatchInProgress: !configuration.context.spectating && match.outcome == nil)
                 }
             }
         }
@@ -62,6 +65,7 @@ struct TournamentMatchPreviewScreen: View {
         .onAppear {
             // 두 번째 관전자가 함께 반응한 수신 예시다. 실제 전송을 만들지 않는다.
             let spectators = spectators
+            spectators.badges[3] = "👍"
             spectators.onSend = { [weak spectators] _ in spectators?.badges[3] = "👍" }
         }
     }

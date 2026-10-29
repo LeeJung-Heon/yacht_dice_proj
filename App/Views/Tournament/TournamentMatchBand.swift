@@ -88,24 +88,24 @@ struct TournamentMatchHeader: View {
                     if let spectators { spectators.send(emoji) }
                     else { onReact(emoji) }
                 }
-                if let spectators {
-                    HStack(spacing: 16) {
-                        ForEach(spectators.players) { player in
-                            HStack(spacing: 5) {
-                                AvatarView(style: player.avatarStyle, photo: nil, size: 22)
-                                Text(player.name)
-                                    .font(.system(size: min(viewerSize, 18), weight: .bold, design: .rounded))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .padding(.trailing, 28)
-                            .reactionBadge(spectators.badges[player.id], seat: player.id)
+            }
+            if context.stage == .final, let spectators {
+                HStack(spacing: 16) {
+                    ForEach(spectators.players) { player in
+                        HStack(spacing: 5) {
+                            AvatarView(style: player.avatarStyle, photo: nil, size: 22)
+                            Text(player.name)
+                                .font(.system(size: min(viewerSize, 18), weight: .bold, design: .rounded))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Spacer(minLength: 0)
+                        .padding(.trailing, 28)
+                        .reactionBadge(spectators.badges[player.id], seat: player.id)
                     }
-                    .transaction { if systemReduceMotion || previewReduceMotion { $0.disablesAnimations = true } }
-                    .foregroundStyle(Theme.felt.inkSecondary)
-                    .padding(.horizontal, 8).padding(.top, 5)
+                    Spacer(minLength: 0)
                 }
+                .transaction { if systemReduceMotion || previewReduceMotion { $0.disablesAnimations = true } }
+                .foregroundStyle(Theme.felt.inkSecondary)
+                .padding(.horizontal, 8).padding(.top, 5)
             }
         }
         .padding(.horizontal, 12).padding(.top, 4)
