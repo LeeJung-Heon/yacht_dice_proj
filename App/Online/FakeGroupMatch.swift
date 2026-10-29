@@ -2,7 +2,8 @@ import Foundation
 import YachtCore
 
 extension AppContainer {
-    /// UI 시험의 고정 4인 요트 판(`-fakeGroupMatch play|result`). 나(좌석 0)·사람 둘·컴퓨터 하나가 시계 방향으로 앉는다.
+    /// UI 시험의 고정 4인 요트 판(`-fakeGroupMatch play|result|drop-left|drop-timeout|drop-away`).
+    /// 나(좌석 0)·사람 둘·컴퓨터 하나가 시계 방향으로 앉는다.
     /// `play`는 내 차례로 시작하고, `result`는 좌석 2가 첫 바퀴에 빠진 채 끝난 판의 결과 카드를 보인다.
     /// 서버·로그인·전적 갱신을 만들지 않고, 고정 지갑이 있으면 결과 카드의 돈만 읽는다.
     func openFakeGroupMatch(scenario: String) {
@@ -32,6 +33,20 @@ extension AppContainer {
                                    awayUsedMs: [0, 0, 0, 0], awaySince: [nil, nil, nil, nil], started: true)
             clock.dropped = [false, false, false, false]; clock.bots = [false, false, false, true]
             transport.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil, serverNow: now, eventCount: 0, revision: now))
+            if scenario.hasPrefix("drop-") {
+                let reason = String(scenario.dropFirst(5))
+                // 실제 수신 경로로 시계와 빠짐 로그를 흘려 화면 연결을 시험한다.
+                Task {
+                    try? await Task.sleep(for: .seconds(6))
+                    guard !Task.isCancelled else { return }
+                    clock.dropped?[1] = true
+                    clock.dropReasons = [nil, reason, nil, nil]
+                    let updated = Date()
+                    transport.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil,
+                                              serverNow: updated, eventCount: 0, revision: updated))
+                    hub.drop(seat: 1)
+                }
+            }
         }
     }
 

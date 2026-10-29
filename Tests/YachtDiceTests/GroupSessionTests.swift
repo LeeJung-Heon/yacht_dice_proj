@@ -90,6 +90,32 @@ struct GroupSessionTests {
         #expect(table.hub.rejections.isEmpty)
     }
 
+    @Test func 빠짐_기록과_시계가_어느_순서로_와도_같은_알림에_이유를_잇는다() async throws {
+        for (clockFirst, endsMatch) in [(true, false), (false, false), (false, true)] {
+            let table = try makeTable([.person, .person, .person])
+            defer { table.stop() }
+            let session = try #require(table.sessions[0]), transport = try #require(table.transports[0])
+            var clock = groupClock(seats: 3, actor: 0, bots: [false, false, false], after: 60)
+            clock.dropped = [false, true, false]
+            clock.dropReasons = [nil, "away", nil]
+            if endsMatch { clock.end = .init(reason: .last, winner: 0) }
+            let update = ClockUpdate(clock: clock, status: endsMatch ? "finished" : "playing",
+                                     winnerSeat: endsMatch ? 0 : nil, serverNow: Date(), eventCount: 0)
+            if clockFirst {
+                transport.emitClock(update)
+                await waitUntil { session.clock?.dropReasons?[1] == "away" }
+            }
+            table.hub.drop(seat: 1)
+            await waitUntil { session.lastDrop?.seat == 1 }
+            let first = try #require(session.lastDrop)
+            if !clockFirst { transport.emitClock(update) }
+            await waitUntil { session.lastDrop?.reason == "away" }
+            #expect(session.lastDrop?.reason == "away")
+            #expect(session.lastDrop?.id == first.id, "늦게 온 시계가 새 빠짐 알림을 만들었다")
+            #expect(session.visibleState.dropped == [1])
+        }
+    }
+
     @Test func 운전_기기가_빠지면_다음_좌석이_이어_둔다() async throws {
         let table = try makeTable([.person, .person, .bot], first: 2)
         defer { table.stop() }

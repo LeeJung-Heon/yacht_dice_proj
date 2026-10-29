@@ -15,6 +15,8 @@ final class AppContainer {
         /// 그 게임의 로비와, 앉아 있는 대기실.
         case lobby(GameID)
         case room(GameID)
+        /// 예전 방 코드 흐름을 확인하는 시험 전용 진입점이다.
+        case codeMenu(GameID)
         case playing(GameSession)
         case playingOmok(OnlineMatch<Omok>)
         case playingCupPong(OnlineMatch<CupPong>)
@@ -87,6 +89,7 @@ final class AppContainer {
         if arguments.contains("-resetMatch") {
             try? store.clear()
         }
+        if arguments.contains("-resetSafetyHint") { UserDefaults.standard.removeObject(forKey: "hasSeenOnlineSafetyHint") }
         do {
             stage = DiceStage(library: try TrajectoryLibrary.bundled())
             status = .hub
@@ -126,6 +129,7 @@ final class AppContainer {
             status = .room(argument("-fakeRoom") == "tournament" ? .archery : .yacht)
             Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
         }
+        if let raw = argument("-openCodeMenu"), let game = GameID(rawValue: raw) { status = .codeMenu(game) }
     }
 
     /// 허브가 뜰 때마다 부른다. 로그인과 신원 잇기는 처음 한 번뿐이고, 전적만 매번 다시 읽는다.
@@ -194,7 +198,7 @@ final class AppContainer {
     /// 지금 보고 있는 게임. 허브에 있거나 열 수 없는 상태면 nil.
     var currentGame: GameID? {
         switch status {
-        case .menu(let game), .lobby(let game), .room(let game): game
+        case .menu(let game), .lobby(let game), .room(let game), .codeMenu(let game): game
         case .playing: .yacht
         case .playingOmok: .omok
         case .playingCupPong: .cuppong
