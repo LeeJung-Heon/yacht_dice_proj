@@ -385,5 +385,236 @@ def test_토너먼트_중인_방은_쓸기와_컴퓨터_판_끝내기가_건드�
     assert sql(f"select count(*) from public.room_seats where room_id = '{rid}'") == '4'
 
 
+# --- 작업 3: 대진 진행 ------------------------------------------------------------
+def tget(tid):
+    t = row('tournaments', f"id = '{tid}'")
+    return t
+
+
+def opening_to_play(mid, first):
+    """두 좌석이 접속해 좌석 0이 가위바위보를 이기고 first가 먼저 둔다. 컴퓨터 손님은 가위를 낸다(bot_hands)."""
+    m = match(mid)
+    host, guest = m['host_uid'], m['guest_uid']
+    present(host, mid)
+    if guest:
+        present(guest, mid)
+    assert throw(host, mid, 0) == 'OK'
+    if guest:
+        assert throw(guest, mid, 2) == 'OK'
+    assert err(host, f"select public.rps_choose('{mid}', {'true' if first == 0 else 'false'});") == 'OK'
+    m = match(mid)
+    assert m['turn_seat'] == first and m['clock']['phase'] == 'play', m['clock']
+    return m
+
+
+def play_out(mid, winner_seat):
+    """두 사람이 가위바위보를 마치고 앱이 판을 끝낸다. winner_seat이 None이면 비김이다."""
+    m = opening_to_play(mid, 0)
+    w = 'null' if winner_seat is None else winner_seat
+    assert err(m['host_uid'], f"""update public.matches set event_count = event_count + 1, turn_seat = null, status = 'finished',
+        winner_seat = {w} where id = '{mid}';""") == 'OK'
+    m = match(mid)
+    assert (m['status'], m['winner_seat'], m['end_reason']) == ('finished', winner_seat, None), m
+
+
+def time_out(mid, loser_seat):
+    """진 쪽이 세 번째 마감을 넘겨 서버가 시간 초과로 끝낸다."""
+    m = opening_to_play(mid, loser_seat)
+    server(f"""update public.matches set clock = clock || jsonb_build_object('misses', jsonb_set('[0,0]'::jsonb, '{{{loser_seat}}}', '2'),
+        'deadline', now() - interval '2 seconds') where id = '{mid}';""")
+    as_user(m['host_uid'], f"select public.match_tick('{mid}');")
+    m = match(mid)
+    assert (m['status'], m['end_reason'], m['winner_seat']) == ('finished', 'timeout', 1 - loser_seat), m
+
+
+def void_out(mid, present_seats=(True, False)):
+    """첫 수 전에 자리에 없는 쪽의 몫이 다 되어 서버가 무효로 끝낸다."""
+    m = match(mid)
+    uids = [m['host_uid'], m['guest_uid']]
+    for s, here in enumerate(present_seats):
+        if here and uids[s]:
+            present(uids[s], mid)
+    for s, here in enumerate(present_seats):
+        if not here:
+            server(f"""update public.matches set clock = jsonb_set(clock, '{{awaySince,{s}}}', to_jsonb(now() - interval '301 seconds'))
+                       where id = '{mid}';""")
+    sql('select public.clock_sweep();')
+    m = match(mid)
+    assert (m['status'], m['end_reason']) == ('abandoned', 'void'), m
+    return m
+
+
+def started4(humans=4, bots=0, draw='2,3,0,1', coin=None, stake=10000):
+    rid, people = tournament_room(humans=humans, bots=bots, stake=stake)
+    t = start_t(people[0], rid, draw=draw, coin=coin)['tournament']
+    return rid, people, t['id'], t
+
+
+def games(tid):
+    return tget(tid)['games']
+
+
+def test_두_준결승이_끝나면_결승을_열고_결승이_끝나면_우승자와_방이_대기로_돌아온다():
+    rid, people, tid, t = started4()
+    a, b = t['games'][0]['match'], t['games'][1]['match']
+    play_out(a, 0)
+    g = games(tid)
+    assert g[0] == {'players': [2, 3], 'match': a, 'winner': 2, 'how': 'played'}, g
+    assert sql(f"select count(*) from public.matches where tournament_id = '{tid}' and bracket_game = 2") == '0'
+    assert tget(tid)['stage'] == 'semifinals'
+    play_out(b, 1)
+    t2 = tget(tid)
+    assert t2['stage'] == 'final' and t2['games'][1]['winner'] == 1, t2
+    assert t2['games'][2]['players'] == [2, 1] and t2['games'][2]['match'] is not None, t2['games']
+    f = match(t2['games'][2]['match'])
+    assert (f['host_uid'], f['guest_uid'], f['bracket_game'], f['tournament_id'], f['stake']) == (people[2], people[1], 2, tid, None), f
+    assert f['opening'] == {'round': 1, 'thrown': [False, False]}
+    play_out(f['id'], 0)
+    t3 = tget(tid)
+    assert (t3['champion'], t3['stage']) == (2, 'finished'), t3
+    assert t3['games'][2] == {'players': [2, 1], 'match': f['id'], 'winner': 2, 'how': 'played'}, t3['games']
+    assert t3['finished_at'] is not None
+    assert sql(f"select status || ',' || coalesce(current_tournament::text, 'null') from public.rooms where id = '{rid}'") == 'waiting,null'
+    assert sql(f"select bool_or(ready) from public.room_seats where room_id = '{rid}' and uid is not null") == 'f'
+    assert tstate(people[3], tid)['stage'] == 'finished'
+
+
+def test_준결승이_비기면_같은_두_사람이_가위바위보부터_다시_둔다():
+    rid, people, tid, t = started4()
+    a = t['games'][0]['match']
+    play_out(a, None)
+    g = games(tid)
+    assert g[0]['match'] != a and g[0]['winner'] is None and g[0]['how'] is None, g
+    n = match(g[0]['match'])
+    assert (n['host_uid'], n['guest_uid'], n['bracket_game'], n['status']) == (people[2], people[3], 0, 'playing'), n
+    assert n['opening'] == {'round': 1, 'thrown': [False, False]}, n['opening']
+    old = match(a)
+    assert (old['status'], old['winner_seat']) == ('finished', None)
+
+
+def test_첫_수_전에_한_사람만_있으면_그_사람이_올라간다():
+    rid, people, tid, t = started4()
+    void_out(t['games'][0]['match'], (True, False))
+    g = games(tid)
+    assert (g[0]['winner'], g[0]['how']) == (2, 'present'), g
+
+
+def test_둘_다_없으면_둘_다_떨어지고_다른_준결승_승자가_부전승으로_우승한다():
+    rid, people, tid, t = started4()
+    void_out(t['games'][0]['match'], (False, False))
+    g = games(tid)
+    assert (g[0]['winner'], g[0]['how']) == (None, 'bothOut'), g
+    play_out(t['games'][1]['match'], 0)
+    t2 = tget(tid)
+    assert t2['games'][2]['how'] == 'walkover' and t2['games'][2]['winner'] == 0 and t2['games'][2]['match'] is None, t2['games']
+    assert (t2['champion'], t2['stage']) == (0, 'finished'), t2
+    assert sql(f"select count(*) from public.matches where tournament_id = '{tid}' and bracket_game = 2") == '0'
+    assert sql(f"select status from public.rooms where id = '{rid}'") == 'waiting'
+
+
+def test_두_준결승이_모두_비면_판_전체가_무효로_돌아간다():
+    rid, people, tid, t = started4()
+    void_out(t['games'][0]['match'], (False, False))
+    void_out(t['games'][1]['match'], (False, False))
+    t2 = tget(tid)
+    assert (t2['stage'], t2['money'], t2['champion']) == ('void', 'refunded', None), t2
+    for uid in people:
+        assert wallet(uid) == (1000000, 0), uid
+    assert holds(tid) == ''
+    assert sql(f"select status from public.rooms where id = '{rid}'") == 'waiting'
+
+
+def test_결승에_둘_다_없으면_판_전체가_무효다():
+    rid, people, tid, t = started4()
+    play_out(t['games'][0]['match'], 0)
+    play_out(t['games'][1]['match'], 0)
+    f = games(tid)[2]['match']
+    void_out(f, (False, False))
+    t2 = tget(tid)
+    assert (t2['stage'], t2['money'], t2['games'][2]['how']) == ('void', 'refunded', 'bothOut'), t2
+    assert all(wallet(uid) == (1000000, 0) for uid in people)
+
+
+def test_결승이_컴퓨터끼리면_서버가_바로_정한다():
+    bot_hands('1:2222')
+    rid, people, tid, t = started4(humans=1, bots=3, draw='0,1,2,3', coin='0')
+    g = t['games']
+    assert g[1] == {'players': [2, 3], 'match': None, 'winner': 2, 'how': 'random'}, g
+    time_out(g[0]['match'], 0)
+    t2 = tget(tid)
+    assert t2['games'][0]['winner'] == 1 and t2['games'][0]['how'] == 'played', t2['games']
+    assert t2['games'][2] == {'players': [1, 2], 'match': None, 'winner': 1, 'how': 'random'}, t2['games']
+    assert (t2['champion'], t2['stage']) == (1, 'finished'), t2
+    assert sql(f"select count(*) from public.matches where tournament_id = '{tid}' and bracket_game = 2") == '0'
+
+
+def test_컴퓨터와의_판이_첫_수_전에_깨지면_컴퓨터가_올라간다():
+    bot_hands('1:2222')
+    rid, people, tid, t = started4(humans=3, bots=1, draw='0,1,2,3')
+    b = t['games'][1]['match']
+    assert match(b)['guest_bot'] == 'normal'
+    void_out(b, (False, True))
+    assert games(tid)[1]['winner'] == 3 and games(tid)[1]['how'] == 'present'
+
+
+def test_판_도중_나가면_상대가_올라간다():
+    rid, people, tid, t = started4()
+    a, b = t['games'][0]['match'], t['games'][1]['match']
+    opening_to_play(a, 0)
+    assert move(people[2], a, 1) == 'OK'
+    assert err(people[2], f"select public.leave_match('{a}');") == 'OK'
+    m = match(a)
+    assert (m['status'], m['end_reason'], m['winner_seat']) == ('finished', 'away', 1), m
+    assert m['clock']['present'][0] is False
+    assert (games(tid)[0]['winner'], games(tid)[0]['how']) == (3, 'played')
+    # 첫 수 전에 나가면 무효이고 자리에 있던 상대가 올라간다.
+    present(people[0], b); present(people[1], b)
+    assert err(people[1], f"select public.leave_match('{b}');") == 'OK'
+    m = match(b)
+    assert (m['status'], m['end_reason']) == ('abandoned', 'void'), m
+    assert (games(tid)[1]['winner'], games(tid)[1]['how']) == (0, 'present')
+    assert tget(tid)['stage'] == 'final'
+
+
+def test_일반_2인_판은_나가기를_받지_않는다():
+    host = account_user('둘방장'); guest = account_user('둘손님')
+    mid, c = harness.open_room(host, game='omok')
+    assert harness.join(guest, c, game='omok') == 'OK'
+    assert 'not a group match' in err(host, f"select public.leave_match('{mid}');")
+
+
+def test_결승을_기다리는_사람은_다른_방에서_판을_열_수_없다():
+    rid, people, tid, t = started4()
+    play_out(t['games'][0]['match'], 0)
+    for uid, want in [(people[2], 'match in progress'), (people[3], 'OK')]:
+        r2 = as_user(uid, "select public.create_room('omok', '딴판', 10000, 2::smallint, null);")
+        g2 = account_user('딴손님')
+        assert err(g2, f"select public.join_room('{r2}', null);") == 'OK'
+        assert err(g2, f"select public.set_ready('{r2}', true);") == 'OK'
+        got = err(uid, f"select public.start_room('{r2}', '{OMOK_LOG}'::jsonb);")
+        assert (want == 'OK' and got == 'OK') or (want != 'OK' and want in got), (uid, got)
+    assert 'match in progress' in harness.err(people[2], f"""insert into public.matches(code, host_uid, host_name, game, log, opening)
+        values ('654456', '{people[2]}', '방장', 'omok', '{OMOK_LOG}', '{{"round":1,"thrown":[false,false]}}');""")
+
+
+def test_대진_진행은_여러_번_불러도_결승을_하나만_연다():
+    rid, people, tid, t = started4()
+    play_out(t['games'][0]['match'], 0)
+    play_out(t['games'][1]['match'], 0)
+    sql(f"select public.tournament_advance('{tid}'); select public.tournament_advance('{tid}'); select public.tournament_sweep();")
+    assert sql(f"select count(*) from public.matches where tournament_id = '{tid}' and bracket_game = 2") == '1'
+    assert sql("select count(*) from cron.jobs where name = 'tournament-sweep'") == '1'
+
+
+def test_쓸기가_놓친_끝을_이어_받는다():
+    rid, people, tid, t = started4()
+    a = t['games'][0]['match']
+    play_out(a, 0)
+    # 끝 트리거가 실패해 진행을 놓친 것처럼 되돌린다.
+    sql(f"update public.tournaments set games = jsonb_set(games, '{{0}}', jsonb_build_object('players', '[2,3]'::jsonb, 'match', '{a}', 'winner', null, 'how', null)) where id = '{tid}';")
+    sql('select public.tournament_sweep();')
+    assert games(tid)[0]['winner'] == 2
+
+
 if __name__ == '__main__':
     run_tests(dict(globals()))

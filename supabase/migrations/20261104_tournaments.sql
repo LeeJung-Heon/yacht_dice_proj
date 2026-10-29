@@ -820,3 +820,235 @@ create policy "tournament entrants send cheers" on realtime.messages
       select 1 from public.tournaments t
       where 'tournament:' || t.id::text = (select realtime.topic())
         and public.is_tournament_entrant(t.id, (select auth.uid()))));
+
+-- ── 대진 진행 ───────────────────────────────────────────────────────────────────
+-- 돈 판정(작업 4가 넓힌다): 무효 토너먼트는 묶음을 모두 돌려준다.
+create or replace function public.tournament_money_evaluate(p_tournament uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare t public.tournaments;
+begin
+  select * into t from public.tournaments where id = p_tournament for update;
+  if t.money not in ('held', 'pending') then return t.money; end if;
+  if t.stage = 'void' then
+    perform public.tournament_hold_release(p_tournament);
+    update public.tournaments set money = 'refunded' where id = p_tournament;
+    return 'refunded';
+  end if;
+  return t.money;
+end;
+$$;
+revoke execute on function public.tournament_money_evaluate(uuid) from public, anon, authenticated;
+
+-- 토너먼트 행을 잠그고 바뀐 것이 없을 때까지 대진을 진행한 뒤 행을 한 번만 쓴다(여러 번 불러도 같다).
+-- 정해지지 않은 판: 컴퓨터끼리면 동전, 판이 없으면 열고(한쪽이 계정을 지웠으면 다른 쪽이 올라간다),
+-- 판이 끝났으면 승자, 비겼으면 같은 두 사람의 새 판, 무효면 자리에 있던 쪽(없으면 둘 다 떨어진다).
+create or replace function public.tournament_advance(p_tournament uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  t public.tournaments; v_stage text; v_games jsonb; v_champion smallint;
+  g jsonb; p jsonb; a jsonb; b jsonb; m public.matches; i integer; changed boolean;
+  wa jsonb; wb jsonb; here jsonb;
+begin
+  select * into t from public.tournaments where id = p_tournament for update;
+  if t.id is null or t.stage not in ('semifinals', 'final') then return; end if;
+  v_stage := t.stage; v_games := t.games; v_champion := t.champion;
+  loop
+    changed := false;
+    for i in 0..2 loop
+      g := t.games -> i; p := g -> 'players';
+      continue when g ->> 'winner' is not null or g ->> 'how' is not null or p ->> 0 is null;
+      a := t.entrants -> (p ->> 0)::integer; b := t.entrants -> (p ->> 1)::integer;
+      if a ->> 'bot' is not null and b ->> 'bot' is not null then
+        g := g || jsonb_build_object('winner', p -> public.tournament_coin(), 'how', 'random');
+      elsif g ->> 'match' is null then
+        if coalesce((a ->> 'left')::boolean, false) and coalesce((b ->> 'left')::boolean, false) then
+          g := g || jsonb_build_object('winner', null, 'how', 'bothOut');
+        elsif coalesce((a ->> 'left')::boolean, false) then
+          g := g || jsonb_build_object('winner', p -> 1, 'how', 'present');
+        elsif coalesce((b ->> 'left')::boolean, false) then
+          g := g || jsonb_build_object('winner', p -> 0, 'how', 'present');
+        else
+          g := g || jsonb_build_object('match', public.tournament_open_game(t, i, p));
+        end if;
+      else
+        select * into m from public.matches where id = (g ->> 'match')::uuid;
+        if m.status = 'finished' and m.winner_seat is not null then
+          g := g || jsonb_build_object('winner', p -> m.winner_seat::integer, 'how', 'played');
+        elsif m.status = 'finished' then
+          -- 비기면 같은 두 사람이 가위바위보부터 새 판으로 다시 둔다.
+          g := g || jsonb_build_object('match', public.tournament_open_game(t, i, p));
+        elsif m.status = 'abandoned' then
+          here := coalesce(m.clock -> 'present', '[false,false]'::jsonb);
+          if (here ->> 0)::boolean and not (here ->> 1)::boolean then
+            g := g || jsonb_build_object('winner', p -> 0, 'how', 'present');
+          elsif (here ->> 1)::boolean and not (here ->> 0)::boolean then
+            g := g || jsonb_build_object('winner', p -> 1, 'how', 'present');
+          elsif (here ->> 0)::boolean then
+            -- 둘 다 자리에 있는데 깨진 판은 비긴 판처럼 다시 둔다.
+            g := g || jsonb_build_object('match', public.tournament_open_game(t, i, p));
+          else
+            g := g || jsonb_build_object('winner', null, 'how', 'bothOut');
+          end if;
+        end if;
+      end if;
+      if g is distinct from t.games -> i then
+        t.games := jsonb_set(t.games, array[i::text], g);
+        changed := true;
+      end if;
+    end loop;
+    if t.stage = 'semifinals' and (t.games -> 0 ->> 'how') is not null and (t.games -> 1 ->> 'how') is not null then
+      wa := t.games -> 0 -> 'winner'; wb := t.games -> 1 -> 'winner';
+      if wa <> 'null'::jsonb and wb <> 'null'::jsonb then
+        t.games := jsonb_set(t.games, '{2,players}', public.tournament_pair(t, (wa #>> '{}')::smallint, (wb #>> '{}')::smallint));
+        t.stage := 'final';
+      elsif wa <> 'null'::jsonb or wb <> 'null'::jsonb then
+        -- 한 준결승만 둘 다 떨어지면 다른 준결승 승자가 부전승으로 우승한다.
+        t.games := jsonb_set(t.games, '{2}', jsonb_build_object(
+          'players', jsonb_build_array(case when wa <> 'null'::jsonb then wa else wb end, null), 'match', null,
+          'winner', case when wa <> 'null'::jsonb then wa else wb end, 'how', 'walkover'));
+        t.stage := 'final';
+      else
+        t.stage := 'void';
+      end if;
+      changed := true;
+    end if;
+    if t.stage = 'final' and (t.games -> 2 ->> 'how') is not null then
+      if t.games -> 2 ->> 'winner' is not null then
+        t.champion := (t.games -> 2 ->> 'winner')::smallint;
+        t.stage := 'finished';
+      else
+        t.stage := 'void';
+      end if;
+      changed := true;
+    end if;
+    exit when not changed or t.stage in ('finished', 'void');
+  end loop;
+  if t.games is not distinct from v_games and t.stage = v_stage and t.champion is not distinct from v_champion then return; end if;
+  update public.tournaments
+     set games = t.games, stage = t.stage, champion = t.champion,
+         finished_at = case when t.stage in ('finished', 'void') then now() else finished_at end
+   where id = p_tournament;
+  if t.stage in ('finished', 'void') then
+    if exists (select 1 from public.rooms r where r.id = t.room_id and r.current_tournament = t.id) then
+      perform public.room_reopen(t.room_id);
+    end if;
+    perform public.tournament_money_evaluate(p_tournament);
+  end if;
+end;
+$$;
+revoke execute on function public.tournament_advance(uuid) from public, anon, authenticated;
+
+-- 대진 판이 끝나면 대진을 잇는다. 진행이 실패해도 판 끝 쓰기는 막지 않는다(15초 쓸기가 다시 잇는다).
+create or replace function public.tournaments_match_ended()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  begin
+    perform public.tournament_advance(new.tournament_id);
+  exception when others then
+    raise warning 'tournament % advance failed: %', new.tournament_id, sqlerrm;
+  end;
+  return null;
+end;
+$$;
+revoke execute on function public.tournaments_match_ended() from public, anon, authenticated;
+drop trigger if exists tournaments_match_ended on public.matches;
+create trigger tournaments_match_ended after update on public.matches
+  for each row when (old.status is distinct from new.status and new.tournament_id is not null and new.status in ('finished', 'abandoned'))
+  execute function public.tournaments_match_ended();
+
+create or replace function public.tournament_sweep()
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_id uuid;
+begin
+  for v_id in select id from public.tournaments where stage in ('semifinals', 'final') loop
+    -- 한 토너먼트의 오류가 같은 쓸기에서 처리한 다른 토너먼트까지 되돌리지 않도록 따로 묶는다.
+    begin
+      perform public.tournament_advance(v_id);
+    exception when others then
+      raise warning 'tournament_sweep %: %', v_id, sqlerrm;
+    end;
+  end loop;
+end;
+$$;
+revoke execute on function public.tournament_sweep() from public, anon, authenticated;
+select cron.schedule('tournament-sweep', '15 seconds', $$select public.tournament_sweep()$$);
+
+-- 진행 중 토너먼트에서 아직 둘 판이 남은 사람(정해지지 않은 판의 사람, 준결승을 이기고 결승을 기다리는 사람)인가.
+create or replace function public.tournament_busy(p_uids uuid[])
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.tournaments t
+     cross join lateral (
+       select (g ->> 'winner')::integer as seat
+         from jsonb_array_elements(t.games) with ordinality x(g, k)
+        where t.stage = 'semifinals' and k <= 2 and g ->> 'winner' is not null
+       union all
+       select pl::integer
+         from jsonb_array_elements(t.games) g, jsonb_array_elements_text(g -> 'players') pl
+        where g ->> 'winner' is null and g ->> 'how' is null and pl is not null
+     ) s
+     where t.stage in ('semifinals', 'final')
+       and (t.entrants -> s.seat ->> 'uid')::uuid = any(p_uids));
+$$;
+revoke execute on function public.tournament_busy(uuid[]) from public, anon, authenticated;
+
+-- 한 사람 한 경기: 결승을 기다리는 사람도 다른 판을 열지 못한다. 대진 판을 여는 동안(yacht.tournament)만 건너뛴다.
+create or replace function public.ensure_match_available(p_uids uuid[], p_exclude uuid default null, p_self uuid default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare person uuid;
+begin
+  for person in select distinct u from unnest(p_uids) as ids(u) where u is not null order by u loop
+    perform pg_advisory_xact_lock(hashtextextended(person::text, 0));
+  end loop;
+  if exists (select 1 from public.matches m
+              where m.status = 'playing' and m.clock is not null
+                and (p_exclude is null or m.id <> p_exclude)
+                and (m.host_uid = any(p_uids) or m.guest_uid = any(p_uids) or m.seat_uids && p_uids)) then
+    -- 바쁜 쪽이 방을 연 사람뿐이면 들어오는 사람에게는 그 방이 없는 것과 같다.
+    if p_self is not null and not exists (select 1 from public.matches m
+              where m.status = 'playing' and m.clock is not null
+                and (p_exclude is null or m.id <> p_exclude)
+                and (m.host_uid = p_self or m.guest_uid = p_self or p_self = any(m.seat_uids))) then
+      raise exception 'room not found';
+    end if;
+    raise exception 'match in progress';
+  end if;
+  if current_setting('yacht.tournament', true) is distinct from 'on' and public.tournament_busy(p_uids) then
+    if p_self is not null and not public.tournament_busy(array[p_self]) then raise exception 'room not found'; end if;
+    raise exception 'match in progress';
+  end if;
+end;
+$$;
+
+-- 대진 판에서 스스로 나가면 바로 진다(첫 수 전이면 무효로 자리에 있던 상대가 올라간다). 일반 2좌석 판은 이어하기로 남는다.
+create or replace function public.leave_match(p_match uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid()); s smallint; c jsonb;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  s := public.seat_in(m, v_uid);
+  if s is null then raise exception 'not a participant'; end if;
+  if m.seat_count = 2 and m.tournament_id is null then raise exception 'not a group match'; end if;
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match;
+  if m.seat_count = 2 then
+    if m.status = 'playing' and m.clock is not null and m.clock ->> 'end' is null then
+      c := jsonb_set(m.clock, array['present', s::text], 'false'::jsonb);
+      c := c || jsonb_build_object('deadline', null, 'end',
+        case when (c ->> 'started')::boolean then jsonb_build_object('reason', 'away', 'winner', 1 - s)
+             else jsonb_build_object('reason', 'void', 'winner', null) end);
+      perform public.clock_store(p_match, c);
+    end if;
+    return public.clock_tick_as(p_match, now());
+  end if;
+  if m.status = 'playing' and m.clock is not null and m.clock ->> 'end' is null
+     and not (m.seats -> s::integer ->> 'dropped')::boolean then
+    c := public.clock_drop(m.clock, s, 'left', coalesce((m.opening ->> 'direction')::integer, 1), now(), true);
+    perform public.clock_store_drops(p_match, c,
+      case when (c -> 'dropped' ->> s::integer)::boolean then jsonb_build_array(s) else '[]'::jsonb end);
+  end if;
+  return public.clock_tick_as(p_match, now());
+end;
+$$;
