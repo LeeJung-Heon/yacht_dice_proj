@@ -51,23 +51,29 @@ struct AppRootContent: View {
                     AlkkagiMenu(container: container)
                 case .menu(.archery):
                     ArcheryMenu(container: container)
+                case .tournament:
+                    TournamentScreen(container: container)
                 case .playingArchery(let match):
+                    // 토너먼트 판의 "한 판 더"는 온라인 판처럼 메뉴로(토너먼트 화면으로) 간다.
                     ArcheryScreen(match: match, onReturn: { container.returnToMenu() }, onAgain: {
                         switch match.mode {
                         case .versusBot(let difficulty): container.startArcheryBot(difficulty)
                         case .passAndPlay(let names): container.startArcheryLocal(names: names)
                         default: container.returnToMenu()
                         }
-                    })
+                    }, tournament: tournamentContext(match.mode))
+                        .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .id(ObjectIdentifier(match))
                 case .playingOmok(let match):
-                    OmokScreen(match: match, onReturn: { container.returnToMenu() })
+                    OmokScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode))
+                        .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .id(ObjectIdentifier(match))
                 case .playingCupPong(let match):
                     CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
                         .id(ObjectIdentifier(match))
                 case .playingAlkkagi(let match):
-                    AlkkagiScreen(match: match, onReturn: { container.returnToMenu() })
+                    AlkkagiScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode))
+                        .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .id(ObjectIdentifier(match))
                 case .playing(let session):
                     if let stage = container.currentStage {
@@ -90,5 +96,11 @@ struct AppRootContent: View {
         .environment(container.wallet)
         // 앉아 있는 대기실의 접속 소식은 앱이 앞에 있는 동안만 보낸다.
         .onChange(of: scenePhase) { _, phase in container.rooms.foreground = phase == .active }
+    }
+
+    /// 토너먼트 대진 판이면 머리띠 문맥. 로컬·컴퓨터 판과 일반 온라인 판은 nil이다.
+    private func tournamentContext(_ mode: GameMode) -> TournamentMatchContext? {
+        guard case .online(let id) = mode else { return nil }
+        return container.tournamentContext(matchID: id)
     }
 }

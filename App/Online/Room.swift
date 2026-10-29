@@ -3,8 +3,8 @@ import YachtBot
 
 /// 게임마다 고를 수 있는 방 인원과 4인 토너먼트 여부다.
 enum RoomCapacity {
-    /// 4인 토너먼트(18c)를 고를 수 있는가. 서버가 18c를 받기 전까지는 꺼 두고, UI 시험은 `-enableTournaments`로 켠다.
-    static let tournamentsEnabled = ProcessInfo.processInfo.arguments.contains("-enableTournaments")
+    /// 4인 토너먼트(18c)를 고를 수 있는가. 18c 서버와 함께 켰다.
+    static let tournamentsEnabled = true
 
     static func options(for game: GameID) -> [Int] {
         switch game {

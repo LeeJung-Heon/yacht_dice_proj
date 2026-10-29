@@ -15,6 +15,8 @@ final class FixtureRoomBackend: RoomBackend {
     private var invites: [RoomInvite]
     private let hostScenario: Bool
     private var otherReadyAt: Date?
+    /// 토너먼트 방을 시작하면 줄 고정 토너먼트의 흐름(`-fakeTournamentFlow`).
+    private let tournamentFlow: FixtureTournamentBackend.Flow
 
     private static func argument(after flag: String, in arguments: [String]) -> String? {
         arguments.firstIndex(of: flag).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
@@ -27,6 +29,7 @@ final class FixtureRoomBackend: RoomBackend {
     init(arguments: [String]) {
         let scenario = arguments.firstIndex(of: "-fakeRoom").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         hostScenario = scenario != "guest"
+        tournamentFlow = FixtureTournamentBackend.flow(in: arguments)
         lobbyRooms = arguments.contains("-fakeLobby") ? [
             ("한 판만 하실 분", 1, 50_000, false, "waiting", 2), ("친구끼리", 1, 100_000, true, "waiting", 2),
             ("초보 환영", 1, 10_000, false, "waiting", 3), ("고수만", 1, 500_000, false, "waiting", 2),
@@ -81,7 +84,7 @@ final class FixtureRoomBackend: RoomBackend {
             otherReadyAt = nil
             s = RoomState(id: s.id, game: s.game, title: s.title, capacity: s.capacity, stake: s.stake, locked: s.locked, status: s.status,
                           hostUid: s.hostUid, currentMatch: s.currentMatch,
-                          seats: s.seats.map { $0.uid == Self.other ? Self.updated($0, ready: true) : $0 })
+                          seats: s.seats.map { $0.uid == Self.other ? Self.updated($0, ready: true) : $0 }, currentTournament: s.currentTournament)
             state = s
         }
         return s
@@ -92,10 +95,11 @@ final class FixtureRoomBackend: RoomBackend {
                  ready: ready, present: seat.present, wins: seat.wins, games: seat.games)
     }
 
-    private func replace(seats: [RoomSeat]? = nil, stake: Int? = nil, status: String? = nil) throws -> RoomState {
+    private func replace(seats: [RoomSeat]? = nil, stake: Int? = nil, status: String? = nil, tournament: UUID?? = nil) throws -> RoomState {
         let s = try current()
         state = RoomState(id: s.id, game: s.game, title: s.title, capacity: s.capacity, stake: stake ?? s.stake, locked: s.locked,
-                          status: status ?? s.status, hostUid: s.hostUid, currentMatch: nil, seats: seats ?? s.seats)
+                          status: status ?? s.status, hostUid: s.hostUid, currentMatch: nil, seats: seats ?? s.seats,
+                          currentTournament: tournament ?? s.currentTournament)
         return state!
     }
 
@@ -168,6 +172,11 @@ final class FixtureRoomBackend: RoomBackend {
     func start(_ id: UUID, log: JSONValue) async throws -> RoomStartResponse {
         let s = try current()
         guard s.canStart else { throw SupabaseService.ServiceError.notReady }
+        // 4인 활쏘기·오목·알까기 방은 고정 토너먼트(사람 둘·상금 20만, 대진 [2,3,0,1])를 연다.
+        if let game = GameID(rawValue: s.game), RoomCapacity.isTournament(game: game, capacity: s.capacity) {
+            _ = try replace(status: "playing", tournament: FixtureTournamentBackend.tournamentID)
+            return .tournament(FixtureTournamentBackend.state(tournamentFlow, game: s.game))
+        }
         _ = try replace(status: "playing")
         if s.capacity > 2, s.seats.filter({ !$0.isBot }).count == 1 {
             return .bots(levels: s.seats.filter(\.isBot).sorted { $0.seat < $1.seat }.compactMap(\.botLevel))

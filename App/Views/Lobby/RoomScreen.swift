@@ -79,7 +79,7 @@ struct RoomScreen: View {
         .onChange(of: room) { old, value in
             if value == nil || value?.seat(of: me) == nil { container.showLobby(game); return }
             // 손님은 방장이 시작해 판이 생기는 순간 그 판을 연다.
-            if old?.isPlaying == false, value?.isPlaying == true, value?.currentMatch != nil, !iAmHost {
+            if old?.isPlaying == false, value?.isPlaying == true, value?.currentMatch != nil || value?.currentTournament != nil, !iAmHost {
                 Task { await container.followRoomMatch() }
             }
         }
@@ -152,8 +152,8 @@ struct RoomScreen: View {
     }
 
     @ViewBuilder private func primaryButton(_ room: RoomState) -> some View {
-        if room.isPlaying, room.currentMatch != nil, mySeat != nil {
-            // 사람끼리 판을 도중에 나와 대기실에 왔으면 그 판으로 다시 들어간다.
+        if room.isPlaying, room.currentMatch != nil || room.currentTournament != nil, mySeat != nil {
+            // 사람끼리 판이나 토너먼트를 도중에 나와 대기실에 왔으면 그리로 다시 들어간다.
             Button { Task { await container.followRoomMatch() } } label: {
                 Text("판으로").frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil).brassButton(prominent: true, compact: true)
             }

@@ -45,10 +45,11 @@ extension AppContainer {
         }
     }
     /// 메뉴에서 돌아올 때 이미 저장된 마감을 그대로 사용한다.
+    /// 고정 토너먼트의 대진 판도 이 길로 연다(`spectating`이면 관전).
     @discardableResult
-    func openFakeOnlineClock(row: MatchRow, localUid: UUID) -> InMemoryTurnTransport? {
+    func openFakeOnlineClock(row: MatchRow, localUid: UUID, spectating: Bool = false) -> InMemoryTurnTransport? {
         let (transport, _) = InMemoryTurnTransport.pair()
-        guard openSupabaseMatch(row, localUid: localUid, transport: transport) else { return nil }
+        guard openSupabaseMatch(row, localUid: localUid, transport: transport, spectating: spectating) else { return nil }
         // 전적은 갱신하지 않고, 고정 지갑이 있으면 결과 카드의 돈만 읽는다.
         switch status {
         case .playing(let session): session.onFinished = { [weak self, weak session] in if let session { Task { await self?.trackMoney(session) } } }

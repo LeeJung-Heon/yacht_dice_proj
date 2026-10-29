@@ -109,6 +109,10 @@ final class InMemoryTurnTransport: TurnTransport, @unchecked Sendable {
     var clock: AsyncStream<ClockUpdate> { clockUpdates.stream }
     private var presenceReports: [Bool] = []
     private var ticks = 0
+    private var leaves = 0
+    /// 토너먼트 대진 판을 스스로 나간 횟수(`leave_match`).
+    var leaveCount: Int { lock.withLock { leaves } }
+    func leaveMatch() async throws { lock.withLock { leaves += 1 } }
     private var closed = false
     var reportedPresence: [Bool] { lock.withLock { presenceReports } }
     var tickCount: Int { lock.withLock { ticks } }
