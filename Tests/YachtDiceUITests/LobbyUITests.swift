@@ -529,4 +529,16 @@ final class LobbyUITests: XCTestCase {
         for id in ["invite.accept", "invite.decline"] { XCTAssertTrue(onScreen(app, app.buttons[id]), id) }
         capture(app, "invite-ax5")
     }
+
+    @MainActor
+    func test_사람_여럿의_4인_방에서_방장이_시작하면_여럿_가위바위보가_뜬다() {
+        let app = launch(["-fakeRoom", "host4"])
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)], timeout: 8)
+        start.tap()
+        XCTAssertTrue(element(app, "multi.opening").waitForExistence(timeout: 10), "여럿 가위바위보가 뜨지 않았다")
+        XCTAssertTrue(element(app, "multi.seat.3").exists)
+        capture(app, "room-4-start-opening")
+    }
 }

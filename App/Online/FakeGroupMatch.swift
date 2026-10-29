@@ -5,7 +5,7 @@ extension AppContainer {
     /// UI 시험의 고정 4인 요트 판(`-fakeGroupMatch play|result`). 나(좌석 0)·사람 둘·컴퓨터 하나가 시계 방향으로 앉는다.
     /// `play`는 내 차례로 시작하고, `result`는 좌석 2가 첫 바퀴에 빠진 채 끝난 판의 결과 카드를 보인다.
     /// 서버·로그인·전적 갱신을 만들지 않고, 고정 지갑이 있으면 결과 카드의 돈만 읽는다.
-    func openFakeGroupMatch(scenario: String) {
+    func openFakeGroupMatch(scenario: String, roomID: UUID? = nil) {
         let me = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
         let uids: [UUID?] = [me, UUID(), UUID(), nil]
         let names = ["나#0001", "주사위#0042", "상대#0007", "컴퓨터 (보통)"]
@@ -13,13 +13,21 @@ extension AppContainer {
             GroupSeat(seat: seat, uid: uids[seat], name: names[seat], avatarStyle: seat, bot: seat == 3 ? "normal" : nil,
                       dropped: false, rank: nil)
         }
-        let log = scenario == "result" ? Self.finishedGroupLog() : Self.openedGroupLog()
+        // `opening`은 고정 대기실에서 시작한 직후처럼 모두가 함께 내는 가위바위보부터다(컴퓨터는 이미 냈다).
+        let log = scenario == "result" ? Self.finishedGroupLog()
+            : scenario == "opening" ? MatchLog.awaitingOpening(playerCount: 4) : Self.openedGroupLog()
         guard let data = try? log.encoded() else { return }
         var row = MatchRow(id: UUID(), code: "000000", hostUid: me, guestUid: nil, hostName: names[0], guestName: nil,
                            log: data, eventCount: log.events.count, status: log.isFinished ? "finished" : "playing",
                            totals: log.state.scorecards.map(\.total), turnSeat: log.isFinished ? nil : log.state.currentPlayer)
-        row.seatCount = 4; row.seatUids = uids; row.groupSeats = seats
-        guard let hub = try? InMemoryGroupHub(log: log) else { return }
+        row.seatCount = 4; row.seatUids = uids; row.groupSeats = seats; row.roomId = roomID
+        var opening: OpeningStatus?
+        if log.needsOpening {
+            var status = OpeningStatus(round: 1, thrown: [false, false, false, true])
+            status.active = [0, 1, 2, 3]
+            opening = status
+        }
+        guard let hub = try? InMemoryGroupHub(log: log, opening: opening) else { return }
         let transport = hub.transport(seat: 0)
         guard openSupabaseMatch(row, localUid: me, transport: transport), case .playing(let session) = status else { return }
         session.onFinished = nil
@@ -27,7 +35,8 @@ extension AppContainer {
             Task { await trackMoney(session) }
         } else {
             let now = Date()
-            var clock = MatchClock(phase: .play, actors: [0], limitMs: 60000, deadline: now.addingTimeInterval(60),
+            var clock = MatchClock(phase: log.needsOpening ? .opening : .play, actors: log.needsOpening ? [0, 1, 2] : [0],
+                                   limitMs: log.needsOpening ? 8000 : 60000, deadline: now.addingTimeInterval(60),
                                    misses: [0, 0, 0, 0], present: [true, true, true, true], seen: [now, now, now, now],
                                    awayUsedMs: [0, 0, 0, 0], awaySince: [nil, nil, nil, nil], started: true)
             clock.dropped = [false, false, false, false]; clock.bots = [false, false, false, true]

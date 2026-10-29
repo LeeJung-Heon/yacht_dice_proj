@@ -1,4 +1,5 @@
 import Foundation
+import YachtCore
 
 /// UI 시험의 고정 로비·대기실·초대. `-fakeLobby`는 시안의 방 여섯을, `-fakeRoom host|guest|host4|tournament`는 대기실을(2인 방장이면
 /// 상대가 1.5초 뒤 준비 완료가 된다), `-fakeInvite`는 받은 초대 하나를(`-fakeInvite big`이면 판돈 50만 원) 준다. 사람끼리의 시작은 판을 열 수 없어
@@ -170,6 +171,18 @@ final class FixtureRoomBackend: RoomBackend {
         _ = try replace(status: "playing")
         if s.capacity > 2, s.seats.filter({ !$0.isBot }).count == 1 {
             return .bots(levels: s.seats.filter(\.isBot).sorted { $0.seat < $1.seat }.compactMap(\.botLevel))
+        }
+        if s.capacity > 2 {
+            // 사람 여럿의 3–4인 방은 가위바위보부터 시작하는 N좌석 판 행을 준다. 앱은 고정 모드에서 이 행을 고정 판으로 연다.
+            let seats = s.seats.sorted { $0.seat < $1.seat }
+            var row = MatchRow(id: UUID(), code: "000000", hostUid: Self.me, guestUid: nil, hostName: "나#0001", guestName: nil,
+                               log: (try? MatchLog.awaitingOpening(playerCount: s.capacity).encoded()) ?? Data(), eventCount: 0,
+                               status: "playing", totals: nil, roomId: s.id)
+            row.seatCount = s.capacity
+            row.seatUids = seats.map(\.uid)
+            row.groupSeats = seats.map { GroupSeat(seat: $0.seat, uid: $0.uid, name: $0.displayName, avatarStyle: $0.avatarStyle,
+                                                  bot: $0.botLevel, dropped: false, rank: nil) }
+            return .match(row)
         }
         return .bot(level: s.seats.first(where: \.isBot)?.botLevel ?? "normal")
     }

@@ -215,7 +215,8 @@ final class AppContainer {
         guard let room = rooms.room, let game = GameID(rawValue: room.game) else { return }
         switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game)) {
         case .match(let row)?:
-            _ = openSupabaseMatch(row)
+            // 고정 대기실의 3–4인 시작은 서버 없이 고정 판으로 연다(UI 시험).
+            if fixtureRooms, row.seatCount > 2 { openFakeGroupMatch(scenario: "opening", roomID: row.roomId) } else { _ = openSupabaseMatch(row) }
         case .bot(let level)?:
             roomGame = game
             startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
