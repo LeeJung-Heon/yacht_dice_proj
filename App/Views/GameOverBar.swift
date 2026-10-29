@@ -7,6 +7,7 @@ struct GameOverBar: View {
     var onReturnToMenu: () -> Void = {}
 
     @Environment(\.theme) private var theme
+    @Environment(WalletStore.self) private var wallet: WalletStore?
 
     /// 무효나 서버가 끝낸 동점은 순위 없이 점수만 보인다.
     private var unranked: Bool { session.serverEnd.map { $0.reason == .void || $0.isDraw } ?? false }
@@ -34,6 +35,29 @@ struct GameOverBar: View {
     private var buttonWidth: CGFloat? { session.participants.count == 1 ? nil : .infinity }
 
     var body: some View {
+        if session.participants.count > 2 {
+            GroupResultView(presentation: groupPresentation, onReturn: onReturnToMenu)
+                // 가장 큰 글자의 결과 한 줄과 반환 단추가 함께 들어가는 높이다.
+                .frame(minHeight: 288)
+        } else {
+            classicResult
+        }
+    }
+
+    private var groupPresentation: GroupResultPresentation {
+        let money: MatchMoney?
+        if case .online(let id) = session.record.mode, let match = UUID(uuidString: id) {
+            money = wallet?.money(for: match)
+        } else {
+            money = nil
+        }
+        let avatars = Dictionary(uniqueKeysWithValues: session.groupSeats.compactMap { seat in
+            seat.avatarStyle.map { (seat.seat, $0) }
+        })
+        return .standings(groupRows, avatarStyles: avatars, money: money, isOnline: session.record.mode.isOnline)
+    }
+
+    private var classicResult: some View {
         VStack(spacing: 12) {
             if let end = session.serverEnd {
                 Text(end.title(localSeat: session.participants.firstIndex(where: \.isHuman)))
@@ -53,31 +77,6 @@ struct GameOverBar: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("result.total")
                 .accessibilityLabel("최종 점수 \(ranking[0].total)점")
-            } else if session.isGroup {
-                VStack(spacing: 6) {
-                    ForEach(Array(groupRows.enumerated()), id: \.element.seat) { place, row in
-                        HStack(spacing: 8) {
-                            if let rank = row.rank {
-                                if rank == 1 {
-                                    Image(systemName: "trophy.fill").foregroundStyle(theme.brass)
-                                } else {
-                                    Text("\(rank)위").foregroundStyle(theme.inkSecondary)
-                                }
-                            }
-                            Text(row.name).foregroundStyle(theme.ink).lineLimit(1)
-                            Spacer()
-                            if row.dropped {
-                                Text("빠짐").font(.caption.weight(.bold)).foregroundStyle(theme.inkSecondary)
-                            }
-                            Text("\(row.total)점").monospacedDigit().foregroundStyle(theme.ink)
-                                .fontWeight(.heavy)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier(row.rank == nil ? "result.score.\(row.seat)" : "result.rank.\(place)")
-                        .accessibilityLabel("\(row.rank.map { "\($0)위 " } ?? "")\(row.name) \(row.total)점\(row.dropped ? ", 빠짐" : "")")
-                    }
-                }
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
             } else {
                 VStack(spacing: 6) {
                     ForEach(Array(ranking.enumerated()), id: \.offset) { place, entry in

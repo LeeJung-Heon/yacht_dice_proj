@@ -1,6 +1,6 @@
 import XCTest
 
-/// 3–4인 온라인 요트의 고정 판(`-fakeGroupMatch`). 명패 넷은 기본 글자와 가장 큰 글자에서, 순위 결과는 기본 글자에서 화면 안에 있다.
+/// 실제 판에 연결된 명패와 결과를 기본 글자와 가장 큰 글자에서 확인한다.
 final class GroupMatchUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -40,26 +40,51 @@ final class GroupMatchUITests: XCTestCase {
     }
 
     @MainActor
-    func test4인_판의_명패_넷과_순위_결과가_화면_안에_있다() {
+    func test4인_명패가_가장_큰_글자에서도_읽힌다() {
         for large in [false, true] {
             let play = launch("play", large: large)
             XCTAssertTrue(element(play, "players.seat.3").waitForExistence(timeout: 10))
             assertInside(play, (0..<4).map { "players.seat.\($0)" })
             XCTAssertTrue(element(play, "players.seat.3").label.contains("컴퓨터"))
+            for (seat, name) in ["나#0001", "주사위#0042", "상대#0007", "컴퓨터 (보통)"].enumerated() {
+                XCTAssertTrue(element(play, "players.seat.\(seat)").label.contains(name))
+            }
             capture(play, large ? "group-match-ax5" : "group-match")
             play.terminate()
 
+        }
+    }
+
+    @MainActor
+    func test4인_결과의_순위와_돈을_보고_메뉴로_돌아간다() {
+        for large in [false, true] {
             let result = launch("result", large: large)
-            XCTAssertTrue(element(result, "result.rank.3").waitForExistence(timeout: 10))
-            // 가장 큰 글자에서는 네 줄 결과 카드가 화면 아래로 넘친다. 화면 다듬기(Codex)에 넘기고 여기서는 순서만 본다.
-            if large {
-                for place in 0..<4 { XCTAssertTrue(element(result, "result.rank.\(place)").exists) }
-            } else {
-                assertInside(result, (0..<4).map { "result.rank.\($0)" })
+            XCTAssertTrue(element(result, "group.result.row.0").waitForExistence(timeout: 10))
+            let order = [0, 1, 3, 2]
+            let rows = order.map { element(result, "group.result.row.\($0)") }
+            for index in rows.indices {
+                XCTAssertTrue(rows[index].label.hasPrefix("\(index + 1)등,"))
+                if index > 0 { XCTAssertGreaterThan(rows[index].frame.minY, rows[index - 1].frame.maxY) }
             }
-            XCTAssertTrue(element(result, "result.rank.0").label.contains("나#0001"), element(result, "result.rank.0").label)
-            XCTAssertTrue(element(result, "result.rank.3").label.contains("빠짐"), "빠진 사람이 맨 아래가 아니다")
+            XCTAssertTrue(rows[0].label.contains("10만 원 받음"), "내 금액은 지갑의 실제 결과를 따른다")
+            XCTAssertTrue(rows[1].label.contains("10만 원 잃음"), "방의 판돈을 따른다")
+            XCTAssertTrue(rows[2].label.contains("돈 없음"))
+            XCTAssertTrue(rows[3].label.contains("빠짐"))
+            assertInside(result, ["group.result.return"])
             capture(result, large ? "group-result-ax5" : "group-result")
+            let scroll = result.scrollViews.containing(.any, identifier: "group.result.row.2").firstMatch
+            XCTAssertGreaterThanOrEqual(scroll.frame.height, rows.map { $0.frame.height }.max() ?? 0,
+                                        "결과 영역 안에서 한 사람의 결과를 온전히 읽을 수 있다")
+            for _ in 0..<6 {
+                if rows[3].isHittable && scroll.frame.contains(rows[3].frame) { break }
+                scroll.swipeUp()
+            }
+            XCTAssertTrue(rows[3].isHittable, "빠진 사람의 결과까지 스크롤할 수 있다")
+            XCTAssertTrue(scroll.frame.contains(rows[3].frame), "마지막 결과의 점수와 돈이 잘리지 않는다")
+            assertInside(result, ["group.result.return"])
+            capture(result, large ? "group-result-ax5-bottom" : "group-result-bottom")
+            result.buttons["group.result.return"].tap()
+            XCTAssertTrue(result.buttons["menu.solo"].waitForExistence(timeout: 5))
             result.terminate()
         }
     }

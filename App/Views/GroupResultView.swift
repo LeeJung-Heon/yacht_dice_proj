@@ -15,6 +15,40 @@ struct GroupResultRow: Identifiable, Equatable, Sendable {
 struct GroupResultPresentation: Equatable, Sendable {
     var rows: [GroupResultRow]
     var settled: Bool
+    /// 무효인 판은 점수와 돈만 보이고 순위는 붙이지 않는다.
+    var showsRanks: Bool = true
+
+    /// 내 돈은 지갑 응답을 그대로 쓰고, 다른 사람은 그 판의 판돈과 사람 순위로 표시한다.
+    static func standings(_ standings: [GroupStanding], avatarStyles: [Int: Int] = [:], money: MatchMoney?,
+                          isOnline: Bool) -> Self {
+        let people = standings.filter { !$0.isBot }
+        let eligible = people.filter { !$0.dropped && $0.rank != nil }
+        let bestRank = eligible.compactMap(\.rank).min()
+        let winners = eligible.filter { $0.rank == bestRank }
+        let settled = !isOnline || money.map { $0.state != .pending } == true
+        let rows = standings.map { row in
+            let amount: Int?
+            if row.isBot || !isOnline || !settled || money == nil {
+                amount = nil
+            } else if let money {
+                if row.isMe {
+                    amount = money.amount
+                } else if money.state == .refunded || money.state == .disputed {
+                    amount = 0
+                } else if winners.contains(where: { $0.seat == row.seat }) {
+                    amount = money.stake * max(people.count - 1, 0) / max(winners.count, 1)
+                } else {
+                    amount = -money.stake
+                }
+            } else {
+                amount = nil
+            }
+            return GroupResultRow(id: row.seat, name: row.name, avatarStyle: avatarStyles[row.seat] ?? row.seat,
+                                  isBot: row.isBot, isMe: row.isMe, score: row.dropped ? nil : row.total,
+                                  rank: row.rank ?? 1, dropped: row.dropped, money: amount)
+        }
+        return Self(rows: rows, settled: settled, showsRanks: standings.allSatisfy { $0.rank != nil })
+    }
 }
 
 /// 서버가 준 순서·순위·금액만 표시한다. 컴퓨터 순위와 사람의 돈 순위를 다시 계산하지 않는다.
@@ -25,10 +59,10 @@ struct GroupResultView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        GeometryReader { geometry in
+        VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 12) {
-                    Text(presentation.settled ? "이번 판의 순위다" : "결과를 확인하고 있다")
+                    Text(presentation.settled ? (presentation.showsRanks ? "이번 판의 순위다" : "이번 판의 점수다") : "결과를 확인하고 있다")
                         .font(.system(typeSize.isAccessibilitySize ? .caption2 : .headline, design: .rounded, weight: .heavy))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -36,20 +70,23 @@ struct GroupResultView: View {
                     VStack(spacing: 8) {
                         ForEach(presentation.rows) { row in resultRow(row) }
                     }
-                    Button(action: onReturn) {
-                        Text("대기실로").frame(maxWidth: .infinity).brassButton(prominent: true, compact: true)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("group.result.return")
-                    .padding(ConcentricCards.opening.inset)
-                    .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: ConcentricCards.opening.outerRadius))
                 }
                 .padding(16)
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // 판 안의 좁은 결과 영역에서도 반환 단추는 목록 밖에 남긴다.
+            Button(action: onReturn) {
+                Text("대기실로").frame(maxWidth: .infinity).brassButton(prominent: true, compact: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("group.result.return")
+            .padding(ConcentricCards.opening.inset)
+            .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: ConcentricCards.opening.outerRadius))
+            .padding(.horizontal, 16).padding(.bottom, 16)
         }
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
         .foregroundStyle(theme.ink)
         .background {
             theme.table.ignoresSafeArea().accessibilityIdentifier("group.result")
@@ -57,18 +94,20 @@ struct GroupResultView: View {
     }
 
     private func resultRow(_ row: GroupResultRow) -> some View {
-        let winner = row.rank == 1
+        let winner = presentation.showsRanks && row.rank == 1
         let inset: CGFloat = 12
         return VStack(spacing: 10) {
             HStack(spacing: 8) {
-                VStack(spacing: 2) {
-                    if winner { Image(systemName: "crown.fill").font(.system(size: 12)).accessibilityHidden(true) }
-                    Text("\(row.rank)등").font(.system(winner && !typeSize.isAccessibilitySize ? .headline : .caption, design: .rounded, weight: .heavy))
+                if presentation.showsRanks {
+                    VStack(spacing: 2) {
+                        if winner { Image(systemName: "crown.fill").font(.system(size: 12)).accessibilityHidden(true) }
+                        Text("\(row.rank)등").font(.system(winner && !typeSize.isAccessibilitySize ? .headline : .caption, design: .rounded, weight: .heavy))
+                    }
+                    .foregroundStyle(winner ? theme.brassInk : theme.inkSecondary)
+                    .padding(6)
+                    .background(winner ? theme.brass : LobbyPalette.well,
+                                in: RoundedRectangle(cornerRadius: Concentric.inner(outer: 26, inset: inset)))
                 }
-                .foregroundStyle(winner ? theme.brassInk : theme.inkSecondary)
-                .padding(6)
-                .background(winner ? theme.brass : LobbyPalette.well,
-                            in: RoundedRectangle(cornerRadius: Concentric.inner(outer: 26, inset: inset)))
                 AvatarView(style: row.avatarStyle, photo: nil, size: 28)
                 Text(row.name)
                     .font(.caption2.weight(.bold))
@@ -124,7 +163,7 @@ struct GroupResultView: View {
     }
 
     private func rowLabel(_ row: GroupResultRow) -> String {
-        var parts = ["\(row.rank)등", row.name]
+        var parts = presentation.showsRanks ? ["\(row.rank)등", row.name] : [row.name]
         if row.dropped { parts.append("빠짐") }
         else if let score = row.score { parts.append("\(score)점") }
         if row.isBot { parts.append("돈 없음") }

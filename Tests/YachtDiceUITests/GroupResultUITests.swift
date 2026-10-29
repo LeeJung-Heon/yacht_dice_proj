@@ -107,4 +107,24 @@ final class GroupResultUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.frame.contains(app.buttons["group.result.return"].frame))
         capture(app, "group-result-pending-ax5")
     }
+
+    @MainActor
+    func test실제_판의_정산_대기와_반환을_표시한다() {
+        for state in ["pending", "refunded"] {
+            let app = launch(["-fakeGroupMatch", "result", "-fakeMatchMoney", state], large: true)
+            let mine = element(app, "group.result.row.0")
+            XCTAssertTrue(mine.waitForExistence(timeout: 10))
+            if state == "pending" {
+                XCTAssertTrue(app.staticTexts["결과를 확인하고 있다"].exists)
+                XCTAssertTrue(mine.label.contains("금액 확인 중"))
+                XCTAssertFalse(mine.label.contains("받음"))
+            } else {
+                for seat in 0..<3 { XCTAssertTrue(element(app, "group.result.row.\(seat)").label.contains("변동 없음")) }
+            }
+            XCTAssertTrue(element(app, "group.result.row.3").label.contains("돈 없음"))
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(app.buttons["group.result.return"].frame))
+            capture(app, "group-match-result-\(state)-ax5")
+            app.terminate()
+        }
+    }
 }

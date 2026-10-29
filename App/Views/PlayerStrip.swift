@@ -82,7 +82,7 @@ struct PlayerStrip: View {
                     }
                 }
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
-                .frame(maxWidth: .infinity, minHeight: isGroup ? (typeSize.isAccessibilitySize ? 154 : 108) : nil)
+                .frame(maxWidth: .infinity, minHeight: isGroup ? 108 : nil)
                 .padding(.horizontal, isGroup ? 6 : 0)
                 .padding(.vertical, 6)
                 .paperCard(padding: 0, cornerRadius: 18,
@@ -117,9 +117,12 @@ struct PlayerStrip: View {
                 }
                 Text("\(total)").font(.caption2.weight(.heavy)).monospacedDigit()
             }
+            .fixedSize(horizontal: true, vertical: true)
             VStack(spacing: 4) {
                 Text(participant.displayName.replacingOccurrences(of: "#", with: "\n#").replacingOccurrences(of: " (", with: "\n("))
                     .font(.caption2.weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if dropped {
@@ -129,6 +132,7 @@ struct PlayerStrip: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .layoutPriority(1)
         }
     }
 
