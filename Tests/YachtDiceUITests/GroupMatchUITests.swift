@@ -40,6 +40,115 @@ final class GroupMatchUITests: XCTestCase {
     }
 
     @MainActor
+    func test4인_점수판_선택과_차례_안내() {
+        for large in [false, true] {
+            let app = launch("play", large: large)
+            let hint = element(app, "group.scoreboard.hint")
+            XCTAssertTrue(hint.waitForExistence(timeout: 10))
+            XCTAssertEqual(hint.label, "명패를 누르면 점수판을 바꾼다")
+            let turn = element(app, "group.turn.current")
+            XCTAssertEqual(turn.label, "나#0001 차례")
+            assertInside(app, ["group.scoreboard.hint", "group.turn.current"])
+            app.buttons["players.seat.1"].tap()
+            let heading = element(app, "group.scoreboard.title")
+            XCTAssertEqual(heading.label, "주사위#0042 점수판")
+            XCTAssertFalse(app.buttons["scoreboard.row.aces"].isEnabled)
+            if large {
+                for _ in 0..<8 {
+                    if app.windows.firstMatch.frame.contains(heading.frame) { break }
+                    app.scrollViews.firstMatch.swipeUp()
+                }
+            }
+            assertInside(app, ["group.scoreboard.title"])
+            capture(app, large ? "group-flow-scoreboard-ax5" : "group-flow-scoreboard")
+            XCTAssertTrue(app.buttons["action.roll"].waitForHittable(timeout: 10))
+            assertInside(app, ["action.roll"])
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    private func finishGroup(_ app: XCUIApplication, name: String) {
+        let categories = ["aces", "deuces", "threes", "fours", "fives", "sixes", "choice",
+                          "fourOfAKind", "fullHouse", "smallStraight", "largeStraight", "yacht"]
+        var seen: Set<String> = []
+        func score(_ category: String) {
+            let row = app.buttons["scoreboard.row.\(category)"]
+            let scroll = app.scrollViews.containing(.button, identifier: row.identifier).firstMatch
+            let window = app.windows.firstMatch.frame
+            let visible = scroll.frame.intersection(CGRect(x: 0, y: 60, width: window.width, height: window.height - 94))
+            let deadline = Date().addingTimeInterval(30)
+            while Date() < deadline {
+                if row.isEnabled, row.isHittable, visible.contains(row.frame) { row.tap(); return }
+                if !visible.contains(row.frame) {
+                    let distance = row.frame.minY < visible.minY
+                        ? max(32, min(visible.height / 2, visible.minY - row.frame.minY + 8))
+                        : -max(32, min(visible.height / 2, row.frame.maxY - visible.maxY + 8))
+                    let start = app.coordinate(withNormalizedOffset: .zero)
+                        .withOffset(CGVector(dx: visible.midX, dy: visible.midY))
+                    start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
+                                withVelocity: .slow, thenHoldForDuration: 0.2)
+                }
+            }
+            XCTFail("기록할 칸에 닿지 못했다: \(category), \(row.frame)")
+        }
+        func observeUntilMine() {
+            let deadline = Date().addingTimeInterval(90)
+            let roll = app.buttons["action.roll"]
+            while Date() < deadline, !roll.isEnabled {
+                let current = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                                "players.seat.", "현재 차례")).firstMatch
+                if current.exists, seen.insert(current.identifier).inserted {
+                    capture(app, "group-flow-\(name)-\(current.identifier)")
+                }
+            }
+            XCTAssertTrue(roll.waitForHittable(timeout: 5), "컴퓨터와 상대가 두고 나면 내 차례가 된다")
+        }
+        for (index, category) in categories.enumerated() {
+            observeUntilMine()
+            XCTAssertTrue(element(app, "players.seat.0").label.contains("현재 차례"))
+            if index == 0 || index == 6 { capture(app, "group-flow-\(name)-round-\(index + 1)") }
+            app.buttons["action.roll"].tap()
+            score(category)
+        }
+        let back = app.buttons["group.result.return"]
+        XCTAssertTrue(back.waitForExistence(timeout: 90))
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(back.frame))
+        for seat in 0..<4 { XCTAssertTrue(element(app, "group.result.row.\(seat)").exists) }
+        capture(app, "group-flow-\(name)-result")
+        back.tap()
+    }
+
+    @MainActor
+    func test컴퓨터_셋과_완주하고_같은_대기실로_돌아간다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeAccount", "나#0001", "-fakeWallet",
+                               "-fakeRoom", "solo4", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["room.start"].waitForExistence(timeout: 10))
+        capture(app, "group-flow-local-room")
+        app.buttons["room.start"].tap()
+        XCTAssertTrue(app.buttons["action.roll"].waitForExistence(timeout: 10))
+        finishGroup(app, name: "local")
+        XCTAssertTrue(app.buttons["room.start"].waitForHittable(timeout: 10))
+        XCTAssertEqual(element(app, "room.count").label, "4/4명")
+        capture(app, "group-flow-local-return")
+    }
+
+    @MainActor
+    func test온라인_4인_판을_동작줄이기로_완주한다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeAccount", "나#0001", "-fakeWallet",
+                               "-fakeGroupMatch", "play", "-fakeGroupAutoPlay", "-fakeGroupReduceMotion",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["action.roll"].waitForExistence(timeout: 10))
+        finishGroup(app, name: "online-reduce-motion")
+        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8))
+        capture(app, "group-flow-online-return")
+    }
+
+    @MainActor
     func test4인_명패가_가장_큰_글자에서도_읽힌다() {
         for large in [false, true] {
             let play = launch("play", large: large)
@@ -120,8 +229,8 @@ final class GroupMatchUITests: XCTestCase {
     @MainActor
     func test_끝난_다인_판은_확인_없이_메뉴로_돌아간다() {
         let app = launch("result", large: false)
-        XCTAssertTrue(element(app, "result.rank.0").waitForExistence(timeout: 10))
-        app.buttons["header.menu"].tap()
+        XCTAssertTrue(element(app, "group.result.row.0").waitForExistence(timeout: 10))
+        app.buttons["group.result.return"].tap()
         XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8))
         XCTAssertFalse(element(app, "group.leave.popup").exists)
     }

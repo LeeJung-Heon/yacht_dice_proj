@@ -16,11 +16,17 @@ struct PlayerStrip: View {
     private var isGroup: Bool { session.participants.count > 2 }
 
     var body: some View {
-        Group {
+        VStack(spacing: isGroup ? 8 : 0) {
             if isGroup && typeSize.isAccessibilitySize {
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .top), GridItem(.flexible(), alignment: .top)], spacing: 8) { seats }
             } else {
                 HStack(spacing: 8) { seats }
+            }
+            if isGroup {
+                Text("명패를 누르면 점수판을 바꾼다")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(theme.inkSecondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("group.scoreboard.hint")
             }
         }
         .padding(.horizontal, 16)

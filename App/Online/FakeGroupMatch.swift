@@ -35,6 +35,9 @@ extension AppContainer {
         if log.isFinished {
             Task { await trackMoney(session) }
         } else {
+            if scenario == "play", ProcessInfo.processInfo.arguments.contains("-fakeGroupAutoPlay") {
+                playFixtureOpponents(hub: hub, session: session)
+            }
             let now = Date()
             var clock = MatchClock(phase: log.needsOpening ? .opening : .play, actors: log.needsOpening ? [0, 1, 2] : [0],
                                    limitMs: log.needsOpening ? 8000 : 60000, deadline: now.addingTimeInterval(60),
@@ -55,6 +58,42 @@ extension AppContainer {
                                               serverNow: updated, eventCount: 0, revision: updated))
                     hub.drop(seat: 1)
                 }
+            }
+        }
+    }
+
+    /// 완주 화면 시험에서만 사람 둘의 수를 실제 수신 경로로 보낸다. 컴퓨터는 기존 운전 기기가 둔다.
+    private func playFixtureOpponents(hub: InMemoryGroupHub, session: GameSession) {
+        Task { [weak self, weak session] in
+            var lastTurn: Int?
+            while let self, let session, case .playing(let current) = self.status, current === session {
+                guard var log = hub.log, !log.isFinished else { return }
+                let state = log.state
+                let turn = state.turnIndex * 4 + state.currentPlayer
+                if lastTurn != turn, var clock = session.clock {
+                    let now = Date()
+                    clock.actors = [state.currentPlayer]
+                    clock.deadline = now.addingTimeInterval(60)
+                    hub.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil,
+                                        serverNow: now, eventCount: log.events.count, revision: now))
+                    lastTurn = turn
+                }
+                if [1, 2].contains(state.currentPlayer), !session.isBusy,
+                   session.visibleState == state {
+                    if state.phase == .awaitingFirstRoll {
+                        log.append(.rolled(Array(repeating: state.currentPlayer + 2, count: state.rollableIndices.count)))
+                    } else if let category = ScoreCategory.allCases.first(where: { state.allows(.commit($0)) }) {
+                        let event = Event.committed(category, category.score(state.dice))
+                        log.append(event)
+                        log.append(state.applying(event).isAllScored ? .gameEnded : .turnAdvanced)
+                    }
+                    if let data = try? log.encoded() {
+                        try? hub.write(.init(log: data, eventCount: log.events.count, hints: [],
+                                             turnSeat: log.isFinished ? nil : log.state.currentPlayer,
+                                             winnerSeat: nil, finished: log.isFinished), from: state.currentPlayer)
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(700))
             }
         }
     }

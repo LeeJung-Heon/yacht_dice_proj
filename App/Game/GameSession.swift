@@ -933,9 +933,9 @@ final class GameSession {
         }
     }
 
-    /// 사람처럼 잠깐 뜸을 들인다. Reduce Motion이면 거의 바로.
+    /// 사람처럼 잠깐 뜸을 들인다. 다인 판은 동작을 줄여도 각 컴퓨터의 차례를 읽을 시간을 둔다.
     private func think() async {
-        let delay: Duration = reduceMotion ? .milliseconds(10) : .milliseconds(Int.random(in: 350...700))
+        let delay: Duration = reduceMotion && participants.count <= 2 ? .milliseconds(10) : .milliseconds(Int.random(in: 350...700))
         try? await Task.sleep(for: delay)
     }
 
