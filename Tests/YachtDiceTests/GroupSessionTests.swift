@@ -36,15 +36,18 @@ struct GroupSessionTests {
         }
     }
 
-    private func makeTable(_ kinds: [Kind], first: Int? = 0, direction: Int = 1) throws -> Table {
+    /// `log`가 있으면 그 기록에서 시작한다. `faces`는 기기마다 굴리는 눈이다(기본 3).
+    private func makeTable(_ kinds: [Kind], first: Int? = 0, direction: Int = 1, log start: MatchLog? = nil,
+                           faces: [Int: Int] = [:]) throws -> Table {
         var log = MatchLog.awaitingOpening(playerCount: kinds.count)
         if let first { log.open(.init(firstSeat: first, seed: 1, direction: direction)) }
+        if let start { log = start }
         let hub = try InMemoryGroupHub(log: log)
         let library = try TrajectoryLibrary.bundled()
         var sessions: [Int: GameSession] = [:], transports: [Int: InMemoryGroupTransport] = [:]
         for seat in kinds.indices where kinds[seat] == .person {
             let transport = hub.transport(seat: seat)
-            let session = GameSession(driver: ConstantDriver(face: 3), stage: DiceStage(library: library),
+            let session = GameSession(driver: ConstantDriver(face: faces[seat] ?? 3), stage: DiceStage(library: library),
                                       record: MatchRecord(mode: .online(matchID: "group"),
                                                           participants: Self.participants(kinds, me: seat), log: log),
                                       transport: transport,
@@ -193,6 +196,110 @@ struct GroupSessionTests {
         await waitUntil { b.visibleState.currentPlayer == 1 }
         #expect(table.hub.log == a.record.log && b.record.log == a.record.log)
         #expect(table.hub.rejections.count == 1)
+    }
+
+    /// 마지막 바퀴에서 `last` 좌석의 마지막 차례가 막 시작된 기록. 모두 3을 굴려 첫 빈 칸에 기록한다.
+    private func lastTurnLog(players: Int, first: Int, last: Int) -> MatchLog {
+        var log = MatchLog.awaitingOpening(playerCount: players)
+        log.open(.init(firstSeat: first, seed: 1, direction: 1))
+        var state = log.state
+        while !(state.currentPlayer == last && state.scorecards[last].openCategories.count == 1) {
+            let roll = Array(repeating: 3, count: state.rollableIndices.count)
+            let rolled = state.applying(.rolled(roll))
+            let category = ScoreCategory.allCases.first { !rolled.scorecards[rolled.currentPlayer].isFilled($0) }!
+            for event in [Event.rolled(roll), .committed(category, category.score(rolled.dice)), .turnAdvanced] {
+                log.append(event); state = state.applying(event)
+            }
+        }
+        return log
+    }
+
+    @Test func 마지막_차례가_빠져도_운전_기기가_죽지_않고_판이_끝난다() async throws {
+        // 컴퓨터 0 → 사람 1 → 사람 2. 마지막 바퀴에서 0·1이 둔 뒤 마지막 차례인 2가 빠지면 다음 차례는 다 찬 컴퓨터다.
+        let table = try makeTable([.bot, .person, .person], log: lastTurnLog(players: 3, first: 0, last: 2))
+        defer { table.stop() }
+        let b = try #require(table.sessions[1]), c = try #require(table.sessions[2])
+        #expect(b.isDriver && c.isLocalTurn)
+        let before = table.hub.eventCount
+        table.hub.drop(seat: 2)
+        await waitUntil { table.hub.isFinished && !b.isBusy }
+        #expect(b.visibleState.phase == .finished && c.visibleState.phase == .finished)
+        #expect(table.hub.isFinished, "빠짐으로 끝난 판을 아무도 서버에 끝났다고 올리지 않았다")
+        #expect(table.hub.eventCount == before, "끝난 판에 수를 더 두었다")
+        #expect(table.hub.writers.allSatisfy { $0.seat == 1 }, "빠진 기기가 끝을 썼다: \(table.hub.writers)")
+        #expect(b.visibleState.standings[2] == 3 && b.currentSeat == nil && !c.isLocalTurn)
+        #expect(table.hub.log == b.record.log && table.hub.rejections.isEmpty)
+    }
+
+    @Test func 운전_기기_교대_중_늦게_온_쓰기는_다른_역사를_덮지_못한다() async throws {
+        // 1의 차례에 1의 기기는 망이 늦어 아무것도 받지 못하고, 운전 기기 0은 1이 마감을 넘긴 것으로 보고 대신 둔다.
+        let table = try makeTable([.person, .person, .bot], first: 1, faces: [1: 5])
+        defer { table.stop() }
+        let a = try #require(table.sessions[0]), b = try #require(table.sessions[1])
+        table.hub.mute(seat: 1)
+        table.transports[0]?.emitClock(.init(clock: groupClock(seats: 3, actor: 1, bots: [false, false, true]), status: "playing",
+                                             winnerSeat: nil, serverNow: Date(), eventCount: 0, revision: Date()))
+        // 대신 둔 1의 차례와 컴퓨터 차례가 지나 0의 차례가 될 때까지 기다린다.
+        await waitUntil(.seconds(8)) { a.visibleState.currentPlayer == 0 && a.visibleState.scorecards[2].filledCount == 1 && !a.isBusy }
+        #expect(a.visibleState.scorecards[1].filledCount == 1, "운전 기기가 놓친 차례를 대신 두지 않았다")
+        let settled = try #require(table.hub.log)
+        // 늦은 1의 기기는 아직 자기 차례로 알고 다른 눈으로 굴린 뒤, 서버의 사건 수를 넘을 때까지 고정을 바꾼다.
+        #expect(b.isLocalTurn)
+        await b.send(.roll)
+        for index in 0...settled.events.count { await b.send(.toggleHold(index % 5)) }
+        #expect(table.hub.rewrites == 0, "늦은 기기의 쓰기가 서버의 다른 역사를 덮었다")
+        #expect(table.hub.log == settled)
+        // 망이 돌아오면 늦은 기기가 서버 기록을 따른다.
+        table.hub.unmute(seat: 1)
+        await b.resync()
+        await waitUntil { b.record.log == table.hub.log && !b.isBusy }
+        #expect(b.record.log == settled && a.record.log == settled, "기기마다 기록이 다르다")
+        #expect(b.lastTransportError == nil)
+    }
+
+    @Test func 빠진_뒤에는_반응을_보내지_않는다() async throws {
+        let table = try makeTable([.person, .person, .person])
+        defer { table.stop() }
+        let a = try #require(table.sessions[0]), b = try #require(table.sessions[1])
+        table.hub.drop(seat: 0)
+        await waitUntil { a.isLocalDropped }
+        #expect(!a.sendReaction("🔥"), "빠진 좌석은 채널에 보낼 수 없다")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(b.reactions?.badges[0] == nil)
+    }
+
+    @Test func 첫_수_전에_나가면_판이_무효가_되고_판돈을_돌려받는다고_알린다() async throws {
+        #expect(LeaveGroupMatchPopup.message(stake: 10_000, started: false) == "아직 첫 수 전이라 나가면 판이 무효가 되고 모두 판돈을 돌려받는다.")
+        #expect(LeaveGroupMatchPopup.message(stake: 0, started: false) == "아직 첫 수 전이라 나가면 판이 무효가 된다.")
+        #expect(LeaveGroupMatchPopup.message(stake: 10_000, started: true) == "나가면 꼴찌로 빠지고 판돈 🪙 1만 원을 잃는다. 나머지 사람은 끝까지 둔다.")
+        // 판 세션은 누군가 첫 수를 두었거나 서버 시계가 첫 수를 보았으면 시작한 것으로 본다.
+        let table = try makeTable([.person, .person, .person])
+        defer { table.stop() }
+        let a = try #require(table.sessions[0]), b = try #require(table.sessions[1])
+        #expect(!a.groupMatchStarted && !b.groupMatchStarted)
+        await a.send(.roll)
+        await waitUntil { b.record.log.events.count == 1 }
+        #expect(a.groupMatchStarted && b.groupMatchStarted)
+    }
+
+    @Test func 계정을_지워_빠진_사람은_나간_것과_다르게_알린다() {
+        #expect(GroupDropToast.Reason(rawValue: "deleted") != nil, "서버의 'deleted' 빠짐을 '나가 빠졌다'로 보인다")
+        #expect(GroupDropToast.Reason(rawValue: "deleted")?.message(name: "주사위#0042") == "주사위#0042가 계정을 지워 빠졌다")
+        #expect(GroupDropToast.Reason(rawValue: "left")?.message(name: "주사위#0042") == "주사위#0042가 나가 빠졌다")
+    }
+
+    @Test func 여럿_가위바위보의_남은_시간은_서버_마감에서_채운다() async throws {
+        let table = try makeTable([.person, .person, .person, .bot], first: nil)
+        defer { table.stop() }
+        let a = try #require(table.sessions[0])
+        var clock = MatchClock(phase: .opening, actors: [0, 1, 2], limitMs: 8000, deadline: Date().addingTimeInterval(5),
+                               misses: [0, 0, 0, 0], present: [true, true, true, true], seen: Array(repeating: Date(), count: 4),
+                               awayUsedMs: [0, 0, 0, 0], awaySince: [nil, nil, nil, nil], started: false)
+        clock.dropped = [false, false, false, false]; clock.bots = [false, false, false, true]
+        table.transports[0]?.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil, serverNow: Date(), eventCount: 0))
+        await waitUntil { a.clock != nil }
+        let remaining = try #require(a.multiOpening?.presentation.remainingMs, "가위바위보 시계가 비어 있다")
+        #expect((3500...5000).contains(remaining), "\(remaining)")
     }
 
     @Test func 여럿_가위바위보가_정해지면_서버의_선공과_방향으로_판을_연다() async throws {

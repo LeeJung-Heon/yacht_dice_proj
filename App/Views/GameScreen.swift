@@ -51,7 +51,7 @@ struct GameScreen: View {
             // 판 전체를 덮어 머리말과 주사위에도 입력이 가지 않게 한다.
             .overlay {
                 if showingLeave {
-                    LeaveGroupMatchPopup(stake: groupStake,
+                    LeaveGroupMatchPopup(stake: groupStake, started: session.groupMatchStarted,
                                          onLeave: { showingLeave = false; onReturnToMenu() },
                                          onStay: { showingLeave = false })
                 }

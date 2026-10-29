@@ -4,7 +4,8 @@ import YachtCore
 
 /// 같은 프로세스의 3–4 기기를 서버 한 곳으로 잇는다. 시험과 고정 화면용이다.
 ///
-/// 서버처럼 행의 `event_count`가 보낼 값보다 작을 때만 로그를 받고(아니면 아무 일 없이 성공한다), 서버가 적은 선공·빠짐을
+/// 서버처럼 행의 `event_count`가 쓰기가 이어 붙인 수(`baseCount`)와 같고 판이 진행 중일 때만 로그를 받고(아니면 경합에 진 것으로
+/// 알린다. `baseCount`가 없는 옛 쓰기는 보낼 값보다 작을 때만 받고 아니면 아무 일 없이 성공한다), 서버가 적은 선공·빠짐을
 /// 바꾸는 쓰기와 빠진 좌석의 쓰기는 거절하며, 받은 로그를 다른 기기에 흘린다. 빠짐은 서버가 로그에 `{seat, at}`을 더해
 /// 모든 기기에 흘린다. 실제 서버의 빠른 길(채널 브로드캐스트)은 거절된 쓰기도 흘리지만 여기서는 받아 들인 쓰기만 흘린다.
 final class InMemoryGroupHub: @unchecked Sendable {
@@ -18,6 +19,10 @@ final class InMemoryGroupHub: @unchecked Sendable {
     private var _rejections: [String] = []
     private var _leaves: [Int] = []
     private var _writers: [(seat: Int, eventCount: Int)] = []
+    private var _rewrites = 0
+    private var _lostRaces = 0
+    private var finished = false
+    private var muted: Set<Int> = []
     let openingUpdates: OpeningStatusChannel
 
     init(log: MatchLog, opening: OpeningStatus? = nil) throws {
@@ -35,6 +40,16 @@ final class InMemoryGroupHub: @unchecked Sendable {
     var leaves: [Int] { lock.withLock { _leaves } }
     /// 받아 들인 쓰기마다 쓴 좌석과 그 뒤의 사건 수.
     var writers: [(seat: Int, eventCount: Int)] { lock.withLock { _writers } }
+    /// 받아 들인 쓰기가 이미 있던 사건을 다른 사건으로 바꾼 횟수. 서버의 역사는 뒤에 이어 붙기만 해야 한다.
+    var rewrites: Int { lock.withLock { _rewrites } }
+    /// 사건 수가 맞지 않아 걸리지 않은 쓰기의 수.
+    var lostRaces: Int { lock.withLock { _lostRaces } }
+    /// 끝난 판으로 적혔는가(`status = 'finished'`).
+    var isFinished: Bool { lock.withLock { finished } }
+
+    /// 그 기기에 아무것도 전하지 않는다(브로드캐스트·다시 읽기 모두). 망이 늦은 기기를 흉내 낸다.
+    func mute(seat: Int) { lock.withLock { _ = muted.insert(seat) } }
+    func unmute(seat: Int) { lock.withLock { _ = muted.remove(seat) } }
 
     func transport(seat: Int) -> InMemoryGroupTransport {
         let transport = InMemoryGroupTransport(hub: self, seat: seat)
@@ -43,7 +58,7 @@ final class InMemoryGroupHub: @unchecked Sendable {
     }
 
     private func allDevices(except seat: Int? = nil) -> [InMemoryGroupTransport] {
-        devices.filter { $0.key != seat }.sorted { $0.key < $1.key }.compactMap(\.value.transport)
+        devices.filter { $0.key != seat && !muted.contains($0.key) }.sorted { $0.key < $1.key }.compactMap(\.value.transport)
     }
 
     private static func object(_ data: Data) throws -> [String: JSONValue] {
@@ -52,7 +67,11 @@ final class InMemoryGroupHub: @unchecked Sendable {
 
     func write(_ payload: TurnPayload, from seat: Int) throws {
         let (others, update): ([InMemoryGroupTransport], RemoteUpdate?) = try lock.withLock {
-            guard payload.eventCount > rowCount else { return ([], nil) }
+            if let base = payload.baseCount {
+                guard base == rowCount, !finished else { _lostRaces += 1; throw GroupWriteRejection.lostRace }
+            } else {
+                guard payload.eventCount > rowCount else { return ([], nil) }
+            }
             func reject(_ reason: String) -> any Error {
                 _rejections.append(reason)
                 return GroupWriteRejection(rawValue: reason) ?? URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: reason])
@@ -61,7 +80,10 @@ final class InMemoryGroupHub: @unchecked Sendable {
             let old = try Self.object(rowLog), new = try Self.object(payload.log)
             guard old["opening"] == new["opening"] else { throw reject("opening is fixed") }
             guard (old["drops"] ?? .array([])) == (new["drops"] ?? .array([])) else { throw reject(GroupWriteRejection.dropsAreFixed.rawValue) }
+            if case .array(let before)? = old["events"], case .array(let after)? = new["events"],
+               Array(after.prefix(before.count)) != before { _rewrites += 1 }
             rowLog = payload.log; rowCount = payload.eventCount; rowHints = payload.hints
+            if payload.finished { finished = true }
             _writers.append((seat, payload.eventCount))
             return (allDevices(except: seat), RemoteUpdate(log: rowLog, eventCount: rowCount, hints: rowHints))
         }
@@ -103,7 +125,7 @@ final class InMemoryGroupHub: @unchecked Sendable {
 
     func refresh(_ seat: Int) {
         let (device, update) = lock.withLock {
-            (devices[seat]?.transport, RemoteUpdate(log: rowLog, eventCount: rowCount, hints: rowHints))
+            (muted.contains(seat) ? nil : devices[seat]?.transport, RemoteUpdate(log: rowLog, eventCount: rowCount, hints: rowHints))
         }
         device?.deliver(update)
     }

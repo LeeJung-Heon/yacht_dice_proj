@@ -1,19 +1,27 @@
 import SwiftUI
 
-/// 다인 판에서 나가기 전에 꼴찌 처리와 판돈 손실을 알린다. 실제 퇴장 처리는 호출자가 맡는다.
+/// 다인 판에서 나가기 전에 무엇이 되는지 알린다. 첫 수가 놓인 뒤면 꼴찌 처리와 판돈 손실을, 첫 수 전이면 판 전체가 무효가 되어
+/// 모두 판돈을 돌려받는다는 것을 알린다(서버는 첫 수 전의 빠짐을 까닭과 상관없이 무효로 끝낸다). 실제 퇴장 처리는 호출자가 맡는다.
 struct LeaveGroupMatchPopup: View {
     let stake: Int
+    /// 누군가 첫 수를 두었는가.
+    var started = true
     let onLeave: () -> Void
     let onStay: () -> Void
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var message: String {
+    static func message(stake: Int, started: Bool) -> String {
+        guard started else {
+            return stake > 0 ? "아직 첫 수 전이라 나가면 판이 무효가 되고 모두 판돈을 돌려받는다." : "아직 첫 수 전이라 나가면 판이 무효가 된다."
+        }
         let consequence = stake > 0
             ? "나가면 꼴찌로 빠지고 판돈 🪙 \(Won.text(stake))을 잃는다."
             : "나가면 꼴찌로 빠진다."
         return consequence + " 나머지 사람은 끝까지 둔다."
     }
+
+    private var message: String { Self.message(stake: stake, started: started) }
 
     var body: some View {
         DimmedPopup(onDismiss: onStay) {
@@ -47,14 +55,16 @@ struct LeaveGroupMatchPopup: View {
 
 /// `ScoreToast`와 같은 카드·여백이다. 호출자가 위쪽 overlay에서 표시하고 수명을 관리한다.
 struct GroupDropToast: View {
+    /// 서버 시계의 `dropReasons` 값. `deleted`는 그 사람이 판 도중 계정을 지운 경우다.
     enum Reason: String {
-        case left, timeout, away
+        case left, timeout, away, deleted
 
-        fileprivate func message(name: String) -> String {
+        func message(name: String) -> String {
             switch self {
             case .left: "\(name)가 나가 빠졌다"
             case .timeout: "\(name)가 시간을 넘겨 빠졌다"
             case .away: "\(name)가 자리를 오래 비워 빠졌다"
+            case .deleted: "\(name)가 계정을 지워 빠졌다"
             }
         }
     }
