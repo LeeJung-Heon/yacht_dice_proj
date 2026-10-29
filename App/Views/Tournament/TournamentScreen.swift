@@ -105,7 +105,7 @@ struct TournamentScreen: View {
     /// 판을 열지 못했다는 안내와 다시 여는 단추.
     private func retry(_ match: (id: UUID, spectating: Bool)) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("판을 열지 못했다. 연결을 확인하고 다시 들어가 보자.")
+            Text("판을 열지 못했다. 연결을 확인한 뒤 ‘판으로’를 눌러 다시 열 수 있다.")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(theme.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
