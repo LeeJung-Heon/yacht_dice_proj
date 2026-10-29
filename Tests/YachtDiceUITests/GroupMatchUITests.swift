@@ -120,7 +120,8 @@ final class GroupMatchUITests: XCTestCase {
     @MainActor
     func test_끝난_다인_판은_확인_없이_메뉴로_돌아간다() {
         let app = launch("result", large: false)
-        XCTAssertTrue(element(app, "result.rank.0").waitForExistence(timeout: 10))
+        // 다인 판의 결과는 GroupResultView의 순위 줄이다(예전 결과 카드의 result.rank.N이 아니다).
+        XCTAssertTrue(element(app, "group.result.row.0").waitForExistence(timeout: 10))
         app.buttons["header.menu"].tap()
         XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8))
         XCTAssertFalse(element(app, "group.leave.popup").exists)
@@ -141,7 +142,8 @@ final class GroupMatchUITests: XCTestCase {
     func test_다인_판에서_새로_빠진_사람의_이유를_알린다() {
         for (reason, message) in [("left", "주사위#0042가 나가 빠졌다"),
                                   ("timeout", "주사위#0042가 시간을 넘겨 빠졌다"),
-                                  ("away", "주사위#0042가 자리를 오래 비워 빠졌다")] {
+                                  ("away", "주사위#0042가 자리를 오래 비워 빠졌다"),
+                                  ("deleted", "주사위#0042가 계정을 지워 빠졌다")] {
             let app = launch("drop-\(reason)", large: false)
             let toast = element(app, "group.drop.toast")
             XCTAssertTrue(toast.waitForExistence(timeout: 12))

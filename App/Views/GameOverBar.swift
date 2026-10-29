@@ -9,7 +9,12 @@ struct GameOverBar: View {
     @Environment(\.theme) private var theme
     @Environment(WalletStore.self) private var wallet: WalletStore?
     @Environment(\.isNarrowScreen) private var narrowScreen
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showingGroupResult = false
+
+    /// 여럿이 한 판의 결과를 전용 화면으로 연다. 작은 판에서는 주사위 무대와 결과가 세로 공간을 다투고, 가장 큰 글자에서는
+    /// 판 안의 결과 영역(288pt)이 반환 단추를 빼면 결과 한 줄보다 낮아 한 사람의 점수와 돈을 한 번에 읽을 수 없다.
+    private var dedicatedGroupResult: Bool { narrowScreen || typeSize.isAccessibilitySize }
 
     /// 무효나 서버가 끝낸 동점은 순위 없이 점수만 보인다.
     private var unranked: Bool { session.serverEnd.map { $0.reason == .void || $0.isDraw } ?? false }
@@ -39,17 +44,16 @@ struct GameOverBar: View {
     var body: some View {
         if session.participants.count > 2 {
             Group {
-                if narrowScreen {
+                if dedicatedGroupResult {
                     Color.clear
                 } else {
                     GroupResultView(presentation: groupPresentation, onReturn: onReturnToMenu)
                 }
             }
-                // 가장 큰 글자의 결과 한 줄과 반환 단추가 함께 들어가는 높이다.
+                // 큰 글자(접근성 크기 전)의 결과 한 줄과 반환 단추가 함께 들어가는 높이다.
                 .frame(minHeight: 288)
-                // 작은 판에서는 주사위 무대와 결과가 세로 공간을 다투므로 결과를 전용 화면으로 연다.
-                .onChange(of: narrowScreen, initial: true) { _, narrow in
-                    if narrow { showingGroupResult = true }
+                .onChange(of: dedicatedGroupResult, initial: true) { _, dedicated in
+                    if dedicated { showingGroupResult = true }
                 }
                 .fullScreenCover(isPresented: $showingGroupResult) {
                     GroupResultView(presentation: groupPresentation) {
