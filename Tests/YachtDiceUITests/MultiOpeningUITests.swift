@@ -53,6 +53,10 @@ final class MultiOpeningUITests: XCTestCase {
             let button = app.buttons[id]
             XCTAssertTrue(button.exists && button.isHittable, id)
             XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame), "단추가 잘린다: \(id), \(button.frame)")
+            if app.windows.firstMatch.frame.width < 400 {
+                XCTAssertLessThanOrEqual(button.frame.maxY, app.windows.firstMatch.frame.maxY - 34,
+                                         "선택 단추가 홈 표시 영역을 침범하지 않는다")
+            }
             for seat in 0..<count {
                 XCTAssertFalse(button.frame.intersects(element(app, "multi.seat.\(seat)").frame))
             }
@@ -66,6 +70,14 @@ final class MultiOpeningUITests: XCTestCase {
             assertSeats(app, count: count)
             let message = element(app, "multi.message")
             XCTAssertTrue(message.exists)
+            if large, app.windows.firstMatch.frame.width < 400 {
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(message.frame), "안내가 화면 안에서 모두 보인다")
+                for seat in 0..<count {
+                    // 번호의 마지막 한 글자가 셋째 줄로 넘어가면 좌석이 이 높이를 넘는다.
+                    XCTAssertLessThanOrEqual(element(app, "multi.seat.\(seat)").frame.height, 120,
+                                             "작은 화면에서도 이름과 번호가 두 줄 안에 들어간다")
+                }
+            }
             switch phase {
             case "throwing":
                 for seat in 1..<count {

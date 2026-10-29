@@ -126,7 +126,10 @@ final class AppContainer {
         if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
         if let scenario = argument("-fakeGroupMatch") { openFakeGroupMatch(scenario: scenario) }
         if arguments.contains("-fakeRoom") {
-            status = .room(argument("-fakeRoom") == "tournament" ? .archery : .yacht)
+            // 작은 화면 시험에서 같은 고정 방의 허브 복귀 카드도 확인한다.
+            if !arguments.contains("-fakeRoomHub") {
+                status = .room(argument("-fakeRoom") == "tournament" ? .archery : .yacht)
+            }
             Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
         }
         if let raw = argument("-openCodeMenu"), let game = GameID(rawValue: raw) { status = .codeMenu(game) }

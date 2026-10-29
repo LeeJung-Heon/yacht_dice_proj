@@ -104,6 +104,7 @@ struct WalletEntryRow: View {
     let entry: WalletEntry
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isNarrowScreen) private var narrowScreen
 
     var body: some View {
         let large = dynamicTypeSize.isAccessibilitySize
@@ -111,7 +112,8 @@ struct WalletEntryRow: View {
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.body.weight(.bold)).foregroundStyle(theme.brass).frame(width: 24)
+                Image(systemName: icon).font(narrowScreen && large ? .system(size: 20, weight: .bold) : .body.weight(.bold))
+                    .foregroundStyle(theme.brass).frame(width: 24)
                     .accessibilityHidden(true)
                 Text(Self.title(for: entry)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)

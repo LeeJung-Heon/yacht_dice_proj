@@ -12,6 +12,7 @@ struct PlayerStrip: View {
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isNarrowScreen) private var narrowScreen
     private var isGroup: Bool { session.participants.count > 2 }
 
     var body: some View {
@@ -63,7 +64,7 @@ struct PlayerStrip: View {
                                         .awayBadge(session.awayCountdown(for: index), seat: index)
                                 }
                                 if !isGroup { SeatAvatar(participant: participant, online: session.record.mode.isOnline) }
-                                Text(participant.displayName)
+                                Text(narrowScreen && isGroup ? participant.displayName.replacingOccurrences(of: "#", with: "\n#") : participant.displayName)
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(isGroup ? nil : 1)
                                     .multilineTextAlignment(.center)
@@ -82,7 +83,7 @@ struct PlayerStrip: View {
                     }
                 }
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
-                .frame(maxWidth: .infinity, minHeight: isGroup ? (typeSize.isAccessibilitySize ? 154 : 108) : nil)
+                .frame(maxWidth: .infinity, minHeight: isGroup ? 108 : nil)
                 .padding(.horizontal, isGroup ? 6 : 0)
                 .padding(.vertical, 6)
                 .paperCard(padding: 0, cornerRadius: 18,
@@ -115,13 +116,19 @@ struct PlayerStrip: View {
                 } else {
                     AvatarView(style: index, photo: nil, size: 24)
                 }
-                Text("\(total)").font(.caption2.weight(.heavy)).monospacedDigit()
+                // 세 자리 점수가 이름의 너비를 빼앗지 않도록 작은 화면에서만 숫자 크기를 고정한다.
+                Text("\(total)").font(narrowScreen ? .system(size: 22, weight: .heavy, design: .rounded) : .caption2.weight(.heavy)).monospacedDigit()
+                    .accessibilityIdentifier("players.score.\(index)")
             }
+            .fixedSize(horizontal: true, vertical: true)
             VStack(spacing: 4) {
                 Text(participant.displayName.replacingOccurrences(of: "#", with: "\n#").replacingOccurrences(of: " (", with: "\n("))
                     .font(.caption2.weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("players.name.\(index)")
                 if dropped {
                     Text("빠짐").font(.caption2.weight(.bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
@@ -129,6 +136,7 @@ struct PlayerStrip: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .layoutPriority(1)
         }
     }
 
