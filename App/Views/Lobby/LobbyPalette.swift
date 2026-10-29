@@ -24,8 +24,8 @@ struct DimmedPopup<Content: View>: View {
         ZStack {
             Color.black.opacity(0.62).ignoresSafeArea()
                 .onTapGesture(perform: onDismiss)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel("닫기")
+                // 닫기·취소 단추와 탈출 동작이 있으므로 장식 덮개를 다시 읽지 않는다.
+                .accessibilityHidden(true)
             // 짧으면 가운데에, 화면보다 길면 맨 위부터 보이도록 최소 높이를 화면 높이로 둔다.
             GeometryReader { geometry in
                 ScrollView {
@@ -47,6 +47,9 @@ struct DimmedPopup<Content: View>: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, onDismiss)
         .transition(.opacity)
     }
 }

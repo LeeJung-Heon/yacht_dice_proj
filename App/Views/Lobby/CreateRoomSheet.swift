@@ -23,6 +23,7 @@ struct CreateRoomSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("방 만들기").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("create.heading")
             field("방 제목") {
                 TextField("방 제목", text: $title)
                     .textFieldStyle(.plain).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
@@ -30,6 +31,7 @@ struct CreateRoomSheet: View {
                     .submitLabel(.done)
                     .onChange(of: title) { _, v in if v.count > 20 { title = String(v.prefix(20)) } }
                     .accessibilityIdentifier("create.title")
+                    .accessibilityLabel("방 제목").accessibilityHint("스무 글자까지 입력한다")
             }
             field("판돈") {
                 StakePicker(available: available, selection: $stake, idPrefix: "create.stake")
@@ -64,6 +66,7 @@ struct CreateRoomSheet: View {
                             .padding(10).background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: fieldMetrics.innerRadius))
                             .onChange(of: password) { _, v in password = String(v.filter(\.isNumber).prefix(8)) }
                             .accessibilityIdentifier("create.password")
+                            .accessibilityLabel("방 비밀번호").accessibilityHint("숫자 4자리에서 8자리를 입력한다")
                     }
                 }
             }
@@ -82,6 +85,7 @@ struct CreateRoomSheet: View {
                     .buttonStyle(.plain)
                     .disabled(busy || !titleValid || !passwordValid || (available.map { stake > $0 } ?? true))
                     .accessibilityIdentifier("create.submit")
+                    .accessibilityHint("선택한 조건으로 대기실을 만든다")
             }
         }
         .onAppear {
@@ -95,6 +99,7 @@ struct CreateRoomSheet: View {
     private func field(_ label: String, deep: Bool = false, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.caption.weight(.heavy)).foregroundStyle(deep ? theme.ivory : theme.inkSecondary)
+                .accessibilityHidden(label == "방 제목")
             content()
         }
         .padding(fieldMetrics.inset)

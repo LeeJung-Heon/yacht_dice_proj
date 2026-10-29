@@ -60,6 +60,7 @@ struct SeatCard: View {
                         .foregroundStyle(theme.inkSecondary).frame(width: 44, height: 44)
                 }
                     .buttonStyle(.plain).accessibilityLabel("컴퓨터 빼기").accessibilityIdentifier("room.seat.\(index).removeBot")
+                    .accessibilityHint("\(index + 1)번 자리의 컴퓨터를 뺀다")
             }
             if !dynamicTypeSize.isAccessibilitySize, safetyTarget(seat) != nil { moreButton(seat) }
         }
@@ -69,9 +70,10 @@ struct SeatCard: View {
             RoundedRectangle(cornerRadius: cardMetrics.outerRadius)
                 .fill(isMe ? LobbyPalette.fieldDeep.opacity(0.55) : LobbyPalette.card)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([seat.displayName, isHost ? "방장" : nil, seat.isBot ? nil : seat.winRateText, status(seat)]
+                .accessibilityLabel(["\(index + 1)번 자리", seat.displayName, isMe ? "내 자리" : nil, seat.isBot ? nil : seat.winRateText, status(seat)]
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityIdentifier("room.seat.\(index)")
+                .accessibilitySortPriority(1)
         }
         .safetyMenu(uid: safetyTarget(seat), isPresented: $showingSafety)
     }
@@ -85,6 +87,7 @@ struct SeatCard: View {
                 .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: cardMetrics.innerRadius))
         }
         .buttonStyle(.plain).accessibilityLabel("\(seat.displayName) 신고·차단")
+        .accessibilityHint("신고할 내용이나 차단을 고른다")
         .accessibilityIdentifier("room.seat.\(index).more")
     }
 
@@ -104,6 +107,7 @@ struct SeatCard: View {
                     .padding(.horizontal, 10).frame(minHeight: 44)
                     .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: cardMetrics.innerRadius)) }
                     .buttonStyle(.plain).accessibilityIdentifier("room.seat.\(index).invite")
+                    .accessibilityLabel("\(index + 1)번 자리 초대").accessibilityHint("닉네임을 찾아 이 방으로 초대한다")
                 if iAmHost {
                     Menu {
                         ForEach(BotDifficulty.allCases, id: \.self) { level in
@@ -115,6 +119,7 @@ struct SeatCard: View {
                             .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: cardMetrics.innerRadius))
                     }
                     .accessibilityIdentifier("room.seat.\(index).bot")
+                    .accessibilityLabel("\(index + 1)번 자리에 컴퓨터 추가").accessibilityHint("컴퓨터의 단계를 고른다")
                 }
             }
         }
@@ -122,8 +127,9 @@ struct SeatCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: cardMetrics.outerRadius).fill(LobbyPalette.well)
-                .accessibilityElement(children: .ignore).accessibilityLabel("빈자리")
+                .accessibilityElement(children: .ignore).accessibilityLabel("\(index + 1)번 자리, 빈자리")
                 .accessibilityIdentifier("room.seat.\(index)")
+                .accessibilitySortPriority(1)
         }
     }
 }

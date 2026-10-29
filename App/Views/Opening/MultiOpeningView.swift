@@ -32,17 +32,21 @@ struct MultiOpeningView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let compact = typeSize.isAccessibilitySize && geometry.size.width < 400
+            // 폭이 넓어도 세로 여유가 적으면 세 줄 좌석과 두 방향 단추가 함께 들어가게 줄인다.
+            let compact = typeSize.isAccessibilitySize && (geometry.size.width < 400 || geometry.size.height < 820)
             ScrollView {
                 VStack(spacing: compact ? 8 : (typeSize.isAccessibilitySize ? 12 : 24)) {
                     VStack(spacing: 8) {
                         if !compact && (!typeSize.isAccessibilitySize || !isChoosing) {
                             Text("가위바위보")
                                 .font(.system(typeSize.isAccessibilitySize ? .headline : .title, design: .rounded, weight: .heavy))
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("multi.title")
                         }
                         Text(message)
                             .font((compact ? Font.caption2 : .caption).weight(.semibold))
                             .foregroundStyle(theme.inkSecondary)
+                            .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("multi.message")
                     }
                     .multilineTextAlignment(.center)
@@ -61,11 +65,11 @@ struct MultiOpeningView: View {
                             .padding(14)
                             .frame(maxWidth: .infinity)
                             .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: 24))
-                            .accessibilityLabel("차례 순서, " + preview)
+                            .accessibilityLabel("차례 순서, " + presentation.spokenOrder(order))
                             .accessibilityIdentifier("multi.order")
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, compact ? 12 : 16)
+                .padding(.horizontal, 16).padding(.vertical, compact ? 8 : 16)
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
@@ -75,6 +79,9 @@ struct MultiOpeningView: View {
         .background {
             theme.table.ignoresSafeArea()
                 .accessibilityIdentifier("multi.opening")
+        }
+        .onChange(of: presentation.phase, initial: true) { _, _ in
+            if let message = presentation.announcement { AccessibilityNotification.Announcement(message).post() }
         }
     }
 
@@ -226,6 +233,8 @@ struct MultiOpeningView: View {
         VStack(spacing: 12) {
             HStack(spacing: 10) {
                 Text("손을 고른다").font(.caption.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("multi.hands.title")
                 MultiOpeningClock(remainingMs: presentation.remainingMs)
             }
             HStack(spacing: 8) {
@@ -240,6 +249,7 @@ struct MultiOpeningView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(hand.title)
+                    .accessibilityHint("이 손을 낸다. 모두 내면 함께 펼친다")
                     .accessibilityIdentifier("multi.hand.\(hand.identifier)")
                 }
             }
@@ -273,7 +283,8 @@ struct MultiOpeningView: View {
                     .brassButton(prominent: clockwise, compact: true)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(title), \(preview)")
+                .accessibilityLabel("\(title), \(presentation.spokenOrder(seats.map(\.id)))")
+                .accessibilityHint("이 순서로 판을 시작한다")
                 .accessibilityIdentifier(clockwise ? "multi.direction.clockwise" : "multi.direction.counterclockwise")
             }
         }
@@ -330,6 +341,13 @@ private struct MultiOpeningHandBubble: View {
 struct FakeMultiOpeningScreen: View {
     @State var presentation: MultiOpeningPresentation
 
+    private var constrainedHeight: CGFloat? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-fakeMultiOpeningHeight"), arguments.count > index + 1,
+              let height = Double(arguments[index + 1]), height >= 640 else { return nil }
+        return CGFloat(height)
+    }
+
     static func presentation(arguments: [String] = ProcessInfo.processInfo.arguments) -> MultiOpeningPresentation? {
         guard let flag = arguments.firstIndex(of: "-fakeMultiOpening"), arguments.count > flag + 2,
               let count = Int(arguments[flag + 1]), (3...4).contains(count) else { return nil }
@@ -376,5 +394,8 @@ struct FakeMultiOpeningScreen: View {
             guard case .choosingDirection(let chooser) = presentation.phase else { return }
             presentation.phase = .decided(order: presentation.orderedSeats(startingAt: chooser, clockwise: clockwise).map(\.id))
         })
+        .frame(height: constrainedHeight)
+        .clipped()
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }

@@ -58,7 +58,7 @@ final class TournamentFlowUITests: XCTestCase {
         let leave = app.buttons["tournament.match.leave"]
         XCTAssertTrue(leave.isHittable)
         leave.tap()
-        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
     }
 
     @MainActor func test_준결승을_이기고_기다리는_동안_대기실로_나갔다가_돌아온다() {
@@ -67,7 +67,7 @@ final class TournamentFlowUITests: XCTestCase {
         XCTAssertTrue(element(app, "tournament.waiting").waitForExistence(timeout: 15))
         XCTAssertTrue(element(app, "tournament.toRoom.note").exists)
         app.buttons["tournament.toRoom"].tap()
-        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
         let rejoin = app.buttons["room.rejoin"]
         XCTAssertTrue(rejoin.waitForExistence(timeout: 8))
         rejoin.tap()
@@ -116,6 +116,6 @@ final class TournamentFlowUITests: XCTestCase {
         XCTAssertEqual(champion.value as? String, "우승했다")
         XCTAssertEqual(element(app, "tournament.pot").label, "20만 원")
         app.buttons["tournament.continue"].tap()
-        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
     }
 }

@@ -67,6 +67,8 @@ struct GroupResultView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, 4)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("group.result.title")
                     VStack(spacing: 8) {
                         ForEach(presentation.rows) { row in resultRow(row) }
                     }
@@ -81,6 +83,7 @@ struct GroupResultView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("group.result.return")
+            .accessibilityHint("결과를 닫고 판에서 나온다")
             .padding(ConcentricCards.opening.inset)
             .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: ConcentricCards.opening.outerRadius))
             .padding(.horizontal, 16).padding(.bottom, 16)

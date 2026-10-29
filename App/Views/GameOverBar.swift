@@ -86,6 +86,7 @@ struct GameOverBar: View {
                 Text(end.title(localSeat: session.participants.firstIndex(where: \.isHuman)))
                     .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                     .accessibilityIdentifier("result.title")
+                    .accessibilityAddTraits(.isHeader)
                 ServerEndReason(end: end, localSeat: session.participants.firstIndex(where: \.isHuman))
             }
             MoneyResultView(mode: session.record.mode)
@@ -107,7 +108,7 @@ struct GameOverBar: View {
                             if unranked {
                                 EmptyView()
                             } else if place == 0 {
-                                Image(systemName: "trophy.fill").foregroundStyle(theme.brass)
+                                Image(systemName: "trophy.fill").foregroundStyle(theme.brass).accessibilityHidden(true)
                             } else {
                                 Text("\(place + 1)위").foregroundStyle(theme.inkSecondary)
                             }
@@ -130,6 +131,8 @@ struct GameOverBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("result.menu")
+                .accessibilityLabel("메뉴로")
+                .accessibilityHint("결과를 닫고 게임 메뉴로 돌아간다")
 
                 if !session.record.mode.isOnline {
                     Button {
@@ -141,6 +144,7 @@ struct GameOverBar: View {
                     .disabled(session.isBusy)
                     .accessibilityIdentifier("action.newGame")
                     .accessibilityLabel("새 게임 시작")
+                    .accessibilityHint("같은 방식으로 새 판을 시작한다")
                 }
             }
         }

@@ -6,13 +6,19 @@ import Supabase
 @MainActor
 final class RecordingRoomBackend: RoomBackend {
     var lobbyArgs: [(Bool, Bool, Int?)] = []
+    var lobbyResult: [LobbyRoom] = []
+    var lobbyError: Error?
+    var lobbyHandler: ((Bool, Bool, Int?) async throws -> [LobbyRoom])?
     var stateCalls = 0, heartbeats = 0
     var current: RoomState
     var startResult: RoomStartResponse = .bot(level: "normal")
     var mine: RoomState?
     init(state: RoomState) { current = state }
     func lobby(game: String, openSeat: Bool, noPassword: Bool, maxStake: Int?) async throws -> [LobbyRoom] {
-        lobbyArgs.append((openSeat, noPassword, maxStake)); return []
+        lobbyArgs.append((openSeat, noPassword, maxStake))
+        if let lobbyHandler { return try await lobbyHandler(openSeat, noPassword, maxStake) }
+        if let lobbyError { throw lobbyError }
+        return lobbyResult
     }
     func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID { current.id }
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState { current }
@@ -79,6 +85,7 @@ struct RoomStoreTests {
 
     @Test func 필터가_목록_요청으로_간다() async throws {
         let backend = RecordingRoomBackend(state: try state())
+        backend.lobbyResult = [sampleRoom()]
         let store = RoomStore(backend: backend)
         store.filters = LobbyFilters(openSeat: false, noPassword: true, affordable: true)
         await store.loadLobby(game: .yacht, balance: 320_000)
@@ -175,4 +182,55 @@ struct RoomStoreTests {
         let one = try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"hard"}"#.utf8))
         #expect(one == .bot(level: "hard"))
     }
+
+    private func sampleRoom() -> LobbyRoom {
+        LobbyRoom(id: UUID(), title: "한 판", capacity: 2, seated: 1, stake: 10_000, locked: false, status: "waiting")
+    }
+
+    @Test func 빈_목록은_실제_빈_로비와_필터_때문인_경우를_구분한다() async throws {
+        let backend = RecordingRoomBackend(state: try state())
+        let room = sampleRoom()
+        backend.lobbyHandler = { open, _, _ in open ? [] : [room] }
+        let store = RoomStore(backend: backend)
+        await store.loadLobby(game: .yacht, balance: 320_000)
+        #expect(store.lobby.isEmpty && store.lobbyIsFilteredEmpty && store.lobbyPhase == .loaded)
+        store.filters = LobbyFilters(openSeat: false, noPassword: false, affordable: false)
+        await store.loadLobby(game: .yacht, balance: 320_000)
+        #expect(store.lobby.map(\.id) == [room.id] && !store.lobbyIsFilteredEmpty)
+        backend.lobbyHandler = nil
+        store.filters = LobbyFilters()
+        await store.loadLobby(game: .yacht, balance: 320_000)
+        #expect(store.lobby.isEmpty && !store.lobbyIsFilteredEmpty && store.lobbyPhase == .loaded)
+    }
+
+    @Test func 목록_실패를_남기고_다시_읽으면_회복한다() async throws {
+        let backend = RecordingRoomBackend(state: try state())
+        backend.lobbyResult = [sampleRoom()]
+        let store = RoomStore(backend: backend)
+        await store.loadLobby(game: .yacht, balance: nil)
+        let ids = store.lobby.map(\.id)
+        backend.lobbyError = URLError(.notConnectedToInternet)
+        await store.loadLobby(game: .yacht, balance: nil)
+        #expect(store.lobbyPhase == .failed && store.lobby.map(\.id) == ids)
+        backend.lobbyError = nil
+        await store.loadLobby(game: .yacht, balance: nil)
+        #expect(store.lobbyPhase == .loaded && store.lobby.map(\.id) == ids)
+    }
+
+    @Test func 먼저_시작한_요청이_늦게_와도_새_목록을_덮지_않는다() async throws {
+        let backend = RecordingRoomBackend(state: try state())
+        let first = sampleRoom(), second = sampleRoom()
+        var continuation: CheckedContinuation<[LobbyRoom], Never>?
+        backend.lobbyHandler = { _, _, _ in await withCheckedContinuation { continuation = $0 } }
+        let store = RoomStore(backend: backend)
+        let older = Task { await store.loadLobby(game: .yacht, balance: nil) }
+        while continuation == nil { await Task.yield() }
+        #expect(store.lobbyPhase == .loading)
+        backend.lobbyHandler = nil; backend.lobbyResult = [second]
+        await store.loadLobby(game: .yacht, balance: nil)
+        continuation?.resume(returning: [first])
+        await older.value
+        #expect(store.lobby.map(\.id) == [second.id] && store.lobbyPhase == .loaded)
+    }
+
 }
