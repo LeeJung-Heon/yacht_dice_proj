@@ -18,6 +18,7 @@ struct InviteSearchSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("초대하기").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("invite.search.heading")
                 Spacer(minLength: 8)
                 Button(action: onClose) {
                     Image(systemName: "xmark").font(.subheadline.weight(.heavy)).foregroundStyle(theme.inkSecondary)
@@ -32,6 +33,7 @@ struct InviteSearchSheet: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
                     .focused($focused)
                     .accessibilityIdentifier("invite.search")
+                    .accessibilityLabel("닉네임 검색").accessibilityHint("닉네임의 앞글자를 입력하면 찾는다")
             }
             .padding(10)
             .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 12))
@@ -64,12 +66,14 @@ struct InviteSearchSheet: View {
         return layout {
             HStack(spacing: 10) {
                 AvatarView(style: hit.avatarStyle, photo: nil, size: 36)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(hit.displayName).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.8)
                     Text(winRateText(wins: hit.wins, games: hit.games)).font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
                 }
             }
             .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(hit.displayName), \(winRateText(wins: hit.wins, games: hit.games))")
             .accessibilityIdentifier("invite.hit.\(hit.uid.uuidString)")
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 6) }
             Button {
@@ -80,6 +84,8 @@ struct InviteSearchSheet: View {
                 Text(done ? "보냄" : "초대").brassButton(prominent: !done, compact: true)
             }
             .buttonStyle(.plain).disabled(done)
+            .accessibilityLabel("\(hit.displayName)에게 " + (done ? "초대 보냄" : "초대"))
+            .accessibilityHint(done ? "" : "지금 대기실로 초대를 보낸다")
             .accessibilityIdentifier("invite.hit.\(hit.uid.uuidString).send")
         }
         .padding(10)

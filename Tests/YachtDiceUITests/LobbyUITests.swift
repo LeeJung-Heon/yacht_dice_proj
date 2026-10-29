@@ -35,7 +35,7 @@ final class LobbyUITests: XCTestCase {
         }
         let online = app.buttons[game == "yacht" ? "menu.online" : "menu.\(game).online"]
         XCTAssertTrue(online.waitForExistence(timeout: 8)); online.tap()
-        XCTAssertTrue(element(app, "lobby.screen").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 8))
     }
 
     private static let roomIDs = (1...6).map { String(format: "20000000-0000-4000-8000-%012d", $0).lowercased() }
@@ -86,7 +86,7 @@ final class LobbyUITests: XCTestCase {
         XCTAssertTrue(pw.waitForExistence(timeout: 3)); pw.tap(); pw.typeText("1234")
         capture(app, "create")
         app.buttons["create.submit"].tap()
-        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
     }
 
     @MainActor
@@ -101,7 +101,7 @@ final class LobbyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["비밀번호가 맞지 않다"].waitForExistence(timeout: 5))
         field.tap(); field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "1234")
         app.buttons["password.submit"].tap()
-        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
     }
 
     @MainActor
@@ -477,7 +477,7 @@ final class LobbyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 10), "판이 열리지 않았다")
         app.finishOpening()
         XCTAssertTrue(app.buttons["header.menu"].waitForHittable(timeout: 8)); app.buttons["header.menu"].tap()
-        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8), "같은 대기실로 돌아오지 않았다")
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8), "같은 대기실로 돌아오지 않았다")
         XCTAssertTrue(app.buttons["room.start"].waitForExistence(timeout: 5))
     }
 
@@ -510,8 +510,8 @@ final class LobbyUITests: XCTestCase {
         XCTAssertTrue(hit.label.contains("주사위#0042") && hit.label.contains("승률 62%"), hit.label)
         XCTAssertTrue(element(app, "invite.hit.00000000-0000-4000-8000-000000000911").exists, "같은 앞글자의 다른 계정이 없다")
         let send = app.buttons["invite.hit.\(Self.hitID).send"]
-        XCTAssertEqual(send.label, "초대"); send.tap()
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", "보냄"), evaluatedWith: send)], timeout: 5)
+        XCTAssertEqual(send.label, "주사위#0042에게 초대"); send.tap()
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "주사위#0042에게 초대 보냄"), evaluatedWith: send)], timeout: 5)
         XCTAssertFalse(send.isEnabled)
         capture(app, "invite-search")
     }
@@ -530,7 +530,7 @@ final class LobbyUITests: XCTestCase {
         }
         capture(app, "invite-popup")
         app.buttons["invite.accept"].tap()
-        XCTAssertTrue(element(app, "room.screen").waitForExistence(timeout: 8), "수락했는데 대기실로 가지 않았다")
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8), "수락했는데 대기실로 가지 않았다")
         XCTAssertTrue(app.buttons["room.ready"].waitForExistence(timeout: 5))
     }
 

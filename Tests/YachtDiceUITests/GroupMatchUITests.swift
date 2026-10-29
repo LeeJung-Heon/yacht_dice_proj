@@ -74,7 +74,7 @@ final class GroupMatchUITests: XCTestCase {
             app.buttons["header.menu"].tap()
             let popup = element(app, "group.leave.popup")
             XCTAssertTrue(popup.waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["닫기"].frame.insetBy(dx: -1, dy: -1).contains(app.windows.firstMatch.frame))
+            XCTAssertFalse(app.buttons["닫기"].exists, "장식 덮개가 중복해서 읽힌다")
             XCTAssertFalse(app.buttons["header.menu"].isHittable)
             for id in ["group.leave.confirm", "group.leave.stay"] {
                 XCTAssertTrue(app.buttons[id].isHittable)

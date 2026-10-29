@@ -23,6 +23,8 @@ struct LobbyFilterBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)
+        .accessibilityValue(on.wrappedValue ? "켜짐" : "꺼짐")
+        .accessibilityHint("누르면 이 조건으로 방 목록을 거른다")
         .accessibilityAddTraits(on.wrappedValue ? [.isSelected] : [])
         .accessibilityIdentifier(id)
     }

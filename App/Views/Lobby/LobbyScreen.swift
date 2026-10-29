@@ -25,7 +25,7 @@ struct LobbyScreen: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                FeltBackground().accessibilityIdentifier("lobby.screen")
+                FeltBackground().accessibilityHidden(true)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         topRow
@@ -52,6 +52,7 @@ struct LobbyScreen: View {
                     .padding(16)
                 }
                 .refreshable { await reload() }
+                .accessibilityHidden(showingCreate || passwordRoom != nil)
                 if showingCreate {
                     DimmedPopup(onDismiss: { showingCreate = false }) {
                         CreateRoomSheet(game: game, available: balance, defaultTitle: defaultTitle, onCancel: { showingCreate = false }) { title, stake, capacity, password in
@@ -112,6 +113,7 @@ struct LobbyScreen: View {
                 Button { tap(room) } label: { RoomCard(room: room, game: game) }
                     .buttonStyle(.plain).disabled(room.tone == .full)
                     .accessibilityIdentifier("lobby.room.\(room.id.uuidString.lowercased())")
+                    .accessibilityHint(room.isFull ? "빈자리가 없어 들어갈 수 없다" : room.locked ? "비밀번호를 입력하고 들어간다" : "이 방의 대기실로 들어간다")
             }
         }
     }
@@ -166,6 +168,7 @@ struct LobbyScreen: View {
 
     private var lobbyTitle: some View {
         Text("열린 방").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+            .accessibilityAddTraits(.isHeader).accessibilityIdentifier("lobby.heading")
     }
 
     @ViewBuilder private func myRoomCard(_ room: RoomState) -> some View {
@@ -175,9 +178,11 @@ struct LobbyScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "person.2.fill").font(.system(size: 24, weight: .heavy))
+                            .accessibilityHidden(true)
                         Text("대기실").font(.headline.weight(.heavy))
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.system(size: 20, weight: .heavy))
+                            .accessibilityHidden(true)
                     }
                     Text(room.title).font(.headline.weight(.heavy))
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("lobby.myRoom.title")

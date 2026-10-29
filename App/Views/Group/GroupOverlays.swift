@@ -27,6 +27,8 @@ struct LeaveGroupMatchPopup: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityLabel("판에서 나갈까? " + message.replacingOccurrences(of: "🪙 ", with: ""))
+                .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("group.leave.popup")
 
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
@@ -34,10 +36,12 @@ struct LeaveGroupMatchPopup: View {
                         Text("나간다").frame(maxWidth: .infinity).brassButton(prominent: false)
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("group.leave.confirm")
+                    .accessibilityHint("꼴찌로 빠지고 나머지 사람은 판을 계속한다")
                     Button(action: onStay) {
                         Text("계속 둔다").frame(maxWidth: .infinity).brassButton(prominent: true)
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("group.leave.stay")
+                    .accessibilityHint("팝업을 닫고 판을 계속한다")
                 }
             }
         }
@@ -48,13 +52,15 @@ struct LeaveGroupMatchPopup: View {
 /// `ScoreToast`와 같은 카드·여백이다. 호출자가 위쪽 overlay에서 표시하고 수명을 관리한다.
 struct GroupDropToast: View {
     enum Reason: String {
-        case left, timeout, away
+        case left, timeout, away, deleted
 
         fileprivate func message(name: String) -> String {
             switch self {
             case .left: "\(name)가 나가 빠졌다"
             case .timeout: "\(name)가 시간을 넘겨 빠졌다"
             case .away: "\(name)가 자리를 오래 비워 빠졌다"
+            // 서버가 계정 삭제 사유를 보내면 같은 경로로 표시하고 읽는다.
+            case .deleted: "\(name)가 계정을 지워 빠졌다"
             }
         }
     }
@@ -81,6 +87,10 @@ struct GroupDropToast: View {
         .padding(.horizontal, 24)
         .allowsHitTesting(false)
         .transition(reduceMotion || systemReduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+        .onChange(of: reason.message(name: name), initial: true) { _, message in
+            // 알림이 뜰 때와 까닭이 갱신될 때 읽는다. 무관한 화면 갱신에서는 반복하지 않는다.
+            AccessibilityNotification.Announcement(message).post()
+        }
     }
 }
 
@@ -110,7 +120,7 @@ struct GroupTurnBanner: View {
 struct GroupOverlayFixture: View {
     enum Scenario: String {
         case leave, leaveFree = "leave-free"
-        case dropLeft = "drop-left", dropTimeout = "drop-timeout", dropAway = "drop-away"
+        case dropLeft = "drop-left", dropTimeout = "drop-timeout", dropAway = "drop-away", dropDeleted = "drop-deleted"
         case turnMe = "turn-me", turnOther = "turn-other", turnBot = "turn-bot"
 
         var isLeave: Bool { self == .leave || self == .leaveFree }
@@ -119,6 +129,7 @@ struct GroupOverlayFixture: View {
             case .dropLeft: .left
             case .dropTimeout: .timeout
             case .dropAway: .away
+            case .dropDeleted: .deleted
             default: nil
             }
         }
@@ -142,7 +153,7 @@ struct GroupOverlayFixture: View {
 
     var body: some View {
         ZStack {
-            FeltBackground()
+            FeltBackground().accessibilityHidden(true)
             if scenario.isLeave {
                 VStack {
                     HStack {
@@ -181,6 +192,7 @@ struct GroupOverlayFixture: View {
                     .padding(.top, 118) // 다인 판의 ScoreToast와 같은 위치다.
             }
         }
+        .accessibilityHidden(scenario.isLeave && showingLeave)
         .overlay {
             if scenario.isLeave && showingLeave {
                 LeaveGroupMatchPopup(stake: scenario == .leave ? 10_000 : 0,

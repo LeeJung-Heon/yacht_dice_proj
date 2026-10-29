@@ -49,6 +49,7 @@ struct GameScreen: View {
                               && session.serverEnd == nil && session.visibleState.phase != .finished
                               && turnBanner == nil && dropToast == nil && !showingLeave)
             // 판 전체를 덮어 머리말과 주사위에도 입력이 가지 않게 한다.
+            .accessibilityHidden(showingLeave)
             .overlay {
                 if showingLeave {
                     LeaveGroupMatchPopup(stake: groupStake,
@@ -71,7 +72,7 @@ struct GameScreen: View {
     private var layout: some View {
         GeometryReader { geometry in
             ZStack {
-                FeltBackground()
+                FeltBackground().accessibilityHidden(true)
                 VStack(spacing: 0) {
                     header
                     if session.isGroup && dynamicTypeSize.isAccessibilitySize && session.visibleState.phase != .finished && session.serverEnd == nil {

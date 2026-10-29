@@ -22,7 +22,7 @@ struct RoomScreen: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                FeltBackground().accessibilityIdentifier("room.screen")
+                FeltBackground().accessibilityHidden(true)
                 if let room {
                     VStack(spacing: 0) {
                         header(room).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
@@ -47,6 +47,7 @@ struct RoomScreen: View {
                         // 상단 조건과 아래 세 단추는 고정하고, AX5에서도 좌석 목록만 스크롤한다.
                         bottomBar(room).padding(.horizontal, 16).padding(.vertical, 8)
                     }
+                    .accessibilityHidden(showingStake || showingInvite)
                 } else {
                     ScrollView { RoomLoadingPlaceholder(kind: .seats).padding(16) }
                 }
@@ -93,6 +94,7 @@ struct RoomScreen: View {
                 .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 .background(theme.brass, in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityIdentifier("room.title")
+                .accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 if room.locked {
                     chip("🔒", LobbyPalette.lockedFill).accessibilityLabel("비밀번호 방").accessibilityIdentifier("room.lock")
@@ -137,6 +139,7 @@ struct RoomScreen: View {
             Text("나가기").brassButton(prominent: false, compact: true)
         }
         .buttonStyle(.plain).accessibilityIdentifier("room.leave")
+        .accessibilityHint("대기실에서 나가 로비로 돌아간다")
     }
 
     private func stakeButton(_ room: RoomState) -> some View {
@@ -164,6 +167,7 @@ struct RoomScreen: View {
                 Text("시작").frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil).brassButton(prominent: true, compact: true)
             }
             .buttonStyle(.plain).disabled(busy || !room.canStart || room.isPlaying).accessibilityIdentifier("room.start")
+            .accessibilityHint(room.canStart ? "모인 사람과 판을 시작한다" : "사람이 모이고 모두 준비하면 시작할 수 있다")
         } else {
             let ready = mySeat?.ready ?? false
             Button { act { try await rooms.setReady(!ready) } } label: {
@@ -171,12 +175,15 @@ struct RoomScreen: View {
                     .brassButton(prominent: !ready, compact: true)
             }
             .buttonStyle(.plain).disabled(busy || room.isPlaying).accessibilityIdentifier("room.ready")
+            .accessibilityAddTraits(ready ? [.isSelected] : [])
+            .accessibilityHint(ready ? "누르면 준비를 푼다" : "누르면 준비를 마친다")
         }
     }
 
     private func stakePopup(_ room: RoomState) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("판돈").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                .accessibilityAddTraits(.isHeader)
             Text("판돈을 바꾸면 모두 다시 준비해야 한다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             StakePicker(available: container.wallet.status?.balance, selection: Binding(get: { room.stake }, set: { stake in
                 showingStake = false
