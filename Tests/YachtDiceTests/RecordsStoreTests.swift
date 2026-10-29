@@ -38,6 +38,26 @@ struct RecordsStoreTests {
         #expect(recent.first?.opponent == "상대")
     }
 
+    @Test("3–4인 판은 내 좌석의 순위로 승패를 정하고 상대를 함께 둔 사람 수로 보인다") @MainActor
+    func 여럿_판_요약() throws {
+        // samples/finished.json: 순위 [4, 1, 3, 2], 좌석 3은 컴퓨터라 사람 1등은 좌석 1이다.
+        var row = try JSONDecoder().decode(MatchRow.self, from: Data(GroupMatchSampleTests.finished.utf8))
+        let winner = try #require(row.seatUids[1]), loser = try #require(row.seatUids[2])
+        let won = RecordsStore.summarize(rows: [row], me: winner.uuidString.lowercased(), myUid: winner)
+        #expect(won.map(\.result) == ["승"], "방장·손님 칸이 아닌 좌석의 판이 빠졌거나 승패가 틀렸다: \(won)")
+        #expect(won.map(\.opponent) == ["3명과의 판"])
+        #expect(RecordsStore.summarize(rows: [row], me: loser.uuidString, myUid: loser).map(\.result) == ["패"])
+        // 방장 좌석 0도 host_uid가 아니라 좌석의 순위로 센다(빠져 4등).
+        let host = RecordsStore.summarize(rows: [row], me: row.hostUid.uuidString, myUid: row.hostUid)
+        #expect(host.map(\.result) == ["패"] && host.map(\.opponent) == ["3명과의 판"])
+        // 사람이 모두 1등으로 같으면(돈을 돌려받는 판) 무승부다.
+        row.groupSeats = row.groupSeats.map {
+            GroupSeat(seat: $0.seat, uid: $0.uid, name: $0.name, avatarStyle: $0.avatarStyle, bot: $0.bot, dropped: false,
+                      rank: $0.bot == nil ? 1 : 4)
+        }
+        #expect(RecordsStore.summarize(rows: [row], me: winner.uuidString, myUid: winner).map(\.result) == ["무"])
+    }
+
     @Test("플레이어 키는 Game Center id가 uid를 이기고, 없으면 uid를 소문자로 낮춘다")
     func 플레이어_키() {
         let uid = UUID()
