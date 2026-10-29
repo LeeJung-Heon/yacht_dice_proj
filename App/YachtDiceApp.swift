@@ -17,10 +17,15 @@ struct YachtDiceApp: App {
 struct AppRootContent: View {
     let container: AppContainer
     @Environment(\.scenePhase) private var scenePhase
+    @State private var tournamentPreviewDismissed = false
 
     var body: some View {
         ThemedRoot {
-            if let presentation = FakeGroupResultScreen.presentation() {
+            if !tournamentPreviewDismissed, let configuration = TournamentMatchPreviewScreen.configuration(from: ProcessInfo.processInfo.arguments) {
+                TournamentMatchPreviewScreen(configuration: configuration) { tournamentPreviewDismissed = true }
+            } else if !tournamentPreviewDismissed, let mode = TournamentPreviewScreen.mode(from: ProcessInfo.processInfo.arguments) {
+                TournamentPreviewScreen(mode: mode) { tournamentPreviewDismissed = true }
+            } else if let presentation = FakeGroupResultScreen.presentation() {
                 FakeGroupResultScreen(presentation: presentation)
             } else if let count = FakeGroupStripScreen.countArgument {
                 FakeGroupStripScreen(count: count)
