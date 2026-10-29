@@ -88,6 +88,21 @@ final class AccountUITests: XCTestCase {
 }
 
 extension AccountUITests {
+    @MainActor
+    func test_온라인_명패_신고_안내는_한_번만_보인다() {
+        let app = launch(["-fakeOnlineClock", "yacht", "-fakeClockScenario", "turn", "-resetSafetyHint"])
+        let hint = app.staticTexts["safety.hint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 10))
+        XCTAssertEqual(hint.label, "명패를 길게 누르면 신고·차단할 수 있다")
+        capture(app, "safety-hint")
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 8))
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-resetSafetyHint" }
+        app.launch()
+        XCTAssertTrue(app.buttons["header.menu"].waitForExistence(timeout: 10))
+        XCTAssertFalse(hint.waitForExistence(timeout: 6), "본 안내를 다시 띄웠다")
+    }
+
     /// 다섯 게임의 온라인 명패에 아바타가 들어간 모습을 기본·큰 글자로 남긴다. 명패는 자식을 한 접근성 요소로 묶으므로
     /// 아바타와 고리·접속 점이 겹치지 않는지는 캡처로 확인한다.
     @MainActor

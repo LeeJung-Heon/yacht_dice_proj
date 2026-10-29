@@ -102,6 +102,7 @@ final class GameSession {
     struct SeatDrop: Equatable {
         let id = UUID()
         let seat: Int
+        var reason: String?
     }
     private(set) var lastDrop: SeatDrop?
     /// 이 기기가 두고 있는 컴퓨터 차례(`clockTurnID`).
@@ -147,7 +148,10 @@ final class GameSession {
         clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
         clockSession.onRowFinished = { [weak self] in self?.receiveRowFinished() }
         if group {
-            clockSession.onClock = { [weak self] in self?.driveIfNeeded() }
+            clockSession.onClock = { [weak self] in
+                self?.refreshDropReason()
+                self?.driveIfNeeded()
+            }
             clockSession.substitutesFor = { [weak self] seat in self?.substitutes(seat) ?? false }
         }
         prepareOpening()
@@ -232,6 +236,8 @@ final class GameSession {
     }
 
     private func receiveServerEnd() {
+        // 판을 끝내는 마지막 시계도 이미 보인 빠짐 알림의 이유를 보완한다.
+        refreshDropReason()
         opening?.stop(); opening = nil
         multiOpening?.stop(); multiOpening = nil
         drivingTurn = nil
@@ -776,7 +782,7 @@ final class GameSession {
         record.log = candidate
         visibleState = candidate.state
         if visibleState.currentPlayer != before.currentPlayer || visibleState.turnIndex != before.turnIndex { stage.reset() }
-        if let seat = fresh.last { lastDrop = SeatDrop(seat: seat) }
+        if let seat = fresh.last { noteDrop(seat: seat) }
         noteTurn()
         onLogChanged?(record)
         if candidate.events.count > log.events.count { await republish() }
@@ -801,7 +807,7 @@ final class GameSession {
             let before = visibleState.currentPlayer
             visibleState = visibleState.dropping(drop.seat)
             if visibleState.currentPlayer != before { stage.reset() }
-            lastDrop = SeatDrop(seat: drop.seat)
+            noteDrop(seat: drop.seat)
         }
         noteTurn()
     }
@@ -816,7 +822,7 @@ final class GameSession {
         let known = Set(record.log.drops.map(\.seat))
         record.log = log
         visibleState = log.state
-        if let drop = log.drops.last(where: { !known.contains($0.seat) }) { lastDrop = SeatDrop(seat: drop.seat) }
+        if let drop = log.drops.last(where: { !known.contains($0.seat) }) { noteDrop(seat: drop.seat) }
         stage.reset()
         if visibleState.phase == .rolling {
             _ = await stage.roll(values: visibleState.dice, slots: Array(0..<YachtCore.diceCount), direction: .center, skipAnimation: true)
@@ -828,6 +834,19 @@ final class GameSession {
         isBusy = false
         scheduleTurnOwner(announceHandoff: false)
         notifyFinishedIfNeeded()
+    }
+
+    private func noteDrop(seat: Int) {
+        lastDrop = SeatDrop(seat: seat, reason: nil)
+        refreshDropReason()
+    }
+
+    /// 시계와 기록은 서로 다른 구독으로 오므로 어느 쪽이 먼저 와도 이유를 맞춘다.
+    private func refreshDropReason() {
+        guard var drop = lastDrop, let reasons = clock?.dropReasons, reasons.indices.contains(drop.seat),
+              let reason = reasons[drop.seat], reason != drop.reason else { return }
+        drop.reason = reason
+        lastDrop = drop
     }
 
     /// 지금 기록을 다시 올린다. 빠짐을 모른 채 올렸다가 거절된 수를 빠짐과 함께 다시 보낸다.

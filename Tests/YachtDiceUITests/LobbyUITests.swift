@@ -125,22 +125,63 @@ final class LobbyUITests: XCTestCase {
     func test_로비_팝업이_열리면_툴바를_누를_수_없고_닫으면_돌아온다() {
         let app = launch(["-fakeLobby"])
         openLobby(app)
-        let back = app.buttons["lobby.back"], code = app.buttons["lobby.code"]
-        XCTAssertTrue(back.isHittable && code.isHittable)
+        let back = app.buttons["lobby.back"]
+        XCTAssertTrue(back.isHittable)
+        XCTAssertFalse(app.buttons["lobby.code"].exists, "로비에는 코드 단추를 두지 않는다")
         app.buttons["lobby.create"].tap()
         XCTAssertTrue(app.buttons["create.cancel"].waitForExistence(timeout: 5))
         XCTAssertFalse(back.isHittable, "방 만들기 뒤의 뒤로 단추가 눌린다")
-        XCTAssertFalse(code.isHittable, "방 만들기 뒤의 코드 단추가 눌린다")
         capture(app, "create-modal-toolbar")
         app.buttons["create.cancel"].tap()
-        XCTAssertTrue(back.waitForHittable(timeout: 5) && code.isHittable)
+        XCTAssertTrue(back.waitForHittable(timeout: 5))
         app.buttons["lobby.room.\(Self.roomIDs[1])"].tap()
         XCTAssertTrue(app.buttons["password.cancel"].waitForExistence(timeout: 5))
         XCTAssertFalse(back.isHittable, "비밀번호 팝업 뒤의 뒤로 단추가 눌린다")
-        XCTAssertFalse(code.isHittable, "비밀번호 팝업 뒤의 코드 단추가 눌린다")
         capture(app, "password-modal-toolbar")
         app.buttons["password.cancel"].tap()
-        XCTAssertTrue(back.waitForHittable(timeout: 5) && code.isHittable)
+        XCTAssertTrue(back.waitForHittable(timeout: 5))
+    }
+
+    @MainActor
+    func test_대기실의_상대_더보기로_신고하고_차단한다() {
+        for large in [false, true] {
+            let app = launch(["-fakeRoom", "host"], large: large)
+            let more = app.buttons["room.seat.1.more"]
+            XCTAssertTrue(more.waitForExistence(timeout: 8))
+            XCTAssertFalse(app.buttons["room.seat.0.more"].exists)
+            if !more.isHittable { app.swipeUp() }
+            XCTAssertTrue(onScreen(app, more))
+            capture(app, large ? "room-safety-ax5" : "room-safety")
+            for kind in ["photo", "nickname", "other"] {
+                more.tap()
+                for id in ["report.photo", "report.nickname", "report.other", "block.ask"] {
+                    XCTAssertTrue(app.buttons[id].firstMatch.waitForExistence(timeout: 3), id)
+                }
+                capture(app, "room-safety-menu-\(kind)\(large ? "-ax5" : "")")
+                app.buttons["report.\(kind)"].firstMatch.tap()
+                XCTAssertTrue(app.alerts["신고했다"].waitForExistence(timeout: 5))
+                app.alerts["신고했다"].buttons.firstMatch.tap()
+            }
+            more.tap()
+            app.buttons["block.ask"].firstMatch.tap()
+            let confirm = app.buttons["block.confirm"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5)); confirm.tap()
+            XCTAssertTrue(app.alerts["차단했다"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_대기실_상대_좌석의_길게_누르기도_같은_메뉴를_연다() {
+        let app = launch(["-fakeRoom", "host4"])
+        let seat = element(app, "room.seat.1")
+        XCTAssertTrue(seat.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["room.seat.0.more"].exists)
+        XCTAssertFalse(app.buttons["room.seat.3.more"].exists)
+        seat.press(forDuration: 1)
+        for id in ["report.photo", "report.nickname", "report.other", "block.ask"] {
+            XCTAssertTrue(app.buttons[id].firstMatch.waitForExistence(timeout: 3), id)
+        }
     }
 
     @MainActor
@@ -528,5 +569,17 @@ final class LobbyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["invite.accept"].waitForExistence(timeout: 5))
         for id in ["invite.accept", "invite.decline"] { XCTAssertTrue(onScreen(app, app.buttons[id]), id) }
         capture(app, "invite-ax5")
+    }
+
+    @MainActor
+    func test_사람_여럿의_4인_방에서_방장이_시작하면_여럿_가위바위보가_뜬다() {
+        let app = launch(["-fakeRoom", "host4"])
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)], timeout: 8)
+        start.tap()
+        XCTAssertTrue(element(app, "multi.opening").waitForExistence(timeout: 10), "여럿 가위바위보가 뜨지 않았다")
+        XCTAssertTrue(element(app, "multi.seat.3").exists)
+        capture(app, "room-4-start-opening")
     }
 }

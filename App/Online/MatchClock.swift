@@ -22,6 +22,8 @@ struct MatchClock: Codable, Equatable, Sendable {
     /// 3–4좌석 판에만 있다: 빠진 좌석과 컴퓨터 좌석.
     var dropped: [Bool]?
     var bots: [Bool]?
+    /// 서버가 빠진 좌석마다 남긴 이유다. 옛 시계에는 없을 수 있다.
+    var dropReasons: [String?]?
 
     init(phase: Phase = .opening, actors: [Int] = [0, 1], limitMs: Int = 8000, deadline: Date? = nil,
          leftMs: Int? = nil, turnMissed: Bool = false, misses: [Int] = [0, 0], present: [Bool] = [false, false],
@@ -33,7 +35,7 @@ struct MatchClock: Codable, Equatable, Sendable {
     }
     private enum CodingKeys: String, CodingKey {
         case phase, actors, limitMs, deadline, leftMs, turnMissed, misses, present, seen, awayUsedMs, awaySince, started, end
-        case dropped, bots
+        case dropped, bots, dropReasons
     }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -52,11 +54,12 @@ struct MatchClock: Codable, Equatable, Sendable {
         end = try c.decodeIfPresent(End.self, forKey: .end)
         dropped = try c.decodeIfPresent([Bool].self, forKey: .dropped)
         bots = try c.decodeIfPresent([Bool].self, forKey: .bots)
+        dropReasons = try c.decodeIfPresent([String?].self, forKey: .dropReasons)
         // 좌석 수는 2–4이고 좌석별 배열은 모두 같은 길이다. 2좌석 시계에는 dropped·bots가 없다.
         let seats = misses.count
         guard (2...4).contains(seats),
               [present.count, seen.count, awayUsedMs.count, awaySince.count].allSatisfy({ $0 == seats }),
-              [dropped?.count, bots?.count].allSatisfy({ $0 == nil || $0 == seats }),
+              [dropped?.count, bots?.count, dropReasons?.count].allSatisfy({ $0 == nil || $0 == seats }),
               actors.allSatisfy({ (0..<seats).contains($0) }), Set(actors).count == actors.count, limitMs > 0,
               misses.allSatisfy({ $0 >= 0 }), awayUsedMs.allSatisfy({ $0 >= 0 }),
               end?.winner.map({ (0..<seats).contains($0) }) ?? true else {
@@ -72,6 +75,7 @@ struct MatchClock: Codable, Equatable, Sendable {
         try c.encode(awayUsedMs, forKey: .awayUsedMs); try c.encode(awaySince.map { $0.map(ClockDate.string) }, forKey: .awaySince)
         try c.encode(started, forKey: .started); try c.encode(end, forKey: .end)
         try c.encodeIfPresent(dropped, forKey: .dropped); try c.encodeIfPresent(bots, forKey: .bots)
+        try c.encodeIfPresent(dropReasons, forKey: .dropReasons)
     }
 }
 

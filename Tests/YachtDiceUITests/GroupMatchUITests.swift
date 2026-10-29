@@ -88,4 +88,84 @@ final class GroupMatchUITests: XCTestCase {
             result.terminate()
         }
     }
+
+    @MainActor
+    func test_다인_판의_메뉴는_나가기를_묻고_계속_두면_같은_판이다() {
+        for large in [false, true] {
+            let app = launch("play", large: large)
+            let header = element(app, "header.turn")
+            XCTAssertTrue(header.waitForExistence(timeout: 10))
+            let before = header.label
+            app.buttons["header.menu"].tap()
+            let popup = element(app, "group.leave.popup")
+            XCTAssertTrue(popup.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["닫기"].frame.insetBy(dx: -1, dy: -1).contains(app.windows.firstMatch.frame))
+            XCTAssertFalse(app.buttons["header.menu"].isHittable)
+            for id in ["group.leave.confirm", "group.leave.stay"] {
+                XCTAssertTrue(app.buttons[id].isHittable)
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(app.buttons[id].frame))
+            }
+            capture(app, large ? "group-match-leave-ax5" : "group-match-leave")
+            app.buttons["group.leave.stay"].tap()
+            XCTAssertFalse(popup.exists)
+            XCTAssertEqual(header.label, before)
+            XCTAssertTrue(element(app, "players.seat.3").exists)
+            app.buttons["header.menu"].tap()
+            app.buttons["group.leave.confirm"].tap()
+            XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8))
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_끝난_다인_판은_확인_없이_메뉴로_돌아간다() {
+        let app = launch("result", large: false)
+        XCTAssertTrue(element(app, "result.rank.0").waitForExistence(timeout: 10))
+        app.buttons["header.menu"].tap()
+        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8))
+        XCTAssertFalse(element(app, "group.leave.popup").exists)
+    }
+
+    @MainActor
+    func test_두_사람의_온라인_판은_예전처럼_바로_메뉴로_간다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeOnlineClock", "yacht", "-fakeClockScenario", "turn"]
+        app.launch()
+        XCTAssertTrue(app.buttons["header.menu"].waitForExistence(timeout: 10))
+        app.buttons["header.menu"].tap()
+        XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8))
+        XCTAssertFalse(element(app, "group.leave.popup").exists)
+    }
+
+    @MainActor
+    func test_다인_판에서_새로_빠진_사람의_이유를_알린다() {
+        for (reason, message) in [("left", "주사위#0042가 나가 빠졌다"),
+                                  ("timeout", "주사위#0042가 시간을 넘겨 빠졌다"),
+                                  ("away", "주사위#0042가 자리를 오래 비워 빠졌다")] {
+            let app = launch("drop-\(reason)", large: false)
+            let toast = element(app, "group.drop.toast")
+            XCTAssertTrue(toast.waitForExistence(timeout: 12))
+            XCTAssertEqual(toast.label, message)
+            capture(app, "group-match-drop-\(reason)")
+            XCTAssertTrue(toast.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(element(app, "players.seat.1").label.contains("빠짐"))
+            XCTAssertTrue(element(app, "header.turn").exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_다인_판의_차례가_바뀌면_다인_차례_띠를_쓴다() {
+        let app = launch("play", large: false)
+        let roll = app.buttons["action.roll"]
+        XCTAssertTrue(roll.waitForHittable(timeout: 10))
+        roll.tap()
+        let score = app.buttons["scoreboard.row.aces"]
+        XCTAssertTrue(score.waitForHittable(timeout: 10))
+        score.tap()
+        let banner = element(app, "group.turn.banner")
+        XCTAssertTrue(banner.waitForExistence(timeout: 3))
+        XCTAssertEqual(banner.label, "주사위#0042 차례")
+        capture(app, "group-match-turn-other")
+    }
 }

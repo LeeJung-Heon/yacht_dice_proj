@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 게임별 로비. 열린 방을 2×3 상자로 보이고, 아이콘 필터로 거르며, 팝업으로 방을 만든다.
-/// 로그인과 닉네임은 들어올 때 묻고, 방 코드 화면(예전 앱 친구의 방)은 오른쪽 위 "코드"로 간다.
+/// 로그인과 닉네임은 들어올 때 묻는다. 방 목록과 초대로 함께 둘 사람을 찾는다.
 struct LobbyScreen: View {
     let container: AppContainer
     let game: GameID
@@ -12,7 +12,6 @@ struct LobbyScreen: View {
     @State private var message: String?
     @State private var showingLogin = false
     @State private var showingNickname = false
-    @State private var showingCode = false
 
     private var rooms: RoomStore { container.rooms }
     private var account: AccountSession { container.account }
@@ -93,15 +92,10 @@ struct LobbyScreen: View {
                     Button { container.showMenu(game) } label: { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
                         .accessibilityIdentifier("lobby.back").accessibilityLabel("게임 메뉴로")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingCode = true } label: { Text("코드").font(.subheadline.weight(.heavy)).foregroundStyle(theme.ivory) }
-                        .accessibilityIdentifier("lobby.code").accessibilityLabel("방 코드로 들어가기")
-                }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
-            // 방 만들기·비밀번호 팝업 동안 뒤로·코드 툴바를 숨긴다.
+            // 방 만들기·비밀번호 팝업 동안 뒤로 툴바를 숨긴다.
             .toolbar(showingCreate || passwordRoom != nil ? .hidden : .visible, for: .navigationBar)
-            .navigationDestination(isPresented: $showingCode) { OnlineMenu(container: container, game: game) }
             .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
             .sheet(isPresented: $showingLogin, onDismiss: {
                 if !account.isSignedIn { container.showMenu(game) } else if account.needsNickname { showingNickname = true }

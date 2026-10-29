@@ -15,6 +15,8 @@ final class AppContainer {
         /// 그 게임의 로비와, 앉아 있는 대기실.
         case lobby(GameID)
         case room(GameID)
+        /// 예전 방 코드 흐름을 확인하는 시험 전용 진입점이다.
+        case codeMenu(GameID)
         case playing(GameSession)
         case playingOmok(OnlineMatch<Omok>)
         case playingCupPong(OnlineMatch<CupPong>)
@@ -87,6 +89,7 @@ final class AppContainer {
         if arguments.contains("-resetMatch") {
             try? store.clear()
         }
+        if arguments.contains("-resetSafetyHint") { UserDefaults.standard.removeObject(forKey: "hasSeenOnlineSafetyHint") }
         do {
             stage = DiceStage(library: try TrajectoryLibrary.bundled())
             status = .hub
@@ -129,6 +132,7 @@ final class AppContainer {
             }
             Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
         }
+        if let raw = argument("-openCodeMenu"), let game = GameID(rawValue: raw) { status = .codeMenu(game) }
     }
 
     /// 허브가 뜰 때마다 부른다. 로그인과 신원 잇기는 처음 한 번뿐이고, 전적만 매번 다시 읽는다.
@@ -197,7 +201,7 @@ final class AppContainer {
     /// 지금 보고 있는 게임. 허브에 있거나 열 수 없는 상태면 nil.
     var currentGame: GameID? {
         switch status {
-        case .menu(let game), .lobby(let game), .room(let game): game
+        case .menu(let game), .lobby(let game), .room(let game), .codeMenu(let game): game
         case .playing: .yacht
         case .playingOmok: .omok
         case .playingCupPong: .cuppong
@@ -218,7 +222,8 @@ final class AppContainer {
         guard let room = rooms.room, let game = GameID(rawValue: room.game) else { return }
         switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game)) {
         case .match(let row)?:
-            _ = openSupabaseMatch(row)
+            // 고정 대기실의 3–4인 시작은 서버 없이 고정 판으로 연다(UI 시험).
+            if fixtureRooms, row.seatCount > 2 { openFakeGroupMatch(scenario: "opening", roomID: row.roomId) } else { _ = openSupabaseMatch(row) }
         case .bot(let level)?:
             roomGame = game
             startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)

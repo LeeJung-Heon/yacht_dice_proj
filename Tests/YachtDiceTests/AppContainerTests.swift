@@ -186,6 +186,18 @@ struct AppContainerTests {
         guard case .room(.yacht) = container.status else { Issue.record("대기실로 돌아오지 않았다: \(container.status)"); return }
     }
 
+    @Test("사람 여럿의 4인 방은 방장이 시작하면 같은 대기실에 매인 4좌석 온라인 판을 연다")
+    func 대기실_사람_여럿_4인() async throws {
+        let (container, directory) = try await fixtureRoomContainer(scenario: "host4")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await container.startRoom()
+        guard case .playing(let session) = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+        #expect(session.record.participants.count == 4)
+        #expect(session.record.log.needsOpening, "여럿 가위바위보로 선공을 정해야 한다")
+        guard case .online = session.record.mode else { Issue.record("온라인 판이 아니다"); return }
+        #expect(container.roomGame == .yacht)
+    }
+
     private func makeContainer() throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
         return (AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"]), directory)
