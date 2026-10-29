@@ -94,6 +94,7 @@ struct AppRootContent: View {
             }
         }
         // 받은 초대의 수락·거절 팝업은 하던 화면을 끊지 않고 그 위에 뜬다.
+        .accessibilityHidden(container.showingInvites)
         .overlay {
             if container.showingInvites {
                 InvitePopup(container: container).environment(\.theme, Theme.felt).tint(Theme.felt.brass)

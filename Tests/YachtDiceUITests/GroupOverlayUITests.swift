@@ -40,7 +40,7 @@ final class GroupOverlayUITests: XCTestCase {
             let popup = element(app, "group.leave.popup")
             XCTAssertTrue(popup.waitForExistence(timeout: 8))
             XCTAssertTrue(popup.label.contains("판에서 나갈까?"), popup.label)
-            XCTAssertTrue(popup.label.contains("나가면 꼴찌로 빠지고 판돈 🪙 1만 원을 잃는다."), popup.label)
+            XCTAssertTrue(popup.label.contains("나가면 꼴찌로 빠지고 판돈 1만 원을 잃는다."), popup.label)
             XCTAssertTrue(popup.label.contains("나머지 사람은 끝까지 둔다."), popup.label)
             assertOnScreen(app, popup)
             for id in ["group.leave.confirm", "group.leave.stay"] {
@@ -49,9 +49,7 @@ final class GroupOverlayUITests: XCTestCase {
             }
             XCTAssertEqual(app.buttons["group.leave.confirm"].label, "나간다")
             XCTAssertEqual(app.buttons["group.leave.stay"].label, "계속 둔다")
-            let backdrop = app.buttons["닫기"]
-            XCTAssertTrue(backdrop.exists)
-            XCTAssertTrue(backdrop.frame.insetBy(dx: -1, dy: -1).contains(app.windows.firstMatch.frame), "덮개가 화면 전체를 덮지 않는다")
+            XCTAssertFalse(app.buttons["닫기"].exists, "장식 덮개가 닫기 단추로 중복해서 읽힌다")
             XCTAssertFalse(app.buttons["group.fixture.menu"].isHittable, "덮개 뒤의 메뉴가 눌린다")
             capture(app, "group-leave", large: large)
             app.buttons["group.leave.stay"].tap()
@@ -139,7 +137,7 @@ final class GroupOverlayUITests: XCTestCase {
         XCTAssertTrue(popup.waitForExistence(timeout: 8))
         popup.tap()
         XCTAssertTrue(popup.exists, "본문을 눌렀는데 팝업이 닫혔다")
-        app.buttons["닫기"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         XCTAssertTrue(app.staticTexts["판을 계속 둔다"].waitForExistence(timeout: 5))
     }
 }

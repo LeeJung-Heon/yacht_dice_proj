@@ -52,6 +52,7 @@ struct GameScreen: View {
                               && session.serverEnd == nil && session.visibleState.phase != .finished
                               && turnBanner == nil && dropToast == nil && !showingLeave)
             // 판 전체를 덮어 머리말과 주사위에도 입력이 가지 않게 한다.
+            .accessibilityHidden(showingLeave)
             .overlay {
                 if showingLeave {
                     LeaveGroupMatchPopup(stake: groupStake, started: session.groupMatchStarted,
@@ -86,16 +87,21 @@ struct GameScreen: View {
     private var layout: some View {
         GeometryReader { geometry in
             ZStack {
-                FeltBackground()
+                FeltBackground().accessibilityHidden(true)
                 if groupFinished {
                     GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
-                } else if scrollsGroup {
-                    // 큰 글자에서는 명패부터 점수판까지 이어서 넘겨 모든 조작에 닿게 한다.
-                    ScrollView {
-                        matchContents(height: geometry.size.height)
-                    }
                 } else {
-                    matchContents(height: geometry.size.height)
+                    VStack(spacing: 0) {
+                        header
+                        if scrollsGroup {
+                            // 큰 글자에서는 머리말을 남기고 명패부터 점수판까지 이어서 넘겨 모든 조작에 닿게 한다.
+                            ScrollView {
+                                matchContents(height: geometry.size.height)
+                            }
+                        } else {
+                            matchContents(height: geometry.size.height)
+                        }
+                    }
                 }
             }
             .overlay(alignment: .top) {
@@ -194,9 +200,9 @@ struct GameScreen: View {
         }
     }
 
+    /// 명패부터 점수판까지. 머리말은 넘기지 않고 위에 남는다.
     private func matchContents(height: CGFloat) -> some View {
         VStack(spacing: 0) {
-            header
             if session.participants.count > 1 {
                 PlayerStrip(session: session, viewedSeat: viewedSeat) { seat in
                     viewedSeat = seat == session.visibleState.currentPlayer ? nil : seat
@@ -267,7 +273,18 @@ struct GameScreen: View {
         }
     }
 
+    private var stackedHeader: Bool { session.isGroup && dynamicTypeSize.isAccessibilitySize }
+
     private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            headerRow
+            if stackedHeader { headerStatus.frame(maxWidth: .infinity, alignment: .trailing) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private var headerRow: some View {
         HStack(spacing: 12) {
             Button {
                 if groupMatchInProgress { showingLeave = true } else { onReturnToMenu() }
@@ -287,6 +304,7 @@ struct GameScreen: View {
                         .font(.system(.headline, design: .rounded, weight: .heavy))
                         .foregroundStyle(theme.ivory)
                         .monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("header.turn")
@@ -296,22 +314,26 @@ struct GameScreen: View {
                     .frame(width: 120)
             }
             Spacer()
-            if session.visibleState.phase == .finished || session.serverEnd != nil {
-                Text("게임 종료").font(.headline).foregroundStyle(theme.brass)
-            } else if session.participants.count <= 2, session.currentSeat != nil, case .bot = session.currentParticipant {
-                Text("컴퓨터가 생각 중").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
-                    .accessibilityIdentifier("header.status")
-            } else if session.participants.count <= 2, session.currentSeat != nil, case .remote = session.currentParticipant {
-                Text("상대 차례").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .accessibilityIdentifier("header.status")
-            }
+            if !stackedHeader { headerStatus }
             if let reactions = session.reactions {
                 ReactionButton(canSend: reactions.canSend) { session.sendReaction($0) }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+    }
+
+    /// 큰 글자에서는 상태를 다음 줄에 두어 턴과 반응 단추가 서로 밀지 않게 한다.
+    /// 3인 이상은 명패 아래 차례 줄(`group.turn.current`)이 누구 차례인지 말하므로 여기서는 끝남만 보인다.
+    @ViewBuilder private var headerStatus: some View {
+        if session.visibleState.phase == .finished || session.serverEnd != nil {
+            Text("게임 종료").font(.headline).foregroundStyle(theme.brass)
+        } else if session.participants.count <= 2, session.currentSeat != nil, case .bot = session.currentParticipant {
+            Text("컴퓨터가 생각 중").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
+                .accessibilityIdentifier("header.status")
+        } else if session.participants.count <= 2, session.currentSeat != nil, case .remote = session.currentParticipant {
+            Text("상대 차례").font(.subheadline).foregroundStyle(theme.ivory.opacity(0.8))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .accessibilityIdentifier("header.status")
+        }
     }
 
     /// 위로 쓸어올리면 던진다. 좌우 성분으로 궤적 그룹을 고른다.
