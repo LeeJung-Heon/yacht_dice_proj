@@ -31,9 +31,31 @@ final class TournamentMatchUITests: XCTestCase {
                 XCTAssertTrue(band.waitForExistence(timeout: 8))
                 XCTAssertEqual(band.label, label)
                 XCTAssertFalse(element(app, "spectator.banner").exists)
+                if stage == "final" { XCTAssertTrue(element(app, "reaction.badge.3").exists) }
                 if stage != "semiB" { capture(app, "match-\(game)-\(stage)-l") }
                 app.terminate()
             }
+        }
+    }
+
+    @MainActor func test_대진_판에서_계속_두거나_기권하고_나간다() {
+        for game in ["archery", "omok", "alkkagi"] {
+            let app = launch(game, "final")
+            let back = app.buttons["header.menu"]
+            XCTAssertTrue(back.waitForExistence(timeout: 8))
+            back.tap()
+            XCTAssertTrue(element(app, "tournament.leave.popup").waitForExistence(timeout: 3))
+            capture(app, "leave-\(game)")
+            // 모달 속성은 VoiceOver 탐색을 제한하고, 덮개는 뒤 판의 터치를 막는다.
+            XCTAssertTrue(app.alerts.containing(.button, identifier: "tournament.leave.stay").firstMatch.exists)
+            XCTAssertFalse(back.isHittable)
+            app.buttons["tournament.leave.stay"].tap()
+            XCTAssertTrue(element(app, "tournament.band").exists)
+            XCTAssertTrue(back.exists)
+            back.tap()
+            app.buttons["tournament.leave.confirm"].tap()
+            XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
+            app.terminate()
         }
     }
 

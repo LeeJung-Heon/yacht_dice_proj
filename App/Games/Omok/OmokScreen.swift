@@ -6,8 +6,15 @@ struct OmokScreen: View {
     let match: OnlineMatch<Omok>
     var onReturn: () -> Void = {}
     var tournament: TournamentMatchContext? = nil
+    var tournamentMatchInProgress = false
+    @State private var showingTournamentLeave = false
+    private func requestReturn() {
+        if tournamentMatchInProgress { showingTournamentLeave = true }
+        else { onReturn() }
+    }
+
     private var spectating: Bool { tournament?.spectating == true }
-    private var returnLabel: String { spectating ? "대기실로" : "메뉴로" }
+    private var returnLabel: String { spectating ? "대기실로" : tournament != nil ? "대진표로" : "메뉴로" }
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .omok) }
     @State private var preview: Omok.Move?
@@ -30,6 +37,7 @@ struct OmokScreen: View {
             .openingLayer(spectating ? nil : match.opening, seatNames: seatNames, firstLabels: ("흑돌", "백돌"))
             .environment(\.theme, theme)
             .tournamentMatchTypeSize(tournament)
+            .tournamentLeaveConfirmation(isPresented: $showingTournamentLeave, onLeave: onReturn)
     }
 
     private var layout: some View {
@@ -116,7 +124,7 @@ struct OmokScreen: View {
 
     private var header: some View {
         HStack {
-            Button(action: onReturn) {
+            Button(action: requestReturn) {
                 Image(systemName: "chevron.left").foregroundStyle(theme.ivory).frame(width: 44, height: 44)
             }
                 .accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu").accessibilityLabel(returnLabel)

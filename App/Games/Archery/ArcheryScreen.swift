@@ -8,8 +8,15 @@ struct ArcheryScreen: View {
     var onAgain: () -> Void
     var makeScene: @MainActor () -> ArcheryScene = { ArcheryScene() }
     var tournament: TournamentMatchContext? = nil
+    var tournamentMatchInProgress = false
+    @State private var showingTournamentLeave = false
+    private func requestReturn() {
+        if tournamentMatchInProgress { showingTournamentLeave = true }
+        else { onReturn() }
+    }
+
     private var spectating: Bool { tournament?.spectating == true }
-    private var returnLabel: String { spectating ? "대기실로" : "메뉴로" }
+    private var returnLabel: String { spectating ? "대기실로" : tournament != nil ? "대진표로" : "메뉴로" }
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -68,6 +75,7 @@ struct ArcheryScreen: View {
         .openingLayer(spectating ? nil : match.opening, seatNames: names)
         .environment(\.theme, theme)
         .tournamentMatchTypeSize(tournament)
+        .tournamentLeaveConfirmation(isPresented: $showingTournamentLeave, onLeave: onReturn)
         .onAppear {
             if scene == nil { scene = makeScene() }
             resetAim()
@@ -104,7 +112,7 @@ struct ArcheryScreen: View {
     private var header: some View {
         VStack(spacing: 6) {
             HStack(spacing: 10) {
-                Button(action: onReturn) { Image(systemName: "chevron.left").font(.title3.weight(.bold)).frame(width: 32, height: 44) }
+                Button(action: requestReturn) { Image(systemName: "chevron.left").font(.title3.weight(.bold)).frame(width: 32, height: 44) }
                     .accessibilityLabel(returnLabel).accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu")
                 Text("활쏘기").font(.system(.title3, design: .rounded, weight: .heavy))
                 Spacer(minLength: 0)

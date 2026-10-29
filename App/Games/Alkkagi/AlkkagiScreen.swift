@@ -10,8 +10,15 @@ struct AlkkagiScreen: View {
     let match: OnlineMatch<Alkkagi>
     var onReturn: () -> Void = {}
     var tournament: TournamentMatchContext? = nil
+    var tournamentMatchInProgress = false
+    @State private var showingTournamentLeave = false
+    private func requestReturn() {
+        if tournamentMatchInProgress { showingTournamentLeave = true }
+        else { onReturn() }
+    }
+
     private var spectating: Bool { tournament?.spectating == true }
-    private var returnLabel: String { spectating ? "대기실로" : "메뉴로" }
+    private var returnLabel: String { spectating ? "대기실로" : tournament != nil ? "대진표로" : "메뉴로" }
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .alkkagi) }
     @Environment(\.scenePhase) private var scenePhase
@@ -169,6 +176,7 @@ struct AlkkagiScreen: View {
             .openingLayer(spectating ? nil : match.opening, seatNames: seatNames)
             .environment(\.theme, theme)
             .tournamentMatchTypeSize(tournament)
+            .tournamentLeaveConfirmation(isPresented: $showingTournamentLeave, onLeave: onReturn)
     }
 
     private var layout: some View {
@@ -344,7 +352,7 @@ struct AlkkagiScreen: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                Button(action: onReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
+                Button(action: requestReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
                     .accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu").accessibilityLabel(returnLabel)
                 Text("알까기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                 Spacer(minLength: 4)

@@ -74,12 +74,14 @@ struct AppRootContent: View {
                         case .passAndPlay(let names): container.startArcheryLocal(names: names)
                         default: container.returnToMenu()
                         }
-                    }, tournament: tournamentContext(match.mode))
+                    }, tournament: tournamentContext(match.mode),
+                                  tournamentMatchInProgress: container.tournamentMatchInProgress)
                         .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingOmok(let match):
-                    OmokScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode))
+                    OmokScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode),
+                                  tournamentMatchInProgress: container.tournamentMatchInProgress)
                         .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
@@ -88,7 +90,8 @@ struct AppRootContent: View {
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingAlkkagi(let match):
-                    AlkkagiScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode))
+                    AlkkagiScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode),
+                                  tournamentMatchInProgress: container.tournamentMatchInProgress)
                         .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
