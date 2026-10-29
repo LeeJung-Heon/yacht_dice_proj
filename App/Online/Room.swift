@@ -105,12 +105,18 @@ struct AccountHit: Decodable, Identifiable, Equatable, Sendable {
 enum RoomStartResponse: Decodable, Equatable, Sendable {
     case match(MatchRow)
     case bot(level: String)
+    /// 3–4인 방에 사람이 하나뿐이면 컴퓨터 여럿과의 로컬 판이다(좌석 순서의 컴퓨터 단계).
+    case bots(levels: [String])
 
-    private enum Keys: String, CodingKey { case kind, match, level }
+    private enum Keys: String, CodingKey { case kind, match, level, bots }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         if try c.decode(String.self, forKey: .kind) == "bot" {
-            self = .bot(level: try c.decode(String.self, forKey: .level))
+            if let levels = try c.decodeIfPresent([String].self, forKey: .bots) {
+                self = .bots(levels: levels)
+            } else {
+                self = .bot(level: try c.decode(String.self, forKey: .level))
+            }
         } else {
             self = .match(try c.decode(MatchRow.self, forKey: .match))
         }

@@ -38,7 +38,15 @@ final class FixtureRoomBackend: RoomBackend {
             RoomInvite(id: UUID(uuidString: "30000000-0000-4000-8000-000000000001")!, roomId: Self.roomID, fromName: "주사위#0042",
                        title: "친구끼리 한 판", game: "yacht", seated: 1, capacity: 2, stake: Self.argument(after: "-fakeInvite", in: arguments) == "big" ? 500_000 : 100_000),
         ] : []
-        if scenario == "host4" || scenario == "tournament" {
+        if scenario == "solo4" {
+            // 나 하나와 컴퓨터 셋의 요트 4인 방.
+            let bots = ["normal", "hard", "easy"].enumerated().map { index, level in
+                RoomSeat(seat: index + 1, uid: nil, nickname: nil, tag: nil, avatarStyle: nil, botLevel: level, ready: true, present: true,
+                         wins: 0, games: 0)
+            }
+            state = RoomState(id: Self.roomID, game: "yacht", title: "컴퓨터와 한 판", capacity: 4, stake: 100_000, locked: false,
+                              status: "waiting", hostUid: Self.me, currentMatch: nil, seats: [Self.seat(0, me: true, ready: true)] + bots)
+        } else if scenario == "host4" || scenario == "tournament" {
             let tournament = scenario == "tournament"
             let friend = RoomSeat(seat: 2, uid: UUID(uuidString: "00000000-0000-4000-8000-0000000b10c2")!,
                                   nickname: "친구", tag: 18, avatarStyle: 2, botLevel: nil, ready: true, present: true, wins: 8, games: 16)
@@ -160,6 +168,9 @@ final class FixtureRoomBackend: RoomBackend {
         let s = try current()
         guard s.canStart else { throw SupabaseService.ServiceError.notReady }
         _ = try replace(status: "playing")
+        if s.capacity > 2, s.seats.filter({ !$0.isBot }).count == 1 {
+            return .bots(levels: s.seats.filter(\.isBot).sorted { $0.seat < $1.seat }.compactMap(\.botLevel))
+        }
         return .bot(level: s.seats.first(where: \.isBot)?.botLevel ?? "normal")
     }
 

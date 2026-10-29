@@ -137,9 +137,9 @@ struct AppContainerTests {
                  status: guest == nil ? "waiting" : "playing", totals: nil, roomId: FixtureRoomBackend.roomID)
     }
 
-    private func fixtureRoomContainer(_ extra: [String] = []) async throws -> (AppContainer, URL) {
+    private func fixtureRoomContainer(_ extra: [String] = [], scenario: String = "host") async throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
-        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeRoom", "host", "-fakeWallet"] + extra)
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeRoom", scenario, "-fakeWallet"] + extra)
         let deadline = ContinuousClock.now + .seconds(2)
         while container.rooms.room == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         return (container, directory)
@@ -168,6 +168,22 @@ struct AppContainerTests {
         let invite = try #require(container.rooms.invites.first)
         await #expect(throws: SupabaseService.ServiceError.matchInProgress) { try await container.respondInvite(invite, accept: true) }
         guard case .playing = container.status else { Issue.record("판이 접혔다: \(container.status)"); return }
+    }
+
+    @Test("대기실에서 나와 컴퓨터 셋이면 네 명의 로컬 판을 열고 보상 표 없이 같은 대기실로 돌아온다")
+    func 대기실_혼자와_컴퓨터_셋() async throws {
+        let (container, directory) = try await fixtureRoomContainer(scenario: "solo4")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        container.wallet.defaults.removeObject(forKey: "wallet.botTicket")
+        try await container.startRoom()
+        guard case .playing(let session) = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+        #expect(session.record.participants.count == 4)
+        #expect(session.record.participants.filter(\.isHuman).count == 1)
+        #expect(!session.record.log.needsOpening, "로컬 다인 판은 선공이 정해진 채 시작한다")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(container.wallet.defaults.data(forKey: "wallet.botTicket") == nil)
+        container.returnToMenu()
+        guard case .room(.yacht) = container.status else { Issue.record("대기실로 돌아오지 않았다: \(container.status)"); return }
     }
 
     private func makeContainer() throws -> (AppContainer, URL) {

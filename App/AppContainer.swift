@@ -216,6 +216,9 @@ final class AppContainer {
         case .bot(let level)?:
             roomGame = game
             startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
+        case .bots(let levels)?:
+            roomGame = game
+            startRoomGroupBotGame(levels: levels)
         case nil: break
         }
     }
@@ -224,6 +227,16 @@ final class AppContainer {
     func followRoomMatch() async {
         guard let room = rooms.room, room.isPlaying, let id = room.currentMatch, let row = try? await supabase.fetchMatch(id: id) else { return }
         _ = openSupabaseMatch(row)
+    }
+
+    /// 3–4인 요트 방에 사람이 나 하나뿐이면 컴퓨터 여럿과 로컬로 둔다. 돈은 없고, 선공은 무작위·시계 방향이다.
+    private func startRoomGroupBotGame(levels: [String]) {
+        let bots = levels.map { BotDifficulty(rawValue: $0) ?? .normal }
+        var log = MatchLog.awaitingOpening(playerCount: bots.count + 1)
+        log.open(.init(firstSeat: Int.random(in: 0...bots.count), seed: .random(in: .min ... .max)))
+        try? store.clear()
+        savedRecord = nil
+        launch(MatchRecord(mode: .versusBot(bots.first ?? .normal), participants: [.human(name: "나")] + bots.map { .bot($0) }, log: log))
     }
 
     private func startRoomBotGame(_ game: GameID, level: BotDifficulty) {

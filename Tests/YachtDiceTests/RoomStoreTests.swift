@@ -155,4 +155,12 @@ struct RoomStoreTests {
             try await store.create(game: .yacht, title: String(repeating: family, count: 3), stake: 10000, password: nil)
         }
     }
+
+    @Test func 사람_하나와_컴퓨터_여럿의_방은_컴퓨터_단계_목록으로_시작한다() throws {
+        let many = try JSONDecoder().decode(RoomStartResponse.self,
+                                            from: Data(#"{"kind":"bot","level":"normal","bots":["normal","hard","easy"]}"#.utf8))
+        #expect(many == .bots(levels: ["normal", "hard", "easy"]))
+        let one = try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"hard"}"#.utf8))
+        #expect(one == .bot(level: "hard"))
+    }
 }
