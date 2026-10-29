@@ -229,6 +229,7 @@ final class GroupMatchUITests: XCTestCase {
     @MainActor
     func test_끝난_다인_판은_확인_없이_메뉴로_돌아간다() {
         let app = launch("result", large: false)
+        // 다인 결과의 전용 복귀 단추를 누른다. AX5 전용 화면에서도 같은 경로다.
         XCTAssertTrue(element(app, "group.result.row.0").waitForExistence(timeout: 10))
         app.buttons["group.result.return"].tap()
         XCTAssertTrue(app.buttons["menu.online"].waitForExistence(timeout: 8))
@@ -250,7 +251,8 @@ final class GroupMatchUITests: XCTestCase {
     func test_다인_판에서_새로_빠진_사람의_이유를_알린다() {
         for (reason, message) in [("left", "주사위#0042가 나가 빠졌다"),
                                   ("timeout", "주사위#0042가 시간을 넘겨 빠졌다"),
-                                  ("away", "주사위#0042가 자리를 오래 비워 빠졌다")] {
+                                  ("away", "주사위#0042가 자리를 오래 비워 빠졌다"),
+                                  ("deleted", "주사위#0042가 계정을 지워 빠졌다")] {
             let app = launch("drop-\(reason)", large: false)
             let toast = element(app, "group.drop.toast")
             XCTAssertTrue(toast.waitForExistence(timeout: 12))

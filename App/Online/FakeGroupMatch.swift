@@ -2,11 +2,12 @@ import Foundation
 import YachtCore
 
 extension AppContainer {
-    /// UI 시험의 고정 4인 요트 판(`-fakeGroupMatch play|result|drop-left|drop-timeout|drop-away`).
+    /// UI 시험의 고정 4인 요트 판(`-fakeGroupMatch play|result|drop-left|drop-timeout|drop-away|drop-deleted`).
     /// 나(좌석 0)·사람 둘·컴퓨터 하나가 시계 방향으로 앉는다.
     /// `play`는 내 차례로 시작하고, `result`는 좌석 2가 첫 바퀴에 빠진 채 끝난 판의 결과 카드를 보인다.
     /// 서버·로그인·전적 갱신을 만들지 않고, 고정 지갑이 있으면 결과 카드의 돈만 읽는다.
-    func openFakeGroupMatch(scenario: String, roomID: UUID? = nil) {
+    /// `startedLog`는 고정 대기실에서 시작할 때 앱이 보낸 첫 로그다. 있으면 그 로그로 연다(인원이 다르면 실제 판처럼 열지 못한다).
+    func openFakeGroupMatch(scenario: String, roomID: UUID? = nil, startedLog: Data? = nil) {
         let me = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
         let uids: [UUID?] = [me, UUID(), UUID(), nil]
         let names = ["나#0001", "주사위#0042", "상대#0007", "컴퓨터 (보통)"]
@@ -15,8 +16,14 @@ extension AppContainer {
                       dropped: false, rank: nil)
         }
         // `opening`은 고정 대기실에서 시작한 직후처럼 모두가 함께 내는 가위바위보부터다(컴퓨터는 이미 냈다).
-        let log = scenario == "result" ? Self.finishedGroupLog()
-            : scenario == "opening" ? MatchLog.awaitingOpening(playerCount: 4) : Self.openedGroupLog(firstSeat: scenario == "presence" ? 1 : 0)
+        let log: MatchLog
+        if let startedLog {
+            guard let started = try? MatchLog.decoded(from: startedLog) else { return }
+            log = started
+        } else {
+            log = scenario == "result" ? Self.finishedGroupLog()
+                : scenario == "opening" ? MatchLog.awaitingOpening(playerCount: 4) : Self.openedGroupLog(firstSeat: scenario == "presence" ? 1 : 0)
+        }
         guard let data = try? log.encoded() else { return }
         var row = MatchRow(id: UUID(), code: "000000", hostUid: me, guestUid: nil, hostName: names[0], guestName: nil,
                            log: data, eventCount: log.events.count, status: log.isFinished ? "finished" : "playing",

@@ -198,6 +198,38 @@ struct AppContainerTests {
         #expect(container.roomGame == .yacht)
     }
 
+    @Test("4인 방장이 시작하면 앱이 보낸 첫 로그를 담은 실제 4좌석 시작 행으로 판을 연다")
+    func 대기실_4인_시작은_앱이_보낸_로그로_실제_행을_연다() async throws {
+        // samples/start4.json의 행. 서버는 앱이 보낸 첫 로그를 그대로 행에 담는다.
+        guard case .match(let sample) = try JSONDecoder().decode(RoomStartResponse.self, from: Data(GroupMatchSampleTests.start4.utf8))
+        else { Issue.record("시작 응답이 판이 아니다"); return }
+        let host = sample.hostUid
+        let seats = sample.groupSeats.map { seat in
+            RoomSeat(seat: seat.seat, uid: seat.uid, nickname: seat.bot == nil ? "사람" : nil, tag: seat.bot == nil ? seat.seat + 1 : nil,
+                     avatarStyle: nil, botLevel: seat.bot, ready: true, present: true, wins: 0, games: 0)
+        }
+        let room = RoomState(id: try #require(sample.roomId), game: "yacht", title: "넷이서", capacity: 4, stake: 10_000, locked: false,
+                             status: "waiting", hostUid: host, currentMatch: nil, seats: seats)
+        let backend = RecordingRoomBackend(state: room)
+        backend.echoRow = sample
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeWallet"], roomBackend: backend)
+        await container.rooms.resume(room.id)
+        try await container.startRoom()
+        let sent = try #require(backend.startedLogs.last, "시작하면서 첫 로그를 보내지 않았다")
+        var row = sample
+        row.log = try JSONEncoder().encode(sent)
+        let log = try #require(row.yachtLog(), "앱이 보낸 첫 로그를 읽을 수 없다")
+        #expect(log.playerCount == 4, "4인 방의 첫 로그가 \(log.playerCount)인용이다")
+        let hub = try InMemoryGroupHub(log: log, opening: row.opening)
+        #expect(container.openSupabaseMatch(row, localUid: host, transport: hub.transport(seat: 0)))
+        guard case .playing(let session) = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+        #expect(session.participants.count == 4 && session.participants[3] == .bot(.normal))
+        #expect(session.record.log.needsOpening && session.multiOpening != nil)
+        #expect(container.roomGame == .yacht)
+    }
+
     private func makeContainer() throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
         return (AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"]), directory)

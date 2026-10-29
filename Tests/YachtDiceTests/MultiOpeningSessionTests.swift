@@ -65,6 +65,35 @@ struct MultiOpeningSessionTests {
         #expect(counter.phase == .decided(order: [2, 1, 0, 3]))
     }
 
+    /// 화면이 손 단추를 보이는 조건(`MultiOpeningView.canThrow`)과 같다.
+    private func handsVisible(_ p: MultiOpeningPresentation) -> Bool {
+        guard case .throwing = p.phase, let me = p.seats.first(where: \.isMe) else { return false }
+        return !me.out && !me.thrown
+    }
+
+    @Test func 다시_내는_판에서도_내_손을_낼_수_있다() async throws {
+        let transport = RecordingOpeningTransport()
+        let session = MultiOpeningSession(seats: Self.seats, localSeat: 0, transport: transport, initial: status())
+        #expect(handsVisible(session.presentation))
+        // 모두 같은 손이라 2판을 다시 낸다. 직전 손과 까닭을 잠깐 보인 뒤 손을 고르게 한다.
+        session.receive(status(round: 2, thrown: [false, false, false, true], lastHands: [0, 0, 0, 0], redo: "allSame"))
+        #expect(session.presentation.phase == .redo(.allSame))
+        #expect(session.canThrow)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !handsVisible(session.presentation), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(session.presentation.phase == .throwing(round: 2), "다시 내는 판에서 손 단추가 보이지 않는다")
+        #expect(handsVisible(session.presentation))
+        await session.throwHand(.paper)
+        #expect(transport.hands == [.paper])
+        // 이긴 사람끼리 다시 낼 때도 이긴 내가 손을 고른다.
+        session.receive(status(round: 3, active: [0, 3], thrown: [false, false, false, true], lastHands: [1, 0, 0, 1]))
+        #expect(session.presentation.phase == .narrowed(winners: [0, 3]))
+        while !handsVisible(session.presentation), ContinuousClock.now < deadline + .seconds(3) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(session.presentation.phase == .throwing(round: 3) && handsVisible(session.presentation))
+    }
+
     @Test func 내가_고르면_방향을_서버에_보내고_active가_아니면_손을_낼_수_없다() async throws {
         let transport = RecordingOpeningTransport()
         let session = MultiOpeningSession(seats: Self.seats, localSeat: 1, transport: transport,

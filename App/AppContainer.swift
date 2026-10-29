@@ -55,8 +55,10 @@ final class AppContainer {
 
     var currentStage: DiceStage? { stage }
 
+    /// `roomBackend`는 시험이 대기실 서버를 바꿔 끼우는 자리다. 없으면 인자에 따라 고정 대기실이나 Supabase를 쓴다.
     init(store: MatchStore = .default,
-         arguments: [String] = ProcessInfo.processInfo.arguments) {
+         arguments: [String] = ProcessInfo.processInfo.arguments,
+         roomBackend: (any RoomBackend)? = nil) {
         self.store = store
         let gameCenter = GameCenterService()
         let supabase = SupabaseService()
@@ -69,8 +71,8 @@ final class AppContainer {
         let fixtureWallet = FixtureWalletBackend.wanted(arguments)
         self.wallet = WalletStore(backend: fixtureWallet ? FixtureWalletBackend(arguments: arguments) : supabase,
                                   isAccount: fixtureWallet ? { true } : { [weak account] in account?.isSignedIn ?? false })
-        self.fixtureRooms = FixtureRoomBackend.wanted(arguments)
-        self.rooms = RoomStore(backend: fixtureRooms ? FixtureRoomBackend(arguments: arguments) : supabase)
+        self.fixtureRooms = roomBackend == nil && FixtureRoomBackend.wanted(arguments)
+        self.rooms = RoomStore(backend: roomBackend ?? (fixtureRooms ? FixtureRoomBackend(arguments: arguments) : supabase))
         // 고정 화면에서는 서버 세션이 없으므로 내 좌석에도 아바타가 보이도록 고정 uid를 쓴다.
         let fixtureProfiles = FixtureProfileBackend.wanted(arguments)
         let fixtureMe = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
@@ -220,10 +222,12 @@ final class AppContainer {
     /// 대기실의 방장이 시작을 누른다. 사람끼리면 서버가 연 판을, 컴퓨터가 앉았으면 돈 없는 로컬 컴퓨터 판을 연다.
     func startRoom() async throws {
         guard let room = rooms.room, let game = GameID(rawValue: room.game) else { return }
-        switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game)) {
+        // 서버는 받은 첫 로그를 그대로 판 행에 담으므로 방 인원만큼의 좌석으로 보낸다.
+        switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game, playerCount: room.capacity)) {
         case .match(let row)?:
-            // 고정 대기실의 3–4인 시작은 서버 없이 고정 판으로 연다(UI 시험).
-            if fixtureRooms, row.seatCount > 2 { openFakeGroupMatch(scenario: "opening", roomID: row.roomId) } else { _ = openSupabaseMatch(row) }
+            // 고정 대기실의 3–4인 시작은 서버 없이 고정 판으로 열되, 실제 서버처럼 앱이 보낸 첫 로그를 쓴다(UI 시험).
+            if fixtureRooms, row.seatCount > 2 { openFakeGroupMatch(scenario: "opening", roomID: row.roomId, startedLog: row.log) }
+            else { _ = openSupabaseMatch(row) }
         case .bot(let level)?:
             roomGame = game
             startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
@@ -668,7 +672,8 @@ final class AppContainer {
                                  transport: SupabaseTurnTransport(client: supabase.client, matchID: row.id, initialOpening: row.opening,
                                     initialClock: row.clock.map { ClockUpdate(clock: $0, status: row.status, winnerSeat: row.winnerSeat,
                                         serverNow: nil, eventCount: row.eventCount, revision: row.updatedAt,
-                                        endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))) }))
+                                        endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))) },
+                                    groupMatch: row.seatCount > 2))
     }
 
     /// 테스트가 전송을 바꿔 끼울 수 있는 핵심. 대기실에서 열린 판이면 끝나거나 메뉴로 나갈 때 같은 대기실로 돌아가게 한다.

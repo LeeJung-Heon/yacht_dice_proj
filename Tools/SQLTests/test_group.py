@@ -56,6 +56,19 @@ def test_요트_4인_방은_컴퓨터가_있어도_온라인_판을_열고_사�
     assert sql(f"select status from public.rooms where id = '{rid}'") == 'playing'
 
 
+def test_요트_4인_시작에_2인_로그를_보내면_거절한다():
+    # 2인용 첫 로그로 연 4좌석 판은 앱이 재생하지 못해 아무도 두지 못한다.
+    rid, people = group_room(humans=3, bots=1)
+    host = people[0]
+    for log in (yacht_log(2), yacht_log(3), '{"formatVersion":1,"rulesVersion":2,"events":[]}',
+                '{"formatVersion":1,"rulesVersion":2,"playerCount":"4","events":[]}'):
+        assert 'log seats mismatch' in err(host, f"select public.start_room('{rid}', '{log}'::jsonb);"), log
+    assert sql(f"select count(*) from public.matches where room_id = '{rid}'") == '0'
+    assert sql(f"select status from public.rooms where id = '{rid}'") == 'waiting'
+    assert all(wallet(uid) == (1000000, 0) for uid in people)
+    assert start(host, rid, 4)['kind'] == 'match'
+
+
 def test_4인이_모두_사람이면_네_좌석의_판돈을_묶는다():
     rid, people = group_room(humans=4, bots=0, stake=50000)
     m = start(people[0], rid, 4)['match']
@@ -99,6 +112,18 @@ def test_좌석_열은_앱이_바꿀_수_없다():
         values ('123123', '{host}', '방장', 'yacht', '{log}', '{{"round":1,"thrown":[false,false]}}', 3);""")
 
 
+def test_앱은_N좌석_판의_손님_칸을_채우지_못한다():
+    # 손님 칸을 채우면 판에 앉지 않은 사람이 판을 읽고, 그 사람의 다른 판도 막힌다.
+    rid, people = group_room(humans=3, bots=0)
+    mid = start(people[0], rid, 3)['match']['id']
+    stranger = account_user('남남')
+    for change in (f"guest_uid = '{stranger}'", "guest_name = '가짜'", "guest_player = 'G:1'"):
+        assert 'seats are fixed' in err(people[1], f"update public.matches set {change} where id = '{mid}';"), change
+    m = match(mid)
+    assert (m['guest_uid'], m['guest_name'], m['guest_player']) == (None, None, None), m
+    assert as_user(stranger, f"select count(*) from public.matches where id = '{mid}';") == '0'
+
+
 def test_셋째_좌석의_사람도_판을_읽고_쓸_수_있다():
     rid, people = group_room(humans=3, bots=0)
     mid = start(people[0], rid, 3)['match']['id']
@@ -114,6 +139,27 @@ def test_N좌석에_앉은_사람은_다른_판을_열_수_없다():
     try:
         open_room(people[2], game='omok')
         raise AssertionError('셋째 좌석 사람이 다른 판을 열었다')
+    except RuntimeError as e:
+        assert 'match in progress' in str(e), e
+
+
+def test_빠진_사람은_다른_방에서_판을_열_수_있다():
+    mid, p = playing(4)
+    assert first_move(p[0], mid) == 'OK'
+    # 방장(host_uid)과 둘째 좌석이 빠지고 판은 남은 둘이 잇는다.
+    assert err(p[0], f"select public.leave_match('{mid}');") == 'OK'
+    assert err(p[1], f"select public.leave_match('{mid}');") == 'OK'
+    assert match(mid)['status'] == 'playing'
+    friend = account_user('새친구')
+    rid2 = as_user(p[0], "select public.create_room('yacht', '새판', 10000, 2::smallint, null);")
+    assert err(friend, f"select public.join_room('{rid2}', null);") == 'OK'
+    assert err(friend, f"select public.set_ready('{rid2}', true);") == 'OK'
+    assert start(p[0], rid2, 2)['kind'] == 'match'
+    open_room(p[1], game='omok')
+    # 아직 앉아 있는 사람은 그대로 막힌다.
+    try:
+        open_room(p[2], game='omok')
+        raise AssertionError('남은 사람이 다른 판을 열었다')
     except RuntimeError as e:
         assert 'match in progress' in str(e), e
 
@@ -314,16 +360,45 @@ def test_컴퓨터_차례는_놓침을_세지_않는다():
     assert sql(f"select (clock ->> 'deadline')::timestamptz > now() from public.matches where id = '{mid}'") == 't'
 
 
-def test_컴퓨터_차례에_사람이_모두_없으면_무효다():
+def bot_turn_all_away():
+    """컴퓨터(좌석 2)가 선공인 판에서 사람 둘이 모두 화면을 떠났다."""
     mid, p = playing(2, bots=1, hands='2:0')
     for uid in p:
         assert throw(uid, mid, 2) == 'OK'
+    assert match(mid)['clock']['actors'] == [2]
     for uid in p:
         as_user(uid, f"select public.match_presence('{mid}', false);")
-    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() - interval '2 seconds') where id = '{mid}';")
+    return mid, p
+
+
+def test_컴퓨터_차례에_모두_잠깐_자리를_비워도_자리_비움_몫을_다_쓰기_전에는_무효가_아니다():
+    mid, p = bot_turn_all_away()
+    # 좌석 0은 몫을 이미 다 썼어도 좌석 1의 몫이 남아 있으면 마감을 늘리고 그 몫을 쓴다.
+    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() - interval '2 seconds', 'awayUsedMs', '[300000,0,0]'::jsonb) where id = '{mid}';")
     as_user(p[0], f"select public.match_tick('{mid}');")
     m = match(mid)
+    assert (m['status'], m['end_reason']) == ('playing', None), (m['status'], m['end_reason'])
+    assert sql(f"select (clock ->> 'deadline')::timestamptz > now() from public.matches where id = '{mid}'") == 't'
+    c = m['clock']
+    assert (c['awaySince'][0], c['awaySince'][2], c['misses']) == (None, None, [0, 0, 0]) and c['awaySince'][1] is not None, c
+    # 누구든 돌아오면 컴퓨터를 둘 기기가 생겼으므로 모두의 몫이 멈춘다.
+    as_user(p[1], f"select public.match_presence('{mid}', true);")
+    c = match(mid)['clock']
+    assert c['awaySince'] == [None, None, None] and c['present'][:2] == [False, True], c
+    assert 0 <= c['awayUsedMs'][1] < 300000, c
+
+
+def test_자리_비움_몫을_다_쓰면_무효다():
+    mid, p = bot_turn_all_away()
+    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() - interval '2 seconds') where id = '{mid}';")
+    as_user(p[0], f"select public.match_tick('{mid}');")
+    assert match(mid)['status'] == 'playing'
+    # 둘 다 몫을 다 쓸 만큼 자리를 비웠다. 앱이 아무도 없으므로 쓸기가 끝낸다.
+    server(f"update public.matches set clock = clock || jsonb_build_object('awaySince', jsonb_build_array(now() - interval '301 seconds', now() - interval '301 seconds', null)) where id = '{mid}';")
+    sql('select public.clock_sweep();')
+    m = match(mid)
     assert (m['status'], m['end_reason']) == ('abandoned', 'void'), (m['status'], m['end_reason'])
+    assert settlement(mid) == 'refunded' and all(wallet(uid) == (1000000, 0) for uid in p)
 
 
 def test_자리_비움을_다_쓴_사람은_빠지고_다른_사람이_있으면_이어진다():
@@ -399,6 +474,39 @@ def test_셋째_좌석도_접속_소식과_시계를_쓴다():
     c = match(mid)['clock']
     assert c['present'] == [False, False, False, True] and c['seen'][3] is not None, c
     assert 'phase' in json.loads(as_user(p[2], f"select public.match_tick('{mid}');"))['clock']
+
+
+def send(uid, mid):
+    """그 판의 Realtime 토픽에 브로드캐스트 한 건을 보낸다."""
+    return err(uid, f"""select set_config('test.topic', 'match:{mid}', false);
+        insert into realtime.messages(extension, topic, payload) values ('broadcast', 'match:{mid}', '{{}}');""")
+
+
+def received(uid, mid):
+    return as_user(uid, f"""select set_config('test.topic', 'match:{mid}', false);
+        select count(*) from realtime.messages;""")
+
+
+def test_빠진_사람은_판_채널에_보내지_못한다():
+    mid, p = playing(4)
+    assert first_move(p[0], mid) == 'OK'
+    assert all(send(uid, mid) == 'OK' for uid in p)
+    # 방장(host_uid)도 빠지면 더 보내지 못한다. 빠진 사람이 보낸 수·반응이 남은 사람들의 판에 섞인다.
+    assert err(p[0], f"select public.leave_match('{mid}');") == 'OK'
+    assert err(p[2], f"select public.leave_match('{mid}');") == 'OK'
+    assert 'row-level security' in send(p[0], mid)
+    assert 'row-level security' in send(p[2], mid)
+    assert send(p[1], mid) == 'OK' and send(p[3], mid) == 'OK'
+    # 읽기는 그대로다.
+    assert received(p[0], mid) == '6'
+    assert 'row-level security' in send(account_user('남남'), mid)
+    # 2좌석 판은 지금처럼 방장과 손님이 보낸다.
+    host = account_user('둘방장'); guest = account_user('둘손님')
+    rid = as_user(host, "select public.create_room('yacht', '둘', 10000, 2::smallint, null);")
+    assert err(guest, f"select public.join_room('{rid}', null);") == 'OK'
+    assert err(guest, f"select public.set_ready('{rid}', true);") == 'OK'
+    mid2 = start(host, rid, 2)['match']['id']
+    assert send(host, mid2) == 'OK' and send(guest, mid2) == 'OK'
 
 
 
@@ -551,6 +659,38 @@ def test_N좌석_판의_계정을_지우면_그_사람만_빠진다():
     assert settlement(mid) == 'settled'
     # 지운 사람의 판돈도 1등에게 간다.
     assert (wallet(p[1]), wallet(p[2])) == ((1020000, 0), (990000, 0))
+
+
+def test_빠짐으로_점수판이_다_찬_판을_앱이_끝내면_순위와_돈이_정해진다():
+    # 마지막 바퀴의 마지막 차례(좌석 3)가 빠지면 남은 점수판이 이미 다 차 있어, 앱은 새 사건 없이 판을 끝낸다.
+    mid, p = playing(4)
+    assert first_move(p[0], mid) == 'OK'
+    for seat, uid in ((1, p[0]), (2, p[1]), (3, p[2])):
+        assert err(uid, f"update public.matches set event_count = event_count + 1, turn_seat = {seat} where id = '{mid}';") == 'OK'
+    assert err(p[3], f"select public.leave_match('{mid}');") == 'OK'
+    m = match(mid)
+    assert (m['status'], m['turn_seat'], m['log']['drops']) == ('playing', 0, [{'seat': 3, 'at': 4}]), (m['status'], m['turn_seat'], m['log'])
+    base = m['event_count']
+    # 앱의 3–4좌석 쓰기: 아는 사건 수와 진행 중일 때만, 사건 수는 그대로 두고 로그 전체·끝남·총점을 보낸다.
+    changed = as_user(p[0], f"""with u as (update public.matches
+        set log = log, event_count = {base}, status = 'finished', turn_seat = null, winner_seat = null, totals = '{{150,250,200,300}}'
+        where id = '{mid}' and event_count = {base} and status = 'playing' returning 1) select count(*) from u;""")
+    assert changed == '1', changed
+    m = match(mid)
+    assert (m['status'], m['end_reason'], m['event_count'], m['turn_seat']) == ('finished', None, base, None), m
+    # 빠진 좌석은 총점이 가장 높아도 빠질 때 매긴 꼴찌이고, 승자는 사람 1등 가운데 가장 낮은 좌석이다.
+    assert ([s['rank'] for s in m['seats']], m['winner_seat']) == ([3, 1, 2, 4], 1), (m['seats'], m['winner_seat'])
+    assert (m['clock']['actors'], m['clock']['deadline'], m['clock']['end']) == ([], None, None), m['clock']
+    assert sql(f"select status from public.rooms where id = '{m['room_id']}'") == 'waiting'
+    assert settlement(mid) == 'pending'
+    for uid in p:
+        assert report(uid, mid, 1) == 'OK'
+    assert settlement(mid) == 'settled'
+    # 빠진 사람의 판돈까지 넷의 판돈이 1등에게 간다.
+    assert [wallet(uid) for uid in p] == [(990000, 0), (1030000, 0), (990000, 0), (990000, 0)]
+    e = entries(mid)
+    assert sum(x[2] for x in e) == 0 and sorted(x[1] for x in e) == ['loss', 'loss', 'loss', 'win'], e
+    assert sql(f"select count(*) from public.stake_holds where match_id = '{mid}'") == '0'
 
 
 def test_2인_판의_정산은_그대로다():

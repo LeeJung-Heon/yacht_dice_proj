@@ -117,9 +117,12 @@ final class RecordsStore {
     }
 
     /// 끝난 행에서 내 좌석을 찾아 상대 이름과 승패를 뽑는다. 내 자리가 없는 행은 버린다.
+    /// 3–4좌석 판은 `seat_uids`로 내 좌석을 찾고, 상대는 "함께 둔 좌석 수명과의 판", 승패는 서버가 채운 `seats[].rank`로 정한다 —
+    /// 사람 가운데 가장 높은 순위면 승, 사람이 모두 그 순위로 같으면 무(돈을 돌려받는 판), 아니면 패다(서버 전적과 같은 규칙).
     /// 순수 계산이라 액터가 없다.
     nonisolated static func summarize(rows: [MatchRow], me: String, myUid: UUID) -> [RecentMatch] {
         rows.compactMap { row in
+            if row.seatCount > 2 { return groupSummary(row, myUid: myUid) }
             let mySeat: Int
             if row.hostPlayer == me || row.hostUid == myUid { mySeat = 0 }
             else if row.guestPlayer == me || row.guestUid == myUid { mySeat = 1 }
@@ -128,5 +131,20 @@ final class RecordsStore {
             let result = row.winnerSeat == nil ? "무" : (row.winnerSeat == mySeat ? "승" : "패")
             return RecentMatch(id: row.id, game: row.game, opponent: opponent, result: result, finishedAt: row.updatedAt)
         }
+    }
+
+    nonisolated private static func groupSummary(_ row: MatchRow, myUid: UUID) -> RecentMatch? {
+        guard let mySeat = row.seat(of: myUid) else { return nil }
+        let people = row.groupSeats.filter { $0.bot == nil }
+        let ranks = people.compactMap(\.rank)
+        let mine = row.groupSeats.first { $0.seat == mySeat }?.rank
+        let result: String
+        if let mine, let best = ranks.min() {
+            result = mine != best ? "패" : (ranks.count == people.count && ranks.allSatisfy { $0 == best } ? "무" : "승")
+        } else {
+            result = row.winnerSeat == mySeat ? "승" : "패"
+        }
+        return RecentMatch(id: row.id, game: row.game, opponent: "\(row.seatCount - 1)명과의 판", result: result,
+                           finishedAt: row.updatedAt)
     }
 }
