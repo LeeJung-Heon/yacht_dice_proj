@@ -100,6 +100,27 @@ struct GroupPlayTests {
         #expect(log.opening?.turnDirection == 1 && log.drops == [.init(seat: 2, at: 0)])
     }
 
+    @Test func 앱은_서버가_쓴_빠짐을_뒤에_이어서만_받는다() throws {
+        var events: [Event] = []
+        var state = try log(players: 3, first: 0, direction: 1).state
+        let t = turn(state); events += t; for e in t { state = state.applying(e) }
+        var mine = try log(players: 3, first: 0, direction: 1, events: events)
+        let before = try mine.encoded()
+        let empty = mine.adoptDrops([])
+        let after = try mine.encoded()
+        #expect(empty && after == before, "빠짐이 없으면 키가 생기지 않는다")
+        let first = mine.adoptDrops([.init(seat: 1, at: 3)])
+        #expect(first && mine.drops == [.init(seat: 1, at: 3)] && mine.state.currentPlayer == 2)
+        let changed = mine.adoptDrops([.init(seat: 2, at: 3)])
+        #expect(!changed, "아는 빠짐을 바꾸는 목록은 받지 않는다")
+        let future = mine.adoptDrops([.init(seat: 1, at: 3), .init(seat: 2, at: 9)])
+        #expect(!future, "아직 없는 사건의 빠짐은 받지 않는다")
+        let second = mine.adoptDrops([.init(seat: 1, at: 3), .init(seat: 0, at: 3)])
+        #expect(second)
+        let roundTrip = try MatchLog.decoded(from: mine.encoded())
+        #expect(roundTrip == mine)
+    }
+
     @Test func 잘못된_빠짐과_방향은_거부한다() throws {
         for bad in [#"{"seat":5,"at":0}"#, #"{"seat":1,"at":9}"#] {
             let data = Data(#"{"drops":[\#(bad)],"events":[],"formatVersion":1,"opening":{"firstSeat":0,"seed":5},"playerCount":3,"rulesVersion":2}"#.utf8)

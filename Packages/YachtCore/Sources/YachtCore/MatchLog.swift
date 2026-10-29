@@ -70,6 +70,17 @@ public struct MatchLog: Equatable, Codable, Sendable {
         events.append(event)
     }
 
+    /// 서버가 쓴 빠짐을 받는다. 지금 아는 빠짐이 앞에 그대로 있고 새 빠짐이 지금 사건 수 안에 있어야 받는다.
+    /// 아는 것과 같으면 아무것도 바꾸지 않아 빠짐 키가 없던 로그는 그대로 키가 없다. 사건이 새 빠짐과 맞는지는 부른 쪽이 본다.
+    @discardableResult
+    public mutating func adoptDrops(_ incoming: [Drop]) -> Bool {
+        guard incoming.count >= drops.count, Array(incoming.prefix(drops.count)) == drops,
+              incoming.allSatisfy({ (0..<playerCount).contains($0.seat) && (0...events.count).contains($0.at) }),
+              Set(incoming.map(\.seat)).count == incoming.count else { return false }
+        if incoming.count > drops.count { dropList = incoming }
+        return true
+    }
+
     enum CodingKeys: String, CodingKey { case formatVersion, rulesVersion, opening, playerCount, events, drops }
 
     public init(from decoder: any Decoder) throws {
