@@ -401,5 +401,170 @@ def test_셋째_좌석도_접속_소식과_시계를_쓴다():
     assert 'phase' in json.loads(as_user(p[2], f"select public.match_tick('{mid}');"))['clock']
 
 
+
+# --- 작업 4: 사람만 센 순위로 1등 독식 정산 ---------------------------------------
+def finish(uid, mid, totals):
+    """앱이 마지막 수와 함께 판을 끝낸다. 총점은 앱이 쓴 값을 믿는다."""
+    t = '{' + ','.join(str(x) for x in totals) + '}'
+    return err(uid, f"update public.matches set event_count = event_count + 1, turn_seat = null, status = 'finished', totals = '{t}' where id = '{mid}';")
+
+
+def report(uid, mid, winner, finished=True):
+    w = 'null' if winner is None else winner
+    return err(uid, f"select public.report_match_result('{mid}', {str(finished).lower()}, {w}::smallint);")
+
+
+def settlement(mid):
+    r = row('match_settlements', f"match_id = '{mid}'")
+    return r and r['state']
+
+
+def entries(mid):
+    out = sql(f"""select coalesce(json_agg(json_build_array(uid, kind, amount, opponent) order by id), '[]')
+                    from public.wallet_entries where match_id = '{mid}'""")
+    return json.loads(out)
+
+
+def test_4인_1등이_사람_셋의_판돈을_모두_받고_합이_0이다():
+    mid, p = playing(3, bots=1)
+    assert first_move(p[0], mid) == 'OK'
+    assert finish(p[0], mid, [100, 200, 50, 150]) == 'OK'
+    m = match(mid)
+    assert ([s['rank'] for s in m['seats']], m['winner_seat']) == ([3, 1, 4, 2], 1), (m['seats'], m['winner_seat'])
+    assert json.loads(as_user(p[2], f"select public.match_ranking('{mid}');")) == [
+        {'seat': 0, 'rank': 3}, {'seat': 1, 'rank': 1}, {'seat': 2, 'rank': 4}, {'seat': 3, 'rank': 2}]
+    assert settlement(mid) == 'pending'
+    for uid in p:
+        assert report(uid, mid, 1) == 'OK'
+    assert settlement(mid) == 'settled'
+    assert [wallet(uid) for uid in p] == [(990000, 0), (1020000, 0), (990000, 0)]
+    e = entries(mid)
+    assert sorted((x[0], x[1], x[2]) for x in e) == sorted([(p[0], 'loss', -10000), (p[1], 'win', 20000), (p[2], 'loss', -10000)]), e
+    assert all(x[3] == '3명과의 판' for x in e) and sum(x[2] for x in e) == 0
+    assert json.loads(as_user(p[1], f"select public.match_money('{mid}');"))['amount'] == 20000
+    assert sql(f"select count(*) from public.stake_holds where match_id = '{mid}'") == '0'
+
+
+def test_컴퓨터가_1등이면_사람_가운데_가장_높은_사람이_받는다():
+    mid, p = playing(3, bots=1)
+    assert first_move(p[0], mid) == 'OK'
+    assert finish(p[0], mid, [100, 50, 30, 200]) == 'OK'
+    m = match(mid)
+    assert ([s['rank'] for s in m['seats']], m['winner_seat']) == ([2, 3, 4, 1], 0), m['seats']
+    for uid in p:
+        assert report(uid, mid, 0) == 'OK'
+    assert settlement(mid) == 'settled'
+    assert [wallet(uid) for uid in p] == [(1020000, 0), (990000, 0), (990000, 0)]
+    e = entries(mid)
+    assert len(e) == 3 and sum(x[2] for x in e) == 0 and None not in [x[0] for x in e], e
+
+
+def test_1등_동점이면_나누고_남는_원은_좌석_순서대로다():
+    mid, p = playing(4)
+    assert first_move(p[0], mid) == 'OK'
+    assert finish(p[0], mid, [100, 100, 100, 50]) == 'OK'
+    m = match(mid)
+    assert ([s['rank'] for s in m['seats']], m['winner_seat']) == ([1, 1, 1, 4], 0), m['seats']
+    for uid in p:
+        assert report(uid, mid, 0) == 'OK'
+    assert settlement(mid) == 'settled'
+    assert [wallet(uid)[0] for uid in p] == [1003334, 1003333, 1003333, 990000]
+    assert sum(x[2] for x in entries(mid)) == 0
+
+
+def test_빠진_사람은_꼴찌로_판돈을_잃는다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    assert err(p[2], f"select public.leave_match('{mid}');") == 'OK'
+    # 빠진 사람의 보고는 셈에 넣지 않는다.
+    assert report(p[2], mid, 2) == 'OK'
+    assert finish(p[0], mid, [10, 20, 999]) == 'OK'
+    m = match(mid)
+    assert ([s['rank'] for s in m['seats']], m['winner_seat']) == ([2, 1, 3], 1), m['seats']
+    assert report(p[0], mid, 1) == 'OK' and settlement(mid) == 'pending'
+    assert report(p[1], mid, 1) == 'OK' and settlement(mid) == 'settled'
+    assert [wallet(uid) for uid in p] == [(990000, 0), (1020000, 0), (990000, 0)]
+
+
+def test_사람이_하나_남아_끝나면_바로_정산한다():
+    mid, p = playing(2, bots=1)
+    assert first_move(p[0], mid) == 'OK'
+    assert err(p[0], f"select public.leave_match('{mid}');") == 'OK'
+    assert match(mid)['end_reason'] == 'last' and settlement(mid) == 'settled'
+    assert [wallet(uid) for uid in p] == [(990000, 0), (1010000, 0)]
+    e = entries(mid)
+    assert sorted((x[1], x[2], x[3]) for x in e) == [('loss', -10000, '2명과의 판'), ('win', 10000, '2명과의 판')], e
+
+
+def test_사람_보고가_다르면_돌려주고_관리자에게_알린다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    assert finish(p[0], mid, [30, 20, 10]) == 'OK'
+    assert report(p[0], mid, 0) == 'OK'
+    assert report(p[1], mid, 2) == 'OK'
+    assert settlement(mid) == 'disputed'
+    assert all(wallet(uid) == (1000000, 0) for uid in p)
+    assert sql(f"select count(*) from public.wallet_disputes where match_id = '{mid}'") == '1'
+
+
+def test_보고가_모자라도_10분_뒤_순위대로_정산한다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    assert finish(p[0], mid, [30, 20, 10]) == 'OK'
+    assert report(p[0], mid, 0) == 'OK'
+    sql(f"update public.match_settlements set due_at = now() - interval '1 second' where match_id = '{mid}';")
+    sql('select public.settlement_sweep();')
+    assert settlement(mid) == 'settled' and wallet(p[0]) == (1020000, 0)
+
+
+def test_무효면_모두_돌려받는다():
+    # 사람이 모두 1등으로 같으면 오갈 돈이 없다.
+    mid, p = playing(2, bots=1)
+    assert first_move(p[0], mid) == 'OK'
+    assert finish(p[0], mid, [40, 40, 90]) == 'OK'
+    for uid in p:
+        assert report(uid, mid, 0) == 'OK'
+    assert settlement(mid) == 'refunded' and all(wallet(uid) == (1000000, 0) for uid in p)
+    # 남은 사람이 모두 자리를 비워 서버가 끝낸 판도 무효다.
+    mid2, q = playing(3)
+    assert first_move(q[0], mid2) == 'OK'
+    for uid in q:
+        as_user(uid, f"select public.match_presence('{mid2}', false);")
+    server(f"update public.matches set clock = clock || jsonb_build_object('awayUsedMs', '[300000,0,0]'::jsonb, 'awaySince', jsonb_build_array(now() - interval '1 second', null, null)) where id = '{mid2}';")
+    as_user(q[1], f"select public.match_tick('{mid2}');")
+    assert match(mid2)['end_reason'] == 'void' and settlement(mid2) == 'refunded'
+    assert all(wallet(uid) == (1000000, 0) for uid in q)
+
+
+def test_N좌석_판의_계정을_지우면_그_사람만_빠진다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    ghost = harness.new_user()
+    sql(f"set role service_role; select public.prepare_account_deletion('{p[0]}', '{ghost}');")
+    m = match(mid)
+    assert (m['status'], m['turn_seat'], m['host_uid'], m['seat_uids'][0]) == ('playing', 1, ghost, ghost), m
+    s0 = m['seats'][0]
+    assert (s0['dropped'], s0['dropReason'], s0['rank'], s0['uid'], s0['name']) == (True, 'deleted', 3, ghost, '탈퇴한 사용자'), s0
+    sql(f"delete from auth.users where id = '{p[0]}';")
+    assert finish(p[1], mid, [0, 30, 20]) == 'OK'
+    assert report(p[1], mid, 1) == 'OK' and report(p[2], mid, 1) == 'OK'
+    assert settlement(mid) == 'settled'
+    # 지운 사람의 판돈도 1등에게 간다.
+    assert (wallet(p[1]), wallet(p[2])) == ((1020000, 0), (990000, 0))
+
+
+def test_2인_판의_정산은_그대로다():
+    host = account_user('둘방장'); guest = account_user('둘손님')
+    rid = as_user(host, "select public.create_room('yacht', '둘', 10000, 2::smallint, null);")
+    assert err(guest, f"select public.join_room('{rid}', null);") == 'OK'
+    assert err(guest, f"select public.set_ready('{rid}', true);") == 'OK'
+    mid = start(host, rid, 2)['match']['id']
+    harness.start_play(mid, host, guest)
+    assert err(host, f"update public.matches set event_count = event_count + 1, turn_seat = null, status = 'finished', winner_seat = 0 where id = '{mid}';") == 'OK'
+    assert match(mid)['seats'] is None
+    assert report(host, mid, 0) == 'OK' and report(guest, mid, 0) == 'OK'
+    assert settlement(mid) == 'settled' and wallet(host) == (1010000, 0) and wallet(guest) == (990000, 0)
+
+
 if __name__ == '__main__':
     run_tests(globals())
