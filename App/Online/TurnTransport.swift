@@ -14,6 +14,19 @@ struct TurnPayload: Sendable, Equatable {
     let finished: Bool
     /// 요트의 좌석별 총점. 서버가 시간으로 끝낼 때 동점이면 무승부로 적는 데 쓴다. 다른 게임은 nil.
     var totals: [Int]? = nil
+    /// 3–4좌석 판에서 이 로그가 이어 붙는 서버 행의 사건 수. 있으면 서버 행의 `event_count`가 정확히 이 값이고 판이 진행 중일
+    /// 때만 고친다 — 운전 기기가 바뀌는 사이 두 기기가 같은 사건을 다르게 써도 늦은 쪽이 먼저 걸린 역사를 덮지 못한다.
+    /// 2좌석 판과 다른 게임은 nil이고, 지금처럼 서버의 사건 수가 더 작을 때만 고친다.
+    var baseCount: Int? = nil
+}
+
+/// 3–4좌석 판에서 서버가 내 쓰기를 거절했다. 아직 모르는 빠짐을 지우려 했거나(`drops are fixed`) 내 좌석이 이미 빠졌다
+/// (`seat dropped`). 오류로 보이지 않고 행을 다시 읽어 서버 기록을 따른다.
+enum GroupWriteRejection: String, Error, Equatable {
+    case dropsAreFixed = "drops are fixed"
+    case seatDropped = "seat dropped"
+    /// 서버 행의 사건 수가 내가 이어 붙인 수와 달라 아무 행도 바뀌지 않았다. 다른 기기가 먼저 썼으니 서버 기록을 다시 읽는다.
+    case lostRace = "lost race"
 }
 
 /// 상대에게서 온 것.
@@ -21,6 +34,8 @@ struct RemoteUpdate: Sendable, Equatable {
     let log: Data
     let eventCount: Int
     let hints: [ThrowHint]
+    /// 서버 행에서 읽은 것인가. 채널 브로드캐스트로 먼저 받은 로그는 서버가 거절했거나 경합에 진 쓰기일 수 있어 거짓이다.
+    var confirmed = true
 }
 
 /// 게임 중에 보내는 이모지 반응. 저장하지 않으며 놓쳐도 판에 영향이 없다.
@@ -28,6 +43,8 @@ struct Reaction: Sendable, Equatable {
     let emoji: String
     /// 보낸 순간 보낸 사람 로그의 수·이벤트 개수. 배지를 지울 때를 두 화면이 같게 정한다.
     let eventCount: Int
+    /// 보낸 좌석. 상대가 여럿인 3–4좌석 판에서만 싣고, 2좌석 판은 지금처럼 비워 둔다.
+    var seat: Int? = nil
 }
 
 /// 확정 전의 손놀림 한 장. 저장하지 않으며 놓쳐도 판에 영향이 없다.
@@ -44,6 +61,10 @@ protocol TurnTransport: Sendable {
     func publish(_ payload: TurnPayload) async throws
     func throwHand(_ hand: Hand) async throws -> OpeningStatus
     func chooseFirst(_ first: Bool) async throws -> OpeningStatus
+    /// 3–4좌석 판에서 마지막에 남은 사람이 차례 방향을 고른다(1 시계, -1 반시계).
+    func chooseDirection(_ clockwise: Bool) async throws -> OpeningStatus
+    /// 3–4좌석 판에서 스스로 나간다(`leave_match`). 서버가 나를 빠짐으로 두고 나머지가 이어 둔다.
+    func leaveMatch() async throws
     var openingStatus: AsyncStream<OpeningStatus> { get }
     func reportPresence(_ present: Bool) async
     func tick() async
@@ -76,6 +97,8 @@ extension TurnTransport {
 
     func throwHand(_ hand: Hand) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
     func chooseFirst(_ first: Bool) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
+    func chooseDirection(_ clockwise: Bool) async throws -> OpeningStatus { throw OpeningTransportError.unavailable }
+    func leaveMatch() async throws { throw OpeningTransportError.unavailable }
     var openingStatus: AsyncStream<OpeningStatus> { AsyncStream { $0.finish() } }
 
     var presence: AsyncStream<Set<String>> { AsyncStream { $0.finish() } }

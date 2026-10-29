@@ -3,7 +3,8 @@ import Foundation
 /// 서버 시계의 원문 모형이다. 초 단위 표시는 화면에서만 계산한다.
 struct MatchClock: Codable, Equatable, Sendable {
     enum Phase: String, Codable, Sendable { case opening, play }
-    enum Reason: String, Codable, Sendable { case timeout, away, void }
+    /// `last`는 3–4좌석 판에서 사람이 하나만 남아 끝난 경우다.
+    enum Reason: String, Codable, Sendable { case timeout, away, void, last }
     struct End: Codable, Equatable, Sendable { let reason: Reason; let winner: Int? }
     var phase: Phase
     var actors: [Int]
@@ -18,6 +19,11 @@ struct MatchClock: Codable, Equatable, Sendable {
     var awaySince: [Date?]
     var started: Bool
     var end: End?
+    /// 3–4좌석 판에만 있다: 빠진 좌석과 컴퓨터 좌석.
+    var dropped: [Bool]?
+    var bots: [Bool]?
+    /// 서버가 빠진 좌석마다 남긴 이유다. 옛 시계에는 없을 수 있다.
+    var dropReasons: [String?]?
 
     init(phase: Phase = .opening, actors: [Int] = [0, 1], limitMs: Int = 8000, deadline: Date? = nil,
          leftMs: Int? = nil, turnMissed: Bool = false, misses: [Int] = [0, 0], present: [Bool] = [false, false],
@@ -29,6 +35,7 @@ struct MatchClock: Codable, Equatable, Sendable {
     }
     private enum CodingKeys: String, CodingKey {
         case phase, actors, limitMs, deadline, leftMs, turnMissed, misses, present, seen, awayUsedMs, awaySince, started, end
+        case dropped, bots, dropReasons
     }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -45,10 +52,17 @@ struct MatchClock: Codable, Equatable, Sendable {
         awaySince = try c.decode([String?].self, forKey: .awaySince).map { try $0.map(ClockDate.parse) }
         started = try c.decode(Bool.self, forKey: .started)
         end = try c.decodeIfPresent(End.self, forKey: .end)
-        guard [misses.count, present.count, seen.count, awayUsedMs.count, awaySince.count].allSatisfy({ $0 == 2 }),
-              actors.allSatisfy({ (0...1).contains($0) }), Set(actors).count == actors.count, limitMs > 0,
+        dropped = try c.decodeIfPresent([Bool].self, forKey: .dropped)
+        bots = try c.decodeIfPresent([Bool].self, forKey: .bots)
+        dropReasons = try c.decodeIfPresent([String?].self, forKey: .dropReasons)
+        // 좌석 수는 2–4이고 좌석별 배열은 모두 같은 길이다. 2좌석 시계에는 dropped·bots가 없다.
+        let seats = misses.count
+        guard (2...4).contains(seats),
+              [present.count, seen.count, awayUsedMs.count, awaySince.count].allSatisfy({ $0 == seats }),
+              [dropped?.count, bots?.count, dropReasons?.count].allSatisfy({ $0 == nil || $0 == seats }),
+              actors.allSatisfy({ (0..<seats).contains($0) }), Set(actors).count == actors.count, limitMs > 0,
               misses.allSatisfy({ $0 >= 0 }), awayUsedMs.allSatisfy({ $0 >= 0 }),
-              end?.winner.map({ (0...1).contains($0) }) ?? true else {
+              end?.winner.map({ (0..<seats).contains($0) }) ?? true else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "경기 시계의 좌석이 맞지 않는다"))
         }
     }
@@ -60,6 +74,8 @@ struct MatchClock: Codable, Equatable, Sendable {
         try c.encode(seen.map { $0.map(ClockDate.string) }, forKey: .seen)
         try c.encode(awayUsedMs, forKey: .awayUsedMs); try c.encode(awaySince.map { $0.map(ClockDate.string) }, forKey: .awaySince)
         try c.encode(started, forKey: .started); try c.encode(end, forKey: .end)
+        try c.encodeIfPresent(dropped, forKey: .dropped); try c.encodeIfPresent(bots, forKey: .bots)
+        try c.encodeIfPresent(dropReasons, forKey: .dropReasons)
     }
 }
 

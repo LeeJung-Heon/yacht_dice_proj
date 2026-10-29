@@ -5,6 +5,7 @@ struct AttendanceCard: View {
     let wallet: WalletStore
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isNarrowScreen) private var narrowScreen
     @State private var claiming = false
 
     private var claimed: Bool { wallet.status?.attendanceToday ?? false }
@@ -15,7 +16,7 @@ struct AttendanceCard: View {
         layout {
             HStack(spacing: 12) {
                 Image(systemName: "calendar.badge.checkmark")
-                    .font(.title3.weight(.bold)).foregroundStyle(theme.brassInk)
+                    .font(narrowScreen && dynamicTypeSize.isAccessibilitySize ? .system(size: 24, weight: .bold) : .title3.weight(.bold)).foregroundStyle(theme.brassInk)
                     .frame(width: 40, height: 40).background(theme.brass, in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {

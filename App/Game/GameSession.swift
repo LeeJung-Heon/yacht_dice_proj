@@ -91,9 +91,35 @@ final class GameSession {
     /// 전송 채널이 살아 있는가. 온라인이 아니면 항상 참.
     private(set) var isConnected = true
 
+    // MARK: 3–4좌석 온라인
+    /// 3–4좌석 온라인 판의 좌석 표시 정보(서버 `seats`). 2좌석이나 로컬 판은 비어 있다.
+    let groupSeats: [GroupSeat]
+    private let groupOpening: OpeningStatus?
+    private let clockTiming: ClockTiming
+    /// 3–4좌석 판의 선공 가위바위보. 2좌석 판은 `opening`을 쓴다.
+    private(set) var multiOpening: MultiOpeningSession?
+    /// 방금 빠진 좌석. 화면이 알림을 띄우는 데 쓴다. id가 바뀔 때마다 새 빠짐이다.
+    struct SeatDrop: Equatable {
+        let id = UUID()
+        let seat: Int
+        var reason: String?
+    }
+    private(set) var lastDrop: SeatDrop?
+    /// 이 기기가 두고 있는 컴퓨터 차례(`clockTurnID`).
+    private var drivingTurn: Int?
+    /// 마지막으로 본 운전 좌석. 운전 기기가 바뀐 뒤 처음 두는 컴퓨터 차례는 앞 기기가 막 올린 수를 먼저 받는다.
+    private var knownDriver: Int?
+    private var lastInputAvailability: Bool?
+    /// 서버 행이 가진 것으로 확인한 내 기록의 사건 수. 3–4좌석 판의 쓰기는 서버 행의 사건 수가 정확히 이 값일 때만 걸린다.
+    private var confirmedCount: Int
+    /// 빠짐으로 끝난 판의 끝을 서버에 올리는 중이다. 다 올린 뒤에 끝났다고 알린다.
+    private var finishingAfterDrop = false
+    private var postedDropFinish = false
+
     init(driver: any MatchDriver, stage: DiceStage, record: MatchRecord,
          transport: (any TurnTransport)? = nil, openingTiming: OpeningTiming = .standard,
-         forcedHand: Hand? = nil, forcedChoice: Bool? = nil, clockTiming: ClockTiming = .init()) {
+         forcedHand: Hand? = nil, forcedChoice: Bool? = nil, clockTiming: ClockTiming = .init(),
+         groupSeats: [GroupSeat] = [], groupOpening: OpeningStatus? = nil) {
         precondition(record.participants.count == record.log.playerCount,
                      "참가자 \(record.participants.count)명과 로그의 \(record.log.playerCount)명이 다르다")
         self.openingTiming = openingTiming; self.forcedHand = forcedHand; self.forcedChoice = forcedChoice
@@ -101,22 +127,93 @@ final class GameSession {
         self.stage = stage
         self.record = record
         self.transport = transport
-        clockSession = MatchClockSession(transport: transport, localSeat: record.participants.firstIndex(where: \.isHuman), timing: clockTiming)
-        self.visibleState = record.log.state
+        self.clockTiming = clockTiming
         let participants = record.participants
-        if let transport, let mine = participants.firstIndex(where: \.isHuman),
-           let theirs = participants.firstIndex(where: { if case .remote = $0 { true } else { false } }) {
-            reactions = ReactionBoard(localSeat: mine, remoteSeat: theirs, remoteName: participants[theirs].displayName,
-                                      transport: transport)
+        let group = transport != nil && participants.count > 2
+        self.groupSeats = !group ? [] : groupSeats.count == participants.count ? groupSeats : Self.seats(for: participants)
+        self.groupOpening = group ? groupOpening : nil
+        clockSession = MatchClockSession(transport: transport, localSeat: participants.firstIndex(where: \.isHuman), timing: clockTiming)
+        self.visibleState = record.log.state
+        // 온라인 판은 서버 행의 기록으로 연다.
+        self.confirmedCount = record.log.events.count
+        // 원격 좌석마다 반응 배지를 단다. 2좌석 판은 상대 하나다.
+        let remotes = Dictionary(uniqueKeysWithValues: participants.indices.compactMap { seat -> (Int, String)? in
+            if case .remote = participants[seat] { return (seat, participants[seat].displayName) }
+            return nil
+        })
+        if let transport, let mine = participants.firstIndex(where: \.isHuman), !remotes.isEmpty {
+            reactions = ReactionBoard(localSeat: mine, remoteSeats: remotes, transport: transport)
         } else {
             reactions = nil
         }
         clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
-        clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
+        clockSession.onInputAvailability = { [weak self] value in
+            guard let self else { return }
+            self.opening?.setOnlineActive(value)
+            if self.lastInputAvailability != value { self.lastInputAvailability = value; self.driveIfNeeded() }
+        }
         clockSession.onEnd = { [weak self] in self?.receiveServerEnd() }
         clockSession.onRowFinished = { [weak self] in self?.receiveRowFinished() }
+        if group {
+            clockSession.onClock = { [weak self] in
+                self?.refreshDropReason()
+                self?.driveIfNeeded()
+            }
+            clockSession.substitutesFor = { [weak self] seat in self?.substitutes(seat) ?? false }
+        }
         prepareOpening()
         noteTurn()
+    }
+
+    /// 서버 좌석 정보 없이 연 3–4좌석 판의 좌석. 이름과 컴퓨터 단계만 참가자에서 옮긴다.
+    private static func seats(for participants: [Participant]) -> [GroupSeat] {
+        participants.indices.map { seat in
+            let bot: String? = if case .bot(let difficulty) = participants[seat] { difficulty.rawValue } else { nil }
+            return GroupSeat(seat: seat, uid: nil, name: participants[seat].displayName, avatarStyle: nil, bot: bot,
+                             dropped: false, rank: nil)
+        }
+    }
+
+    /// 3–4좌석 온라인 판인가. 운전 기기·여럿 가위바위보·빠짐을 따른다.
+    var isGroup: Bool { !groupSeats.isEmpty }
+    /// 이 기기의 사람 좌석.
+    var localSeat: Int? { participants.firstIndex(where: \.isHuman) }
+    /// 내가 빠졌는가.
+    var isLocalDropped: Bool { localSeat.map { visibleState.dropped.contains($0) } ?? false }
+    /// 3–4좌석 판이 아직 끝나지 않았고 내가 빠지지 않았다. 판 도중 나가기는 이때 그 판에서 빠지는 것이다.
+    var isGroupInProgress: Bool { isGroup && serverEnd == nil && visibleState.phase != .finished && !isLocalDropped }
+
+    /// 3–4좌석 판에서 컴퓨터 차례와 놓친 사람의 대신 두기를 쓰는 좌석: 접속 중이고 빠지지 않은 사람 가운데 가장 낮은 좌석.
+    /// 서버 시계가 아직 없으면 모두 접속 중으로 본다.
+    var driverSeat: Int? {
+        guard isGroup else { return nil }
+        let clock = clockSession.clock
+        return participants.indices.first { seat in
+            if participants[seat].isBot || visibleState.dropped.contains(seat) { return false }
+            if let dropped = clock?.dropped, dropped.indices.contains(seat), dropped[seat] { return false }
+            guard let clock else { return true }
+            return clock.present.indices.contains(seat) && clock.present[seat]
+        }
+    }
+
+    /// 이 기기가 지금 운전 기기인가. 화면에 있고 서버 시각을 맞춘 뒤에만 참이다.
+    var isDriver: Bool { isGroup && driverSeat != nil && driverSeat == localSeat && clockSession.acceptsInput }
+
+    /// 운전 기기가 그 좌석의 놓친 차례를 대신 둔다. 컴퓨터 좌석은 따로 둔다.
+    private func substitutes(_ seat: Int) -> Bool {
+        guard isDriver, participants.indices.contains(seat), !participants[seat].isBot,
+              !visibleState.dropped.contains(seat) else { return false }
+        return true
+    }
+
+    /// 3–4좌석 판에 첫 수가 놓였는가. 내 기록에 사건이 있거나 서버 시계가 첫 수를 보았으면 참이다 — 첫 수 전에 나가면 판 전체가
+    /// 무효이고, 뒤면 꼴찌로 빠져 판돈을 잃으므로 둘 가운데 하나라도 보았으면 시작한 것으로 알린다.
+    var groupMatchStarted: Bool { !record.log.events.isEmpty || clock?.started == true }
+
+    /// 3–4좌석 판 도중 스스로 나간다(`leave_match`). 서버가 나를 빠짐으로 두고 나머지가 이어 둔다.
+    func leave() async {
+        guard isGroupInProgress, let transport else { return }
+        try? await transport.leaveMatch()
     }
 
     /// `OnlineMatch.receiveRowFinished`와 같다. 요트는 점수판이 끝나지 않은 채면 결과 없이 알린다.
@@ -132,15 +229,29 @@ final class GameSession {
         }
     }
 
-    /// 끝난 요트의 승자 좌석. 총점이 같으면 nil(무승부)이다.
+    /// 끝난 요트의 승자 좌석. 총점이 같으면 nil(무승부)이다. 빠진 좌석은 세지 않는다.
     var winnerSeat: Int? {
         let totals = visibleState.scorecards.map(\.total)
-        guard let best = totals.max(), totals.filter({ $0 == best }).count == 1 else { return nil }
-        return totals.firstIndex(of: best)
+        let alive = totals.indices.filter { !visibleState.dropped.contains($0) }
+        guard let best = alive.map({ totals[$0] }).max(), alive.filter({ totals[$0] == best }).count == 1 else { return nil }
+        return alive.first { totals[$0] == best }
+    }
+
+    /// 3–4좌석 판의 돈 승자: 빠지지 않은 사람 가운데 총점이 가장 높은 좌석들 중 가장 낮은 좌석. 컴퓨터는 세지 않는다
+    /// (서버가 끝난 판의 `winner_seat`을 같은 규칙으로 고쳐 쓰고 결과 보고도 이 좌석이다).
+    var groupWinnerSeat: Int? {
+        if case .win(let seat) = LocalOutcome.yacht(visibleState, people: participants.indices.filter { !participants[$0].isBot }) {
+            return seat
+        }
+        return nil
     }
 
     private func receiveServerEnd() {
+        // 판을 끝내는 마지막 시계도 이미 보인 빠짐 알림의 이유를 보완한다.
+        refreshDropReason()
         opening?.stop(); opening = nil
+        multiOpening?.stop(); multiOpening = nil
+        drivingTurn = nil
         botTask?.cancel(); botTask = nil
         replayTask?.cancel(); replayTask = nil
         pendingHandoff = false
@@ -154,7 +265,7 @@ final class GameSession {
         let bot = BotPlayer(difficulty: .easy)
         var random = SystemRandomNumberGenerator()
         var count = 0
-        while serverEnd == nil, clockSession.isOnScreen, isLocalTurn, clockTurnID == turn, count < 40 {
+        while serverEnd == nil, clockSession.isOnScreen, canSubstitute, clockTurnID == turn, count < 40 {
             let plan = bot.plan(visibleState, using: &random)
             guard !plan.isEmpty else { return }
             for intent in plan {
@@ -165,9 +276,26 @@ final class GameSession {
         }
     }
 
+    /// 지금 차례를 이 기기가 대신 둘 수 있는가. 2좌석은 내 차례만, 3–4좌석은 운전 기기가 사람 좌석의 차례를 둔다.
+    private var canSubstitute: Bool {
+        guard clockSession.acceptsInput, currentSeat != nil, visibleState.phase != .finished, !pendingHandoff else { return false }
+        return isGroup ? substitutes(visibleState.currentPlayer) : currentParticipant.isHuman
+    }
+
     private func prepareOpening() {
         opening?.stop(); opening = nil
+        multiOpening?.stop(); multiOpening = nil
         guard record.log.needsOpening, serverEnd == nil else { return }
+        // 3–4좌석 판은 서버가 모두의 손을 판정하고 마지막 한 사람이 방향을 고른다.
+        if isGroup, let transport {
+            var initial = OpeningStatus(round: 1, thrown: Array(repeating: false, count: participants.count))
+            initial.active = Array(participants.indices)
+            let session = MultiOpeningSession(seats: groupSeats, localSeat: localSeat, transport: transport,
+                                              initial: groupOpening ?? initial, revealDuration: openingTiming.reveal)
+            session.deadline = { [weak self] in self?.clockSession.openingDeadline() }
+            multiOpening = session
+            return
+        }
         let mode: OpeningSession.Mode
         if let transport, let seat = participants.firstIndex(where: \.isHuman) {
             mode = .online(localSeat: seat, transport: transport)
@@ -176,20 +304,21 @@ final class GameSession {
         } else { mode = .passAndPlay }
         let session = OpeningSession(seatNames: participants.map(\.displayName), mode: mode, timing: openingTiming)
         opening = session
-        session.onDecided = { [weak self] value in _ = self?.applyOpening(value) }
+        session.onDecided = { [weak self] value in _ = self?.applyOpening(.init(firstSeat: value.firstSeat, seed: value.seed)) }
         session.onError = { [weak self] error in self?.lastTransportError = error }
     }
 
+    /// 선공을 로그에 연다. 3–4좌석 판은 서버가 정한 방향까지 받은 그대로 둔다.
     @discardableResult
-    private func applyOpening(_ value: GameCore.Opening) -> Bool {
+    private func applyOpening(_ header: MatchLog.Opening) -> Bool {
         guard !openingConflict, serverEnd == nil else { return false }
-        let header = MatchLog.Opening(firstSeat: value.firstSeat, seed: value.seed)
         if let existing = record.log.opening {
             guard existing == header else { return rejectOpening() }
             return true
         }
         guard record.log.open(header) else { return rejectOpening() }
-        opening?.resolve(value); opening?.stop(); opening = nil
+        opening?.resolve(.init(firstSeat: header.firstSeat, seed: header.seed)); opening?.stop(); opening = nil
+        closeMultiOpening()
         visibleState = record.log.state
         noteTurn()
         onLogChanged?(record)
@@ -201,13 +330,27 @@ final class GameSession {
         openingConflict = true
         lastTransportError = "상대의 선공이 내 기록과 어긋난다"
         opening?.stop()
+        multiOpening?.stop()
         return false
     }
 
-    /// 이모지를 보낸다. 온라인이 아니거나 판정·간격에 걸리면 거짓.
+    /// 정해진 차례 순서를 잠깐 보인 뒤 여럿 가위바위보를 닫는다.
+    private func closeMultiOpening() {
+        guard let session = multiOpening else { return }
+        guard !reduceMotion else { session.stop(); multiOpening = nil; return }
+        let delay = openingTiming.reveal
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, self.multiOpening === session else { return }
+            session.stop(); self.multiOpening = nil
+        }
+    }
+
+    /// 이모지를 보낸다. 온라인이 아니거나 판정·간격에 걸리면 거짓. 3–4좌석 판에서 빠진 좌석은 채널에 보낼 수 없어 보내지 않는다.
     @discardableResult
     func sendReaction(_ text: String) -> Bool {
-        reactions?.send(text, eventCount: record.log.events.count) ?? false
+        guard !isLocalDropped else { return false }
+        return reactions?.send(text, eventCount: record.log.events.count) ?? false
     }
 
     /// 반응 배지가 차례를 따라 사라지도록 지금 차례와 이벤트 수를 알린다. 보이는 상태가 바뀔 때마다 부른다.
@@ -226,9 +369,10 @@ final class GameSession {
     var participants: [Participant] { record.participants }
     var currentParticipant: Participant { participants[visibleState.currentPlayer] }
 
-    /// 이 기기의 사람이 지금 입력할 수 있는가.
+    /// 이 기기의 사람이 지금 입력할 수 있는가. 3–4좌석 판에서 마감이 지나 운전 기기에 넘긴 차례는 닫는다.
     var isLocalTurn: Bool {
         guard clockSession.acceptsInput, currentSeat != nil, visibleState.phase != .finished, !pendingHandoff else { return false }
+        guard clockSession.handedOverTurn != clockTurnID else { return false }
         return currentParticipant.isHuman
     }
 
@@ -262,10 +406,13 @@ final class GameSession {
         clockSession.start()
         reactions?.start()
         opening?.start()
+        multiOpening?.start()
         openingTask = Task { [weak self] in
             for await status in transport.openingStatus {
                 guard !Task.isCancelled, let self else { return }
-                if let value = status.decision { self.applyOpening(value) }
+                if let value = status.decision {
+                    self.applyOpening(.init(firstSeat: value.firstSeat, seed: value.seed, direction: status.direction))
+                }
             }
         }
         listenTask = Task { [weak self] in
@@ -415,7 +562,7 @@ final class GameSession {
 
     /// 판이 끝났다고 한 번만 알린다. 서버에 결과를 올린 뒤에 부른다.
     private func notifyFinishedIfNeeded() {
-        guard serverEnd != nil || visibleState.phase == .finished, !didNotifyFinished else { return }
+        guard serverEnd != nil || visibleState.phase == .finished, !didNotifyFinished, !finishingAfterDrop else { return }
         didNotifyFinished = true
         onFinished?()
     }
@@ -425,6 +572,7 @@ final class GameSession {
     func stop() {
         clockSession.stop()
         opening?.stop()
+        multiOpening?.stop()
         openingTask?.cancel(); openingTask = nil
         reactions?.stop()
         listenTask?.cancel(); listenTask = nil
@@ -432,6 +580,7 @@ final class GameSession {
         connectionTask?.cancel(); connectionTask = nil
         replayTask?.cancel(); replayTask = nil
         botTask?.cancel(); botTask = nil
+        drivingTurn = nil
     }
 
     /// 앱이 앞으로 돌아왔을 때 등, 서버 상태를 즉시 다시 읽는다.
@@ -441,36 +590,43 @@ final class GameSession {
 
     /// 턴 도중의 굴림·고정을 바로 올린다. 상대 화면이 내 플레이를 실시간으로 따라오게 하기 위해서다.
     private func publishProgressIfOnline() async {
-        guard let transport, serverEnd == nil else { return }
-        do {
-            try await transport.publish(payload(finished: false, turnSeat: visibleState.currentPlayer))
-            if serverEnd == nil { lastTransportError = nil }
-        } catch {
-            if serverEnd == nil { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다" }
-        }
+        guard transport != nil, serverEnd == nil else { return }
+        await publish(try? payload(finished: false, turnSeat: visibleState.currentPlayer))
     }
 
     /// 내 턴이 끝나 원격 좌석에게 넘어갔거나 게임이 끝났으면 로그를 올린다.
     private func publishTurnIfNeeded() async {
-        guard let transport, serverEnd == nil else { return }
-        do {
-            if visibleState.phase == .finished {
-                try await transport.publish(payload(finished: true, turnSeat: nil))
-            } else if case .remote = currentParticipant {
-                try await transport.publish(payload(finished: false, turnSeat: visibleState.currentPlayer))
-            }
-            if serverEnd == nil { lastTransportError = nil }
-        } catch {
-            if serverEnd == nil { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다" }
+        guard transport != nil, serverEnd == nil else { return }
+        if visibleState.phase == .finished {
+            await publish(try? payload(finished: true, turnSeat: nil))
+        } else if isGroup || isRemote(currentParticipant) {
+            // 3–4좌석 판은 다음 차례가 나나 내가 두는 컴퓨터여도 다른 기기가 따라오도록 늘 올린다.
+            await publish(try? payload(finished: false, turnSeat: visibleState.currentPlayer))
         }
     }
 
-    /// 요트 로그를 전송용 JSON으로 싼다. 총점 동점이면 승자 없음(무승부).
+    /// 보내지 못했다. 3–4좌석 판에서 서버가 아직 모르는 빠짐으로 거절한 쓰기는 오류로 보이지 않고 행을 다시 읽는다 —
+    /// 받은 빠짐을 내 기록에 더한 뒤 내 수를 다시 올린다.
+    private func noteSendFailure(_ error: any Error) {
+        guard serverEnd == nil else { return }
+        // 경합에 진 쓰기도 같다. 다시 읽은 서버 기록이 내 것과 다르면 서버를 따르고, 내 기록의 앞부분이면 내 수를 다시 올린다.
+        if error is GroupWriteRejection, let transport {
+            Task { await transport.refresh() }
+            return
+        }
+        lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다"
+    }
+
+    private func isRemote(_ participant: Participant) -> Bool {
+        if case .remote = participant { true } else { false }
+    }
+
+    /// 요트 로그를 전송용 JSON으로 싼다. 총점 동점이면 승자 없음(무승부). 3–4좌석 판은 확인된 서버 사건 수 위에만 쓴다.
     private func payload(finished: Bool, turnSeat: Int?) throws -> TurnPayload {
-        let winner = finished ? winnerSeat : nil
+        let winner = finished ? (isGroup ? groupWinnerSeat : winnerSeat) : nil
         return TurnPayload(log: try record.log.encoded(), eventCount: record.log.events.count, hints: throwHints,
                            turnSeat: turnSeat, winnerSeat: winner, finished: finished,
-                           totals: visibleState.scorecards.map(\.total))
+                           totals: visibleState.scorecards.map(\.total), baseCount: isGroup ? confirmedCount : nil)
     }
 
     /// 굴림을 담은 payload. 아직 착지하지 않아 `record`에 없는 굴림과 힌트를 덧붙여 싼다. 온라인이 아니면 nil.
@@ -484,17 +640,20 @@ final class GameSession {
         }
         return TurnPayload(log: encoded, eventCount: log.events.count, hints: throwHints + [hint],
                            turnSeat: visibleState.currentPlayer, winnerSeat: nil, finished: false,
-                           totals: visibleState.scorecards.map(\.total))
+                           totals: visibleState.scorecards.map(\.total), baseCount: isGroup ? confirmedCount : nil)
     }
 
     /// 미리 싼 payload를 올린다. 싸는 일은 부르기 전에 끝나 있어 연출과 동시에 돌려도 상태를 읽지 않는다.
+    /// 3–4좌석 판에서 걸린 쓰기는 서버 행이 그 사건 수가 되었다는 뜻이라 확인된 사건 수로 삼는다.
     private func publish(_ payload: TurnPayload?) async {
-        guard let transport, let payload, serverEnd == nil else { return }
+        guard let transport, serverEnd == nil else { return }
+        guard let payload else { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다"; return }
         do {
             try await transport.publish(payload)
+            if payload.baseCount != nil { confirmedCount = payload.eventCount }
             if serverEnd == nil { lastTransportError = nil }
         } catch {
-            if serverEnd == nil { lastTransportError = "서버에 보내지 못해 다시 시도하는 중이다" }
+            noteSendFailure(error)
         }
     }
 
@@ -519,11 +678,14 @@ final class GameSession {
         }
         guard !openingConflict, serverEnd == nil else { return }
         guard log.rulesVersion == record.log.rulesVersion else { _ = rejectOpening(); return }
-        if let value = log.opening, !applyOpening(.init(firstSeat: value.firstSeat, seed: value.seed)) { return }
+        if let value = log.opening, !applyOpening(value) { return }
         guard !record.log.needsOpening else { return }
         // 상대의 힌트를 합친다 (같은 이벤트 번호는 하나만)
         for hint in update.hints where !throwHints.contains(where: { $0.event == hint.event }) {
             throwHints.append(hint)
+        }
+        if isGroup {
+            guard log.playerCount == record.log.playerCount, await reconcileGroup(with: log, confirmed: update.confirmed) else { return }
         }
         let mine = record.log.events
         guard log.playerCount == record.log.playerCount,
@@ -539,6 +701,7 @@ final class GameSession {
             guard !openingConflict, serverEnd == nil else { return }
             let eventIndex = mine.count + offset
             let isLast = offset == arrived - 1
+            if isGroup { applyArrivedDrops(log.drops, through: eventIndex) }
             guard visibleState.canApply(event) else {
                 lastTransportError = "상대가 보낸 이벤트가 규칙에 맞지 않는다: \(event)"
                 return
@@ -581,10 +744,194 @@ final class GameSession {
             isBusy = false
         }
         guard !openingConflict, serverEnd == nil else { return }
+        if isGroup {
+            applyArrivedDrops(log.drops, through: log.events.count)
+            if update.confirmed { confirmedCount = max(confirmedCount, log.events.count) }
+        }
         lastTransportError = nil
         scheduleTurnOwner(announceHandoff: false)
         onLogChanged?(record)
         notifyFinishedIfNeeded()
+    }
+
+    // MARK: - 3–4좌석: 빠짐과 서버 기록 맞추기
+
+    /// 받은 서버 기록을 내 기록과 맞춘다. 서버 행에서 읽은 기록이 내 것과 다르면 서버를 따르고, 내가 둔 수 안쪽에 새 빠짐이
+    /// 있으면 내 기록에 더해 다시 맞춘다. 서버 행이 내 기록의 앞부분까지만 가졌으면 걸리지 않은 내 수를 다시 올린다.
+    /// 채널 브로드캐스트로 먼저 받은 기록(`confirmed` 거짓)은 서버가 거절했거나 경합에 진 쓰기일 수 있어 내 기록을 버리지 않는다.
+    /// 이어서 새 사건을 재생해야 하면 참이다.
+    private func reconcileGroup(with log: MatchLog, confirmed: Bool) async -> Bool {
+        let mine = record.log.events
+        let common = min(mine.count, log.events.count)
+        guard Array(mine.prefix(common)) == Array(log.events.prefix(common)) else {
+            if confirmed { await adoptServerLog(log) }
+            return false
+        }
+        if confirmed { confirmedCount = max(confirmedCount, common) }
+        let known = record.log.drops
+        if log.drops.contains(where: { $0.at <= mine.count && !known.contains($0) }) {
+            guard await adoptDrops(log, confirmed: confirmed) else { return false }
+        } else if confirmed, log.events.count < mine.count {
+            await republishUnconfirmed()
+        }
+        return log.events.count > record.log.events.count
+    }
+
+    /// 서버 행이 내 기록의 앞부분까지만 가졌다. 내가 앞서 둔 수가 경합에 졌거나 보내지 못한 것이라 확인된 사건 수 위에 다시 올린다.
+    /// 올리던 쓰기가 그 사이 걸렸으면 아무것도 하지 않는다.
+    private func republishUnconfirmed() async {
+        while isBusy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        guard !Task.isCancelled, serverEnd == nil, !isLocalDropped, record.log.events.count > confirmedCount else { return }
+        await republish()
+    }
+
+    /// 서버가 내가 둔 수 안쪽에 적은 빠짐을 받는다. 서버보다 앞서 둔 내 수가 빠짐을 더해도 같은 좌석의 수이면 다시 맞춘 기록을
+    /// 빠짐과 함께 다시 올리고(서버는 빠짐을 지우는 쓰기를 거절한다), 아니면 서버 기록을 따른다. 서버를 따랐으면 거짓이다.
+    private func adoptDrops(_ log: MatchLog, confirmed: Bool) async -> Bool {
+        while isBusy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        guard !Task.isCancelled, serverEnd == nil else { return false }
+        var candidate = record.log
+        let applicable = Array(log.drops.prefix { $0.at <= candidate.events.count })
+        // 서버보다 앞서 둔 내 수. 서버 기록이 더 길면 없다.
+        let unconfirmed = min(log.events.count, candidate.events.count)..<candidate.events.count
+        guard candidate.adoptDrops(applicable), let data = try? candidate.encoded(),
+              (try? MatchLog.decoded(from: data)) != nil,
+              unconfirmed.isEmpty || (!candidate.state.dropped.contains(localSeat ?? -1)
+                                      && Self.movers(record.log, unconfirmed) == Self.movers(candidate, unconfirmed)) else {
+            if confirmed { await adoptServerLog(log) }
+            return false
+        }
+        let fresh = applicable.dropFirst(record.log.drops.count).map(\.seat)
+        let before = visibleState
+        record.log = candidate
+        visibleState = candidate.state
+        if visibleState.currentPlayer != before.currentPlayer || visibleState.turnIndex != before.turnIndex { stage.reset() }
+        if let seat = fresh.last { noteDrop(seat: seat) }
+        noteTurn()
+        onLogChanged?(record)
+        // 빠짐으로 끝났으면 끝난 기록을 올리는 것이 곧 다시 올리기다.
+        if !finishAfterDropIfNeeded(before: before), candidate.events.count > log.events.count { await republish() }
+        scheduleTurnOwner(announceHandoff: false)
+        return true
+    }
+
+    /// 그 사건들을 둔 좌석. 빠짐을 더하기 전과 뒤가 같아야 내가 앞서 둔 수를 그대로 둘 수 있다.
+    private static func movers(_ log: MatchLog, _ range: Range<Int>) -> [Int] {
+        range.map { index in
+            GameState.replaying(Array(log.events.prefix(index)), playerCount: log.playerCount, firstPlayer: log.firstPlayer,
+                                direction: log.opening?.turnDirection ?? 1, drops: log.drops).currentPlayer
+        }
+    }
+
+    /// 서버 기록에 있는 빠짐 가운데 `index` 사건 앞까지의 것을 내 기록과 보이는 상태에 더한다. 재생 중에 사건마다 부른다.
+    private func applyArrivedDrops(_ drops: [MatchLog.Drop], through index: Int) {
+        let arrived = Array(drops.prefix { $0.at <= index })
+        let known = record.log.drops.count
+        guard arrived.count > known, record.log.adoptDrops(arrived) else { return }
+        let start = visibleState
+        for drop in arrived.dropFirst(known) {
+            let before = visibleState.currentPlayer
+            visibleState = visibleState.dropping(drop.seat)
+            if visibleState.currentPlayer != before { stage.reset() }
+            noteDrop(seat: drop.seat)
+        }
+        noteTurn()
+        _ = finishAfterDropIfNeeded(before: start)
+    }
+
+    /// 서버 기록이 내 것과 달라 서버를 따른다. 내가 앞서 두었지만 서버가 받지 않은 수는 버린다.
+    private func adoptServerLog(_ log: MatchLog) async {
+        while isBusy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        guard !Task.isCancelled, serverEnd == nil, log.playerCount == record.log.playerCount else { return }
+        isBusy = true
+        defer { isBusy = false }
+        botTask?.cancel(); botTask = nil; drivingTurn = nil
+        let known = Set(record.log.drops.map(\.seat))
+        let before = visibleState
+        record.log = log
+        visibleState = log.state
+        confirmedCount = log.events.count
+        if let drop = log.drops.last(where: { !known.contains($0.seat) }) { noteDrop(seat: drop.seat) }
+        stage.reset()
+        if visibleState.phase == .rolling {
+            _ = await stage.roll(values: visibleState.dice, slots: Array(0..<YachtCore.diceCount), direction: .center, skipAnimation: true)
+            stage.placeHeld(visibleState.held.sorted(), values: visibleState.dice)
+        }
+        lastTransportError = nil
+        noteTurn()
+        onLogChanged?(record)
+        isBusy = false
+        _ = finishAfterDropIfNeeded(before: before)
+        scheduleTurnOwner(announceHandoff: false)
+        notifyFinishedIfNeeded()
+    }
+
+    /// 빠짐으로 판이 끝났다(마지막 바퀴의 마지막 차례가 빠졌다). 둘 사람이 없어 아무도 `.gameEnded`를 쓰지 않으므로 남은 사람의
+    /// 기기가 끝난 기록을 올리고, 다 올린 뒤에 끝났다고 알린다. 여럿이 함께 올려도 사건 수가 같은 조건 쓰기라 먼저 쓴 쪽만 걸리고
+    /// 진 쪽은 다시 읽어 같은 기록을 받는다. 올리기 시작했으면 참이다.
+    private func finishAfterDropIfNeeded(before: GameState) -> Bool {
+        guard isGroup, before.phase != .finished, visibleState.phase == .finished, !isLocalDropped, serverEnd == nil,
+              !postedDropFinish else { return false }
+        postedDropFinish = true
+        finishingAfterDrop = true
+        botTask?.cancel(); botTask = nil; drivingTurn = nil
+        Task { [weak self] in
+            guard let self else { return }
+            await self.republish()
+            self.finishingAfterDrop = false
+            self.notifyFinishedIfNeeded()
+        }
+        return true
+    }
+
+    private func noteDrop(seat: Int) {
+        lastDrop = SeatDrop(seat: seat, reason: nil)
+        refreshDropReason()
+    }
+
+    /// 시계와 기록은 서로 다른 구독으로 오므로 어느 쪽이 먼저 와도 이유를 맞춘다.
+    private func refreshDropReason() {
+        guard var drop = lastDrop, let reasons = clock?.dropReasons, reasons.indices.contains(drop.seat),
+              let reason = reasons[drop.seat], reason != drop.reason else { return }
+        drop.reason = reason
+        lastDrop = drop
+    }
+
+    /// 지금 기록을 다시 올린다. 빠짐을 모른 채 올렸다가 거절된 수를 빠짐과 함께 다시 보내고, 빠짐으로 끝난 판의 끝도 올린다.
+    private func republish() async {
+        guard transport != nil, serverEnd == nil else { return }
+        let finished = visibleState.phase == .finished
+        await publish(try? payload(finished: finished, turnSeat: finished ? nil : visibleState.currentPlayer))
+    }
+
+    // MARK: - 3–4좌석: 운전 기기
+
+    /// 운전 기기면 컴퓨터 차례를 두고, 아니면 두던 것을 멈춘다. 차례·시계·입력 가능 여부가 바뀔 때마다 부른다.
+    private func driveIfNeeded() {
+        guard isGroup else { return }
+        let driving = isDriver
+        let takeover = driving && knownDriver != localSeat
+        knownDriver = driving ? localSeat : driverSeat
+        guard driving, !record.log.needsOpening, serverEnd == nil, visibleState.phase != .finished, currentSeat != nil,
+              case .bot(let difficulty) = currentParticipant else {
+            if !driving, drivingTurn != nil { botTask?.cancel(); botTask = nil; drivingTurn = nil }
+            return
+        }
+        let turn = clockTurnID
+        guard drivingTurn != turn else { return }
+        drivingTurn = turn
+        botTask = Task { [weak self] in
+            if takeover { await self?.catchUp() }
+            await self?.runBotTurn(difficulty, turn: turn)
+            if let self, self.drivingTurn == turn { self.drivingTurn = nil }
+        }
+    }
+
+    /// 운전 기기를 막 이어 받았다. 앞 기기가 올린 수를 먼저 읽어 같은 사건을 두 번 쓰지 않는다.
+    private func catchUp() async {
+        await transport?.refresh()
+        try? await Task.sleep(for: clockTiming.takeoverGrace)
+        await replayTask?.value
     }
 
     /// 새 차례의 주인에 따라 다음 일을 정한다.
@@ -595,6 +942,8 @@ final class GameSession {
         guard !record.log.needsOpening, serverEnd == nil, visibleState.phase != .finished else { return }
         switch currentParticipant {
         case .bot(let difficulty):
+            // 3–4좌석 판의 컴퓨터는 운전 기기 하나만 둔다. 나머지 기기는 원격 차례처럼 들어오는 수를 기다린다.
+            if isGroup { driveIfNeeded(); return }
             botTask = Task { [weak self] in await self?.runBotTurn(difficulty) }
         case .human:
             // 기기를 넘길 사람이 둘 이상일 때만. 봇 상대 한 판에서는 넘길 사람이 없다.
@@ -604,28 +953,32 @@ final class GameSession {
         }
     }
 
-    private func runBotTurn(_ difficulty: BotDifficulty) async {
+    private func runBotTurn(_ difficulty: BotDifficulty, turn: Int? = nil) async {
         // perform 안에서 예약된 Task다. isBusy가 풀린 뒤에 시작해야 첫 Intent가 거부되지 않는다.
         await Task.yield()
         let bot = BotPlayer(difficulty: difficulty)
         var rng = SystemRandomNumberGenerator()
         let owner = visibleState.currentPlayer
+        let turn = turn ?? clockTurnID
         var guardCounter = 0
-        while visibleState.currentPlayer == owner, visibleState.phase != .finished, guardCounter < 40 {
+        while visibleState.currentPlayer == owner, clockTurnID == turn, visibleState.phase != .finished, guardCounter < 40 {
             let plan = bot.plan(visibleState, using: &rng)
             guard !plan.isEmpty else { break }
             for intent in plan {
                 guard visibleState.allows(intent) else { return }
                 await think()
+                // 3–4좌석 판은 생각하는 사이 들어온 빠짐·수를 먼저 재생하고, 운전 기기가 바뀌었으면 멈춘다.
+                while isBusy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+                guard !Task.isCancelled, !isGroup || isDriver, clockTurnID == turn, visibleState.allows(intent) else { return }
                 await perform(intent)
                 guardCounter += 1
             }
         }
     }
 
-    /// 사람처럼 잠깐 뜸을 들인다. Reduce Motion이면 거의 바로.
+    /// 사람처럼 잠깐 뜸을 들인다. 다인 판은 동작을 줄여도 각 컴퓨터의 차례를 읽을 시간을 둔다.
     private func think() async {
-        let delay: Duration = reduceMotion ? .milliseconds(10) : .milliseconds(Int.random(in: 350...700))
+        let delay: Duration = reduceMotion && participants.count <= 2 ? .milliseconds(10) : .milliseconds(Int.random(in: 350...700))
         try? await Task.sleep(for: delay)
     }
 

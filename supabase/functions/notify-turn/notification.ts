@@ -7,6 +7,10 @@ interface MatchRecord {
   guest_name: string | null;
   status: string;
   turn_seat: number | null;
+  /// 3–4좌석 판(P18b). 2좌석 판은 2이거나 없고, seat_uids·seats가 null이다.
+  seat_count?: number;
+  seat_uids?: (string | null)[] | null;
+  seats?: { seat: number; uid: string | null; bot: string | null; dropped: boolean }[] | null;
 }
 
 export interface Webhook {
@@ -28,11 +32,20 @@ export function planNotification(hook: Webhook): Notification | null {
   const { record, old_record } = hook;
   const name = Object.hasOwn(gameNames, record.game) ? gameNames[record.game] : undefined;
   if (!name || record.status === "finished" || record.status === "abandoned") return null;
-  if (old_record && old_record.guest_uid === null && record.guest_uid !== null) {
+  // 3–4좌석 판은 방장이 시작할 때 모두 앉아 있으므로 "상대가 들어왔어요"가 없다.
+  const group = (record.seat_count ?? 2) > 2;
+  if (!group && old_record && old_record.guest_uid === null && record.guest_uid !== null) {
     return record.host_uid ? { uid: record.host_uid, title: `[${name}] 상대가 들어왔어요!` } : null;
   }
   if (record.turn_seat === null || old_record?.turn_seat === record.turn_seat) return null;
-  const uid = record.turn_seat === 0 ? record.host_uid : record.turn_seat === 1 ? record.guest_uid : null;
+  let uid: string | null;
+  if (group) {
+    // 컴퓨터 차례는 운전 기기가 두고, 빠진 좌석에는 알릴 사람이 없다.
+    const seat = record.seats?.[record.turn_seat];
+    uid = !seat || seat.bot || seat.dropped ? null : record.seat_uids?.[record.turn_seat] ?? null;
+  } else {
+    uid = record.turn_seat === 0 ? record.host_uid : record.turn_seat === 1 ? record.guest_uid : null;
+  }
   return uid ? { uid, title: `[${name}] 차례가 돌아왔어요!` } : null;
 }
 

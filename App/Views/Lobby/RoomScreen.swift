@@ -22,31 +22,34 @@ struct RoomScreen: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                FeltBackground().accessibilityIdentifier("room.screen")
+                FeltBackground().accessibilityHidden(true)
                 if let room {
                     VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            header(room)
-                            ForEach(0..<room.capacity, id: \.self) { index in
-                                let seat = room.seats.first { $0.seat == index }
-                                SeatCard(seat: seat, index: index, isHost: seat?.uid == room.hostUid && seat?.uid != nil, iAmHost: iAmHost,
-                                         isMe: seat?.uid == me && me != nil,
-                                         onInvite: { showingInvite = true },
-                                         onAddBot: { level in act { try await rooms.addBot(level: level.rawValue) } },
-                                         onRemoveBot: { act { try await rooms.removeBot(seat: index) } })
+                        header(room).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: room.capacity > 2 ? 8 : 12) {
+                                ForEach(0..<room.capacity, id: \.self) { index in
+                                    let seat = room.seats.first { $0.seat == index }
+                                    SeatCard(seat: seat, index: index, isHost: seat?.uid == room.hostUid && seat?.uid != nil, iAmHost: iAmHost,
+                                             isMe: seat?.uid == me && me != nil, compact: room.capacity > 2,
+                                             onInvite: { showingInvite = true },
+                                             onAddBot: { level in act { try await rooms.addBot(level: level.rawValue) } },
+                                             onRemoveBot: { act { try await rooms.removeBot(seat: index) } })
+                                }
                             }
-                            if let message {
-                                Text(message).font(.footnote.weight(.semibold)).foregroundStyle(theme.error).accessibilityIdentifier("room.message")
-                            }
+                            .padding(.horizontal, 16).padding(.bottom, 12)
                         }
-                        .padding(16)
+                        .scrollBounceBehavior(.basedOnSize)
+                        if let message {
+                            Text(message).font(.footnote.weight(.semibold)).foregroundStyle(theme.error)
+                                .padding(.horizontal, 16).accessibilityIdentifier("room.message")
+                        }
+                        // 상단 조건과 아래 세 단추는 고정하고, AX5에서도 좌석 목록만 스크롤한다.
+                        bottomBar(room).padding(.horizontal, 16).padding(.vertical, 8)
                     }
-                    // 아래 세 단추는 목록 밑에 늘 보이게 둔다(safeAreaInset은 접근성 트리에서 단추를 놓쳤다).
-                    bottomBar(room).padding(.horizontal, 16).padding(.vertical, 8)
-                    }
+                    .accessibilityHidden(showingStake || showingInvite)
                 } else {
-                    ProgressView().tint(theme.brass)
+                    ScrollView { RoomLoadingPlaceholder(kind: .seats).padding(16) }
                 }
                 if showingStake, let room {
                     DimmedPopup(onDismiss: { showingStake = false }) { stakePopup(room) }
@@ -76,6 +79,7 @@ struct RoomScreen: View {
         // 방이 닫혔거나 내가 빠졌으면 로비로, 판이 열리면 그 판으로 간다.
         .onChange(of: room) { old, value in
             if value == nil || value?.seat(of: me) == nil { container.showLobby(game); return }
+            if old == nil, scenePhase == .active { rooms.startPolling() }
             // 손님은 방장이 시작해 판이 생기는 순간 그 판을 연다.
             if old?.isPlaying == false, value?.isPlaying == true, value?.currentMatch != nil, !iAmHost {
                 Task { await container.followRoomMatch() }
@@ -90,6 +94,7 @@ struct RoomScreen: View {
                 .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 .background(theme.brass, in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityIdentifier("room.title")
+                .accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 if room.locked {
                     chip("🔒", LobbyPalette.lockedFill).accessibilityLabel("비밀번호 방").accessibilityIdentifier("room.lock")
@@ -97,17 +102,22 @@ struct RoomScreen: View {
                 chip("\(room.seats.count)/\(room.capacity)", LobbyPalette.count)
                     .accessibilityLabel("\(room.seats.count)/\(room.capacity)명").accessibilityIdentifier("room.count")
                 chip(Image(systemName: game.filledIcon), LobbyPalette.game).accessibilityLabel(game.title).accessibilityIdentifier("room.game")
+                if RoomCapacity.isTournament(game: game, capacity: room.capacity) {
+                    chip("🏆", LobbyPalette.tournament).accessibilityLabel("토너먼트").accessibilityIdentifier("room.tournament")
+                }
             }
         }
     }
 
     private func chip(_ text: String, _ color: Color) -> some View {
         Text(text).font(.subheadline.weight(.heavy)).monospacedDigit().foregroundStyle(theme.ink)
+            .lineLimit(1).fixedSize()
             .padding(.horizontal, 10).padding(.vertical, 8).background(color, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func chip(_ image: Image, _ color: Color) -> some View {
         image.font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+            .fixedSize()
             .padding(.horizontal, 10).padding(.vertical, 8).background(color, in: RoundedRectangle(cornerRadius: 10))
     }
 
@@ -129,6 +139,7 @@ struct RoomScreen: View {
             Text("나가기").brassButton(prominent: false, compact: true)
         }
         .buttonStyle(.plain).accessibilityIdentifier("room.leave")
+        .accessibilityHint("대기실에서 나가 로비로 돌아간다")
     }
 
     private func stakeButton(_ room: RoomState) -> some View {
@@ -156,6 +167,7 @@ struct RoomScreen: View {
                 Text("시작").frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil).brassButton(prominent: true, compact: true)
             }
             .buttonStyle(.plain).disabled(busy || !room.canStart || room.isPlaying).accessibilityIdentifier("room.start")
+            .accessibilityHint(room.canStart ? "모인 사람과 판을 시작한다" : "사람이 모이고 모두 준비하면 시작할 수 있다")
         } else {
             let ready = mySeat?.ready ?? false
             Button { act { try await rooms.setReady(!ready) } } label: {
@@ -163,12 +175,15 @@ struct RoomScreen: View {
                     .brassButton(prominent: !ready, compact: true)
             }
             .buttonStyle(.plain).disabled(busy || room.isPlaying).accessibilityIdentifier("room.ready")
+            .accessibilityAddTraits(ready ? [.isSelected] : [])
+            .accessibilityHint(ready ? "누르면 준비를 푼다" : "누르면 준비를 마친다")
         }
     }
 
     private func stakePopup(_ room: RoomState) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("판돈").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                .accessibilityAddTraits(.isHeader)
             Text("판돈을 바꾸면 모두 다시 준비해야 한다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             StakePicker(available: container.wallet.status?.balance, selection: Binding(get: { room.stake }, set: { stake in
                 showingStake = false

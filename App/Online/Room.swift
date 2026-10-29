@@ -1,6 +1,24 @@
 import Foundation
 import YachtBot
 
+/// 게임마다 고를 수 있는 방 인원과 4인 토너먼트 여부다.
+enum RoomCapacity {
+    /// 4인 토너먼트(18c)를 고를 수 있는가. 서버가 18c를 받기 전까지는 꺼 두고, UI 시험은 `-enableTournaments`로 켠다.
+    static let tournamentsEnabled = ProcessInfo.processInfo.arguments.contains("-enableTournaments")
+
+    static func options(for game: GameID) -> [Int] {
+        switch game {
+        case .yacht: [2, 3, 4]
+        case .archery, .omok, .alkkagi: tournamentsEnabled ? [2, 4] : [2]
+        case .cuppong: [2]
+        }
+    }
+
+    static func isTournament(game: GameID, capacity: Int) -> Bool {
+        capacity == 4 && [.archery, .omok, .alkkagi].contains(game)
+    }
+}
+
 /// 로비 상자 하나(`lobby_rooms`).
 struct LobbyRoom: Decodable, Identifiable, Equatable, Sendable {
     enum Tone: Equatable { case open, locked, full }
@@ -87,12 +105,18 @@ struct AccountHit: Decodable, Identifiable, Equatable, Sendable {
 enum RoomStartResponse: Decodable, Equatable, Sendable {
     case match(MatchRow)
     case bot(level: String)
+    /// 3–4인 방에 사람이 하나뿐이면 컴퓨터 여럿과의 로컬 판이다(좌석 순서의 컴퓨터 단계).
+    case bots(levels: [String])
 
-    private enum Keys: String, CodingKey { case kind, match, level }
+    private enum Keys: String, CodingKey { case kind, match, level, bots }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         if try c.decode(String.self, forKey: .kind) == "bot" {
-            self = .bot(level: try c.decode(String.self, forKey: .level))
+            if let levels = try c.decodeIfPresent([String].self, forKey: .bots) {
+                self = .bots(levels: levels)
+            } else {
+                self = .bot(level: try c.decode(String.self, forKey: .level))
+            }
         } else {
             self = .match(try c.decode(MatchRow.self, forKey: .match))
         }

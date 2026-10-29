@@ -30,6 +30,41 @@ final class WalletUITests: XCTestCase {
         app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1).contains(element.frame)
     }
 
+    @MainActor private func revealEntry(_ app: XCUIApplication, _ row: XCUIElement) {
+        let scroll = app.scrollViews.firstMatch
+        let visible = scroll.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: 0, dy: 8)
+        for _ in 0..<12 {
+            if row.exists && visible.contains(row.frame) { return }
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -180)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTFail("내역 줄을 화면 안으로 옮기지 못했다: \(row.identifier)")
+    }
+
+    @MainActor
+    func test_다인_내역은_상대_수와_이김_짐_금액을_읽는다() {
+        for large in [false, true] {
+            let app = launch(["-fakeAccount", "주사위#0042", "-fakeWallet"], large: large)
+            XCTAssertTrue(app.buttons["hub.balance"].waitForExistence(timeout: 10))
+            app.buttons["hub.balance"].tap()
+            let labels = [
+                (11, "2명과의 판 · 짐, −2만 원 잃음, 잔액 32만 원"),
+                (10, "3명과의 판 · 짐, −1만 원 잃음, 잔액 34만 원"),
+                (9, "3명과의 판 · 이김, +3만 원 받음, 잔액 35만 원"),
+            ]
+            for (id, label) in labels {
+                let row = element(app, "wallet.entry.\(id)")
+                XCTAssertTrue(row.waitForExistence(timeout: 5))
+                revealEntry(app, row)
+                XCTAssertEqual(row.label, label)
+                XCTAssertTrue(onScreen(app, row), "\(row.frame)")
+            }
+            capture(app, "wallet-group-rows" + (large ? "-ax5" : ""))
+            app.terminate()
+        }
+    }
+
     @MainActor
     func test_로그인하면_잔액_칩과_출석_카드가_보이고_받으면_내일_또로_바뀐다() {
         let app = launch(["-fakeAccount", "주사위#0042", "-fakeWallet"])
@@ -64,9 +99,12 @@ final class WalletUITests: XCTestCase {
         XCTAssertTrue(element(app, "wallet.held").label.contains("0원"))
         let newest = element(app, "wallet.entry.8")
         XCTAssertTrue(newest.waitForExistence(timeout: 5))
+        revealEntry(app, newest)
         XCTAssertTrue(newest.label.contains("요트 다이스 승리"), newest.label)
         XCTAssertTrue(newest.label.contains("+10만 원 받음"), newest.label)
-        XCTAssertTrue(element(app, "wallet.entry.5").label.contains("오목 컴퓨터(어려움) 승리"), element(app, "wallet.entry.5").label)
+        let reward = element(app, "wallet.entry.5")
+        revealEntry(app, reward)
+        XCTAssertTrue(reward.label.contains("오목 컴퓨터(어려움) 승리"), reward.label)
         XCTAssertTrue(element(app, "wallet.day.0").label.contains("오늘"))
         capture(app, "wallet-screen")
         // 프로필에서도 지갑으로 간다.
@@ -88,6 +126,7 @@ final class WalletUITests: XCTestCase {
         app.buttons["hub.balance"].tap()
         let newest = element(app, "wallet.entry.8")
         XCTAssertTrue(newest.waitForExistence(timeout: 5))
+        revealEntry(app, newest)
         XCTAssertTrue(onScreen(app, newest), "\(newest.frame)")
         capture(app, "wallet-screen-ax5")
     }

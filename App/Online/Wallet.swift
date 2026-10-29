@@ -1,4 +1,5 @@
 import Foundation
+import YachtCore
 
 /// 서버 `wallet_status()`·`claim_attendance()`의 응답. `balance`는 쓸 수 있는 돈, `held`는 판에 묶인 돈이다.
 struct WalletStatus: Decodable, Equatable, Sendable {
@@ -56,6 +57,17 @@ enum LocalOutcome: Equatable, Sendable {
     case win(seat: Int)
     case draw
     case unfinished
+
+    /// 끝난 요트 판의 결과. 돈은 사람끼리만 오가므로 `people`(사람 좌석)만 센다. 빠지지 않은 사람 가운데 총점이 가장 높은 좌석이
+    /// 이기고, 3–4좌석 판은 1등이 동점이어도 그 가운데 가장 낮은 좌석을 보고한다(서버가 1등끼리 나눈다). 2좌석 판은 지금처럼 동점이면 무승부다.
+    static func yacht(_ state: GameState, people: [Int]) -> LocalOutcome {
+        let totals = state.scorecards.map(\.total)
+        let alive = people.filter { totals.indices.contains($0) && !state.dropped.contains($0) }
+        guard let best = alive.map({ totals[$0] }).max() else { return .draw }
+        let top = alive.filter { totals[$0] == best }.sorted()
+        if state.playerCount == 2, top.count > 1 { return .draw }
+        return .win(seat: top[0])
+    }
 }
 
 enum WalletError: Error, Equatable {

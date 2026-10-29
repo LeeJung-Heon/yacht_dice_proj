@@ -6,6 +6,8 @@ struct RoomCard: View {
     let game: GameID
     @Environment(\.theme) private var theme
 
+    private var tournament: Bool { RoomCapacity.isTournament(game: game, capacity: room.capacity) }
+
     private var border: Color {
         switch room.tone { case .open: theme.brass; case .locked: LobbyPalette.locked; case .full: LobbyPalette.full }
     }
@@ -18,11 +20,12 @@ struct RoomCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text("🪙 \(Won.text(room.stake))").font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
             Spacer(minLength: 0)
-            HStack {
+            HStack(spacing: 4) {
                 Image(systemName: game.filledIcon).font(.caption.weight(.bold)).foregroundStyle(theme.ink)
                     .padding(.horizontal, 6).padding(.vertical, 3).background(LobbyPalette.well, in: Capsule())
-                Spacer()
-                Text("\(room.seated)/\(room.capacity)").font(.caption.weight(.heavy)).monospacedDigit().foregroundStyle(theme.ink)
+                if tournament { Text("🏆").font(.caption.weight(.bold)) }
+                Spacer(minLength: 0)
+                Text("\(room.seated)/\(room.capacity)명").font(.caption.weight(.heavy)).monospacedDigit().foregroundStyle(theme.ink)
                     .padding(.horizontal, 7).padding(.vertical, 3).background(LobbyPalette.well, in: Capsule())
             }
         }
@@ -33,7 +36,8 @@ struct RoomCard: View {
         .opacity(room.tone == .full ? 0.55 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([room.title, "\(room.seated)/\(room.capacity)명", "판돈 \(Won.text(room.stake))",
-                             room.locked ? "비밀번호 방" : nil, room.tone == .full ? "꽉 찬 방" : nil].compactMap { $0 }.joined(separator: ", "))
+                             tournament ? "토너먼트" : nil, room.locked ? "비밀번호 방" : nil,
+                             room.tone == .full ? "꽉 찬 방" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
     }
 }

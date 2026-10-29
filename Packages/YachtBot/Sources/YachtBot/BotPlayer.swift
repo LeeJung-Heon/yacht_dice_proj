@@ -14,9 +14,11 @@ public struct BotPlayer: Sendable {
 
     public func plan(_ state: GameState, using rng: inout some RandomNumberGenerator) -> [Intent] {
         guard state.phase != .finished else { return [] }
+        let card = state.scorecards[state.currentPlayer]
+        // 기록할 칸이 없으면 둘 수가 없다. 굴리면 다음 계획이 `bestCommit`의 precondition에 걸린다.
+        guard !card.openCategories.isEmpty else { return [] }
         if state.phase == .awaitingFirstRoll { return [.roll] }
 
-        let card = state.scorecards[state.currentPlayer]
         if state.rollsRemaining == 0 {
             return [.commit(HandEvaluator.bestCommit(dice: state.dice, card: card).category)]
         }

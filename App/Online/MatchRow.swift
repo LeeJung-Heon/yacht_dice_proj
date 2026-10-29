@@ -33,6 +33,12 @@ struct MatchRow: Codable, Equatable, Sendable {
     var updatedAt: Date?
     /// 대기실에서 열린 판이면 그 방. 서버만 쓰는 열이라 읽기만 하고 인코드하지 않는다(앱이 쓰면 서버가 거절한다).
     var roomId: UUID?
+    /// 좌석 수. 2좌석 판은 2이고, 아래 두 값은 3–4좌석 판에만 있다(모두 서버만 쓰므로 읽기만 한다).
+    var seatCount: Int = 2
+    /// 좌석별 계정. 컴퓨터 좌석은 nil이다.
+    var seatUids: [UUID?] = []
+    /// 좌석별 이름·아바타·컴퓨터 단계·빠짐·순위.
+    var groupSeats: [GroupSeat] = []
 
     enum CodingKeys: String, CodingKey {
         case id, code, log, status, totals, game, opening, clock
@@ -46,6 +52,7 @@ struct MatchRow: Codable, Equatable, Sendable {
         case winnerSeat = "winner_seat"
         case updatedAt = "updated_at"
         case roomId = "room_id"
+        case seatCount = "seat_count", seatUids = "seat_uids", groupSeats = "seats"
     }
 
     init(id: UUID, code: String, hostUid: UUID, guestUid: UUID?, hostName: String, guestName: String?,
@@ -87,6 +94,9 @@ struct MatchRow: Codable, Equatable, Sendable {
         // 이 디코더의 dateDecodingStrategy는 Supabase SDK가 정하므로 문자열로 받아 직접 푼다.
         updatedAt = (try c.decodeIfPresent(String.self, forKey: .updatedAt)).flatMap(Self.date(fromISO8601:))
         roomId = try c.decodeIfPresent(UUID.self, forKey: .roomId)
+        seatCount = try c.decodeIfPresent(Int.self, forKey: .seatCount) ?? 2
+        seatUids = try c.decodeIfPresent([UUID?].self, forKey: .seatUids) ?? []
+        groupSeats = try c.decodeIfPresent([GroupSeat].self, forKey: .groupSeats) ?? []
     }
 
     /// Supabase는 `2026-09-10T01:02:03.456789+00:00`처럼 소수 초까지 준다. 없는 형태도 받아 준다.
@@ -134,18 +144,27 @@ struct MatchRow: Codable, Equatable, Sendable {
 
     /// 좌석은 항상 [호스트, 게스트]. 내 uid가 어느 쪽인지로 human/remote를 정한다.
     func seats(localUid: UUID) -> [SeatPlayer] {
-        [SeatPlayer(id: hostUid.uuidString, name: hostName),
-         SeatPlayer(id: guestUid?.uuidString, name: guestName)]
+        if seatCount > 2, !groupSeats.isEmpty {
+            return groupSeats.map { SeatPlayer(id: $0.uid?.uuidString, name: $0.name, bot: $0.bot) }
+        }
+        return [SeatPlayer(id: hostUid.uuidString, name: hostName),
+                SeatPlayer(id: guestUid?.uuidString, name: guestName)]
+    }
+
+    /// 그 계정의 좌석. 2좌석은 방장 0·손님 1이다.
+    func seat(of uid: UUID) -> Int? {
+        if seatCount > 2 { return seatUids.firstIndex(of: uid) }
+        return uid == hostUid ? 0 : uid == guestUid ? 1 : nil
     }
 
     /// 이 행의 로그를 요트 로그로 읽는다. 요트 행이 아니거나 디코드에 실패하면 nil.
     func yachtLog() -> MatchLog? { game == "yacht" ? try? MatchLog.decoded(from: log) : nil }
 
-    /// 앱이 열 기록. 게스트가 없는 대기 방이거나 요트 행이 아니면 아직 열 수 없다.
+    /// 앱이 열 기록. 게스트가 없는 2좌석 대기 방이거나 요트 행이 아니면 아직 열 수 없다. 3–4좌석 판은 손님 칸이 늘 비어 있다.
     func record(localUid: UUID) -> MatchRecord? {
-        guard let log = yachtLog(), guestUid != nil else { return nil }
+        guard let log = yachtLog(), guestUid != nil || seatCount > 2 else { return nil }
         let participants = seatParticipants(localID: localUid.uuidString, players: seats(localUid: localUid))
-        guard participants.contains(where: \.isHuman), log.playerCount == 2 else { return nil }
+        guard participants.contains(where: \.isHuman), log.playerCount == seatCount, participants.count == seatCount else { return nil }
         return MatchRecord(mode: .online(matchID: id.uuidString), participants: participants, log: log)
     }
 
@@ -182,4 +201,17 @@ enum JSONValue: Codable, Equatable, Sendable {
         case .object(let v): try c.encode(v)
         }
     }
+}
+
+/// 3–4좌석 판의 좌석 한 칸(`matches.seats`).
+struct GroupSeat: Decodable, Equatable, Sendable {
+    let seat: Int
+    let uid: UUID?
+    let name: String
+    let avatarStyle: Int?
+    /// 컴퓨터면 단계("easy"·"normal"·"hard").
+    let bot: String?
+    let dropped: Bool
+    /// 끝난 뒤의 순위(1부터). 진행 중이면 nil, 빠진 사람은 빠질 때 정해진다.
+    let rank: Int?
 }

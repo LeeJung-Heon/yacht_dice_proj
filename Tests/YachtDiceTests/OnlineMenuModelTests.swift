@@ -30,6 +30,13 @@ struct OnlineMenuModelTests {
         foreign.guestUid = uid
         #expect(onlineMenuCards(matches: [foreign], game: .yacht, uid: uid) == [.resume(foreign)])
     }
+    @Test @MainActor func 여럿_판에_앉아_있으면_방장이_아니어도_돌아가기로_보인다() throws {
+        // samples/play.json의 진행 중 4좌석 판. 좌석 2는 방장·손님 칸에 없다.
+        let play = try JSONDecoder().decode(MatchRow.self, from: Data(GroupMatchSampleTests.play.utf8))
+        let me = try #require(play.seatUids[2])
+        #expect(onlineMenuCards(matches: [play], game: .yacht, uid: me) == [.resume(play)])
+        #expect(onlineMenuCards(matches: [play], game: .yacht, uid: UUID()) == [.create, .join], "앉지 않은 판을 보였다")
+    }
     @Test func 다른_게임의_이전_방은_현재_목록에_넣지_않는다() {
         #expect(onlineMenuCards(matches: [row(game: "omok")], game: .yacht, uid: uid) == [.create, .join])
     }

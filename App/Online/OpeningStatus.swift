@@ -13,10 +13,17 @@ struct OpeningStatus: Codable, Equatable, Sendable {
     var winner: Int?
     var firstSeat: Int?
     var seed: UInt32?
+    /// 3–4좌석 판에만 있다: 이번 판에 내는 좌석, 직전 판의 공개 손(안 낸 좌석은 nil), 다시 내는 까닭
+    /// ("allSame"·"allThree"), 방향을 고를 사람, 고른 방향(1 시계, -1 반시계).
+    var active: [Int]?
+    var lastHands: [Int?]?
+    var redo: String?
+    var chooser: Int?
+    var direction: Int?
     static let initial = OpeningStatus(round: 1, thrown: [false, false])
 
     var decision: Opening? {
-        guard let firstSeat, (0..<2).contains(firstSeat), let seed else { return nil }
+        guard let firstSeat, (0..<thrown.count).contains(firstSeat), let seed else { return nil }
         return Opening(firstSeat: firstSeat, seed: seed)
     }
 
@@ -50,10 +57,15 @@ final class OpeningStatusChannel: @unchecked Sendable {
         }
     }
 
+    /// 좌석 수(2–4)가 맞고 지금 상태보다 새로우면 받는다.
+    static func accepts(_ status: OpeningStatus, after latest: OpeningStatus?) -> Bool {
+        (2...4).contains(status.thrown.count) && status.round > 0
+            && status != latest && (latest.map { !status.isOlder(than: $0) } ?? true)
+    }
+
     func send(_ status: OpeningStatus) {
         lock.withLock {
-            guard status.thrown.count == 2, status.round > 0,
-                  status != latest, latest.map({ !status.isOlder(than: $0) }) ?? true else { return }
+            guard Self.accepts(status, after: latest) else { return }
             latest = status
             for continuation in continuations.values { continuation.yield(status) }
         }

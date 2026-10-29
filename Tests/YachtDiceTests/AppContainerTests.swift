@@ -137,9 +137,9 @@ struct AppContainerTests {
                  status: guest == nil ? "waiting" : "playing", totals: nil, roomId: FixtureRoomBackend.roomID)
     }
 
-    private func fixtureRoomContainer(_ extra: [String] = []) async throws -> (AppContainer, URL) {
+    private func fixtureRoomContainer(_ extra: [String] = [], scenario: String = "host") async throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
-        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeRoom", "host", "-fakeWallet"] + extra)
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeRoom", scenario, "-fakeWallet"] + extra)
         let deadline = ContinuousClock.now + .seconds(2)
         while container.rooms.room == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         return (container, directory)
@@ -168,6 +168,66 @@ struct AppContainerTests {
         let invite = try #require(container.rooms.invites.first)
         await #expect(throws: SupabaseService.ServiceError.matchInProgress) { try await container.respondInvite(invite, accept: true) }
         guard case .playing = container.status else { Issue.record("판이 접혔다: \(container.status)"); return }
+    }
+
+    @Test("대기실에서 나와 컴퓨터 셋이면 네 명의 로컬 판을 열고 보상 표 없이 같은 대기실로 돌아온다")
+    func 대기실_혼자와_컴퓨터_셋() async throws {
+        let (container, directory) = try await fixtureRoomContainer(scenario: "solo4")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        container.wallet.defaults.removeObject(forKey: "wallet.botTicket")
+        try await container.startRoom()
+        guard case .playing(let session) = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+        #expect(session.record.participants.count == 4)
+        #expect(session.record.participants.filter(\.isHuman).count == 1)
+        #expect(!session.record.log.needsOpening, "로컬 다인 판은 선공이 정해진 채 시작한다")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(container.wallet.defaults.data(forKey: "wallet.botTicket") == nil)
+        container.returnToMenu()
+        guard case .room(.yacht) = container.status else { Issue.record("대기실로 돌아오지 않았다: \(container.status)"); return }
+    }
+
+    @Test("사람 여럿의 4인 방은 방장이 시작하면 같은 대기실에 매인 4좌석 온라인 판을 연다")
+    func 대기실_사람_여럿_4인() async throws {
+        let (container, directory) = try await fixtureRoomContainer(scenario: "host4")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await container.startRoom()
+        guard case .playing(let session) = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+        #expect(session.record.participants.count == 4)
+        #expect(session.record.log.needsOpening, "여럿 가위바위보로 선공을 정해야 한다")
+        guard case .online = session.record.mode else { Issue.record("온라인 판이 아니다"); return }
+        #expect(container.roomGame == .yacht)
+    }
+
+    @Test("4인 방장이 시작하면 앱이 보낸 첫 로그를 담은 실제 4좌석 시작 행으로 판을 연다")
+    func 대기실_4인_시작은_앱이_보낸_로그로_실제_행을_연다() async throws {
+        // samples/start4.json의 행. 서버는 앱이 보낸 첫 로그를 그대로 행에 담는다.
+        guard case .match(let sample) = try JSONDecoder().decode(RoomStartResponse.self, from: Data(GroupMatchSampleTests.start4.utf8))
+        else { Issue.record("시작 응답이 판이 아니다"); return }
+        let host = sample.hostUid
+        let seats = sample.groupSeats.map { seat in
+            RoomSeat(seat: seat.seat, uid: seat.uid, nickname: seat.bot == nil ? "사람" : nil, tag: seat.bot == nil ? seat.seat + 1 : nil,
+                     avatarStyle: nil, botLevel: seat.bot, ready: true, present: true, wins: 0, games: 0)
+        }
+        let room = RoomState(id: try #require(sample.roomId), game: "yacht", title: "넷이서", capacity: 4, stake: 10_000, locked: false,
+                             status: "waiting", hostUid: host, currentMatch: nil, seats: seats)
+        let backend = RecordingRoomBackend(state: room)
+        backend.echoRow = sample
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeWallet"], roomBackend: backend)
+        await container.rooms.resume(room.id)
+        try await container.startRoom()
+        let sent = try #require(backend.startedLogs.last, "시작하면서 첫 로그를 보내지 않았다")
+        var row = sample
+        row.log = try JSONEncoder().encode(sent)
+        let log = try #require(row.yachtLog(), "앱이 보낸 첫 로그를 읽을 수 없다")
+        #expect(log.playerCount == 4, "4인 방의 첫 로그가 \(log.playerCount)인용이다")
+        let hub = try InMemoryGroupHub(log: log, opening: row.opening)
+        #expect(container.openSupabaseMatch(row, localUid: host, transport: hub.transport(seat: 0)))
+        guard case .playing(let session) = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+        #expect(session.participants.count == 4 && session.participants[3] == .bot(.normal))
+        #expect(session.record.log.needsOpening && session.multiOpening != nil)
+        #expect(container.roomGame == .yacht)
     }
 
     private func makeContainer() throws -> (AppContainer, URL) {

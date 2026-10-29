@@ -12,8 +12,12 @@ public struct GameState: Equatable, Codable, Sendable {
     public private(set) var held: Set<Int>
     public private(set) var rollsUsed: Int
     public private(set) var phase: Phase
+    /// 차례가 도는 방향(1 좌석 번호가 커지는 쪽, -1 거꾸로). 2인 판은 늘 1이다.
+    public private(set) var direction: Int
+    /// 빠진 좌석. 빠진 순서대로다.
+    public private(set) var dropped: [Int]
 
-    public init(playerCount: Int = 1, firstPlayer: Int = 0) {
+    public init(playerCount: Int = 1, firstPlayer: Int = 0, direction: Int = 1) {
         precondition((1...YachtCore.maxPlayers).contains(playerCount),
                      "플레이어는 1...\(YachtCore.maxPlayers)명이다: \(playerCount)")
         precondition((0..<playerCount).contains(firstPlayer))
@@ -26,6 +30,61 @@ public struct GameState: Equatable, Codable, Sendable {
         self.held = []
         self.rollsUsed = 0
         self.phase = .awaitingFirstRoll
+        self.direction = direction == -1 ? -1 : 1
+        self.dropped = []
+    }
+
+    /// 방향대로 다음의 빠지지 않은 좌석. 모두 빠졌으면 그 자리다.
+    public func nextSeat(after seat: Int) -> Int {
+        for step in 1...playerCount {
+            let candidate = ((seat + direction * step) % playerCount + playerCount) % playerCount
+            if !dropped.contains(candidate) { return candidate }
+        }
+        return seat
+    }
+
+    /// 한 바퀴를 여는 좌석. 선공이 빠졌으면 방향대로 다음 남은 좌석이다.
+    private var leadSeat: Int { dropped.contains(firstPlayer) ? nextSeat(after: firstPlayer) : firstPlayer }
+
+    /// `opensRound`가 거짓이면 한 바퀴를 연 좌석이 빠져 다음 좌석이 같은 바퀴를 여는 경우라 턴 번호를 올리지 않는다.
+    private mutating func advance(from seat: Int, opensRound: Bool = true) {
+        dice = Array(repeating: 0, count: YachtCore.diceCount)
+        held = []
+        rollsUsed = 0
+        phase = .awaitingFirstRoll
+        currentPlayer = nextSeat(after: seat)
+        // 남은 모두가 이번 턴을 마쳐야 턴 번호가 오른다.
+        if opensRound, currentPlayer == leadSeat {
+            turnIndex = min(turnIndex + 1, YachtCore.turnCount)
+        }
+    }
+
+    /// 서버가 빠뜨린 좌석을 뺀다. 그 좌석 차례였으면 방향대로 다음 남은 좌석으로 넘긴다.
+    /// 빠진 뒤 남은 좌석의 점수판이 모두 찼으면(마지막 바퀴의 마지막 차례가 빠졌으면) 그 자리에서 판이 끝난다 —
+    /// 둘 사람이 없어 `.gameEnded`를 쓸 차례가 오지 않으므로, 빠짐으로 끝난 판은 그 사건 없이 끝난 것으로 본다.
+    public func dropping(_ seat: Int) -> GameState {
+        guard (0..<playerCount).contains(seat), !dropped.contains(seat) else { return self }
+        var next = self
+        let wasLead = seat == leadSeat
+        next.dropped.append(seat)
+        if next.phase != .finished, next.currentPlayer == seat { next.advance(from: seat, opensRound: !wasLead) }
+        if next.phase != .finished, next.isAllScored { next.phase = .finished }
+        return next
+    }
+
+    /// `at`이 `index` 이하인 아직 빼지 않은 좌석을 로그 순서대로 뺀다.
+    func applyingDrops(_ drops: [MatchLog.Drop], through index: Int) -> GameState {
+        drops.filter { $0.at <= index }.reduce(self) { $0.dropping($1.seat) }
+    }
+
+    /// 좌석별 순위(1부터). 남은 좌석은 점수 큰 순이고 같으면 같은 순위, 빠진 좌석은 그 아래이며 늦게 빠진 사람이 위다.
+    public var standings: [Int] {
+        var ranks = Array(repeating: 0, count: playerCount)
+        let alive = (0..<playerCount).filter { !dropped.contains($0) }
+        let totals = scorecards.map(\.total)
+        for seat in alive { ranks[seat] = 1 + alive.filter { totals[$0] > totals[seat] }.count }
+        for (order, seat) in dropped.reversed().enumerated() { ranks[seat] = alive.count + order + 1 }
+        return ranks
     }
 
     public var rollsRemaining: Int { YachtCore.maxRollsPerTurn - rollsUsed }
@@ -35,7 +94,10 @@ public struct GameState: Equatable, Codable, Sendable {
         (0..<YachtCore.diceCount).filter { !held.contains($0) }
     }
 
-    public var isAllScored: Bool { scorecards.allSatisfy(\.isComplete) }
+    /// 빠지지 않은 좌석의 점수판이 모두 찼는가. 빠진 사람의 빈 칸은 끝을 막지 않는다.
+    public var isAllScored: Bool {
+        scorecards.indices.allSatisfy { dropped.contains($0) || scorecards[$0].isComplete }
+    }
 
     public func applying(_ event: Event) -> GameState {
         var next = self
@@ -57,15 +119,7 @@ public struct GameState: Equatable, Codable, Sendable {
             next.scorecards[next.currentPlayer].record(category, points)
 
         case .turnAdvanced:
-            next.dice = Array(repeating: 0, count: YachtCore.diceCount)
-            next.held = []
-            next.rollsUsed = 0
-            next.phase = .awaitingFirstRoll
-            next.currentPlayer = (next.currentPlayer + 1) % next.playerCount
-            // 모든 플레이어가 이번 턴을 마쳐야 턴 번호가 오른다.
-            if next.currentPlayer == next.firstPlayer {
-                next.turnIndex = min(next.turnIndex + 1, YachtCore.turnCount)
-            }
+            next.advance(from: next.currentPlayer)
 
         case .gameEnded:
             next.phase = .finished
@@ -144,7 +198,12 @@ public struct GameState: Equatable, Codable, Sendable {
         }
     }
 
-    public static func replaying(_ events: [Event], playerCount: Int, firstPlayer: Int = 0) -> GameState {
-        events.reduce(GameState(playerCount: playerCount, firstPlayer: firstPlayer)) { $0.applying($1) }
+    public static func replaying(_ events: [Event], playerCount: Int, firstPlayer: Int = 0, direction: Int = 1,
+                                 drops: [MatchLog.Drop] = []) -> GameState {
+        var state = GameState(playerCount: playerCount, firstPlayer: firstPlayer, direction: direction)
+        for (index, event) in events.enumerated() {
+            state = state.applyingDrops(drops, through: index).applying(event)
+        }
+        return state.applyingDrops(drops, through: events.count)
     }
 }

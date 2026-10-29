@@ -62,3 +62,29 @@ Deno.test("초대 웹훅은 받은 사람에게 보낸 사람과 게임을 알�
   assertEquals(planAdminNotification(invite), null);
   assertEquals(planNotification(invite), null);
 });
+
+function groupHook(turn: number, seats: Array<{ uid: string | null; bot: string | null; dropped: boolean }>): Webhook {
+  const old = {
+    id: "match", game: "yacht", host_uid: "a", guest_uid: null, host_name: "A", guest_name: null, status: "playing", turn_seat: 0,
+    seat_count: seats.length, seat_uids: seats.map((s) => s.uid),
+    seats: seats.map((s, seat) => ({ seat, uid: s.uid, name: "x", avatarStyle: null, bot: s.bot, dropped: s.dropped, rank: null })),
+  };
+  return { type: "UPDATE", record: { ...old, turn_seat: turn }, old_record: old };
+}
+const four = [
+  { uid: "a", bot: null, dropped: false }, { uid: "b", bot: null, dropped: false },
+  { uid: "c", bot: null, dropped: false }, { uid: null, bot: "normal", dropped: false },
+];
+Deno.test("plan: N좌석 turn_seat 2의 사람에게 보낸다", () => {
+  assertEquals(planNotification(groupHook(2, four)), { uid: "c", title: "[요트 다이스] 차례가 돌아왔어요!" });
+  assertEquals(planNotification(groupHook(1, four)), { uid: "b", title: "[요트 다이스] 차례가 돌아왔어요!" });
+});
+Deno.test("plan: 컴퓨터 차례면 보내지 않는다", () => {
+  assertEquals(planNotification(groupHook(3, four)), null);
+});
+Deno.test("plan: 빠진 좌석과 N좌석의 입장 전환에는 보내지 않는다", () => {
+  const dropped = four.map((s, i) => (i === 2 ? { ...s, dropped: true } : s));
+  assertEquals(planNotification(groupHook(2, dropped)), null);
+  const joined = groupHook(1, four); joined.record.guest_uid = "b";
+  assertEquals(planNotification(joined), { uid: "b", title: "[요트 다이스] 차례가 돌아왔어요!" });
+});

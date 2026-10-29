@@ -5,6 +5,8 @@ struct ClockTiming: Sendable {
     var heartbeat: Duration = .seconds(15)
     /// 앱이 끝냈다는 행이 온 뒤 늦게 오는 마지막 수를 기다리는 시간.
     var rowFinishedGrace: Duration = .seconds(5)
+    /// 3–4좌석 판에서 운전 기기를 이어 받은 뒤 앞 기기가 막 올린 수를 기다리는 시간.
+    var takeoverGrace: Duration = .seconds(1)
 }
 
 /// 두 종류의 게임 세션이 같은 시계·접속 수명을 쓴다. 수 자체는 각 세션이 둔다.
@@ -16,6 +18,13 @@ final class MatchClockSession {
     var onSubstitute: (@MainActor (Int) async -> Void)?
     var onInputAvailability: (@MainActor (Bool) -> Void)?
     var onEnd: (@MainActor () -> Void)?
+    /// 서버 시계가 바뀔 때마다 부른다. 3–4좌석 판이 운전 기기를 다시 고른다.
+    var onClock: (@MainActor () -> Void)?
+    /// 3–4좌석 판에서 이 기기가 그 좌석의 놓친 차례를 대신 두는가. nil이면 2좌석처럼 내 좌석만 내가 대신 둔다.
+    /// 값이 있으면 내가 대신 두지 않는 내 차례는 마감(+1.5초)이 지나면 입력을 닫아, 운전 기기와 같은 사건을 두 번 쓰지 않는다.
+    var substitutesFor: (@MainActor (Int) -> Bool)?
+    /// 마감이 지나 운전 기기에 넘긴 내 차례(`noteTurn`의 turnID).
+    private(set) var handedOverTurn: Int?
     /// 서버가 끝낸 것이 아닌데 행이 끝났다고 올 때 한 번 부른다(판돈 결과 보고용).
     var onRowFinished: (@MainActor () -> Void)?
     private var rowFinished = false
@@ -46,6 +55,7 @@ final class MatchClockSession {
     private var presenceChain: Task<Void, Never>?
     private var wakeTask: Task<Void, Never>?
     private var tickTask: Task<Void, Never>?
+    private var handOverTask: Task<Void, Never>?
 
     init(transport: (any TurnTransport)?, localSeat: Int?, timing: ClockTiming = .init()) {
         self.transport = transport; self.localSeat = localSeat; self.timing = timing
@@ -64,6 +74,7 @@ final class MatchClockSession {
         listenTask?.cancel(); listenTask = nil
         wakeTask?.cancel(); wakeTask = nil
         tickTask?.cancel(); tickTask = nil
+        handOverTask?.cancel(); handOverTask = nil
     }
     func setOnScreen(_ value: Bool) {
         guard transport != nil, value != isOnScreen else { return }
@@ -127,11 +138,19 @@ final class MatchClockSession {
             heartbeatTask?.cancel(); heartbeatTask = nil
             wakeTask?.cancel(); wakeTask = nil
             tickTask?.cancel(); tickTask = nil
+            handOverTask?.cancel(); handOverTask = nil
             if isOnScreen { enqueuePresence(false) }
             onEnd?()
             return
         }
         reschedule()
+        onClock?()
+    }
+    /// 3–4좌석 판의 여럿 가위바위보 마감. 서버 시각을 맞춘 뒤에만 있다.
+    func openingDeadline() -> ContinuousClock.Instant? {
+        guard serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, clock.phase == .opening,
+              let deadline = clock.deadline else { return nil }
+        return serverTime.instant(for: deadline)
     }
     func turnCountdown(for seat: Int) -> OpeningSession.Countdown? {
         guard serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, clock.phase == .play, clock.actors.contains(seat),
@@ -144,14 +163,31 @@ final class MatchClockSession {
         let deadline = since.addingTimeInterval(Double(max(0, 300000 - clock.awayUsedMs[seat])) / 1000)
         return .init(deadline: serverTime.instant(for: deadline), total: .seconds(300))
     }
+    /// 이 기기가 그 좌석의 놓친 차례를 대신 두는가.
+    private func substitutes(_ seat: Int) -> Bool { substitutesFor?(seat) ?? (seat == localSeat) }
+
     private func reschedule() {
         if clock != nil { onInputAvailability?(serverEnd == nil && acceptsInput) }
         wakeTask?.cancel(); wakeTask = nil
         tickTask?.cancel(); tickTask = nil
+        handOverTask?.cancel(); handOverTask = nil
         guard isOnScreen, serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, let transport else { return }
         let countMatches = update?.eventCount.map { $0 == eventCount } ?? true
-        if !substituting, countMatches, clock.phase == .play, currentSeat == localSeat,
-           let seat = localSeat, clock.actors == [seat], clock.present[seat], let deadline = clock.deadline,
+        if substitutesFor != nil, clock.phase == .play, let seat = localSeat, currentSeat == seat, !substitutes(seat),
+           clock.actors == [seat], clock.present.indices.contains(seat), clock.present[seat], let deadline = clock.deadline,
+           handedOverTurn != turnID {
+            // 서버가 늦은 수를 제때로 받는 끝(1.5초)에 입력을 닫는다. 운전 기기는 그 뒤(2초)에야 대신 두기 시작한다.
+            let original = clock.turnMissed ? deadline.addingTimeInterval(-Double(clock.limitMs) / 1000) : deadline
+            let until = serverTime.instant(for: original) + .milliseconds(1500)
+            let turn = turnID
+            handOverTask = Task { [weak self] in
+                try? await Task.sleep(until: until, clock: .continuous)
+                guard !Task.isCancelled, let self, self.turnID == turn else { return }
+                self.handedOverTurn = turn
+            }
+        }
+        if !substituting, countMatches, clock.phase == .play, let seat = currentSeat, substitutes(seat),
+           clock.actors == [seat], clock.present.indices.contains(seat), clock.present[seat], let deadline = clock.deadline,
            !attemptedTurns.contains(turnID), onSubstitute != nil {
             // 서버가 넘김을 센 갱신은 다음 마감을 가리킨다. 이미 지난 차례의 대신 두기는 미루지 않는다.
             let original = clock.turnMissed ? deadline.addingTimeInterval(-Double(clock.limitMs) / 1000) : deadline

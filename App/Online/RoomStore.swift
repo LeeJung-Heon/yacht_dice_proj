@@ -28,7 +28,12 @@ protocol RoomBackend: AnyObject {
 @MainActor
 @Observable
 final class RoomStore {
+    enum LobbyPhase: Equatable { case idle, loading, loaded, failed }
     private(set) var lobby: [LobbyRoom] = []
+    private(set) var lobbyPhase: LobbyPhase = .idle
+    private(set) var lobbyIsFilteredEmpty = false
+    @ObservationIgnored private var lobbyGame: GameID?
+    @ObservationIgnored private var lobbyRequest = UUID()
     private(set) var room: RoomState? {
         didSet { if (oldValue == nil) != (room == nil) { updateKeepAlive() } }
     }
@@ -63,18 +68,34 @@ final class RoomStore {
     }
 
     func loadLobby(game: GameID, balance: Int?) async {
-        if let rooms = try? await backend.lobby(game: game.rawValue, openSeat: filters.openSeat, noPassword: filters.noPassword,
-                                                maxStake: filters.affordable ? balance : nil) {
-            lobby = rooms
+        let request = UUID(), selected = filters
+        lobbyRequest = request
+        if lobbyGame != game { lobby = []; lobbyIsFilteredEmpty = false; lobbyGame = game; lobbyPhase = .idle }
+        if lobbyPhase == .idle { lobbyPhase = .loading }
+        do {
+            let list = try await backend.lobby(game: game.rawValue, openSeat: selected.openSeat, noPassword: selected.noPassword,
+                                               maxStake: selected.affordable ? balance : nil)
+            var filteredEmpty = false
+            if list.isEmpty, selected.openSeat || selected.noPassword || selected.affordable {
+                // 기본 빈자리 필터만 켜져 있어도, 실제 빈 로비인지 먼저 구분한다.
+                let all = try await backend.lobby(game: game.rawValue, openSeat: false, noPassword: false, maxStake: nil)
+                filteredEmpty = !all.isEmpty
+            }
+            guard lobbyRequest == request, !Task.isCancelled else { return }
+            lobby = list; lobbyIsFilteredEmpty = filteredEmpty; lobbyPhase = .loaded
+        } catch {
+            guard lobbyRequest == request, !Task.isCancelled else { return }
+            // 읽던 목록을 지우지 않고 오류를 남겨 재시도할 수 있게 한다.
+            lobbyPhase = .failed
         }
     }
 
-    func create(game: GameID, title: String, stake: Int, password: String?) async throws {
+    func create(game: GameID, title: String, stake: Int, capacity: Int = 2, password: String?) async throws {
         // 서버는 코드 포인트로 센다. 겹친 이모지처럼 한 글자로 보여도 길 수 있어 같은 방식으로 미리 막는다.
         guard (1...20).contains(title.trimmingCharacters(in: .whitespaces).unicodeScalars.count) else {
             throw SupabaseService.ServiceError.invalidTitle
         }
-        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: 2, password: password)
+        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: capacity, password: password)
         room = try await backend.roomState(id)
     }
 

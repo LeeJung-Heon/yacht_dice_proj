@@ -21,6 +21,11 @@ enum Participant: Codable, Equatable, Sendable {
         if case .human = self { return true }
         return false
     }
+
+    var isBot: Bool {
+        if case .bot = self { return true }
+        return false
+    }
 }
 
 enum GameMode: Codable, Equatable, Sendable {
