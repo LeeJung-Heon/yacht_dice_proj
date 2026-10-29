@@ -637,6 +637,64 @@ struct SupabaseE2ETests {
         #expect(await leaked == nil, "낯선 계정의 브로드캐스트가 참가자에게 닿았다")
     }
 
+    /// 토너먼트는 계정(Apple 로그인)만 열 수 있어 익명 E2E 계정으로는 시작하지 못한다. 서비스 키로 두 익명 사용자를 사람 참가자로
+    /// 둔 토너먼트 행 하나를 넣고(무효 단계라 15초 쓸기가 대진을 열지 않는다) 끝에 지운다. 운영 반영 때 서비스 키를
+    /// `TEST_RUNNER_YACHT_SUPABASE_SERVICE_KEY`로 함께 준다.
+    @Test("토너먼트 참가자 둘은 tournament:<id> 비공개 채널로 응원을 주고받고 낯선 계정은 구독하지 못한다")
+    func 토너먼트_응원_채널() async throws {
+        let key = try #require(ProcessInfo.processInfo.environment["YACHT_SUPABASE_SERVICE_KEY"],
+                               "토너먼트 행을 넣을 서비스 키를 TEST_RUNNER_YACHT_SUPABASE_SERVICE_KEY로 주어야 한다")
+        let admin = SupabaseClient(supabaseURL: SupabaseConfig.url, supabaseKey: key,
+                                   options: .init(auth: .init(storage: MemoryStorage(), autoRefreshToken: false)))
+        let a = SupabaseService(client: makeClient()), b = SupabaseService(client: makeClient())
+        await a.signIn(); await b.signIn()
+        let ua = try #require(a.uid), ub = try #require(b.uid)
+        let id = UUID()
+        func entrant(_ seat: Int, _ uid: UUID?) -> AnyJSON {
+            .object(["seat": .integer(seat), "uid": uid.map { .string($0.uuidString) } ?? .null, "name": .string(uid == nil ? "컴퓨터 (보통)" : "E2E \(seat)"),
+                     "avatarStyle": .null, "bot": uid == nil ? .string("normal") : .null])
+        }
+        let emptyGame: AnyJSON = .object(["players": .array([.null, .null]), "match": .null, "winner": .null, "how": .null])
+        let row: [String: AnyJSON] = [
+            "id": .string(id.uuidString), "game": .string(Archery.id), "stake": .null,
+            "log": .object(["rulesVersion": .integer(Archery.rulesVersion), "moves": .array([])]),
+            "entrants": .array([entrant(0, ua), entrant(1, ub), entrant(2, nil), entrant(3, nil)]),
+            "bracket": .array([0, 1, 2, 3].map { .integer($0) }), "games": .array([emptyGame, emptyGame, emptyGame]),
+            "stage": .string("void"), "money": .string("none")
+        ]
+        try await admin.from("tournaments").insert(row).execute()
+        let ca = SupabaseCheerChannel(client: a.client, tournamentID: id), cb = SupabaseCheerChannel(client: b.client, tournamentID: id)
+        let stranger = SupabaseService(client: makeClient(maxRetryAttempts: 1))
+        await stranger.signIn()
+        let cs = SupabaseCheerChannel(client: stranger.client, tournamentID: id)
+        do {
+            let deadline = ContinuousClock.now + .seconds(15)
+            while !(ca.isSubscribed && cb.isSubscribed), ca.subscribeError == nil, cb.subscribeError == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            #expect(ca.isSubscribed && cb.isSubscribed,
+                    "참가자가 응원 채널에 들어가지 못했다: \(ca.subscribeError ?? "") \(cb.subscribeError ?? "")")
+            let listener = Task { () -> TournamentCheer? in
+                for await cheer in cb.cheers { return cheer }
+                return nil
+            }
+            try await Task.sleep(for: .milliseconds(200))
+            await ca.send(TournamentCheer(emoji: "👏", seat: 0))
+            let timeout = Task { try? await Task.sleep(for: .seconds(6)); listener.cancel() }
+            #expect(await listener.value == TournamentCheer(emoji: "👏", seat: 0), "응원이 상대에게 닿지 않았다")
+            timeout.cancel()
+            let strangerDeadline = ContinuousClock.now + .seconds(20)
+            while cs.subscribeError == nil, !cs.isSubscribed, ContinuousClock.now < strangerDeadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            #expect(!cs.isSubscribed && cs.subscribeError != nil, "참가자가 아닌 계정이 응원 채널에 들어갔다")
+        } catch {
+            Issue.record("응원 채널 시험이 멈췄다: \(error)")
+        }
+        await ca.close(); await cb.close(); await cs.close()
+        try await admin.from("tournaments").delete().eq("id", value: id.uuidString).execute()
+    }
+
     @Test("Realtime 없이 폴링만으로도 상대의 턴이 도착한다")
     func 폴링_전달() async throws {
         let host = SupabaseService(client: makeClient())

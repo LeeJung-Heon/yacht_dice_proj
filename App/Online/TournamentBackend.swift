@@ -35,6 +35,8 @@ final class SupabaseCheerChannel: TournamentCheerChannel, @unchecked Sendable {
     private var listenTask: Task<Void, Never>?
     /// 구독하지 못한 이유. 진단용이며, 응원이 오가지 않을 뿐 대진은 그대로다.
     private(set) var subscribeError: String?
+    /// 채널에 들어갔는가. 진단용(운영 E2E가 본다).
+    var isSubscribed: Bool { lock.withLock { channel }?.status == .subscribed }
 
     init(client: SupabaseClient, tournamentID: UUID) {
         self.client = client
