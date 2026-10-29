@@ -54,6 +54,7 @@ final class TournamentFlowUITests: XCTestCase {
         let app = launch("eliminated")
         start(app)
         XCTAssertTrue(element(app, "tournament.eliminated").waitForExistence(timeout: 15))
+        XCTAssertFalse(element(app, "tournament.semi.A").exists, "탈락 팝업 뒤 대진표가 읽힌다")
         app.buttons["tournament.watch"].tap()
         XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 15))
         XCTAssertTrue(element(app, "spectator.react").exists)

@@ -220,6 +220,16 @@ final class TournamentUITests: XCTestCase {
         }
     }
 
+    /// 덮개가 화면 전체를 덮으므로 카드 밖 화면 구석을 눌러도 덮개가 받아 "대기실로"처럼 닫힌다.
+    @MainActor func test_탈락_팝업의_덮개는_화면_구석까지_덮는다() {
+        let app = launch("eliminated", reduced: true)
+        let popup = element(app, "tournament.eliminated")
+        XCTAssertTrue(popup.waitForExistence(timeout: 8))
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.1)).tap()
+        XCTAssertTrue(popup.waitForNonExistence(timeout: 5), "화면 구석을 눌렀는데 덮개가 받지 않았다")
+        XCTAssertFalse(element(app, "tournament.screen").exists)
+    }
+
     @MainActor func test_탈락_팝업은_전체를_덮고_관전을_고를_수_있다() {
         for large in [false, true] {
             let app = launch("eliminated", large: large, reduced: large)
@@ -235,10 +245,9 @@ final class TournamentUITests: XCTestCase {
             for child in [popup, watch, leave] { XCTAssertTrue(onScreen(app, child)) }
             XCTAssertTrue(watch.isHittable)
             XCTAssertTrue(leave.isHittable)
-            let shade = app.buttons["닫기"].firstMatch
-            XCTAssertTrue(shade.exists)
-            let window = app.windows.firstMatch.frame
-            XCTAssertTrue(shade.frame.insetBy(dx: -1, dy: -1).contains(window), "덮개가 전체 화면을 덮어야 한다")
+            // 18b부터 전체 화면 덮개는 장식이라 "닫기" 단추로 읽지 않는다. 덮는 동안 뒤 대진표도 읽히지 않는다.
+            XCTAssertFalse(app.buttons["닫기"].exists, "장식 덮개가 닫기 단추로 중복해서 읽힌다")
+            XCTAssertFalse(element(app, "tournament.semi.A").exists, "덮개 뒤 대진표가 읽힌다")
             capture(app, "tournament-eliminated\(large ? "-ax5" : "")")
             watch.tap()
             XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 5))

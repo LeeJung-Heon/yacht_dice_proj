@@ -115,6 +115,8 @@ struct TournamentPreviewScreen: View {
                 .padding(16)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
+                // 스크롤 뷰에만 숨김을 걸면 안의 대진표가 팝업 뒤에서 그대로 읽히므로 내용에도 건다.
+                .accessibilityHidden(showingEliminated)
             }
             .scrollBounceBehavior(.basedOnSize)
             .accessibilityHidden(showingEliminated)
