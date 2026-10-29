@@ -165,7 +165,8 @@ final class SmallScreenCaptureUITests: XCTestCase {
             // 겹친 대기실의 접근성 판정 대신 실제 단추를 눌러 전송 가능 여부까지 확인한다.
             app.buttons[last].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertTrue(app.buttons[last].waitForExistence(timeout: 3))
-            XCTAssertEqual(app.buttons[last].label, "보냄")
+            // 읽는 이름은 누구에게 보냈는지까지 말한다.
+            XCTAssertEqual(app.buttons[last].label, "주사위왕#0911에게 초대 보냄")
             app.terminate()
         }
     }
