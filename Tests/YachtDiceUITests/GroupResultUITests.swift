@@ -68,8 +68,8 @@ final class GroupResultUITests: XCTestCase {
     private func checkStrips(large: Bool) {
         for count in [3, 4] {
             let app = launch(["-fakeGroupStrip", String(count)], large: large)
-            XCTAssertTrue(element(app, "player.strip.0").waitForExistence(timeout: 8))
-            let frames = (0..<count).map { element(app, "player.strip.\($0)").frame }
+            XCTAssertTrue(element(app, "players.seat.0").waitForExistence(timeout: 8))
+            let frames = (0..<count).map { element(app, "players.seat.\($0)").frame }
             for seat in 0..<count {
                 XCTAssertTrue(app.windows.firstMatch.frame.contains(frames[seat]))
                 XCTAssertFalse(frames[seat].isEmpty)
@@ -81,12 +81,12 @@ final class GroupResultUITests: XCTestCase {
                 XCTAssertGreaterThan(frames[2].minY, max(frames[0].maxY, frames[1].maxY))
                 if count == 4 { XCTAssertEqual(frames[2].minY, frames[3].minY, accuracy: 2) }
             }
-            XCTAssertTrue(element(app, "player.strip.0").label.contains("현재 차례"))
-            XCTAssertFalse(element(app, "player.strip.0").label.contains("빠짐"))
-            XCTAssertTrue(element(app, "player.strip.2").label.contains(", 빠짐"))
-            XCTAssertFalse(element(app, "player.strip.2").label.contains("현재 차례"))
+            XCTAssertTrue(element(app, "players.seat.0").label.contains("현재 차례"))
+            XCTAssertFalse(element(app, "players.seat.0").label.contains("빠짐"))
+            XCTAssertTrue(element(app, "players.seat.2").label.contains(", 빠짐"))
+            XCTAssertFalse(element(app, "players.seat.2").label.contains("현재 차례"))
             capture(app, "group-strip-\(count)\(large ? "-ax5" : "")")
-            element(app, "player.strip.2").tap()
+            element(app, "players.seat.2").tap()
             XCTAssertTrue(app.staticTexts["상대#0007 점수판을 본다"].waitForExistence(timeout: 3))
             app.terminate()
         }
