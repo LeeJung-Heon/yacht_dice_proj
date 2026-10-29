@@ -973,10 +973,11 @@ def test_앉을_때_알린_게임별_규칙_버전을_좌석에_적는다():
     inv = json.loads(as_user(friend, "select public.my_invites();"))[0]['id']
     assert err(friend, f"select public.respond_invite('{inv}', true, true, '{versions(3)}'::jsonb);") == 'OK'
     assert seat_versions(rid) == '1,1,1,3'
-    # 정수가 아닌 버전은 적지 않는다.
-    odd = account_user('이상한앱')
-    rid2 = as_user(odd, """select public.create_room('omok', '둘', 10000, 2::smallint, null, '{"omok":"3"}'::jsonb);""")
-    assert seat_versions(rid2) == 'null'
+    # 정수가 아닌 버전은 오류 없이 적지 않는다.
+    for odd_versions in ['{"omok":"3"}', '{"omok":"abc"}', '{"omok":2.5}', '{"omok":1e40}', '[3]', '7']:
+        odd = account_user('이상한앱')
+        rid2 = as_user(odd, f"select public.create_room('omok', '둘', 10000, 2::smallint, null, '{odd_versions}'::jsonb);")
+        assert seat_versions(rid2) == 'null', odd_versions
 
 
 def test_대진_판_첫_로그는_빈_수와_선공_없는_정수_규칙_버전만_받는다():

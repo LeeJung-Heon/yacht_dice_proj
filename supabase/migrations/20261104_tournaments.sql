@@ -541,13 +541,15 @@ grant select (current_tournament) on public.rooms to authenticated;
 -- 2인 방과 요트 방은 적기만 하고 보지 않는다(열지 못한 판은 무효로 돌려받는다). 알리지 않은 예전 앱의 좌석은 null이다.
 alter table public.room_seats add column rules_version integer;
 
--- 앱이 알린 {게임: 규칙 버전} 가운데 그 키의 정수. 없거나 정수가 아니면 null이다.
+-- 앱이 알린 {게임: 규칙 버전} 가운데 그 키의 정수. 없거나 아홉 자리 안의 정수가 아니면 null이다.
+-- 형 변환을 검사 뒤에만 하도록(이상한 값으로 오류를 내지 않게) 차례가 정해진 plpgsql로 둔다.
 create or replace function public.room_rules_version(p_versions jsonb, p_key text)
-returns integer language sql immutable set search_path = '' as $$
-  select case when jsonb_typeof(p_versions -> p_key) = 'number'
-                   and (p_versions ->> p_key)::numeric = trunc((p_versions ->> p_key)::numeric)
-                   and (p_versions ->> p_key)::numeric between -2147483648 and 2147483647
-              then (p_versions ->> p_key)::integer end;
+returns integer language plpgsql immutable set search_path = '' as $$
+declare v jsonb := p_versions -> p_key;
+begin
+  if jsonb_typeof(v) is distinct from 'number' or v::text !~ '^-?[0-9]{1,9}$' then return null; end if;
+  return v::text::integer;
+end;
 $$;
 revoke execute on function public.room_rules_version(jsonb, text) from public, anon, authenticated;
 
