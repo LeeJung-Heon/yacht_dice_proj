@@ -66,4 +66,12 @@ struct TournamentServiceTests {
         #expect(respond["p_tournaments"] as? Bool == true && respond["p_accept"] as? Bool == true)
         #expect(respond["p_invite"] as? String == invite.uuidString)
     }
+
+    @Test func 토너먼트_상태는_토너먼트_id로_읽는다() async throws {
+        TournamentHTTP.state.reset(Data(TournamentDecodingTests.finishedChampion.utf8))
+        let service = service()
+        let state = try await service.tournamentState(TournamentDecodingTests.tournamentID)
+        #expect(state.champion == 0 && state.money.amount == 20000)
+        #expect(try body("/rest/v1/rpc/tournament_state")["p_tournament"] as? String == TournamentDecodingTests.tournamentID.uuidString)
+    }
 }
