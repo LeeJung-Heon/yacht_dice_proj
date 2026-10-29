@@ -3,7 +3,8 @@ import GameCore
 import Observation
 
 /// 요트가 아닌 게임의 세션. 로그·검증·전송·원격 재생·접속 상태를 맡고, 화면은 `onRemoteMove`로 상대 수를 그린다.
-/// 로컬 2인은 전송이 nil인 같은 객체이며 수마다 좌석이 바뀐다.
+/// 로컬 2인은 전송이 nil인 같은 객체이며 수마다 좌석이 바뀐다. 전송과 컴퓨터가 함께 있으면 토너먼트의 컴퓨터 좌석 판이라
+/// 사람 기기가 컴퓨터 수도 서버에 올리고, 관전 판(`spectating`)은 쓰기 없이 두 대국자의 수만 재생한다.
 @MainActor
 @Observable
 final class OnlineMatch<G: Game> {
@@ -55,6 +56,10 @@ final class OnlineMatch<G: Game> {
         let choose: @Sendable (G.State) -> G.Move
     }
     private let computer: Computer?
+    /// 토너먼트에서 떨어진 사람이 남의 대진 판을 보는 중이다. 내 좌석이 없고, 수·반응·손놀림·접속 소식을 보내지 않는다.
+    let isSpectating: Bool
+    /// 컴퓨터 좌석이 있는 서버 판인가. 상대(컴퓨터)는 늘 자리에 있고, 컴퓨터 수도 사람 수와 같은 길로 올린다.
+    private var isServerBotMatch: Bool { computer != nil && transport != nil }
     /// 컴퓨터가 생각하는 중이면 참. 화면은 "컴퓨터가 생각 중"을 보인다.
     private(set) var isComputerThinking = false
     /// 참이면 화면이 사람의 수를 연출한 뒤 `didFinishPresenting()`을 부르고, 컴퓨터는 그때부터 생각한다.
@@ -112,23 +117,27 @@ final class OnlineMatch<G: Game> {
     init(game: G.Type, mode: GameMode, participants: [Participant], log: MoveLog<G>, transport: (any TurnTransport)?,
          computer: Computer? = nil, openingTiming: OpeningTiming = .standard,
          forcedHand: Hand? = nil, forcedChoice: Bool? = nil,
-         substitute: (@Sendable (G.State) -> G.Move)? = nil, clockTiming: ClockTiming = .init()) {
+         substitute: (@Sendable (G.State) -> G.Move)? = nil, clockTiming: ClockTiming = .init(),
+         spectating: Bool = false) {
         precondition(participants.count == G.seatCount)
         self.mode = mode
         self.participants = participants
         self.log = log
         self.transport = transport
-        self.computer = computer
-        self.substitute = substitute
-        clockSession = MatchClockSession(transport: transport, localSeat: participants.firstIndex(where: \.isHuman), timing: clockTiming)
-        if let transport, let mine = participants.firstIndex(where: \.isHuman),
+        self.isSpectating = spectating
+        self.computer = spectating ? nil : computer
+        self.substitute = spectating ? nil : substitute
+        clockSession = MatchClockSession(transport: transport, localSeat: spectating ? nil : participants.firstIndex(where: \.isHuman),
+                                         timing: clockTiming)
+        if !spectating, let transport, let mine = participants.firstIndex(where: \.isHuman),
            let theirs = participants.firstIndex(where: { if case .remote = $0 { true } else { false } }) {
             reactions = ReactionBoard(localSeat: mine, remoteSeat: theirs, remoteName: participants[theirs].displayName,
                                       transport: transport)
         } else {
             reactions = nil
         }
-        if log.needsOpening {
+        // 관전자는 가위바위보에 손을 내지 않는다. 선공은 서버 결정(`openingStatus`)이나 대국자의 로그로만 연다.
+        if log.needsOpening, !spectating {
             let mode: OpeningSession.Mode
             if let transport, let seat = participants.firstIndex(where: \.isHuman) {
                 mode = .online(localSeat: seat, transport: transport)
@@ -139,6 +148,10 @@ final class OnlineMatch<G: Game> {
             opening = session
             session.onDecided = { [weak self] opening in _ = self?.applyOpening(opening) }
             session.onError = { [weak self] error in self?.lastTransportError = error }
+        }
+        if isServerBotMatch {
+            opponentPresent = true
+            opening?.opponentPresent = true
         }
         clockSession.onSubstitute = { [weak self] turn in await self?.substituteTurn(turn) }
         clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
@@ -208,7 +221,8 @@ final class OnlineMatch<G: Game> {
     /// 이모지를 보낸다. 로컬 대전이거나 판정·간격에 걸리면 거짓.
     @discardableResult
     func sendReaction(_ text: String) -> Bool {
-        reactions?.send(text, eventCount: log.moves.count) ?? false
+        guard !isSpectating else { return false }
+        return reactions?.send(text, eventCount: log.moves.count) ?? false
     }
 
     /// 반응 배지가 차례를 따라 사라지도록 지금 차례와 수를 알린다. 로그가 바뀔 때마다 부른다.
@@ -217,8 +231,9 @@ final class OnlineMatch<G: Game> {
         clockSession.noteTurn(eventCount: log.moves.count, seat: currentSeat, turnID: log.moves.count)
     }
 
-    /// 온라인이면 내 좌석, 로컬이면 지금 둘 좌석.
+    /// 온라인이면 내 좌석, 로컬이면 지금 둘 좌석, 관전이면 없다.
     var localSeat: Int? {
+        if isSpectating { return nil }
         if computer != nil { return participants.firstIndex(where: \.isHuman) }
         if transport == nil { return currentSeat }
         return participants.firstIndex(where: \.isHuman)
@@ -232,7 +247,7 @@ final class OnlineMatch<G: Game> {
     /// 수를 둔다. 내 차례가 아니거나 규칙에 어긋나면 거짓.
     @discardableResult
     func play(_ move: G.Move, hint: ThrowHint? = nil) async -> Bool {
-        guard isLocalTurn, G.canApply(move, to: state) else { return false }
+        guard !isSpectating, isLocalTurn, G.canApply(move, to: state) else { return false }
         // 둔 수 전의 손놀림은 끝났다. 들고 있던 값이 수 뒤에 나가지 않게 먼저 거둔다.
         withdrawLive()
         if let hint { hints.append(ThrowHint(event: log.moves.count, trajectory: hint.trajectory, direction: hint.direction, yaws: hint.yaws)) }
@@ -285,16 +300,18 @@ final class OnlineMatch<G: Game> {
 
     /// 컴퓨터의 수를 원격 수와 같은 길로 그린 뒤 판에 넣는다. 그리는 동안은 입력을 잠근다.
     /// 그리는 중에 접히면(화면을 떠나면) 수를 버린다 — 메뉴가 이미 읽어 간 저장본과 판이 어긋나지 않게 한다.
+    /// 서버 판이면 사람 수와 같은 `publish()`로 올린다. 컴퓨터 수를 둘 기기는 이 사람의 기기뿐이다.
     private func playComputer(_ move: G.Move, seat: Int) async {
         isReplaying = true
         await onRemoteMove?(move, nil)
-        guard !Task.isCancelled else { isReplaying = false; return }
+        guard !Task.isCancelled, serverEnd == nil else { isReplaying = false; return }
         log.append(move)
         noteTurn()
         lastRemoteMove = RemoteMove(seat: seat, move: move)
         // 재생 중 상태로 저장을 보도록 isReplaying을 내리기 전에 알린다.
         notifyLogChanged()
         isReplaying = false
+        await publish()
         notifyFinishedIfNeeded()
     }
 
@@ -312,7 +329,7 @@ final class OnlineMatch<G: Game> {
     /// 내 손놀림을 상대에게 흘린다. 로컬 2인이거나 내 차례가 아니면 보내지 않는다.
     /// nil은 손을 뗐다는 뜻이라, 앞서 보낸 것이 있으면 차례와 무관하게 들고 있던 값을 버리고 바로 보낸다.
     func publishLive<L: Encodable>(_ state: L?) {
-        guard transport != nil else { return }
+        guard transport != nil, !isSpectating else { return }
         guard let state else { return withdrawLive() }
         guard isLocalTurn, let data = try? Self.liveEncoder.encode(state) else { return }
         let frame = LiveFrame(eventCount: log.moves.count, state: data)
@@ -354,7 +371,7 @@ final class OnlineMatch<G: Game> {
     }
 
     private func sendLiveNow(_ frame: LiveFrame) {
-        guard let transport else { return }
+        guard let transport, !isSpectating else { return }
         liveLastSent = frame
         liveLastSentAt = .now
         let previous = liveSendChain
@@ -380,7 +397,7 @@ final class OnlineMatch<G: Game> {
     }
 
     private func publish() async {
-        guard let transport, serverEnd == nil else { return }
+        guard let transport, serverEnd == nil, !isSpectating else { return }
         do {
             let finished = outcome != nil
             var winner: Int? = nil
@@ -422,7 +439,8 @@ final class OnlineMatch<G: Game> {
             for await present in transport.presence {
                 if Task.isCancelled { return }
                 guard let self else { return }
-                self.opponentPresent = remoteID.map { present.contains($0) } ?? !present.isEmpty
+                // 컴퓨터 좌석 판의 상대는 채널에 없어도 늘 자리에 있다.
+                self.opponentPresent = self.isServerBotMatch || (remoteID.map { present.contains($0) } ?? !present.isEmpty)
                 self.opening?.opponentPresent = self.opponentPresent && self.isConnected
                 // 떠난 상대의 손놀림은 그대로 멈춰 남지 않게 거둔다.
                 if !self.opponentPresent { self.remoteFrame = nil }
@@ -468,6 +486,9 @@ final class OnlineMatch<G: Game> {
     }
 
     func resync() async { await transport?.refresh() }
+
+    /// 토너먼트 대진 판을 스스로 나간다(`leave_match`). 서버는 첫 수 뒤면 상대 승리, 첫 수 전이면 무효로 끝낸다.
+    func leave() async { try? await transport?.leaveMatch() }
 
     /// 상대 로그에서 내가 모르는 수만 검증하며 하나씩 재생한다.
     private func replay(_ update: RemoteUpdate) async {

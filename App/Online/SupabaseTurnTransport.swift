@@ -11,11 +11,13 @@ import Supabase
 /// 같은 채널의 Presence로 상대가 붙어 있는지를, 채널 상태로 연결이 살아 있는지를, `live`로 확정 전의 손놀림을 흘린다.
 /// 내 갱신이 실패하면 재시도하고, 그래도 안 되면 폴링 주기마다 다시 보낸다. 갱신은 서버의 `event_count`가 더 작을 때만
 /// 걸려, 빠른 길로 내 수를 먼저 받은 상대가 그 위에 둔 새 로그를 늦게 도착한 내 옛 갱신이 덮지 못한다.
+/// 관전 전송(`spectating`)은 받기만 한다 — 수·접속 소식·시계·손놀림·반응을 보내지 않고 채널 Presence에도 오르지 않는다.
 final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     static let pollInterval: Duration = .seconds(3)
 
     private let client: SupabaseClient
     private let matchID: UUID
+    private let spectating: Bool
     private let openingUpdates: OpeningStatusChannel
     private let clockUpdates: MatchClockChannel
     var clock: AsyncStream<ClockUpdate> { clockUpdates.stream }
@@ -30,8 +32,14 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         let eventCount: Int?
         let revision: String?
     }
-    func reportPresence(_ present: Bool) async { await requestClock("match_presence", present: present) }
-    func tick() async { await requestClock("match_tick") }
+    func reportPresence(_ present: Bool) async {
+        guard !spectating else { return }
+        await requestClock("match_presence", present: present)
+    }
+    func tick() async {
+        guard !spectating else { return }
+        await requestClock("match_tick")
+    }
     private func requestClock(_ rpc: String, present: Bool? = nil) async {
         let sent = Date(), sentInstant = ContinuousClock.now
         var params: [String: JSONValue] = ["p_match": .string(matchID.uuidString)]
@@ -110,9 +118,11 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     /// 빠른 길이나 순간 상태를 보내지 못한 이유. 진단용이며, 보내지 못해도 DB 경로가 받친다.
     private(set) var lastBroadcastError: String?
 
-    init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true, initialOpening: OpeningStatus? = nil, initialClock: ClockUpdate? = nil) {
+    init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true, initialOpening: OpeningStatus? = nil, initialClock: ClockUpdate? = nil,
+         spectating: Bool = false) {
         self.client = client
         self.matchID = matchID
+        self.spectating = spectating
         self.openingUpdates = OpeningStatusChannel(initialOpening)
         self.clockUpdates = MatchClockChannel(initialClock)
         self.sendsClosed = initialClock?.serverEnd != nil
@@ -230,8 +240,8 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
                     self.isSubscribed = subscribed
                     self.connectionContinuation.yield(subscribed)
                     if subscribed {
-                        // 다시 붙으면 자기 상태를 올리고 끊긴 사이의 변경을 따라잡는다
-                        try? await channel.track(PresenceState(uid: session.user.id.uuidString))
+                        // 다시 붙으면 자기 상태를 올리고 끊긴 사이의 변경을 따라잡는다. 관전자는 대국자의 상대로 보이지 않게 오르지 않는다.
+                        if !self.spectating { try? await channel.track(PresenceState(uid: session.user.id.uuidString)) }
                         if wasSubscribed { await self.refresh() }
                         wasSubscribed = true
                     } else if wasSubscribed {
@@ -315,6 +325,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
 
     /// 채널로 먼저 보내고 DB를 갱신한다. 채널로 보내지 못해도 DB 경로가 받치므로 이유만 남긴다.
     func publish(_ payload: TurnPayload) async throws {
+        guard !spectating else { return }
         guard !lock.withLock({ sendsClosed }) else { throw URLError(.cancelled) }
         if let channel = subscribedChannel() {
             do {
@@ -329,7 +340,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     }
 
     func sendReaction(_ reaction: Reaction) async {
-        guard let channel = subscribedChannel() else { return }
+        guard !spectating, let channel = subscribedChannel() else { return }
         do {
             try await channel.broadcast(event: "emoji", message: ReactionMessage(reaction))
         } catch {
@@ -338,7 +349,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     }
 
     func sendLive(_ frame: LiveFrame) async {
-        guard let channel = subscribedChannel() else { return }
+        guard !spectating, let channel = subscribedChannel() else { return }
         do {
             try await channel.broadcast(event: "live", message: LiveMessage(frame))
         } catch {

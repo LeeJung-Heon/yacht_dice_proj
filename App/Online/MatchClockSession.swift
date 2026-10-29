@@ -99,8 +99,11 @@ final class MatchClockSession {
         }
         reschedule()
     }
+    /// 내 좌석이 없는 관전 판은 서버 시계에 손대지 않는다. 접속 소식과 시계 재촉은 대국자만 보낸다.
+    private var writesClock: Bool { localSeat != nil }
+
     private func enqueuePresence(_ value: Bool) {
-        guard let transport else { return }
+        guard let transport, writesClock else { return }
         let previous = presenceChain
         presenceChain = Task { [weak self] in
             await previous?.value
@@ -208,7 +211,7 @@ final class MatchClockSession {
                 deadlines.append(since.addingTimeInterval(Double(max(0, 300000 - clock.awayUsedMs[seat])) / 1000))
             }
         }
-        if let deadline = deadlines.filter({ !ticked.contains($0) }).min() {
+        if writesClock, let deadline = deadlines.filter({ !ticked.contains($0) }).min() {
             let until = serverTime.instant(for: deadline) + .seconds(2)
             tickTask = Task { [weak self] in
                 try? await Task.sleep(until: until, clock: .continuous)

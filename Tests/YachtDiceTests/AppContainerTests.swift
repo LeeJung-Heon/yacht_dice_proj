@@ -198,6 +198,47 @@ struct AppContainerTests {
         #expect(container.roomGame == .yacht)
     }
 
+    /// 토너먼트 대진 판 행. 손님 좌석이 컴퓨터면 `guestUid`가 비고 `guestBot`에 단계가 있다.
+    private func bracketRow<G: Game>(_ game: G.Type, host: UUID, guest: UUID?, bot: String? = nil, bracket: Int) throws -> MatchRow {
+        var row = MatchRow(id: UUID(), code: "123456", hostUid: host, guestUid: guest, hostName: "A#0001",
+                           guestName: bot == nil ? "B#0002" : "컴퓨터 (보통)", log: try MoveLog<G>.awaitingOpening().encoded(),
+                           eventCount: 0, status: "playing", totals: nil, game: G.id)
+        row.guestBot = bot; row.tournamentId = UUID(); row.bracketGame = bracket
+        return row
+    }
+
+    @Test func 컴퓨터_좌석_행을_열면_컴퓨터가_붙은_서버_판이다() throws {
+        let (container, dir) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: dir) }
+        let me = UUID()
+        let row = try bracketRow(Omok.self, host: me, guest: nil, bot: "normal", bracket: 0)
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(container.openSupabaseMatch(row, localUid: me, transport: transport))
+        guard case .playingOmok(let match) = container.status else { Issue.record("오목이 아니다: \(container.status)"); return }
+        #expect(match.participants == [.human(name: "A#0001"), .bot(.normal)])
+        #expect(match.mode == .online(matchID: row.id.uuidString) && !match.isSpectating && match.localSeat == 0)
+        #expect(match.opening != nil, "사람은 서버 가위바위보에 손을 낸다")
+    }
+
+    @Test func 토너먼트_관전자는_자리_없이_결승을_연다() throws {
+        let (container, dir) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: dir) }
+        let a = UUID(), b = UUID(), me = UUID()
+        let row = try bracketRow(Archery.self, host: a, guest: b, bracket: 2)
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(!container.openSupabaseMatch(row, localUid: me, transport: transport), "자리가 없는 사람은 대국자로 열지 못한다")
+        #expect(container.openSupabaseMatch(row, localUid: me, transport: transport, spectating: true))
+        guard case .playingArchery(let match) = container.status else { Issue.record("활쏘기가 아니다: \(container.status)"); return }
+        #expect(match.isSpectating && match.localSeat == nil && match.opening == nil)
+        #expect(match.participants == [.remote(playerID: a.uuidString, name: "A#0001"), .remote(playerID: b.uuidString, name: "B#0002")])
+        // 컴퓨터가 결승에 오르면 컴퓨터 좌석도 관전자에게는 원격 좌석이다.
+        let botFinal = try bracketRow(Archery.self, host: a, guest: nil, bot: "normal", bracket: 2)
+        #expect(container.openSupabaseMatch(botFinal, localUid: me, transport: transport, spectating: true))
+        guard case .playingArchery(let botMatch) = container.status else { Issue.record("활쏘기가 아니다: \(container.status)"); return }
+        #expect(botMatch.participants == [.remote(playerID: a.uuidString, name: "A#0001"), .remote(playerID: "bot-1", name: "컴퓨터 (보통)")])
+        #expect(botMatch.isSpectating)
+    }
+
     private func makeContainer() throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
         return (AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"]), directory)

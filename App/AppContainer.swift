@@ -448,7 +448,7 @@ final class AppContainer {
 
     /// 기록을 읽어 오목 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
     @discardableResult
-    private func launchOmok(_ record: MatchRecord, transport: (any TurnTransport)?) -> Bool {
+    private func launchOmok(_ record: MatchRecord, transport: (any TurnTransport)?, spectating: Bool = false) -> Bool {
         guard let log = readMoveLog(record, game: Omok.self) else { return false }
         // 좌석 수가 어긋난 기록은 `OnlineMatch`의 precondition에 걸려 앱이 죽는다. 여기서 돌려보낸다.
         guard record.participants.count == Omok.seatCount else {
@@ -463,7 +463,7 @@ final class AppContainer {
                                 substitute: { state in
                                     var random = SystemRandomNumberGenerator()
                                     return OmokBot.move(for: state, level: .easy, using: &random)
-                                })
+                                }, spectating: spectating)
         match.onFinished = { [weak self, weak match] in
             Task { await self?.records.reload() }
             if let match { Task { await self?.trackMoney(match) } }
@@ -563,7 +563,7 @@ final class AppContainer {
 
     /// 기록을 읽어 활쏘기 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
     @discardableResult
-    private func launchArchery(_ record: MatchRecord, transport: (any TurnTransport)?) -> Bool {
+    private func launchArchery(_ record: MatchRecord, transport: (any TurnTransport)?, spectating: Bool = false) -> Bool {
         guard let log = readMoveLog(record, game: Archery.self), (log.needsOpening || log.state.seed != nil) else { return false }
         // 좌석 수가 어긋난 기록은 `OnlineMatch`의 precondition에 걸려 앱이 죽는다. 여기서 돌려보낸다.
         guard record.participants.count == Archery.seatCount else {
@@ -578,7 +578,7 @@ final class AppContainer {
                                 substitute: { state in
                                     var random = SystemRandomNumberGenerator()
                                     return ArcheryBot.move(for: state, level: .easy, using: &random)
-                                })
+                                }, spectating: spectating)
         match.onFinished = { [weak self, weak match] in
             Task { await self?.records.reload() }
             if let match { Task { await self?.trackMoney(match) } }
@@ -616,7 +616,7 @@ final class AppContainer {
 
     /// 기록을 읽어 알까기 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
     @discardableResult
-    private func launchAlkkagi(_ record: MatchRecord, transport: (any TurnTransport)?) -> Bool {
+    private func launchAlkkagi(_ record: MatchRecord, transport: (any TurnTransport)?, spectating: Bool = false) -> Bool {
         guard let log = readMoveLog(record, game: Alkkagi.self) else { return false }
         // 좌석 수가 어긋난 기록은 `OnlineMatch`의 precondition에 걸려 앱이 죽는다. 여기서 돌려보낸다.
         guard record.participants.count == Alkkagi.seatCount else {
@@ -632,7 +632,7 @@ final class AppContainer {
                                 substitute: { state in
                                     var random = SystemRandomNumberGenerator()
                                     return AlkkagiBot.move(for: state, level: .easy, using: &random)
-                                })
+                                }, spectating: spectating)
         match.onFinished = { [weak self, weak match] in
             Task { await self?.records.reload() }
             if let match { Task { await self?.trackMoney(match) } }
@@ -653,9 +653,10 @@ final class AppContainer {
         return true
     }
 
-    /// Supabase 행으로 게임을 연다. 게스트가 아직 없는 대기 방은 열지 않는다.
+    /// Supabase 행으로 게임을 연다. 게스트가 아직 없는 대기 방은 열지 않는다. `spectating`이면 토너먼트에서 떨어진 사람이
+    /// 남의 대진 판을 받기만 하는 전송으로 연다.
     @discardableResult
-    func openSupabaseMatch(_ row: MatchRow) -> Bool {
+    func openSupabaseMatch(_ row: MatchRow, spectating: Bool = false) -> Bool {
         guard let uid = supabase.uid else {
             onlineError = "로그인되지 않았다"
             return false
@@ -664,14 +665,16 @@ final class AppContainer {
                                  transport: SupabaseTurnTransport(client: supabase.client, matchID: row.id, initialOpening: row.opening,
                                     initialClock: row.clock.map { ClockUpdate(clock: $0, status: row.status, winnerSeat: row.winnerSeat,
                                         serverNow: nil, eventCount: row.eventCount, revision: row.updatedAt,
-                                        endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))) }))
+                                        endReason: row.endReason.flatMap(MatchClock.Reason.init(rawValue:))) },
+                                    spectating: spectating),
+                                 spectating: spectating)
     }
 
     /// 테스트가 전송을 바꿔 끼울 수 있는 핵심. 대기실에서 열린 판이면 끝나거나 메뉴로 나갈 때 같은 대기실로 돌아가게 한다.
     /// 방장의 시작, 손님의 따라 열기, 푸시, 이어하기가 모두 이 길을 지난다.
     @discardableResult
-    func openSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport) -> Bool {
-        guard launchSupabaseMatch(row, localUid: localUid, transport: transport) else { return false }
+    func openSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport, spectating: Bool = false) -> Bool {
+        guard launchSupabaseMatch(row, localUid: localUid, transport: transport, spectating: spectating) else { return false }
         if let roomID = row.roomId, let game = GameID(rawValue: row.game) {
             roomGame = game
             if rooms.room?.id != roomID { Task { await rooms.resume(roomID) } }
@@ -681,10 +684,29 @@ final class AppContainer {
         return true
     }
 
+    /// 관전자의 좌석. 두 대국자 모두 원격이고, 컴퓨터 좌석은 "bot-<좌석>"이라는 이름 없는 원격이다(컴퓨터 수는 대국자 기기가 올린다).
+    private func spectatorParticipants(_ row: MatchRow, localUid: UUID) -> [Participant] {
+        row.seats(localUid: localUid).enumerated().map { seat, player in
+            .remote(playerID: player.id ?? "bot-\(seat)", name: player.name ?? "컴퓨터")
+        }
+    }
+
+    /// 대국자면 내 좌석이 있어야 하고, 관전자면 자리 없이 모두 원격이다.
+    private func boardParticipants(_ row: MatchRow, localUid: UUID, spectating: Bool) -> [Participant]? {
+        if spectating { return spectatorParticipants(row, localUid: localUid) }
+        let participants = seatParticipants(localID: localUid.uuidString, players: row.seats(localUid: localUid))
+        guard participants.contains(where: \.isHuman) else { onlineError = "이 매치에 내 자리가 없습니다"; return nil }
+        return participants
+    }
+
     /// `row.game`으로 요트와 오목을 가른다.
-    private func launchSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport) -> Bool {
-        // 3–4좌석 판은 손님 칸이 늘 비어 있고 좌석은 seat_uids·seats에 있다.
-        guard row.guestUid != nil || row.seatCount > 2 else { onlineError = "상대가 아직 들어오지 않았다"; return false }
+    private func launchSupabaseMatch(_ row: MatchRow, localUid: UUID, transport: any TurnTransport, spectating: Bool = false) -> Bool {
+        // 3–4좌석 판은 손님 칸이 늘 비어 있고 좌석은 seat_uids·seats에 있다. 토너먼트의 컴퓨터 좌석 판은 손님 칸 대신 단계가 있다.
+        guard row.guestUid != nil || row.guestBot != nil || row.seatCount > 2 else { onlineError = "상대가 아직 들어오지 않았다"; return false }
+        // 관전은 토너먼트가 있는 활쏘기·오목·알까기만이다.
+        if spectating, ![GameID.omok, .archery, .alkkagi].contains(GameID(rawValue: row.game)) {
+            onlineError = "관전할 수 없는 게임이다"; return false
+        }
         switch GameID(rawValue: row.game) {
         case .yacht:
             let group = row.seatCount > 2
@@ -692,13 +714,12 @@ final class AppContainer {
                                    players: row.seats(localUid: localUid), matchData: row.log, transport: transport,
                                    groupSeats: group ? row.groupSeats : [], groupOpening: group ? row.opening : nil)
         case .omok:
-            if case .playingOmok(let match) = status, match.mode == .online(matchID: row.id.uuidString) { return true }
-            let participants = seatParticipants(localID: localUid.uuidString, players: row.seats(localUid: localUid))
-            guard participants.contains(where: \.isHuman) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
+            if case .playingOmok(let match) = status, match.mode == .online(matchID: row.id.uuidString), match.isSpectating == spectating { return true }
+            guard let participants = boardParticipants(row, localUid: localUid, spectating: spectating) else { return false }
             onlineError = nil
             return launchOmok(MatchRecord(game: Omok.id, mode: .online(matchID: row.id.uuidString),
                                           participants: participants, moveLog: row.log),
-                              transport: transport)
+                              transport: transport, spectating: spectating)
         case .cuppong:
             if case .playingCupPong(let match) = status, match.mode == .online(matchID: row.id.uuidString) { return true }
             let participants = seatParticipants(localID: localUid.uuidString, players: row.seats(localUid: localUid))
@@ -708,21 +729,19 @@ final class AppContainer {
                                              participants: participants, moveLog: row.log),
                                  transport: transport)
         case .archery:
-            if case .playingArchery(let match) = status, match.mode == .online(matchID: row.id.uuidString) { return true }
-            let participants = seatParticipants(localID: localUid.uuidString, players: row.seats(localUid: localUid))
-            guard participants.contains(where: \.isHuman) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
+            if case .playingArchery(let match) = status, match.mode == .online(matchID: row.id.uuidString), match.isSpectating == spectating { return true }
+            guard let participants = boardParticipants(row, localUid: localUid, spectating: spectating) else { return false }
             onlineError = nil
             return launchArchery(MatchRecord(game: Archery.id, mode: .online(matchID: row.id.uuidString),
                                              participants: participants, moveLog: row.log),
-                                 transport: transport)
+                                 transport: transport, spectating: spectating)
         case .alkkagi:
-            if case .playingAlkkagi(let match) = status, match.mode == .online(matchID: row.id.uuidString) { return true }
-            let participants = seatParticipants(localID: localUid.uuidString, players: row.seats(localUid: localUid))
-            guard participants.contains(where: \.isHuman) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
+            if case .playingAlkkagi(let match) = status, match.mode == .online(matchID: row.id.uuidString), match.isSpectating == spectating { return true }
+            guard let participants = boardParticipants(row, localUid: localUid, spectating: spectating) else { return false }
             onlineError = nil
             return launchAlkkagi(MatchRecord(game: Alkkagi.id, mode: .online(matchID: row.id.uuidString),
                                              participants: participants, moveLog: row.log),
-                                 transport: transport)
+                                 transport: transport, spectating: spectating)
         default:
             onlineError = "아직 지원하지 않는 게임이다: \(row.game)"
             return false
