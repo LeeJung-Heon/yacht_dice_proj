@@ -661,6 +661,38 @@ def test_N좌석_판의_계정을_지우면_그_사람만_빠진다():
     assert (wallet(p[1]), wallet(p[2])) == ((1020000, 0), (990000, 0))
 
 
+def test_빠짐으로_점수판이_다_찬_판을_앱이_끝내면_순위와_돈이_정해진다():
+    # 마지막 바퀴의 마지막 차례(좌석 3)가 빠지면 남은 점수판이 이미 다 차 있어, 앱은 새 사건 없이 판을 끝낸다.
+    mid, p = playing(4)
+    assert first_move(p[0], mid) == 'OK'
+    for seat, uid in ((1, p[0]), (2, p[1]), (3, p[2])):
+        assert err(uid, f"update public.matches set event_count = event_count + 1, turn_seat = {seat} where id = '{mid}';") == 'OK'
+    assert err(p[3], f"select public.leave_match('{mid}');") == 'OK'
+    m = match(mid)
+    assert (m['status'], m['turn_seat'], m['log']['drops']) == ('playing', 0, [{'seat': 3, 'at': 4}]), (m['status'], m['turn_seat'], m['log'])
+    base = m['event_count']
+    # 앱의 3–4좌석 쓰기: 아는 사건 수와 진행 중일 때만, 사건 수는 그대로 두고 로그 전체·끝남·총점을 보낸다.
+    changed = as_user(p[0], f"""with u as (update public.matches
+        set log = log, event_count = {base}, status = 'finished', turn_seat = null, winner_seat = null, totals = '{{150,250,200,300}}'
+        where id = '{mid}' and event_count = {base} and status = 'playing' returning 1) select count(*) from u;""")
+    assert changed == '1', changed
+    m = match(mid)
+    assert (m['status'], m['end_reason'], m['event_count'], m['turn_seat']) == ('finished', None, base, None), m
+    # 빠진 좌석은 총점이 가장 높아도 빠질 때 매긴 꼴찌이고, 승자는 사람 1등 가운데 가장 낮은 좌석이다.
+    assert ([s['rank'] for s in m['seats']], m['winner_seat']) == ([3, 1, 2, 4], 1), (m['seats'], m['winner_seat'])
+    assert (m['clock']['actors'], m['clock']['deadline'], m['clock']['end']) == ([], None, None), m['clock']
+    assert sql(f"select status from public.rooms where id = '{m['room_id']}'") == 'waiting'
+    assert settlement(mid) == 'pending'
+    for uid in p:
+        assert report(uid, mid, 1) == 'OK'
+    assert settlement(mid) == 'settled'
+    # 빠진 사람의 판돈까지 넷의 판돈이 1등에게 간다.
+    assert [wallet(uid) for uid in p] == [(990000, 0), (1030000, 0), (990000, 0), (990000, 0)]
+    e = entries(mid)
+    assert sum(x[2] for x in e) == 0 and sorted(x[1] for x in e) == ['loss', 'loss', 'loss', 'win'], e
+    assert sql(f"select count(*) from public.stake_holds where match_id = '{mid}'") == '0'
+
+
 def test_2인_판의_정산은_그대로다():
     host = account_user('둘방장'); guest = account_user('둘손님')
     rid = as_user(host, "select public.create_room('yacht', '둘', 10000, 2::smallint, null);")
