@@ -566,5 +566,40 @@ def test_2인_판의_정산은_그대로다():
     assert settlement(mid) == 'settled' and wallet(host) == (1010000, 0) and wallet(guest) == (990000, 0)
 
 
+
+# --- 작업 5: 전적·예전 앱 보호·알림 ---------------------------------------------
+def test_예전_전적_뷰는_N좌석_판을_세지_않는다():
+    mid, p = playing(3)
+    assert first_move(p[0], mid) == 'OK'
+    assert finish(p[0], mid, [30, 20, 10]) == 'OK'
+    for uid in p:
+        assert as_user(uid, "select count(*) from public.records where game = 'yacht';") == '0', uid
+    # 2좌석 판은 지금처럼 센다.
+    host = account_user('둘방장'); guest = account_user('둘손님')
+    rid = as_user(host, "select public.create_room('yacht', '둘', 10000, 2::smallint, null);")
+    assert err(guest, f"select public.join_room('{rid}', null);") == 'OK'
+    assert err(guest, f"select public.set_ready('{rid}', true);") == 'OK'
+    mid2 = start(host, rid, 2)['match']['id']
+    harness.start_play(mid2, host, guest)
+    assert err(host, f"update public.matches set event_count = event_count + 1, turn_seat = null, status = 'finished', winner_seat = 0 where id = '{mid2}';") == 'OK'
+    assert as_user(host, f"select wins || '/' || losses from public.records where player = '{host}' and game = 'yacht';") == '1/0'
+
+
+def test_계정_전적은_N좌석_1등을_승으로_센다():
+    mid, p = playing(3, bots=1)
+    assert first_move(p[0], mid) == 'OK'
+    # 컴퓨터(좌석 3)가 가장 높아도 사람 가운데 가장 높은 좌석 1이 이긴 것이다.
+    assert finish(p[0], mid, [100, 200, 50, 300]) == 'OK'
+    rec = lambda uid: as_user(uid, f"select wins || '/' || losses || '/' || draws from public.account_records where uid = '{uid}' and game = 'yacht';")
+    assert [rec(uid) for uid in p] == ['0/1/0', '1/0/0', '0/1/0']
+    games = [json.loads(sql(f"select public.account_game_record('{uid}', 'yacht');")) for uid in p]
+    assert games == [{'wins': 0, 'games': 1}, {'wins': 1, 'games': 1}, {'wins': 0, 'games': 1}], games
+    # 사람이 모두 1등으로 같으면 무승부다.
+    mid2, q = playing(2, bots=1)
+    assert first_move(q[0], mid2) == 'OK'
+    assert finish(q[0], mid2, [40, 40, 90]) == 'OK'
+    assert [rec(uid) for uid in q] == ['0/0/1', '0/0/1']
+
+
 if __name__ == '__main__':
     run_tests(globals())
