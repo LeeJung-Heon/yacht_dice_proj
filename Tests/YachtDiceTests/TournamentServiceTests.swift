@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 import Supabase
+import GameCore
+import YachtCore
 @testable import YachtDice
 
 private final class TournamentHTTP: URLProtocol, @unchecked Sendable {
@@ -65,6 +67,21 @@ struct TournamentServiceTests {
         let respond = try body("/rest/v1/rpc/respond_invite")
         #expect(respond["p_tournaments"] as? Bool == true && respond["p_accept"] as? Bool == true)
         #expect(respond["p_invite"] as? String == invite.uuidString)
+    }
+
+    /// 대진 판은 방장 앱의 첫 로그로 열리므로, 서버가 사람 좌석의 규칙 버전을 견주도록 앉을 때마다 게임별 버전을 알린다.
+    @Test func 방을_만들고_앉을_때_게임별_규칙_버전을_알린다() async throws {
+        let expected: [String: Int] = ["yacht": MatchLog.rulesVersion, Omok.id: Omok.rulesVersion, CupPong.id: CupPong.rulesVersion,
+                                       Alkkagi.id: Alkkagi.rulesVersion, Archery.id: Archery.rulesVersion]
+        let service = service()
+        TournamentHTTP.state.reset(Data("\"\(UUID().uuidString)\"".utf8))
+        _ = try await service.createRoom(game: Archery.id, title: "넷이서", stake: 10_000, capacity: 4, password: nil)
+        #expect(try body("/rest/v1/rpc/create_room")["p_rules_versions"] as? [String: Int] == expected)
+        TournamentHTTP.state.reset(Data(TournamentDecodingTests.roomPlaying.utf8))
+        _ = try await service.joinRoom(UUID(), password: "1234")
+        #expect(try body("/rest/v1/rpc/join_room")["p_rules_versions"] as? [String: Int] == expected)
+        _ = try await service.respond(UUID(), accept: true)
+        #expect(try body("/rest/v1/rpc/respond_invite")["p_rules_versions"] as? [String: Int] == expected)
     }
 
     @Test func 토너먼트_상태는_토너먼트_id로_읽는다() async throws {

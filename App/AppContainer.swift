@@ -236,7 +236,13 @@ final class AppContainer {
     func startRoom() async throws {
         guard let room = rooms.room, let game = GameID(rawValue: room.game) else { return }
         // 서버는 받은 첫 로그를 그대로 판 행에 담으므로 방 인원만큼의 좌석으로 보낸다.
-        switch try await rooms.start(log: try SupabaseService.initialLog(for: room.game, playerCount: room.capacity)) {
+        let started: RoomStartResponse?
+        do { started = try await rooms.start(log: try SupabaseService.initialLog(for: room.game, playerCount: room.capacity)) }
+        catch SupabaseService.ServiceError.rulesVersionMismatch where RoomCapacity.isTournament(game: game, capacity: room.capacity) {
+            // 토너먼트는 사람 좌석의 규칙 버전이 방장의 첫 로그와 모두 같아야 시작한다. 상대 한 명이 아니라 모두가 업데이트해야 한다.
+            throw SupabaseService.ServiceError.tournamentVersionMismatch
+        }
+        switch started {
         case .match(let row)?:
             // 고정 대기실의 3–4인 시작은 서버 없이 고정 판으로 열되, 실제 서버처럼 앱이 보낸 첫 로그를 쓴다(UI 시험).
             if fixtureRooms, row.seatCount > 2 { openFakeGroupMatch(scenario: "opening", roomID: row.roomId, startedLog: row.log) }

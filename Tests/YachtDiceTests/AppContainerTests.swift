@@ -264,6 +264,28 @@ struct AppContainerTests {
                                   endReason: .timeout))
     }
 
+    /// 서버가 사람 좌석과 첫 로그의 규칙 버전이 달라 토너먼트 시작을 거절하면, 상대 한 명이 아니라 모두에게 업데이트를 묻는다.
+    @Test func 토너먼트_시작이_규칙_버전으로_거절되면_모두_업데이트하라고_알린다() async throws {
+        func room(capacity: Int) -> RoomState {
+            let seats = (0..<capacity).map { seat in
+                RoomSeat(seat: seat, uid: seat == 0 ? FixtureRoomBackend.me : UUID(), nickname: "사람", tag: seat + 1, avatarStyle: nil,
+                         botLevel: nil, ready: true, present: true, wins: 0, games: 0)
+            }
+            return RoomState(id: UUID(), game: "archery", title: "넷이서", capacity: capacity, stake: 10_000, locked: false,
+                             status: "waiting", hostUid: FixtureRoomBackend.me, currentMatch: nil, seats: seats)
+        }
+        for (capacity, expected) in [(4, SupabaseService.ServiceError.tournamentVersionMismatch), (2, .rulesVersionMismatch)] {
+            let backend = RecordingRoomBackend(state: room(capacity: capacity))
+            backend.startError = SupabaseService.ServiceError.rulesVersionMismatch
+            let (store, directory) = try makeStore()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeWallet"], roomBackend: backend)
+            await container.rooms.resume(backend.current.id)
+            await #expect(throws: expected) { try await container.startRoom() }
+        }
+        #expect(SupabaseService.ServiceError.tournamentVersionMismatch.errorDescription == "모두 같은 버전으로 업데이트해야 토너먼트를 시작할 수 있다")
+    }
+
     @Test func 토너먼트_시작_응답이면_토너먼트_화면으로_간다() async throws {
         let (container, directory) = try await startedTournament()
         defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
