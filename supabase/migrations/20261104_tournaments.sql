@@ -335,3 +335,488 @@ begin
 end;
 $$;
 revoke execute on function public.open_pair_match(text, jsonb, uuid, uuid, text, uuid, uuid, smallint) from public, anon, authenticated;
+
+-- ── 토너먼트 표 ──────────────────────────────────────────────────────────────────
+-- entrants: 방 좌석 순서 네 칸 [{seat, uid, name, avatarStyle, bot}]. bracket: 칸 순서의 방 좌석 넷(준결승 A = 칸 0·1, B = 칸 2·3).
+-- games: 세 칸 [{players:[좌석 0의 참가자, 좌석 1의 참가자], match, winner, how}](2가 결승, 정해지기 전 players는 [null,null]).
+-- how: played(판대로) | random(컴퓨터끼리) | present(자리에 있던 쪽) | bothOut(둘 다 떨어짐) | walkover(부전승) | null.
+create table public.tournaments (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid,
+  game text not null check (game in ('omok', 'alkkagi', 'archery')),
+  stake integer check (stake is null or stake in (10000, 50000, 100000, 500000)),
+  log jsonb not null,
+  entrants jsonb not null,
+  bracket smallint[] not null,
+  games jsonb not null,
+  stage text not null default 'semifinals' check (stage in ('semifinals', 'final', 'finished', 'void')),
+  champion smallint,
+  money text not null check (money in ('none', 'held', 'pending', 'settled', 'refunded', 'disputed')),
+  money_due timestamptz,
+  forfeit bigint not null default 0,
+  created_at timestamptz not null default now(),
+  finished_at timestamptz
+);
+create index tournaments_active on public.tournaments(stage) where stage in ('semifinals', 'final');
+alter table public.tournaments enable row level security;
+revoke all on public.tournaments from public, anon, authenticated;
+
+-- 사람 참가자인가. 계정을 지운 참가자는 대리 계정으로 바뀌어 더는 참가자가 아니다.
+create or replace function public.is_tournament_entrant(p_tournament uuid, p_uid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select p_uid is not null and exists (
+    select 1 from public.tournaments t, jsonb_array_elements(t.entrants) e
+     where t.id = p_tournament and e ->> 'bot' is null and (e ->> 'uid')::uuid = p_uid);
+$$;
+revoke execute on function public.is_tournament_entrant(uuid, uuid) from public, anon;
+grant execute on function public.is_tournament_entrant(uuid, uuid) to authenticated;
+
+-- 쓰기는 함수만 한다. 읽기는 사람 참가자만이다(전적 뷰가 이 읽기를 쓴다).
+grant select on public.tournaments to authenticated;
+create policy tournaments_read_entrant on public.tournaments for select to authenticated
+  using (public.is_tournament_entrant(id, (select auth.uid())));
+
+-- 토너먼트 판돈은 대진 판 하나가 아니라 토너먼트에 묶인다(stake_holds는 판 하나에 매여 세 판을 담지 못한다).
+create table public.tournament_holds (
+  tournament_id uuid references public.tournaments(id) on delete cascade,
+  seat smallint check (seat between 0 and 3),
+  uid uuid not null references public.wallets(uid) on delete cascade,
+  amount bigint not null,
+  primary key (tournament_id, seat)
+);
+alter table public.tournament_holds enable row level security;
+revoke all on public.tournament_holds from public, anon, authenticated;
+
+create or replace function public.tournament_hold_take(p_tournament uuid, p_seat smallint, p_uid uuid, p_amount bigint)
+returns void language plpgsql security definer set search_path = '' as $$
+declare w public.wallets;
+begin
+  select * into w from public.wallets where uid = p_uid for update;
+  if w.uid is null then raise exception 'account required'; end if;
+  if w.balance < p_amount then raise exception 'insufficient funds'; end if;
+  update public.wallets set balance = balance - p_amount, held = held + p_amount where uid = p_uid;
+  insert into public.tournament_holds(tournament_id, seat, uid, amount) values (p_tournament, p_seat, p_uid, p_amount);
+end;
+$$;
+revoke execute on function public.tournament_hold_take(uuid, smallint, uuid, bigint) from public, anon, authenticated;
+
+create or replace function public.tournament_hold_release(p_tournament uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare h public.tournament_holds;
+begin
+  for h in delete from public.tournament_holds where tournament_id = p_tournament returning * loop
+    update public.wallets set balance = balance + h.amount, held = held - h.amount where uid = h.uid;
+  end loop;
+end;
+$$;
+revoke execute on function public.tournament_hold_release(uuid) from public, anon, authenticated;
+
+-- 대진 뽑기와 동전. 시험은 설정(yacht.tournament_draw = '2,3,0,1', yacht.tournament_coin = '1')으로 고정한다.
+create or replace function public.tournament_draw()
+returns smallint[] language plpgsql volatile set search_path = '' as $$
+declare v text := current_setting('yacht.tournament_draw', true);
+begin
+  if v is not null and v <> '' then return string_to_array(v, ',')::smallint[]; end if;
+  return (select array_agg(s::smallint order by random()) from generate_series(0, 3) s);
+end;
+$$;
+revoke execute on function public.tournament_draw() from public, anon, authenticated;
+
+create or replace function public.tournament_coin()
+returns integer language plpgsql volatile set search_path = '' as $$
+declare v text := current_setting('yacht.tournament_coin', true);
+begin
+  if v is not null and v <> '' then return v::integer; end if;
+  return floor(random() * 2)::integer;
+end;
+$$;
+revoke execute on function public.tournament_coin() from public, anon, authenticated;
+
+-- 대진 판의 좌석 순서: 컴퓨터가 끼면 사람이 좌석 0이고, 사람끼리는 대진 칸 순서 그대로다.
+create or replace function public.tournament_pair(t public.tournaments, p_a smallint, p_b smallint)
+returns jsonb language sql immutable set search_path = '' as $$
+  select case when t.entrants -> p_a::integer ->> 'bot' is not null and t.entrants -> p_b::integer ->> 'bot' is null
+              then jsonb_build_array(p_b, p_a) else jsonb_build_array(p_a, p_b) end;
+$$;
+revoke execute on function public.tournament_pair(public.tournaments, smallint, smallint) from public, anon, authenticated;
+
+-- 대진 판 하나를 연다. players는 방 좌석 둘이고 좌석 0이 사람이다.
+create or replace function public.tournament_open_game(t public.tournaments, p_game integer, p_players jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare a jsonb := t.entrants -> (p_players ->> 0)::integer; b jsonb := t.entrants -> (p_players ->> 1)::integer;
+begin
+  return (public.open_pair_match(t.game, t.log, (a ->> 'uid')::uuid, (b ->> 'uid')::uuid, b ->> 'bot',
+                                 t.room_id, t.id, p_game::smallint)).id;
+end;
+$$;
+revoke execute on function public.tournament_open_game(public.tournaments, integer, jsonb) from public, anon, authenticated;
+
+-- 대진 진행(작업 3이 넓힌다): 정해지지 않은 준결승마다 컴퓨터끼리면 동전으로 정하고, 아니면 판을 연다.
+create or replace function public.tournament_advance(p_tournament uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare t public.tournaments; g jsonb; i integer; p jsonb;
+begin
+  select * into t from public.tournaments where id = p_tournament for update;
+  if t.id is null or t.stage not in ('semifinals', 'final') then return; end if;
+  for i in 0..1 loop
+    g := t.games -> i; p := g -> 'players';
+    continue when g ->> 'winner' is not null or g ->> 'how' is not null or g ->> 'match' is not null;
+    if t.entrants -> (p ->> 0)::integer ->> 'bot' is not null and t.entrants -> (p ->> 1)::integer ->> 'bot' is not null then
+      g := g || jsonb_build_object('winner', p -> public.tournament_coin(), 'how', 'random');
+    else
+      g := g || jsonb_build_object('match', public.tournament_open_game(t, i, p));
+    end if;
+    t.games := jsonb_set(t.games, array[i::text], g);
+  end loop;
+  update public.tournaments set games = t.games where id = p_tournament;
+end;
+$$;
+revoke execute on function public.tournament_advance(uuid) from public, anon, authenticated;
+
+-- 사람 참가자가 읽는 토너먼트 상태. money의 amount·balanceAfter는 정산 뒤 부른 사람의 줄이다(작업 4).
+create or replace function public.tournament_state(p_tournament uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare t public.tournaments;
+begin
+  select * into t from public.tournaments where id = p_tournament;
+  if t.id is null or not public.is_tournament_entrant(t.id, (select auth.uid())) then raise exception 'tournament not found'; end if;
+  return jsonb_build_object(
+    'id', t.id, 'roomId', t.room_id, 'game', t.game, 'stake', t.stake,
+    'pot', coalesce(t.stake, 0) * (select count(*) from jsonb_array_elements(t.entrants) e where e ->> 'bot' is null),
+    'stage', t.stage, 'bracket', to_jsonb(t.bracket), 'entrants', t.entrants, 'games', t.games, 'champion', t.champion,
+    'money', jsonb_build_object('state', t.money, 'amount', null, 'balanceAfter', null));
+end;
+$$;
+revoke execute on function public.tournament_state(uuid) from public, anon;
+grant execute on function public.tournament_state(uuid) to authenticated;
+
+-- ── 방과 토너먼트 ────────────────────────────────────────────────────────────────
+alter table public.rooms add column current_tournament uuid references public.tournaments(id) on delete set null;
+grant select (current_tournament) on public.rooms to authenticated;
+
+-- 활쏘기·오목·알까기는 인원 2 또는 4(4는 곧 토너먼트), 요트는 2–4, 컵퐁은 2다.
+create or replace function public.create_room(p_game text, p_title text, p_stake integer, p_capacity smallint, p_password text default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_player(); v_id uuid; v_salt text; v_title text := btrim(coalesce(p_title, ''));
+begin
+  if p_game not in ('yacht', 'omok', 'cuppong', 'alkkagi', 'archery') then raise exception 'invalid game'; end if;
+  if char_length(v_title) not between 1 and 20 then raise exception 'invalid title'; end if;
+  if p_stake is null or p_stake not in (10000, 50000, 100000, 500000) then raise exception 'invalid stake'; end if;
+  if p_capacity is null or not (p_capacity = 2 or (p_game = 'yacht' and p_capacity between 3 and 4)
+                                or (p_game in ('omok', 'alkkagi', 'archery') and p_capacity = 4)) then
+    raise exception 'invalid capacity';
+  end if;
+  if p_password is not null and p_password !~ '^[0-9]{4,8}$' then raise exception 'invalid password'; end if;
+  perform public.room_leave_others(v_uid, null);
+  if p_password is not null then v_salt := gen_random_uuid()::text; end if;
+  insert into public.rooms(game, title, capacity, stake, password_salt, password_hash, host_uid)
+  values (p_game, v_title, p_capacity, p_stake, v_salt,
+          case when p_password is null then null else public.room_password_hash(v_salt, p_password) end, v_uid)
+  returning id into v_id;
+  insert into public.room_seats(room_id, seat, uid) values (v_id, 0, v_uid);
+  return v_id;
+end;
+$$;
+
+create or replace function public.room_state(p_room uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account(); r public.rooms;
+begin
+  select * into r from public.rooms where id = p_room;
+  if r.id is null or not exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = v_uid) then
+    raise exception 'room not found';
+  end if;
+  return jsonb_build_object(
+    'id', r.id, 'game', r.game, 'title', r.title, 'capacity', r.capacity, 'stake', r.stake,
+    'locked', r.password_hash is not null, 'status', r.status, 'hostUid', r.host_uid, 'currentMatch', r.current_match,
+    'currentTournament', r.current_tournament,
+    'seats', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'seat', s.seat, 'uid', s.uid,
+               'nickname', case when a.nickname_hidden then '플레이어' else a.nickname end, 'tag', a.tag, 'avatarStyle', a.avatar_style,
+               'botLevel', s.bot_level, 'ready', s.uid is null or s.ready,
+               'present', s.uid is null or s.seen_at > now() - interval '30 seconds')
+             || coalesce(public.account_game_record(s.uid, r.game), '{"wins":0,"games":0}'::jsonb)
+             order by s.seat)
+        from public.room_seats s left join public.accounts a on a.uid = s.uid
+       where s.room_id = p_room), '[]'::jsonb));
+end;
+$$;
+
+create or replace function public.room_reopen(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.rooms set status = 'waiting', current_match = null, current_tournament = null where id = p_room;
+  update public.room_seats set ready = false, seen_at = now() where room_id = p_room and uid is not null;
+end;
+$$;
+
+-- 토너먼트 중인 방은 준결승에서 진 사람이 대기실을 떠나 있어도 끝날 때까지 좌석을 그대로 둔다.
+create or replace function public.rooms_sweep()
+returns void language plpgsql security definer set search_path = '' as $$
+declare v record;
+begin
+  for v in select s.room_id, s.uid from public.room_seats s join public.rooms r on r.id = s.room_id
+            where r.current_match is null and r.current_tournament is null
+              and s.uid is not null and s.seen_at < now() - interval '60 seconds' loop
+    begin
+      perform 1 from public.rooms where id = v.room_id for update;
+      perform public.room_remove_seat(v.room_id, v.uid);
+    exception when others then
+      raise warning 'room % sweep failed: %', v.room_id, sqlerrm;
+    end;
+  end loop;
+  delete from public.rooms r where not exists (select 1 from public.room_seats s where s.room_id = r.id and s.uid is not null);
+end;
+$$;
+
+create or replace function public.room_leave_others(p_uid uuid, p_keep uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_room uuid;
+begin
+  for v_room in select s.room_id from public.room_seats s join public.rooms r on r.id = s.room_id
+                 where s.uid = p_uid and s.room_id is distinct from p_keep
+                   and r.current_match is null and r.current_tournament is null loop
+    perform public.room_remove_seat(v_room, p_uid);
+  end loop;
+end;
+$$;
+
+create or replace function public.finish_room_bot(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_seat(p_room); r public.rooms;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.status = 'playing' and r.current_match is null and r.current_tournament is null then perform public.room_reopen(p_room); end if;
+end;
+$$;
+
+-- 예전 앱(토너먼트를 모르는 빌드)은 토너먼트 방(인원 4의 활쏘기·오목·알까기)에 앉지 못하고 업데이트 안내를 받는다.
+drop function if exists public.join_room(uuid, text);
+drop function if exists public.respond_invite(uuid, boolean);
+drop function if exists public.room_take_seat(uuid, uuid, text, boolean);
+
+create or replace function public.room_take_seat(p_room uuid, p_uid uuid, p_password text, p_check_password boolean, p_tournaments boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.rooms; v_seat smallint;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.id is null or r.status <> 'waiting'
+     or exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid is not null and public.blocked_between(s.uid, p_uid)) then
+    raise exception 'room not found';
+  end if;
+  if exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = p_uid) then
+    return public.room_state(p_room);
+  end if;
+  if r.capacity = 4 and r.game in ('omok', 'alkkagi', 'archery') and not coalesce(p_tournaments, false) then
+    raise exception 'rules version mismatch';
+  end if;
+  if p_check_password and r.password_hash is not null
+     and (p_password is null or public.room_password_hash(r.password_salt, p_password) <> r.password_hash) then
+    raise exception 'wrong password';
+  end if;
+  select min(g.n)::smallint into v_seat from generate_series(0, r.capacity - 1) g(n)
+   where not exists (select 1 from public.room_seats s where s.room_id = p_room and s.seat = g.n);
+  if v_seat is null then raise exception 'room full'; end if;
+  perform public.room_leave_others(p_uid, p_room);
+  insert into public.room_seats(room_id, seat, uid) values (p_room, v_seat, p_uid);
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.room_take_seat(uuid, uuid, text, boolean, boolean) from public, anon, authenticated;
+
+create or replace function public.join_room(p_room uuid, p_password text default null, p_tournaments boolean default false)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  return public.room_take_seat(p_room, public.require_room_player(), p_password, true, p_tournaments);
+end;
+$$;
+revoke execute on function public.join_room(uuid, text, boolean) from public, anon;
+grant execute on function public.join_room(uuid, text, boolean) to authenticated;
+
+create or replace function public.respond_invite(p_invite uuid, p_accept boolean, p_tournaments boolean default false)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_player(); i public.room_invites; v_state jsonb;
+begin
+  select * into i from public.room_invites where id = p_invite and to_uid = v_uid;
+  if i.id is null then raise exception 'room not found'; end if;
+  if not p_accept then
+    delete from public.room_invites where id = p_invite;
+    return null;
+  end if;
+  v_state := public.room_take_seat(i.room_id, v_uid, null, false, p_tournaments);
+  delete from public.room_invites where id = p_invite;
+  return v_state;
+end;
+$$;
+revoke execute on function public.respond_invite(uuid, boolean, boolean) from public, anon;
+grant execute on function public.respond_invite(uuid, boolean, boolean) to authenticated;
+
+-- 4인 활쏘기·오목·알까기 방을 시작하면 서버가 대진을 뽑아 두 준결승을 연다.
+-- 사람이 둘 이상이면 사람마다 방 판돈을 토너먼트에 묶고(하나라도 모자라면 아무것도 묶이지 않는다), 하나면 돈 없이 연다.
+create or replace function public.tournament_start(r public.rooms, p_log jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare t public.tournaments; v_uids uuid[]; v_entrants jsonb; v_bracket smallint[]; v_human record; v_humans integer;
+begin
+  select array_agg(uid order by seat) filter (where uid is not null), count(*) filter (where uid is not null),
+         jsonb_agg(jsonb_build_object(
+           'seat', seat, 'uid', uid,
+           'name', case when uid is null then public.bot_name(bot_level) else public.account_display_name(uid) end,
+           'avatarStyle', (select a.avatar_style from public.accounts a where a.uid = room_seats.uid),
+           'bot', bot_level) order by seat)
+    into v_uids, v_humans, v_entrants
+    from public.room_seats where room_id = r.id;
+  perform public.ensure_match_available(v_uids, null, null);
+  -- 예전 방 코드로 열어 둔 대기 판은 한 사람 한 대기 판 규칙에 걸리므로 먼저 닫는다(묶인 판돈은 풀린다).
+  delete from public.matches where host_uid = any(v_uids) and status = 'waiting';
+  v_bracket := public.tournament_draw();
+  insert into public.tournaments(room_id, game, stake, log, entrants, bracket, games, money)
+  values (r.id, r.game, case when v_humans >= 2 then r.stake end, p_log, v_entrants, v_bracket, '[]'::jsonb,
+          case when v_humans >= 2 then 'held' else 'none' end)
+  returning * into t;
+  t.games := jsonb_build_array(
+    jsonb_build_object('players', public.tournament_pair(t, v_bracket[1], v_bracket[2]), 'match', null, 'winner', null, 'how', null),
+    jsonb_build_object('players', public.tournament_pair(t, v_bracket[3], v_bracket[4]), 'match', null, 'winner', null, 'how', null),
+    jsonb_build_object('players', '[null,null]'::jsonb, 'match', null, 'winner', null, 'how', null));
+  update public.tournaments set games = t.games where id = t.id;
+  if v_humans >= 2 then
+    for v_human in select seat, uid from public.room_seats where room_id = r.id and uid is not null order by seat loop
+      perform public.tournament_hold_take(t.id, v_human.seat, v_human.uid, r.stake);
+    end loop;
+  end if;
+  update public.rooms set status = 'playing', current_match = null, current_tournament = t.id where id = r.id;
+  perform public.tournament_advance(t.id);
+  return jsonb_build_object('kind', 'tournament', 'tournament', public.tournament_state(t.id));
+end;
+$$;
+revoke execute on function public.tournament_start(public.rooms, jsonb) from public, anon, authenticated;
+
+create or replace function public.start_room(p_room uuid, p_log jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  r public.rooms := public.require_room_host(p_room);
+  v_guest uuid; v_bot text; v_filled integer; m public.matches; v_code text;
+  v_humans integer; v_uids uuid[]; v_seats jsonb; v_bots boolean[]; v_actors jsonb; v_human record;
+begin
+  select count(*) into v_filled from public.room_seats where room_id = p_room;
+  if v_filled < r.capacity or exists (
+       select 1 from public.room_seats s where s.room_id = p_room and s.uid is not null and s.uid <> r.host_uid
+          and (not s.ready or s.seen_at <= now() - interval '30 seconds')) then
+    raise exception 'not ready';
+  end if;
+  update public.room_seats set seen_at = now() where room_id = p_room and uid = r.host_uid;
+  -- 시작한 방의 초대는 무효다. 판이 끝나 대기로 돌아와도 옛 초대가 되살아나지 않는다.
+  delete from public.room_invites where room_id = p_room;
+  -- 4인 활쏘기·오목·알까기는 곧 토너먼트다. 사람이 하나여도 서버에서 대진을 연다(돈은 묶지 않는다).
+  if r.capacity = 4 and r.game in ('omok', 'alkkagi', 'archery') then
+    return public.tournament_start(r, p_log);
+  end if;
+  select count(*) into v_humans from public.room_seats where room_id = p_room and uid is not null;
+  select s.bot_level into v_bot from public.room_seats s where s.room_id = p_room and s.uid is null order by s.seat limit 1;
+  if r.capacity = 2 and v_bot is not null then
+    update public.rooms set status = 'playing', current_match = null where id = p_room;
+    return jsonb_build_object('kind', 'bot', 'level', v_bot);
+  end if;
+  if r.capacity > 2 and v_humans = 1 then
+    update public.rooms set status = 'playing', current_match = null where id = p_room;
+    return jsonb_build_object('kind', 'bot', 'level', v_bot,
+      'bots', (select jsonb_agg(bot_level order by seat) from public.room_seats where room_id = p_room and uid is null));
+  end if;
+
+  if r.capacity = 2 then
+    select s.uid into v_guest from public.room_seats s where s.room_id = p_room and s.uid <> r.host_uid order by s.seat limit 1;
+    perform public.ensure_match_available(array[r.host_uid, v_guest], null, null);
+  else
+    select array_agg(uid order by seat), array_agg(uid is null order by seat),
+           jsonb_agg(jsonb_build_object(
+             'seat', seat, 'uid', uid,
+             'name', case when uid is null then public.bot_name(bot_level) else public.account_display_name(uid) end,
+             'avatarStyle', (select a.avatar_style from public.accounts a where a.uid = room_seats.uid),
+             'bot', bot_level, 'dropped', false, 'rank', null) order by seat),
+           jsonb_agg(seat order by seat) filter (where uid is not null)
+      into v_uids, v_bots, v_seats, v_actors
+      from public.room_seats where room_id = p_room;
+    perform public.ensure_match_available(v_uids, null, null);
+  end if;
+  -- 예전 방 코드로 열어 둔 대기 판이 있으면 한 사람 한 대기 판 규칙에 걸리므로 먼저 닫는다(묶인 판돈은 풀린다).
+  delete from public.matches where host_uid = r.host_uid and status = 'waiting';
+  loop
+    v_code := lpad((floor(random() * 1000000))::int::text, 6, '0');
+    begin
+      insert into public.matches(code, host_uid, host_name, game, log, opening, stake, room_id, seat_count, seat_uids, seats)
+      values (v_code, r.host_uid, public.account_display_name(r.host_uid), r.game, p_log,
+              public.opening_initial(r.capacity), r.stake, p_room, r.capacity, v_uids, v_seats)
+      returning * into m;
+      exit;
+    exception when unique_violation then
+      if sqlerrm not like '%code%' then raise; end if;
+    end;
+  end loop;
+  perform set_config('yacht.clock', 'on', true);
+  if r.capacity = 2 then
+    perform public.stake_take(m.id, 1::smallint, v_guest, r.stake);
+    update public.matches
+       set clock = public.clock_step(null,
+             '{"type":"step","phase":"opening","actors":[0,1],"limitMs":8000,"started":false}'::jsonb, now()) -> 'clock',
+           guest_uid = v_guest, guest_name = public.account_display_name(v_guest), status = 'playing'
+     where id = m.id
+     returning * into m;
+  else
+    for v_human in select seat, uid from public.room_seats where room_id = p_room and uid is not null order by seat loop
+      perform public.stake_take(m.id, v_human.seat, v_human.uid, r.stake);
+    end loop;
+    update public.matches
+       set clock = public.clock_step(public.clock_initial(v_bots),
+             jsonb_build_object('type', 'step', 'phase', 'opening', 'actors', v_actors, 'limitMs', 8000, 'started', false), now()) -> 'clock',
+           status = 'playing'
+     where id = m.id
+     returning * into m;
+  end if;
+  perform set_config('yacht.clock', 'off', true);
+  if r.capacity > 2 then
+    -- 컴퓨터는 첫 판의 손을 바로 낸다.
+    perform public.group_rps_settle(m.id, now());
+    select * into m from public.matches where id = m.id;
+  end if;
+  update public.rooms set status = 'playing', current_match = m.id where id = p_room;
+  return jsonb_build_object('kind', 'match', 'match', to_jsonb(m));
+end;
+$$;
+
+-- ── 읽기 권한 ───────────────────────────────────────────────────────────────────
+-- 사람 참가자는 모든 대진 판을 읽고 그 판의 브로드캐스트를 받는다. 수정과 보내기는 그 판의 두 사람만이다
+-- (관전자가 match:<id>에 쓰면 수의 빠른 길을 위조할 수 있어 반응은 tournament:<id>로 보낸다).
+drop policy if exists matches_select_members on public.matches;
+create policy matches_select_members on public.matches for select to authenticated
+  using ((select auth.uid()) = host_uid or (select auth.uid()) = guest_uid or (select auth.uid()) = any(seat_uids)
+         or (tournament_id is not null and public.is_tournament_entrant(tournament_id, (select auth.uid()))));
+
+drop policy if exists "participants receive match broadcasts" on realtime.messages;
+create policy "participants receive match broadcasts" on realtime.messages
+  for select to authenticated
+  using (
+    realtime.messages.extension in ('broadcast', 'presence')
+    and exists (
+      select 1 from public.matches m
+      where 'match:' || m.id::text = (select realtime.topic())
+        and ((select auth.uid()) in (m.host_uid, m.guest_uid) or (select auth.uid()) = any(m.seat_uids)
+             or (m.tournament_id is not null and public.is_tournament_entrant(m.tournament_id, (select auth.uid()))))));
+
+drop policy if exists "tournament entrants receive cheers" on realtime.messages;
+create policy "tournament entrants receive cheers" on realtime.messages
+  for select to authenticated
+  using (
+    realtime.messages.extension = 'broadcast'
+    and exists (
+      select 1 from public.tournaments t
+      where 'tournament:' || t.id::text = (select realtime.topic())
+        and public.is_tournament_entrant(t.id, (select auth.uid()))));
+drop policy if exists "tournament entrants send cheers" on realtime.messages;
+create policy "tournament entrants send cheers" on realtime.messages
+  for insert to authenticated
+  with check (
+    realtime.messages.extension = 'broadcast'
+    and exists (
+      select 1 from public.tournaments t
+      where 'tournament:' || t.id::text = (select realtime.topic())
+        and public.is_tournament_entrant(t.id, (select auth.uid()))));

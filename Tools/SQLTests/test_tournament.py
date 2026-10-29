@@ -177,5 +177,213 @@ def test_앱은_컴퓨터_좌석과_토너먼트_꼬리표를_바꿀_수_없다(
     assert (m['guest_bot'], m['guest_uid'], m['tournament_id']) == ('normal', None, None), m
 
 
+# --- 작업 2: 토너먼트 표·시작·읽기 권한·예전 앱 막기 ------------------------------
+T_LOG = '{"rulesVersion":1,"moves":[]}'
+
+
+def tournament_room(humans=4, bots=0, stake=10000, game='archery'):
+    """방장(좌석 0)과 새 앱 손님들이 앉아 준비하고 컴퓨터가 뒤를 채운 4인 방."""
+    host = account_user('방장')
+    rid = as_user(host, f"select public.create_room('{game}', '토너먼트', {stake}, 4::smallint, null);")
+    people = [host]
+    for i in range(humans - 1):
+        g = account_user(f'손님{i}')
+        assert err(g, f"select public.join_room('{rid}', null, true);") == 'OK'
+        assert err(g, f"select public.set_ready('{rid}', true);") == 'OK'
+        people.append(g)
+    for _ in range(bots):
+        as_user(host, f"select public.add_room_bot('{rid}', 'normal');")
+    return rid, people
+
+
+def fix(name, value):
+    if value is None:
+        sql(f"alter database {harness.DB} reset yacht.{name};")
+    else:
+        sql(f"alter database {harness.DB} set yacht.{name} = '{value}';")
+
+
+def start_t(host, rid, draw='2,3,0,1', coin=None):
+    fix('tournament_draw', draw)
+    fix('tournament_coin', coin)
+    return json.loads(as_user(host, f"select public.start_room('{rid}', '{T_LOG}'::jsonb);"))
+
+
+def tstate(uid, tid):
+    return json.loads(as_user(uid, f"select public.tournament_state('{tid}');"))
+
+
+def wallet(uid):
+    w = row('wallets', f"uid = '{uid}'")
+    return (w['balance'], w['held'])
+
+
+def holds(tid):
+    return sql(f"select coalesce(string_agg(seat::text, ',' order by seat), '') from public.tournament_holds where tournament_id = '{tid}'")
+
+
+def test_활쏘기_4인_방을_만들_수_있고_컵퐁은_2인만이다():
+    host = account_user('방장')
+    for game, cap, want in [('archery', 4, 'OK'), ('omok', 4, 'OK'), ('alkkagi', 3, 'invalid capacity'),
+                            ('cuppong', 4, 'invalid capacity'), ('yacht', 3, 'OK'), ('archery', 2, 'OK'), ('cuppong', 2, 'OK')]:
+        got = err(host, f"select public.create_room('{game}', '방', 10000, {cap}::smallint, null);")
+        assert (want == 'OK' and got == 'OK') or (want != 'OK' and want in got), (game, cap, got)
+
+
+def test_네_자리가_모두_차야_시작한다():
+    rid, people = tournament_room(humans=2, bots=1)
+    fix('tournament_draw', '2,3,0,1')
+    assert 'not ready' in err(people[0], f"select public.start_room('{rid}', '{T_LOG}'::jsonb);")
+    assert sql("select count(*) from public.tournaments") == '0'
+
+
+def test_토너먼트를_모르는_앱은_4인_방에_들어오지_못한다():
+    host = account_user('방장')
+    rid = as_user(host, "select public.create_room('archery', '넷', 10000, 4::smallint, null);")
+    old = account_user('옛앱')
+    assert 'rules version mismatch' in err(old, f"select public.join_room('{rid}', null);")
+    assert err(old, f"select public.join_room('{rid}', null, true);") == 'OK'
+    host2 = account_user('둘방장')
+    rid2 = as_user(host2, "select public.create_room('archery', '둘', 10000, 2::smallint, null);")
+    guest2 = account_user('둘손님')
+    assert err(guest2, f"select public.join_room('{rid2}', null);") == 'OK'
+    friend = account_user('초대손님')
+    assert err(host, f"select public.invite_to_room('{rid}', '{friend}');") == 'OK'
+    inv = json.loads(as_user(friend, "select public.my_invites();"))[0]['id']
+    assert 'rules version mismatch' in err(friend, f"select public.respond_invite('{inv}', true);")
+    assert err(friend, f"select public.respond_invite('{inv}', true, true);") == 'OK'
+    seated = sql(f"select string_agg(uid::text, ',' order by seat) from public.room_seats where room_id = '{rid}'")
+    assert seated == f'{host},{old},{friend}', seated
+
+
+def test_사람_넷이면_대진대로_두_준결승을_열고_넷의_판돈을_묶는다():
+    rid, people = tournament_room(humans=4)
+    out = start_t(people[0], rid)
+    assert out['kind'] == 'tournament', out
+    t = out['tournament']
+    tid = t['id']
+    assert (t['roomId'], t['game'], t['stake'], t['stage'], t['champion']) == (rid, 'archery', 10000, 'semifinals', None), t
+    assert t['bracket'] == [2, 3, 0, 1], t
+    assert [e['seat'] for e in t['entrants']] == [0, 1, 2, 3] and [e['uid'] for e in t['entrants']] == people, t['entrants']
+    assert all(e['bot'] is None for e in t['entrants']) and t['entrants'][0]['name'].startswith('방장#'), t['entrants']
+    g = t['games']
+    assert g[0]['players'] == [2, 3] and g[1]['players'] == [0, 1] and g[2]['players'] == [None, None], g
+    assert g[2] == {'players': [None, None], 'match': None, 'winner': None, 'how': None}, g
+    assert t['pot'] == 40000 and t['money'] == {'state': 'held', 'amount': None, 'balanceAfter': None}, t
+    a = match(g[0]['match'])
+    assert (a['host_uid'], a['guest_uid'], a['stake'], a['bracket_game'], a['tournament_id'], a['room_id']) == \
+        (people[2], people[3], None, 0, tid, rid), a
+    assert a['opening'] == {'round': 1, 'thrown': [False, False]} and 'bots' not in a['clock'], a
+    b = match(g[1]['match'])
+    assert (b['host_uid'], b['guest_uid'], b['bracket_game']) == (people[0], people[1], 1), b
+    for uid in people:
+        assert wallet(uid) == (990000, 10000), uid
+    assert holds(tid) == '0,1,2,3'
+    assert sql(f"select status || ',' || current_tournament || ',' || coalesce(current_match::text, 'null') from public.rooms where id = '{rid}'") \
+        == f'playing,{tid},null'
+
+
+def test_컴퓨터끼리_준결승은_서버가_바로_정한다():
+    rid, people = tournament_room(humans=2, bots=2)
+    t = start_t(people[0], rid, coin='1')['tournament']
+    assert t['games'][0] == {'players': [2, 3], 'match': None, 'winner': 3, 'how': 'random'}, t['games']
+    assert t['games'][1]['players'] == [0, 1] and t['games'][1]['match'] is not None, t['games']
+    assert t['entrants'][2]['bot'] == 'normal' and t['entrants'][2]['uid'] is None and t['entrants'][2]['name'] == '컴퓨터 (보통)'
+    assert t['pot'] == 20000 and holds(t['id']) == '0,1'
+
+
+def test_사람과_컴퓨터_준결승은_사람이_좌석_0인_컴퓨터_좌석_판이다():
+    rid, people = tournament_room(humans=3, bots=1)
+    t = start_t(people[0], rid, draw='3,0,1,2')['tournament']
+    assert t['games'][0]['players'] == [0, 3] and t['games'][1]['players'] == [1, 2], t['games']
+    a = match(t['games'][0]['match'])
+    assert (a['host_uid'], a['guest_uid'], a['guest_bot'], a['clock']['bots']) == (people[0], None, 'normal', [False, True]), a
+    assert a['opening']['thrown'] == [False, True], a['opening']
+
+
+def test_사람이_하나면_판돈_없이_연다():
+    rid, people = tournament_room(humans=1, bots=3)
+    t = start_t(people[0], rid, draw='0,1,2,3')['tournament']
+    assert (t['money']['state'], t['stake'], t['pot']) == ('none', None, 0), t
+    assert wallet(people[0]) == (1000000, 0) and holds(t['id']) == ''
+    assert match(t['games'][0]['match'])['guest_bot'] == 'normal'
+
+
+def test_시작하면_참가자의_방_코드_대기_판이_닫히고_묶인_돈이_풀린다():
+    rid, people = tournament_room(humans=4)
+    code_match, _ = harness.open_room(people[2], game='archery', stake=10000)
+    assert wallet(people[2]) == (990000, 10000)
+    t = start_t(people[0], rid)['tournament']
+    assert match(code_match) is None
+    assert sql(f"select count(*) from public.stake_holds where match_id = '{code_match}'") == '0'
+    assert wallet(people[2]) == (990000, 10000) and holds(t['id']) == '0,1,2,3'
+    assert match(t['games'][0]['match'])['host_uid'] == people[2]
+
+
+def test_시작할_때_판돈이_모자란_사람이_있으면_아무것도_묶지_않는다():
+    rid, people = tournament_room(humans=4)
+    sql(f"update public.wallets set balance = 5000 where uid = '{people[2]}';")
+    fix('tournament_draw', '2,3,0,1')
+    assert 'insufficient funds' in err(people[0], f"select public.start_room('{rid}', '{T_LOG}'::jsonb);")
+    assert sql("select count(*) from public.tournaments") == '0'
+    assert sql("select count(*) from public.tournament_holds") == '0'
+    assert sql(f"select status from public.rooms where id = '{rid}'") == 'waiting'
+    assert wallet(people[0]) == (1000000, 0)
+
+
+def test_토너먼트_참가자는_모든_대진_판을_읽고_다른_사람은_못_읽는다():
+    rid, people = tournament_room(humans=4)
+    t = start_t(people[0], rid)
+    a = t['tournament']['games'][0]['match']
+    assert as_user(people[0], f"select count(*) from public.matches where id = '{a}';") == '1'
+    assert as_user(people[0], f"with u as (update public.matches set totals = '{{0,0}}' where id = '{a}' returning 1) select count(*) from u;") == '0'
+    stranger = account_user('남남')
+    assert as_user(stranger, f"select count(*) from public.matches where id = '{a}';") == '0'
+    assert as_user(stranger, f"select count(*) from public.tournaments where id = '{t['tournament']['id']}';") == '0'
+    assert as_user(people[1], f"select count(*) from public.tournaments where id = '{t['tournament']['id']}';") == '1'
+    assert 'tournament not found' in err(stranger, f"select public.tournament_state('{t['tournament']['id']}');")
+
+
+def cheer(uid, topic):
+    sql("grant usage on sequence realtime.messages_id_seq to authenticated;")
+    return err(uid, f"""select set_config('test.topic', '{topic}', false);
+        insert into realtime.messages(extension, topic, payload) values ('broadcast', '{topic}', '{{"emoji":"👏","seat":0}}');""")
+
+
+def test_참가자만_토너먼트_채널을_주고받는다():
+    rid, people = tournament_room(humans=4)
+    t = start_t(people[0], rid)['tournament']
+    topic = f"tournament:{t['id']}"
+    assert cheer(people[0], topic) == 'OK'
+    assert cheer(people[3], topic) == 'OK'
+    stranger = account_user('남남')
+    assert 'row-level security' in cheer(stranger, topic)
+    a = t['games'][0]['match']
+    assert 'row-level security' in cheer(people[0], f'match:{a}')
+    assert cheer(people[2], f'match:{a}') == 'OK'
+
+
+def test_대기실_상태에_진행_중인_토너먼트가_보인다():
+    rid, people = tournament_room(humans=4)
+    tid = start_t(people[0], rid)['tournament']['id']
+    st = json.loads(as_user(people[1], f"select public.room_state('{rid}');"))
+    assert (st['status'], st['currentTournament'], st['currentMatch']) == ('playing', tid, None), st
+    assert json.loads(as_user(people[2], "select public.my_room();"))['currentTournament'] == tid
+    assert as_user(people[1], f"select current_tournament from public.rooms where id = '{rid}';") == tid
+
+
+def test_토너먼트_중인_방은_쓸기와_컴퓨터_판_끝내기가_건드리지_않는다():
+    rid, people = tournament_room(humans=4)
+    tid = start_t(people[0], rid)['tournament']['id']
+    sql(f"update public.room_seats set seen_at = now() - interval '2 minutes' where room_id = '{rid}' and uid = '{people[1]}';")
+    sql('select public.rooms_sweep();')
+    assert sql(f"select count(*) from public.room_seats where room_id = '{rid}'") == '4'
+    assert err(people[0], f"select public.finish_room_bot('{rid}');") == 'OK'
+    assert sql(f"select status || ',' || current_tournament from public.rooms where id = '{rid}'") == f'playing,{tid}'
+    # 진 사람이 다른 방을 만들어도 토너먼트 방의 좌석은 남는다.
+    assert err(people[3], "select public.create_room('omok', '딴방', 10000, 2::smallint, null);") == 'OK'
+    assert sql(f"select count(*) from public.room_seats where room_id = '{rid}'") == '4'
+
+
 if __name__ == '__main__':
     run_tests(dict(globals()))

@@ -33,7 +33,7 @@ def test_계정이_방을_만들면_방장으로_앉는다():
     assert (s['game'], s['title'], s['capacity'], s['stake'], s['locked'], s['status']) == ('yacht', '친구끼리', 2, 10000, False, 'waiting'), s
     assert s['hostUid'] == host and s['seats'][0]['uid'] == host and s['seats'][0]['seat'] == 0
     assert s['seats'][0]['nickname'] == '방장이' and s['seats'][0]['games'] == 0
-    assert 'invalid capacity' in err(host, "select public.create_room('omok', '넷', 10000, 4::smallint, null);")
+    assert 'invalid capacity' in err(host, "select public.create_room('omok', '셋', 10000, 3::smallint, null);")
     assert 'invalid stake' in err(host, "select public.create_room('omok', '이상', 20000, 2::smallint, null);")
 
 
