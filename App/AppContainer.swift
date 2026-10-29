@@ -223,6 +223,9 @@ final class AppContainer {
         case .bots(let levels)?:
             roomGame = game
             startRoomGroupBotGame(levels: levels)
+        case .tournament?:
+            // 토너먼트 화면을 잇기 전까지는 방이 진행 중으로 남는다.
+            break
         case nil: break
         }
     }

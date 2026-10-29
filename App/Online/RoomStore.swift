@@ -173,7 +173,9 @@ extension SupabaseService: RoomBackend {
                                        "p_capacity": .integer(capacity), "p_password": password.map { .string($0) } ?? .null])
     }
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState {
-        try await call("join_room", ["p_room": .string(id.uuidString), "p_password": password.map { .string($0) } ?? .null])
+        // 토너먼트를 아는 앱이라고 알린다. 모르는 예전 앱은 4인 활쏘기·오목·알까기 방에서 업데이트 안내를 받는다.
+        try await call("join_room", ["p_room": .string(id.uuidString), "p_password": password.map { .string($0) } ?? .null,
+                                     "p_tournaments": .bool(true)])
     }
     func leaveRoom(_ id: UUID) async throws { try await perform("leave_room", ["p_room": .string(id.uuidString)]) }
     func roomState(_ id: UUID) async throws -> RoomState { try await call("room_state", ["p_room": .string(id.uuidString)]) }
@@ -204,7 +206,7 @@ extension SupabaseService: RoomBackend {
     }
     func myInvites() async throws -> [RoomInvite] { try await call("my_invites", [:]) }
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
-        try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept)])
+        try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept), "p_tournaments": .bool(true)])
     }
     func myRoom() async throws -> RoomState? { try await call("my_room", [:]) }
 }
