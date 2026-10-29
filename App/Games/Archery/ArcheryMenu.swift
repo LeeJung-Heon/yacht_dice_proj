@@ -63,5 +63,7 @@ struct ArcheryMenu: View {
         .environment(\.theme, theme)
         .tint(theme.brass)
         .preferredColorScheme(.dark)
+        // 판을 고르는 동안 들판 텍스처를 메인 스레드 밖에서 미리 그려 두어 첫 판을 열 때 그리지 않는다.
+        .task { await ArcheryFieldTextures.prepare() }
     }
 }

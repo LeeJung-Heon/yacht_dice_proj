@@ -16,8 +16,9 @@ final class ArcheryScene {
     init() {
         root.name = "archery.field"
         camera.components.set(PerspectiveCameraComponent())
-        buildLandscape()
-        buildTarget()
+        let textures = ArcheryFieldTextures.current
+        buildLandscape(sky: textures.sky)
+        buildTarget(face: textures.face)
         buildArrow()
         setRound(1)
         showAim()
@@ -163,16 +164,9 @@ final class ArcheryScene {
         (parent ?? root).addChild(entity)
     }
 
-    private func buildLandscape() {
-        let sky = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 512)).image { context in
-            let colors = [Self.color(0x142139).cgColor, Self.color(0x142139).cgColor, Self.color(0x62788D).cgColor] as CFArray
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.5, 1])!
-            context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 512), options: [])
-        }
+    private func buildLandscape(sky: TextureResource?) {
         var skyMaterial = Self.ink(0x142139)
-        if let cg = sky.cgImage, let texture = try? TextureResource.generate(from: cg, options: .init(semantic: .color)) {
-            skyMaterial.color = .init(tint: .white, texture: .init(texture))
-        }
+        if let sky { skyMaterial.color = .init(tint: .white, texture: .init(sky)) }
         let backdrop = ModelEntity(mesh: .generatePlane(width: 500, height: 220), materials: [skyMaterial])
         backdrop.name = "sky"; backdrop.position = [0, 70, -180]
         root.addChild(backdrop)
@@ -219,29 +213,13 @@ final class ArcheryScene {
         root.addChild(moon)
     }
 
-    private func buildTarget() {
+    private func buildTarget(face texture: TextureResource?) {
         target.name = "target"
         let disk = ModelEntity(mesh: .generateCylinder(height: 0.09, radius: 0.64), materials: [Self.ink(0xA9B4AE)])
         disk.orientation = simd_quatf(angle: .pi / 2, axis: [1,0,0])
         target.addChild(disk)
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 1024)).image { context in
-            let colors: [UInt32] = [0xEEEBDD,0xEEEBDD,0x23313A,0x23313A,0x438DB0,0x438DB0,0xD85D60,0xD85D60,0xF2D56D,0xF2D56D]
-            for ring in 0..<10 {
-                let inset = CGFloat(ring) * 51.2
-                let rect = CGRect(x: inset, y: inset, width: 1024 - inset * 2, height: 1024 - inset * 2)
-                Self.color(colors[ring]).setFill(); context.cgContext.fillEllipse(in: rect)
-                Self.color(ring == 2 || ring == 3 ? 0xAAB6B9 : 0x23313A).setStroke()
-                context.cgContext.setLineWidth(3); context.cgContext.strokeEllipse(in: rect.insetBy(dx: 1.5, dy: 1.5))
-            }
-            Self.color(0x423F30).setStroke(); context.cgContext.setLineWidth(3)
-            context.cgContext.move(to: CGPoint(x: 500, y: 512)); context.cgContext.addLine(to: CGPoint(x: 524,y:512))
-            context.cgContext.move(to: CGPoint(x: 512, y: 500)); context.cgContext.addLine(to: CGPoint(x: 512,y:524))
-            context.cgContext.strokePath()
-        }
         var material = Self.ink(0xEEEBDD)
-        if let cg = image.cgImage, let texture = try? TextureResource.generate(from: cg, options: .init(semantic: .color)) {
-            material.color = .init(tint: .white, texture: .init(texture))
-        }
+        if let texture { material.color = .init(tint: .white, texture: .init(texture)) }
         var descriptor = MeshDescriptor(name: "target.disc")
         var points: [SIMD3<Float>] = [[0,0,0]]
         var uv: [SIMD2<Float>] = [[0.5,0.5]]
@@ -283,5 +261,101 @@ final class ArcheryScene {
         }
         arrow.isEnabled = false
         root.addChild(arrow)
+    }
+}
+
+/// 하늘과 과녁 면 텍스처는 판마다 같으므로 처음 한 번 그려 두고 판과 판 사이에 다시 쓴다.
+@MainActor
+enum ArcheryFieldTextures {
+    struct Textures {
+        let sky: TextureResource?
+        let face: TextureResource?
+    }
+
+    /// 과녁 면 그림의 한 변 픽셀이다. 탄착 화면에서 과녁 면이 가장 크게 머무는 지름(iPhone 17 Pro 캡처에서 약 870px)보다 커서 늘여 보이지 않으며,
+    /// 화면 배율을 곱해 그리던 3072px는 그 화면에서도 쓰지 못하는 픽셀까지 아홉 배로 그리고 올렸다.
+    nonisolated static let faceSide = 1024
+    private static var cached: Textures?
+    private static var preparation: Task<Void, Never>?
+    /// 텍스처를 실제로 만들어 둔 횟수다. 판을 다시 열어도 늘지 않아야 한다.
+    private(set) static var builds = 0
+
+    /// 장면이 쓸 텍스처다. 미리 준비되지 않았으면 이 자리에서 만든다.
+    static var current: Textures {
+        if let cached { return cached }
+        let images = ArcheryFieldImages.draw()
+        return store(sky: images.sky.flatMap { try? TextureResource(image: $0, options: .init(semantic: .color)) },
+                     face: images.face.flatMap { try? TextureResource(image: $0, options: .init(semantic: .color)) })
+    }
+
+    /// 메뉴가 열릴 때 불러 첫 판이 열리기 전에 준비한다. 그림은 메인 스레드 밖에서 그리고 텍스처는 비동기로 올린다.
+    static func prepare() async {
+        if cached != nil { return }
+        if let preparation { return await preparation.value }
+        let task = Task {
+            let images = await Task.detached(priority: .userInitiated) { ArcheryFieldImages.draw() }.value
+            var sky: TextureResource?, face: TextureResource?
+            if let image = images.sky { sky = try? await TextureResource(image: image, options: .init(semantic: .color)) }
+            if let image = images.face { face = try? await TextureResource(image: image, options: .init(semantic: .color)) }
+            if cached == nil { _ = store(sky: sky, face: face) }
+        }
+        preparation = task
+        await task.value
+        preparation = nil
+    }
+
+    private static func store(sky: TextureResource?, face: TextureResource?) -> Textures {
+        let textures = Textures(sky: sky, face: face)
+        cached = textures
+        builds += 1
+        return textures
+    }
+}
+
+/// 메인 스레드 밖에서도 그릴 수 있게 UIKit 없이 sRGB 비트맵에 그린다. UIKit처럼 왼쪽 위가 원점이 되도록 뒤집는다.
+private struct ArcheryFieldImages: Sendable {
+    let sky: CGImage?
+    let face: CGImage?
+
+    static func draw() -> ArcheryFieldImages {
+        let sky = canvas(width: 8, height: 512) { context in
+            let colors = [color(0x142139), color(0x142139), color(0x62788D)] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.5, 1]) else { return }
+            context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 512), options: [])
+        }
+        let side = ArcheryFieldTextures.faceSide
+        let face = canvas(width: side, height: side) { context in
+            // 그림은 1024 단위로 적고 한 변 픽셀에 맞춰 늘이거나 줄인다.
+            context.scaleBy(x: CGFloat(side) / 1024, y: CGFloat(side) / 1024)
+            let colors: [UInt32] = [0xEEEBDD,0xEEEBDD,0x23313A,0x23313A,0x438DB0,0x438DB0,0xD85D60,0xD85D60,0xF2D56D,0xF2D56D]
+            context.setLineWidth(3)
+            for ring in 0..<10 {
+                let inset = CGFloat(ring) * 51.2
+                let rect = CGRect(x: inset, y: inset, width: 1024 - inset * 2, height: 1024 - inset * 2)
+                context.setFillColor(color(colors[ring])); context.fillEllipse(in: rect)
+                context.setStrokeColor(color(ring == 2 || ring == 3 ? 0xAAB6B9 : 0x23313A))
+                context.strokeEllipse(in: rect.insetBy(dx: 1.5, dy: 1.5))
+            }
+            context.setStrokeColor(color(0x423F30))
+            context.move(to: CGPoint(x: 500, y: 512)); context.addLine(to: CGPoint(x: 524, y: 512))
+            context.move(to: CGPoint(x: 512, y: 500)); context.addLine(to: CGPoint(x: 512, y: 524))
+            context.strokePath()
+        }
+        return ArcheryFieldImages(sky: sky, face: face)
+    }
+
+    private static func canvas(width: Int, height: Int, draw: (CGContext) -> Void) -> CGImage? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        draw(context)
+        return context.makeImage()
+    }
+
+    private static func color(_ hex: UInt32) -> CGColor {
+        CGColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
+                blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
 }

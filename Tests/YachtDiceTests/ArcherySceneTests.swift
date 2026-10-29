@@ -80,6 +80,34 @@ struct ArcherySceneTests {
         }
     }
 
+    @Test("들판 텍스처는 판마다 다시 그리지 않고 1배로 한 번 만든 것을 다시 쓴다")
+    func texturesAreReused() async throws {
+        await ArcheryFieldTextures.prepare()
+        let builds = ArcheryFieldTextures.builds
+        #expect(builds == 1, "준비와 장면 생성이 텍스처를 한 번만 만들어야 한다")
+        func texture(_ name: String, in scene: ArcheryScene) throws -> TextureResource {
+            let model = try #require(scene.root.findEntity(named: name) as? ModelEntity)
+            let material = try #require(model.model?.materials.first as? UnlitMaterial)
+            return try #require(material.color.texture?.resource)
+        }
+        // 재질에서 다시 읽은 텍스처는 매번 새 객체이므로 ==로 비교하며, 같은 그림으로 따로 만든 텍스처는 서로 다르다고 본다.
+        let pixel = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let separate = try await TextureResource(image: pixel, options: .init(semantic: .color))
+        #expect(try await TextureResource(image: pixel, options: .init(semantic: .color)) != separate)
+        let first = ArcheryScene(), second = ArcheryScene()
+        await ArcheryFieldTextures.prepare()
+        #expect(ArcheryFieldTextures.builds == builds)
+        let cached = ArcheryFieldTextures.current
+        for (name, shared) in [("target.face", cached.face), ("sky", cached.sky)] {
+            #expect(try texture(name, in: first) == texture(name, in: second), "\(name) 텍스처를 판마다 새로 만들었다")
+            #expect(try texture(name, in: first) == shared, "\(name) 텍스처가 캐시의 것이 아니다")
+        }
+        let face = try texture("target.face", in: first)
+        #expect(face.width == ArcheryFieldTextures.faceSide && face.height == ArcheryFieldTextures.faceSide)
+        #expect(ArcheryFieldTextures.faceSide == 1024, "화면 배율을 곱한 3072px로 돌아가면 판을 열 때마다 그림과 업로드가 아홉 배가 된다")
+    }
+
     @Test("과녁은 실제 반경과 라운드 거리에 놓인다")
     func distances() throws {
         let scene = ArcheryScene()
