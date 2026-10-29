@@ -782,5 +782,92 @@ def test_내_돈_결과를_토너먼트_상태로_읽는다():
     assert (m['state'], m['amount'], m['balanceAfter']) == ('settled', -10000, 990000), m
 
 
+# --- 작업 5: 전적과 결승 알림 --------------------------------------------------------
+def record(uid, game='archery'):
+    out = as_user(uid, f"""select coalesce((select json_build_array(wins, losses, draws) from public.account_records
+                                where uid = '{uid}' and game = '{game}'), '[0,0,0]'::json);""")
+    return tuple(json.loads(out))
+
+
+def finished4():
+    """사람 넷이 서버 시간 초과로 끝까지 둔 토너먼트(우승 좌석 2, 준우승 0, 준결승 탈락 3·1)."""
+    rid, people, tid, t = started4()
+    time_out(t['games'][0]['match'], 1)
+    time_out(t['games'][1]['match'], 1)
+    time_out(final_of(tid), 1)
+    assert (tget(tid)['stage'], tget(tid)['champion']) == ('finished', 2)
+    return people, tid
+
+
+def test_토너먼트는_전적에_한_판으로_센다():
+    people, tid = finished4()
+    assert record(people[2]) == (1, 0, 0)
+    assert record(people[0]) == (0, 1, 0)
+    assert record(people[3]) == (0, 1, 0)
+    got = json.loads(sql(f"select public.account_game_record('{people[2]}', 'archery');"))
+    assert got == {'wins': 1, 'games': 1}, got
+    assert json.loads(sql(f"select public.account_game_record('{people[1]}', 'archery');")) == {'wins': 0, 'games': 1}
+    assert sql(f"select public.tournament_outcome(t, 0) from public.tournaments t where id = '{tid}'") == 'loss'
+
+
+def test_사람이_모두_같은_순위면_무승부로_센다():
+    bot_hands('1:2222')
+    rid, people, tid, t = started4(humans=2, bots=2, draw='0,2,1,3', coin='0')
+    time_out(t['games'][0]['match'], 0)
+    time_out(t['games'][1]['match'], 0)
+    assert tget(tid)['stage'] == 'finished'
+    assert record(people[0]) == (0, 0, 1) and record(people[1]) == (0, 0, 1)
+    assert json.loads(sql(f"select public.account_game_record('{people[0]}', 'archery');")) == {'wins': 0, 'games': 1}
+
+
+def test_예전_전적_뷰는_토너먼트_판을_세지_않는다():
+    people, tid = finished4()
+    for uid in people:
+        assert as_user(uid, f"select count(*) from public.records where player = '{uid}';") == '0', uid
+    # 일반 2인 판은 그대로 센다.
+    host = account_user('둘방장'); guest = account_user('둘손님')
+    mid, c = harness.open_room(host, game='archery')
+    assert harness.join(guest, c, game='archery') == 'OK'
+    harness.start_play(mid, host, guest)
+    assert err(host, f"update public.matches set event_count = event_count + 1, turn_seat = null, status = 'finished', winner_seat = 0 where id = '{mid}';") == 'OK'
+    assert as_user(host, f"select wins from public.records where player = '{host}' and game = 'archery';") == '1'
+
+
+def test_무효_토너먼트는_전적에_없다():
+    rid, people, tid, t = started4()
+    void_out(t['games'][0]['match'], (False, False))
+    void_out(t['games'][1]['match'], (False, False))
+    assert tget(tid)['stage'] == 'void'
+    for uid in people:
+        assert record(uid) == (0, 0, 0), uid
+        assert json.loads(sql(f"select public.account_game_record('{uid}', 'archery');")) == {'wins': 0, 'games': 0}
+
+
+def final_hooks(tid):
+    return sql(f"""select count(*) from net.calls where body ->> 'table' = 'tournaments'
+                    and body -> 'record' ->> 'id' = '{tid}' and body -> 'record' ->> 'stage' = 'final'
+                    and body -> 'old_record' ->> 'stage' = 'semifinals'""")
+
+
+def test_결승이_열리면_결승_진출자_웹훅을_보낸다():
+    rid, people, tid, t = started4()
+    time_out(t['games'][0]['match'], 1)
+    assert final_hooks(tid) == '0'
+    time_out(t['games'][1]['match'], 1)
+    assert final_hooks(tid) == '1'
+    body = json.loads(sql(f"select body from net.calls where body ->> 'table' = 'tournaments' and body -> 'record' ->> 'id' = '{tid}'"))
+    assert body['record']['games'][2]['players'] == [2, 0] and body['record']['games'][2]['match'] is not None, body
+    time_out(final_of(tid), 1)
+    assert sql(f"select count(*) from net.calls where body ->> 'table' = 'tournaments' and body -> 'record' ->> 'id' = '{tid}'") == '1'
+
+
+def test_컴퓨터끼리_결승이면_결승_웹훅이_없다():
+    bot_hands('1:2222')
+    rid, people, tid, t = started4(humans=1, bots=3, draw='0,1,2,3', coin='0')
+    time_out(t['games'][0]['match'], 0)
+    assert tget(tid)['stage'] == 'finished'
+    assert sql(f"select count(*) from net.calls where body ->> 'table' = 'tournaments'") == '0'
+
+
 if __name__ == '__main__':
     run_tests(dict(globals()))

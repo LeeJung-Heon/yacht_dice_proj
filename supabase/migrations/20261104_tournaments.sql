@@ -1322,3 +1322,90 @@ end;
 $$;
 revoke execute on function public.prepare_account_deletion(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.prepare_account_deletion(uuid, uuid) to service_role;
+
+-- ── 전적과 결승 알림 ─────────────────────────────────────────────────────────────
+-- 토너먼트 하나를 한 판으로 센다: 사람만 센 순위가 1이면 승, 사람이 모두 같은 순위면 무승부, 나머지 패.
+-- 대진 판을 따로 세면 우승자가 한 토너먼트로 2승이 된다. 무효 토너먼트는 세지 않는다.
+create or replace function public.tournament_outcome(t public.tournaments, p_seat integer)
+returns text language sql immutable set search_path = '' as $$
+  with h as (select (r ->> 'seat')::integer as seat, (r ->> 'rank')::integer as rank
+               from jsonb_array_elements(public.tournament_ranks(t)) r
+              where t.entrants -> (r ->> 'seat')::integer ->> 'bot' is null)
+  select case when (select count(*) from h where rank = (select min(rank) from h)) = (select count(*) from h) then 'draw'
+              when (select rank from h where seat = p_seat) = (select min(rank) from h) then 'win'
+              else 'loss' end;
+$$;
+revoke execute on function public.tournament_outcome(public.tournaments, integer) from public, anon;
+-- 호출자 권한으로 도는 account_records 뷰가 부른다(tournament_ranks도 함께).
+grant execute on function public.tournament_outcome(public.tournaments, integer) to authenticated;
+grant execute on function public.tournament_ranks(public.tournaments) to authenticated;
+
+-- 예전 앱(빌드 18)이 읽는 records는 대진 판을 세지 않는다.
+create or replace view public.records with (security_invoker = true) as
+with seats as (
+  select game, coalesce(host_player, host_uid::text) as player, 0 as seat, winner_seat from public.matches
+   where status = 'finished' and seat_count = 2 and tournament_id is null
+  union all
+  select game, coalesce(guest_player, guest_uid::text), 1, winner_seat from public.matches
+   where status = 'finished' and seat_count = 2 and guest_uid is not null and tournament_id is null
+)
+select player, game,
+       count(*) filter (where winner_seat = seat) as wins,
+       count(*) filter (where winner_seat is not null and winner_seat <> seat) as losses,
+       count(*) filter (where winner_seat is null) as draws
+from seats group by player, game;
+grant select on public.records to authenticated;
+
+create or replace view public.account_records with (security_invoker = true) as
+with seats as (
+  select m.game, coalesce(p.uid, m.host_uid) as uid,
+         case when m.winner_seat is null then 'draw' when m.winner_seat = 0 then 'win' else 'loss' end as outcome
+    from public.matches m left join public.profiles p on p.player = m.host_player
+   where m.status = 'finished' and m.seat_count = 2 and m.tournament_id is null
+  union all
+  select m.game, coalesce(p.uid, m.guest_uid),
+         case when m.winner_seat is null then 'draw' when m.winner_seat = 1 then 'win' else 'loss' end
+    from public.matches m left join public.profiles p on p.player = m.guest_player
+   where m.status = 'finished' and m.seat_count = 2 and m.guest_uid is not null and m.tournament_id is null
+  union all
+  select m.game, m.seat_uids[s + 1], public.group_outcome(m.seats, s)
+    from public.matches m, generate_series(0, m.seat_count - 1) s
+   where m.status = 'finished' and m.seat_count > 2 and m.seat_uids[s + 1] is not null
+  union all
+  select t.game, (e ->> 'uid')::uuid, public.tournament_outcome(t, (e ->> 'seat')::integer)
+    from public.tournaments t, jsonb_array_elements(t.entrants) e
+   where t.stage = 'finished' and e ->> 'bot' is null
+)
+select uid, game,
+       count(*) filter (where outcome = 'win') as wins,
+       count(*) filter (where outcome = 'loss') as losses,
+       count(*) filter (where outcome = 'draw') as draws
+from seats group by uid, game;
+revoke all on public.account_records from anon;
+grant select on public.account_records to authenticated;
+
+create or replace function public.account_game_record(p_uid uuid, p_game text)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  with games as (
+    select (m.host_uid = p_uid and m.winner_seat = 0) or (m.guest_uid = p_uid and m.winner_seat = 1) as won
+      from public.matches m
+     where m.status = 'finished' and m.game = p_game and m.seat_count = 2 and m.tournament_id is null
+       and p_uid in (m.host_uid, m.guest_uid)
+    union all
+    select public.group_outcome(m.seats, array_position(m.seat_uids, p_uid) - 1) = 'win'
+      from public.matches m
+     where m.status = 'finished' and m.game = p_game and m.seat_count > 2 and p_uid = any(m.seat_uids)
+    union all
+    select public.tournament_outcome(t, (e ->> 'seat')::integer) = 'win'
+      from public.tournaments t, jsonb_array_elements(t.entrants) e
+     where t.stage = 'finished' and t.game = p_game and e ->> 'bot' is null and (e ->> 'uid')::uuid = p_uid)
+  select jsonb_build_object('wins', count(*) filter (where won), 'games', count(*)) from games;
+$$;
+revoke execute on function public.account_game_record(uuid, text) from public, anon, authenticated;
+
+-- 결승 판이 열리면(semifinals → final) 행 전체를 notify-turn에 보내 사람 결승 진출자에게 "결승이 열렸어요"를 알린다.
+-- 결승이 곧바로 정해지는 경우(컴퓨터끼리·부전승)는 semifinals → finished 한 번 쓰기라 보내지 않는다.
+drop trigger if exists tournaments_final_webhook on public.tournaments;
+create trigger tournaments_final_webhook after update of stage on public.tournaments
+  for each row when (old.stage = 'semifinals' and new.stage = 'final')
+  execute function public.matches_turn_webhook();
