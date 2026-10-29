@@ -2,7 +2,11 @@ import SwiftUI
 
 /// 고정 데이터로 연출만 확인한다. 경기·정산을 실행하지 않는다.
 struct TournamentPreviewScreen: View {
-    enum Mode: String { case draw, semifinals, advance, final, champion, spectator, waiting, eliminated }
+    enum Mode: String {
+        case draw, semifinals, advance, final, champion, spectator, waiting, eliminated
+        case championBot = "champion-bot", championVoid = "champion-void"
+        case championPending = "champion-pending", championFree = "champion-free", championDispute = "champion-dispute"
+    }
     let mode: Mode
     var onDone: () -> Void = {}
     @State private var presentation: TournamentPresentation
@@ -25,7 +29,7 @@ struct TournamentPreviewScreen: View {
         case .semifinals, .waiting, .eliminated: stage = .semifinals
         case .advance: stage = .advance
         case .final, .spectator: stage = .final
-        case .champion: stage = .champion
+        case .champion, .championBot, .championVoid, .championPending, .championFree, .championDispute: stage = .champion
         }
         let ownChampion = ProcessInfo.processInfo.arguments.contains("-tournamentChampionMe") && stage == .champion
         let winners: [Int?]
@@ -34,13 +38,37 @@ struct TournamentPreviewScreen: View {
         case .eliminated: winners = [nil, 1]
         default: winners = stage == .draw || stage == .semifinals ? [nil, nil] : [3, ownChampion ? 0 : 1]
         }
-        _presentation = State(initialValue: TournamentPresentation(players: [
+        var players: [TournamentPlayer] = [
             .init(id: 0, name: "나#0001", avatarStyle: 0, isBot: false, isMe: true),
             .init(id: 1, name: "주사위#0042", avatarStyle: 1, isBot: false, isMe: false),
             .init(id: 2, name: "상대#0007", avatarStyle: 2, isBot: false, isMe: false),
             .init(id: 3, name: "컴퓨터 (보통)", avatarStyle: 3, isBot: true, isMe: false)
-        ], bracket: [2, 3, 0, 1], semifinalWinners: winners,
-           champion: stage == .champion ? (ownChampion ? 0 : 1) : nil, pot: 400000, stage: stage))
+        ]
+        var result = TournamentPresentation(players: players, bracket: [2, 3, 0, 1], semifinalWinners: winners,
+                                            champion: stage == .champion ? (ownChampion ? 0 : 1) : nil, pot: 400000, stage: stage)
+        switch mode {
+        case .championBot:
+            result.champion = 3
+            result.pot = 300000
+            result.money = .paidTo(name: ownChampion ? "나#0001" : "주사위#0042", amount: 300000, isMe: ownChampion)
+        case .championVoid, .championDispute:
+            result.champion = nil
+            result.money = .refunded(reason: mode == .championVoid ? .void : .dispute, amount: 100000)
+        case .championPending:
+            result.money = .pending
+        case .championFree:
+            // 사람 하나와 컴퓨터 셋의 토너먼트에는 판돈이 없다.
+            for seat in 1...2 {
+                players[seat] = .init(id: seat, name: "컴퓨터 \(seat)", avatarStyle: seat, isBot: true, isMe: false)
+            }
+            result.players = players
+            result.semifinalWinners = [3, 0]
+            result.champion = 0
+            result.pot = 0
+            result.money = TournamentPresentation.MoneyState.none
+        default: break
+        }
+        _presentation = State(initialValue: result)
     }
 
     var body: some View {

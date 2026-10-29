@@ -134,6 +134,71 @@ final class TournamentUITests: XCTestCase {
         capture(app, "tournament-champion-me-ax5")
     }
 
+    @MainActor private func assertMoneyState(_ mode: String, note: String?, amount: String?, champion: String?) {
+        for large in [false, true] {
+            let app = launch("champion-\(mode)", large: large)
+            let done = app.buttons["tournament.continue"]
+            XCTAssertTrue(done.waitForExistence(timeout: 8))
+            // 돈을 확인하거나 돌려주는 화면에서는 우승자에게 동전을 보내지 않는다.
+            XCTAssertFalse(element(app, "tournament.coins").exists)
+            let moneyNote = element(app, "tournament.money.note")
+            let pot = element(app, "tournament.pot")
+            if let note { XCTAssertEqual(moneyNote.label, note) }
+            else { XCTAssertFalse(moneyNote.exists) }
+            if let amount { XCTAssertEqual(pot.label, amount) }
+            else { XCTAssertFalse(pot.exists) }
+            if let champion {
+                XCTAssertEqual(element(app, "tournament.champion").label, champion)
+                XCTAssertTrue(onScreen(app, element(app, "tournament.champion")))
+            }
+            else { XCTAssertFalse(element(app, "tournament.champion").exists) }
+            capture(app, "tournament-champion-\(mode)\(large ? "-ax5" : "")")
+            XCTAssertTrue(done.isHittable)
+            XCTAssertTrue(onScreen(app, done))
+            for child in [moneyNote, pot] where child.exists {
+                XCTAssertTrue(onScreen(app, child), "돈 설명과 금액을 잘리지 않게 읽을 수 있어야 한다")
+            }
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_컴퓨터가_우승해도_돈을_받는_사람을_따로_보인다() {
+        assertMoneyState("bot", note: "돈은 사람 가운데 가장 높이 오른 주사위#0042이 받았다",
+                         amount: "30만 원", champion: "우승, 컴퓨터 (보통)")
+    }
+
+    @MainActor func test_컴퓨터_우승의_사람_수령자가_나면_내가_받았다고_보인다() {
+        let app = launch("champion-bot", large: true, reduced: true, mine: true)
+        let note = element(app, "tournament.money.note")
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertEqual(note.label, "돈은 사람 가운데 가장 높이 오른 내가 받았다")
+        XCTAssertEqual(element(app, "tournament.champion").label, "우승, 컴퓨터 (보통)")
+        XCTAssertEqual(element(app, "tournament.pot").label, "30만 원")
+        XCTAssertFalse(element(app, "tournament.coins").exists)
+        capture(app, "tournament-champion-bot-me-ax5")
+        for child in [note, element(app, "tournament.pot"), app.buttons["tournament.continue"]] {
+            XCTAssertTrue(onScreen(app, child))
+        }
+    }
+
+    @MainActor func test_무효면_우승자_없이_내_판돈을_돌려받았다고_보인다() {
+        assertMoneyState("void", note: "무효가 된 토너먼트다. 판돈을 모두 돌려받았다",
+                         amount: "10만 원", champion: nil)
+    }
+
+    @MainActor func test_정산_확인_중에는_금액_대신_확인_문구를_보인다() {
+        assertMoneyState("pending", note: nil, amount: "결과를 확인하고 있다", champion: "우승, 주사위#0042")
+    }
+
+    @MainActor func test_사람이_하나면_돈_줄을_숨긴다() {
+        assertMoneyState("free", note: nil, amount: nil, champion: "우승, 나#0001")
+    }
+
+    @MainActor func test_다툼이면_환불과_관리자_확인을_보인다() {
+        assertMoneyState("dispute", note: "결과가 맞지 않아 판돈을 돌려받았다. 관리자가 확인한다",
+                         amount: "10만 원", champion: nil)
+    }
+
     @MainActor func test_준결승을_이기면_다른_경기를_기다린다() {
         for large in [false, true] {
             let app = launch("waiting", large: large, reduced: large)
