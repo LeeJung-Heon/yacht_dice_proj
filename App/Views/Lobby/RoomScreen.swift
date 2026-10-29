@@ -260,7 +260,11 @@ struct RoomScreen: View {
         if room.isPlaying, room.currentMatch != nil, mySeat != nil {
             // 사람끼리 판을 도중에 나와 대기실에 왔으면 그 판으로 다시 들어간다.
             Button { Task { await container.followRoomMatch() } } label: {
-                Text("판으로").frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil).brassButton(prominent: true, compact: true)
+                Text(isTournament(room) ? "토너먼트로 돌아가기" : "판으로")
+                    .lineLimit(isTournament(room) ? 2 : 1).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize || isTournament(room) ? .infinity : nil)
+                    .brassButton(prominent: true, compact: true)
             }
             .buttonStyle(.plain).accessibilityIdentifier("room.rejoin")
         } else if iAmHost {
