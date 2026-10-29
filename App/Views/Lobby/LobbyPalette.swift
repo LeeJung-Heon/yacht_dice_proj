@@ -32,10 +32,17 @@ struct DimmedPopup<Content: View>: View {
                     content
                         .padding(16)
                         .background(theme.paper, in: RoundedRectangle(cornerRadius: ConcentricCards.button(inset: 16).outerRadius))
+                        .contentShape(RoundedRectangle(cornerRadius: ConcentricCards.button(inset: 16).outerRadius))
+                        .onTapGesture {} // 카드 안의 빈 부분을 눌러도 팝업이 닫히지 않는다.
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .frame(maxWidth: 520)
                         .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                        .background {
+                            // ScrollView가 덮개의 탭을 받으므로, 그 안의 빈 영역도 닫기에 연결한다.
+                            Color.clear.contentShape(Rectangle()).onTapGesture(perform: onDismiss)
+                                .accessibilityHidden(true)
+                        }
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }

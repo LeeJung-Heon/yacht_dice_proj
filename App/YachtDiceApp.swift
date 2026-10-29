@@ -19,49 +19,53 @@ struct AppRootContent: View {
 
     var body: some View {
         ThemedRoot {
-            switch container.status {
-            case .hub:
-                HubScreen(container: container)
-            case .lobby(let game):
-                LobbyScreen(container: container, game: game)
-            case .room(let game):
-                RoomScreen(container: container, game: game)
-            case .menu(.yacht):
-                MenuScreen(container: container)
-            case .menu(.omok):
-                OmokMenu(container: container)
-            case .menu(.cuppong):
-                CupPongMenu(container: container)
-            case .menu(.alkkagi):
-                AlkkagiMenu(container: container)
-            case .menu(.archery):
-                ArcheryMenu(container: container)
-            case .playingArchery(let match):
-                ArcheryScreen(match: match, onReturn: { container.returnToMenu() }, onAgain: {
-                    switch match.mode {
-                    case .versusBot(let difficulty): container.startArcheryBot(difficulty)
-                    case .passAndPlay(let names): container.startArcheryLocal(names: names)
-                    default: container.returnToMenu()
+            if let scenario = GroupOverlayFixture.requested(in: ProcessInfo.processInfo.arguments) {
+                GroupOverlayFixture(scenario: scenario)
+            } else {
+                switch container.status {
+                case .hub:
+                    HubScreen(container: container)
+                case .lobby(let game):
+                    LobbyScreen(container: container, game: game)
+                case .room(let game):
+                    RoomScreen(container: container, game: game)
+                case .menu(.yacht):
+                    MenuScreen(container: container)
+                case .menu(.omok):
+                    OmokMenu(container: container)
+                case .menu(.cuppong):
+                    CupPongMenu(container: container)
+                case .menu(.alkkagi):
+                    AlkkagiMenu(container: container)
+                case .menu(.archery):
+                    ArcheryMenu(container: container)
+                case .playingArchery(let match):
+                    ArcheryScreen(match: match, onReturn: { container.returnToMenu() }, onAgain: {
+                        switch match.mode {
+                        case .versusBot(let difficulty): container.startArcheryBot(difficulty)
+                        case .passAndPlay(let names): container.startArcheryLocal(names: names)
+                        default: container.returnToMenu()
+                        }
+                    })
+                        .id(ObjectIdentifier(match))
+                case .playingOmok(let match):
+                    OmokScreen(match: match, onReturn: { container.returnToMenu() })
+                        .id(ObjectIdentifier(match))
+                case .playingCupPong(let match):
+                    CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
+                        .id(ObjectIdentifier(match))
+                case .playingAlkkagi(let match):
+                    AlkkagiScreen(match: match, onReturn: { container.returnToMenu() })
+                        .id(ObjectIdentifier(match))
+                case .playing(let session):
+                    if let stage = container.currentStage {
+                        GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() })
+                            .id(ObjectIdentifier(session))
                     }
-                })
-                    .id(ObjectIdentifier(match))
-            case .playingOmok(let match):
-                OmokScreen(match: match, onReturn: { container.returnToMenu() })
-                    .id(ObjectIdentifier(match))
-            case .playingCupPong(let match):
-                CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
-                    .id(ObjectIdentifier(match))
-            case .playingAlkkagi(let match):
-                AlkkagiScreen(match: match, onReturn: { container.returnToMenu() })
-                    .id(ObjectIdentifier(match))
-            case .playing(let session):
-                if let stage = container.currentStage {
-                    GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() })
-                        .id(ObjectIdentifier(session))
+                case .failed(let message):
+                    ContentUnavailableView("시작할 수 없습니다", systemImage: "exclamationmark.triangle",
+                                           description: Text(message))
                 }
-            case .failed(let message):
-                ContentUnavailableView("시작할 수 없습니다", systemImage: "exclamationmark.triangle",
-                                       description: Text(message))
             }
         }
         // 받은 초대의 수락·거절 팝업은 하던 화면을 끊지 않고 그 위에 뜬다.

@@ -4,6 +4,7 @@ import SwiftUI
 struct TurnBanner: View {
     @Environment(\.theme) private var theme
     let text: String
+    var identifier = "turn.banner"
 
     var body: some View {
         Text(text)
@@ -15,7 +16,7 @@ struct TurnBanner: View {
             .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(theme.brass, lineWidth: 2))
             .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
             .allowsHitTesting(false)
-            .accessibilityIdentifier("turn.banner")
+            .accessibilityIdentifier(identifier)
             .accessibilityLabel(text)
     }
 }
