@@ -79,7 +79,8 @@ final class SmallScreenCaptureUITests: XCTestCase {
             XCTAssertTrue(app.buttons["hub.balance"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["hub.room"].waitForExistence(timeout: 10))
             assertInside(app, ["hub.invites", "hub.profile", "hub.balance", "hub.attendance"])
-            if large {
+            // 이름을 두 줄로 나누는 보완은 400pt 미만 창(isNarrowScreen)에서만 그린다.
+            if large, app.windows.firstMatch.frame.width < 400 {
                 let name = element(app, "hub.profile.name")
                 XCTAssertTrue(name.label.contains("주사위") && name.label.contains("#0042"))
                 assertInside(app, ["hub.profile.name"])
