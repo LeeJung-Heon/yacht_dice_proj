@@ -16,8 +16,8 @@ final class TournamentSession {
         case waiting
         /// 결승 진출 연출. 결승이 열린 뒤 한 번만 보인다.
         case advancing
-        /// 준결승에서 졌다. 이긴 사람을 보이고 결승 보기와 대기실 가운데 고른다.
-        case eliminated(winner: Int)
+        /// 준결승에서 졌다. 이긴 사람을 보이고 결승 보기와 대기실 가운데 고른다. 둘 다 자리에 없어 둘 다 떨어졌으면 winner가 nil이다.
+        case eliminated(winner: Int?)
         /// 떨어진 사람이 결승을 본다. 결승이 아직 열리지 않았으면 nil이다.
         case watching(UUID?)
         case finished
@@ -145,6 +145,10 @@ final class TournamentSession {
            let winner = lost.winner {
             return .eliminated(winner: winner)
         }
+        // 둘 다 자리에 없어 둘 다 떨어진 준결승(결승이면 토너먼트가 무효라 위에서 끝났다).
+        if !watchChosen, let me, state.games.prefix(2).contains(where: { $0.players.contains(me) && $0.how == .bothOut }) {
+            return .eliminated(winner: nil)
+        }
         if final.players.allSatisfy({ $0 != nil }), !advanceShown { return .advancing }
         if let me, let mine = state.games.first(where: { $0.players.contains(me) && isOpen($0) }), let match = mine.match {
             return .play(match)
@@ -174,7 +178,8 @@ final class TournamentSession {
         switch state.money.state {
         case .noStake: return TournamentPresentation.MoneyState.none
         case .held, .pending: return .pending
-        case .refunded: return .refunded(reason: .void, amount: stake)
+        // 끝까지 갔는데 돌려받았으면 사람이 모두 같은 순위였다(무효 토너먼트와 까닭이 다르다).
+        case .refunded: return .refunded(reason: state.stage == .void ? .void : .tie, amount: stake)
         case .disputed: return .refunded(reason: .dispute, amount: stake)
         case .settled:
             guard let champion = state.champion, let winner = players.first(where: { $0.id == champion }) else { return .won(state.pot) }

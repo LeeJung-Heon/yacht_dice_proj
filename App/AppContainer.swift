@@ -48,6 +48,11 @@ final class AppContainer {
     private var tournamentMatchID: UUID?
     /// 메뉴로 나온 내 대진 판. 세션이 아직 그 판을 가리켜도(서버를 다시 읽기 전) 다시 열지 않는다.
     private var leftTournamentMatches: Set<UUID> = []
+    /// 몇 번 다시 읽어도 행을 읽지 못해 열지 못한 대진 판. 토너먼트 화면이 이 판에 "판으로" 단추를 보인다.
+    private(set) var tournamentMatchUnavailable: UUID?
+    /// 대진 판 행을 읽는 횟수와 그 사이 간격. 시험이 간격을 줄인다.
+    @ObservationIgnored let tournamentMatchRetries = 3
+    @ObservationIgnored var tournamentMatchRetryInterval: Duration = .milliseconds(800)
     private let fixtureRooms: Bool
     /// UI 테스트는 GameKit 로그인 창이 뜨면 진행하지 못한다. `-noGameCenter`면 인증을 건너뛴다.
     private let skipGameCenter: Bool
@@ -288,15 +293,32 @@ final class AppContainer {
             tournament?.stop()
             tournament = TournamentSession(id: id, game: game, localUid: localUid, backend: tournaments, initial: initial, showDraw: showDraw)
             leftTournamentMatches = []
+            tournamentMatchUnavailable = nil
         }
         tournament?.start()
     }
 
     /// 토너먼트 화면이 단계에 따라 대진 판을 연다. 화면을 떠났거나 이미 끝내고 나온 내 판이면 열지 않는다.
+    /// 행을 읽지 못하면 짧은 간격으로 몇 번 다시 읽고, 그래도 안 되면 `tournamentMatchUnavailable`에 남겨 화면이 다시 열 길을 보인다.
     func openTournamentMatch(_ id: UUID, spectating: Bool) async -> Bool {
         guard case .tournament = status else { return false }
         if !spectating, leftTournamentMatches.contains(id) { await tournament?.refresh(); return false }
-        guard let row = try? await tournaments.match(id) else { onlineError = "대진 판을 읽지 못했다"; return false }
+        var fetched: MatchRow?
+        for attempt in 0..<tournamentMatchRetries {
+            if attempt > 0 {
+                try? await Task.sleep(for: tournamentMatchRetryInterval)
+                // 단계가 바뀌어 화면이 다른 판을 열러 갔거나 토너먼트 화면을 떠났으면 그만둔다.
+                guard !Task.isCancelled, case .tournament = status else { return false }
+            }
+            fetched = try? await tournaments.match(id)
+            if fetched != nil { break }
+        }
+        guard let row = fetched else {
+            tournamentMatchUnavailable = id
+            onlineError = "대진 판을 읽지 못했다"
+            return false
+        }
+        if tournamentMatchUnavailable == id { tournamentMatchUnavailable = nil }
         guard case .tournament = status else { return false }
         if !spectating, row.isFinished || row.isAbandoned {
             leftTournamentMatches.insert(id)

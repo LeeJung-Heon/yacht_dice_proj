@@ -286,6 +286,21 @@ struct AppContainerTests {
         #expect(SupabaseService.ServiceError.tournamentVersionMismatch.errorDescription == "모두 같은 버전으로 업데이트해야 토너먼트를 시작할 수 있다")
     }
 
+    /// 내 대진 판 행을 읽지 못하면 짧은 간격으로 몇 번 다시 읽고, 그래도 안 되면 토너먼트 화면이 "판으로" 단추를 보인다.
+    @Test func 내_대진_판을_읽지_못하면_다시_읽고_그래도_안_되면_판으로_단추를_보인다() async throws {
+        let (container, directory) = try await startedTournament(["-fakeTournamentMatchFailures", "5"])
+        defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
+        container.tournamentMatchRetryInterval = .milliseconds(20)
+        #expect(container.tournamentMatchRetries == 3)
+        #expect(await container.openTournamentMatch(T.semiB, spectating: false) == false)
+        #expect(container.tournamentMatchUnavailable == T.semiB)
+        guard case .tournament(.archery) = container.status else { Issue.record("토너먼트 화면을 떠났다: \(container.status)"); return }
+        // "판으로"를 누르면 다시 읽는다. 고정 서버는 다섯 번 실패한 뒤 판을 준다.
+        #expect(await container.openTournamentMatch(T.semiB, spectating: false))
+        #expect(container.tournamentMatchUnavailable == nil)
+        guard case .playingArchery = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+    }
+
     @Test func 토너먼트_시작_응답이면_토너먼트_화면으로_간다() async throws {
         let (container, directory) = try await startedTournament()
         defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }

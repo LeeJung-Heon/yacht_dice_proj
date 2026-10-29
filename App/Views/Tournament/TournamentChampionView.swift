@@ -108,9 +108,7 @@ struct TournamentChampionView: View {
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     moneyAmount(amount)
                 case .refunded(let reason, let amount):
-                    moneyNote(reason == .void
-                              ? "무효가 된 토너먼트다. 판돈을 모두 돌려받았다"
-                              : "결과가 맞지 않아 판돈을 돌려받았다. 관리자가 확인한다")
+                    moneyNote(refundNote(reason))
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     moneyAmount(amount)
                 case .pending:
@@ -136,6 +134,14 @@ struct TournamentChampionView: View {
             .foregroundStyle(theme.brass)
             .accessibilityIdentifier("tournament.pot")
             .accessibilityLabel(Won.text(max(0, amount)))
+    }
+
+    private func refundNote(_ reason: TournamentPresentation.MoneyState.RefundReason) -> String {
+        switch reason {
+        case .void: "무효가 된 토너먼트다. 판돈을 모두 돌려받았다"
+        case .dispute: "결과가 맞지 않아 판돈을 돌려받았다. 관리자가 확인한다"
+        case .tie: "사람이 모두 같은 단계에서 떨어져 판돈을 모두 돌려받았다"
+        }
     }
 
     private func moneyNote(_ note: String) -> some View {

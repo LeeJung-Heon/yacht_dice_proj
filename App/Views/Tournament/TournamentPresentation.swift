@@ -12,7 +12,8 @@ struct TournamentPlayer: Identifiable, Equatable, Sendable {
 struct TournamentPresentation: Equatable, Sendable {
     enum Stage: Equatable, Sendable { case draw, semifinals, advance, final, champion }
     enum MoneyState: Equatable, Sendable {
-        enum RefundReason: Equatable, Sendable { case void, dispute }
+        /// void 무효 토너먼트, dispute 결과 보고가 맞지 않음, tie 사람이 모두 같은 순위.
+        enum RefundReason: Equatable, Sendable { case void, dispute, tie }
         case won(Int)
         case paidTo(name: String, amount: Int, isMe: Bool)
         case refunded(reason: RefundReason, amount: Int)

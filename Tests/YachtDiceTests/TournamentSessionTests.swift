@@ -177,7 +177,34 @@ struct TournamentSessionTests {
         #expect(session([done(.noStake, nil)], showDraw: false).0.presentation?.moneyState == TournamentPresentation.MoneyState.none)
         #expect(session([done(.pending, 10000)], showDraw: false).0.presentation?.moneyState == .pending)
         #expect(session([done(.disputed, 10000)], showDraw: false).0.presentation?.moneyState == .refunded(reason: .dispute, amount: 10000))
-        #expect(session([done(.refunded, 10000)], showDraw: false).0.presentation?.moneyState == .refunded(reason: .void, amount: 10000))
+        // 끝까지 갔는데 돌려받았으면 사람이 모두 같은 순위였다. 무효 토너먼트의 돌려받음과 까닭을 가른다.
+        #expect(session([done(.refunded, 10000)], showDraw: false).0.presentation?.moneyState == .refunded(reason: .tie, amount: 10000))
+        let void = F.state(stage: .void, money: .init(state: .refunded, amount: nil, balanceAfter: nil))
+        #expect(session([void], showDraw: false).0.presentation?.moneyState == .refunded(reason: .void, amount: 10000))
+    }
+
+    /// 상태의 대진 판 칸 하나를 바꾼다.
+    private func replacing(_ state: TournamentState, game index: Int, with game: TournamentGame,
+                           stage: TournamentState.Stage? = nil) -> TournamentState {
+        var games = state.games
+        games[index] = game
+        return TournamentState(id: state.id, roomId: state.roomId, game: state.game, stake: state.stake, pot: state.pot,
+                               stage: stage ?? state.stage, bracket: state.bracket, entrants: state.entrants, games: games,
+                               champion: state.champion, money: state.money)
+    }
+
+    @Test func 둘_다_없어_떨어지면_탈락_안내를_보이고_대진표로_간다() async {
+        // 내 준결승 B(0 대 1)가 둘 다 자리에 없어 둘 다 떨어졌다. 준결승 A는 아직 두는 중이다.
+        let out = replacing(F.state(), game: 1, with: F.game([0, 1], F.semiB, how: .bothOut))
+        let (session, _) = session([F.state(), out], showDraw: false)
+        #expect(session.step == .play(F.semiB))
+        await session.refresh()
+        #expect(session.step == .eliminated(winner: nil) && !session.isStillIn)
+        await session.refresh()
+        #expect(session.step == .eliminated(winner: nil), "고르기 전에는 안내가 남는다")
+        session.watchFinal()
+        #expect(session.step == .watching(nil))
+        #expect(session.spectators?.players.map(\.id) == [0, 1])
     }
 
     @Test func 대진_판의_머리띠_문맥을_준다() async {

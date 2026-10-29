@@ -14,9 +14,15 @@ struct TournamentScreen: View {
             if let session = container.tournament, let presentation = session.presentation {
                 content(session, presentation)
             } else {
+                // 상태를 아직 읽지 못했다. 세션이 2초마다 다시 읽고, 그동안 대기실로 나갈 길을 둔다.
                 ZStack {
                     FeltBackground().accessibilityIdentifier("tournament.screen")
-                    ProgressView().tint(theme.brass)
+                    VStack(spacing: 24) {
+                        ProgressView().tint(theme.brass)
+                        toRoom
+                    }
+                    .padding(16)
+                    .frame(maxWidth: 560)
                 }
             }
         }
@@ -24,7 +30,8 @@ struct TournamentScreen: View {
     }
 
     private func content(_ session: TournamentSession, _ presentation: TournamentPresentation) -> some View {
-        let eliminated: Int? = if case .eliminated(let winner) = session.step { winner } else { nil }
+        // 탈락 안내를 보이는가와 이긴 사람(둘 다 떨어졌으면 nil).
+        let eliminated: (winner: Int?, shown: Bool) = if case .eliminated(let winner) = session.step { (winner, true) } else { (nil, false) }
         return ZStack {
             FeltBackground().accessibilityIdentifier("tournament.screen")
             ScrollView {
@@ -32,6 +39,7 @@ struct TournamentScreen: View {
                     switch session.step {
                     case .waiting:
                         TournamentWaitingView(presentation: presentation)
+                        toRoom
                     case .finished:
                         TournamentChampionView(presentation: presentation) { container.leaveTournament() }
                     case .void:
@@ -40,8 +48,12 @@ struct TournamentScreen: View {
                         Text(title(session.step))
                             .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("🪙 \(Won.text(presentation.pot))")
-                            .font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(theme.brass)
+                        // 사람이 하나뿐인 토너먼트는 판돈이 없다.
+                        if presentation.pot > 0 {
+                            Text("🪙 \(Won.text(presentation.pot))")
+                                .font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(theme.brass)
+                        }
+                        if let match = unavailableMatch(session.step) { retry(match) }
                         if session.step == .drawing {
                             TournamentDrawView(presentation: presentation) { session.finishDraw() }
                         } else {
@@ -54,15 +66,55 @@ struct TournamentScreen: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .accessibilityHidden(eliminated != nil)
-            .allowsHitTesting(eliminated == nil)
-            if let eliminated {
-                TournamentEliminatedPopup(winnerName: presentation.player(eliminated)?.name ?? "상대",
+            .accessibilityHidden(eliminated.shown)
+            .allowsHitTesting(!eliminated.shown)
+            if eliminated.shown {
+                TournamentEliminatedPopup(winnerName: eliminated.winner.map { presentation.player($0)?.name ?? "상대" },
                                           onWatch: { session.watchFinal() },
                                           onLeave: { session.watchFinal(); container.leaveTournament() })
             }
         }
         .task(id: session.step) { await follow(session.step, session) }
+    }
+
+    /// 대기실로 나가는 길. 나가도 토너먼트는 이어지고, 대기실의 단추로 이 화면에 다시 들어온다.
+    private var toRoom: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { container.leaveTournament() } label: {
+                Text("대기실로").frame(maxWidth: .infinity).brassButton(prominent: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("tournament.toRoom")
+            Text("나가도 토너먼트는 이어진다. 대기실의 ‘토너먼트로 돌아가기’로 다시 들어올 수 있다.")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(theme.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("tournament.toRoom.note")
+        }
+    }
+
+    /// 지금 단계가 열려는 판인데 몇 번 다시 읽어도 열지 못했으면 그 판.
+    private func unavailableMatch(_ step: TournamentSession.Step) -> (id: UUID, spectating: Bool)? {
+        switch step {
+        case .play(let id) where container.tournamentMatchUnavailable == id: (id, false)
+        case .watching(let id?) where container.tournamentMatchUnavailable == id: (id, true)
+        default: nil
+        }
+    }
+
+    /// 판을 열지 못했다는 안내와 다시 여는 단추.
+    private func retry(_ match: (id: UUID, spectating: Bool)) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("판을 열지 못했다. 연결을 확인하고 다시 들어가 보자.")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(theme.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { Task { _ = await container.openTournamentMatch(match.id, spectating: match.spectating) } } label: {
+                Text("판으로").frame(maxWidth: .infinity).brassButton()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("tournament.match.retry")
+        }
     }
 
     private func title(_ step: TournamentSession.Step) -> String {
@@ -75,7 +127,8 @@ struct TournamentScreen: View {
 
     private func voidNotice(_ presentation: TournamentPresentation) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("토너먼트가 무효가 되어 판돈을 돌려받았다")
+            // 사람이 하나뿐인 토너먼트는 판돈이 없어 돌려받을 것도 없다.
+            Text(presentation.pot > 0 ? "토너먼트가 무효가 되어 판돈을 돌려받았다" : "토너먼트가 무효가 되었다")
                 .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("tournament.void")
