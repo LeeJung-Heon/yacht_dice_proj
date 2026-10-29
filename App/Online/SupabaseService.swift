@@ -289,6 +289,13 @@ final class SupabaseService {
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
+    /// 이 앱의 게임별 규칙 버전. 대기실에 앉을 때 서버에 알리면 서버가 토너먼트 시작 때 사람 좌석의 버전과 방장의 첫 로그를
+    /// 견준다(대진 판은 방장 앱의 첫 로그로 열리므로 버전이 다르면 다른 사람 앱이 판을 열지 못한다).
+    static var rulesVersions: [String: Int] {
+        ["yacht": MatchLog.rulesVersion, Omok.id: Omok.rulesVersion, CupPong.id: CupPong.rulesVersion,
+         Alkkagi.id: Alkkagi.rulesVersion, Archery.id: Archery.rulesVersion]
+    }
+
     struct JoinRoomParameters: Encodable {
         let code: String
         let name: String
@@ -405,7 +412,7 @@ final class SupabaseService {
         case accountRequired, nicknameRequired, invalidNickname, bannedNickname, nicknameCooldown, nicknameTaken, nicknameFull
         case invalidPhoto, moderationHold, accountSuspended, deleteFailed, transferUnavailable, insufficientFunds, stakeChanged
         case roomFull, wrongPassword, notReady, notHost, roomNotFound, accountNotFound
-        case invalidTitle, invalidPassword, roomPlaying, invalidRoomSetting, logSeatsMismatch
+        case invalidTitle, invalidPassword, roomPlaying, invalidRoomSetting, logSeatsMismatch, tournamentVersionMismatch
         var errorDescription: String? {
             switch self {
             case .accountRequired: "로그인해야 온라인 대전을 할 수 있다"
@@ -431,6 +438,7 @@ final class SupabaseService {
             case .roomPlaying: "이미 시작한 방이다"
             case .invalidRoomSetting: "이 방 설정은 쓸 수 없다. 앱을 업데이트해 주세요"
             case .logSeatsMismatch: "판을 열지 못했다. 앱을 업데이트해 주세요"
+            case .tournamentVersionMismatch: "모두 같은 버전으로 업데이트해야 토너먼트를 시작할 수 있다"
             case .deleteFailed: "계정을 지우지 못했다. 잠시 뒤 다시 해 주세요"
             case .transferUnavailable: "이 기기의 기록을 옮길 준비를 하지 못했다. 잠시 뒤 다시 해 주세요"
             case .matchInProgress: "진행 중인 경기가 있습니다. 그 경기를 먼저 끝내 주세요."

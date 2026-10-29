@@ -189,12 +189,18 @@ extension SupabaseService: RoomBackend {
         try await call("lobby_rooms", ["p_game": .string(game), "p_open_seat": .bool(openSeat), "p_no_password": .bool(noPassword),
                                        "p_max_stake": maxStake.map { .integer($0) } ?? .null])
     }
+    /// 앉는 RPC마다 싣는 게임별 규칙 버전. 서버가 좌석에 그 방 게임의 것을 적는다.
+    private var rulesVersionsParameter: AnyJSON { .object(Self.rulesVersions.mapValues { .integer($0) }) }
+
     func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID {
         try await call("create_room", ["p_game": .string(game), "p_title": .string(title), "p_stake": .integer(stake),
-                                       "p_capacity": .integer(capacity), "p_password": password.map { .string($0) } ?? .null])
+                                       "p_capacity": .integer(capacity), "p_password": password.map { .string($0) } ?? .null,
+                                       "p_rules_versions": rulesVersionsParameter])
     }
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState {
-        try await call("join_room", ["p_room": .string(id.uuidString), "p_password": password.map { .string($0) } ?? .null])
+        // 토너먼트를 아는 앱이라고 알린다. 모르는 예전 앱은 4인 활쏘기·오목·알까기 방에서 업데이트 안내를 받는다.
+        try await call("join_room", ["p_room": .string(id.uuidString), "p_password": password.map { .string($0) } ?? .null,
+                                     "p_tournaments": .bool(true), "p_rules_versions": rulesVersionsParameter])
     }
     func leaveRoom(_ id: UUID) async throws { try await perform("leave_room", ["p_room": .string(id.uuidString)]) }
     func roomState(_ id: UUID) async throws -> RoomState { try await call("room_state", ["p_room": .string(id.uuidString)]) }
@@ -225,7 +231,8 @@ extension SupabaseService: RoomBackend {
     }
     func myInvites() async throws -> [RoomInvite] { try await call("my_invites", [:]) }
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
-        try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept)])
+        try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept), "p_tournaments": .bool(true),
+                                          "p_rules_versions": rulesVersionsParameter])
     }
     func myRoom() async throws -> RoomState? { try await call("my_room", [:]) }
 }

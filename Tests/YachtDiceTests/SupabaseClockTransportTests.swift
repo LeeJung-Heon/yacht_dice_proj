@@ -125,6 +125,21 @@ struct SupabaseClockTransportTests {
         }
     }
 
+    @Test func 관전_전송은_접속_소식과_시계를_부르지_않는다() async throws {
+        ClockHTTP.state.reset(Data("{}".utf8))
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [ClockHTTP.self]
+        let client = SupabaseClient(supabaseURL: URL(string: "https://clock.test")!, supabaseKey: "test",
+                                    options: .init(global: .init(session: URLSession(configuration: config))))
+        let t = SupabaseTurnTransport(client: client, matchID: UUID(), realtimeEnabled: false, spectating: true)
+        await t.reportPresence(true)
+        await t.tick()
+        try await t.publish(TurnPayload(log: try MoveLog<Omok>(opening: .init(firstSeat: 0, seed: 1)).encoded(), eventCount: 1,
+                                        hints: [], turnSeat: 1, winnerSeat: nil, finished: false))
+        await t.sendLive(LiveFrame(eventCount: 1, state: nil))
+        await t.sendReaction(Reaction(emoji: "👏", eventCount: 1))
+        #expect(ClockHTTP.state.all.isEmpty, "\(ClockHTTP.state.all.map { $0.url?.path ?? "" })")
+    }
+
     private static func body(of request: URLRequest) -> Data? {
         if let data = request.httpBody { return data }
         guard let stream = request.httpBodyStream else { return nil }

@@ -3,7 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { importPrivateKey, makeToken, sendPush } from "./apns.ts";
 
-import { adminPayload, invitePayload, planAdminNotification, planInviteNotification, planNotification, notificationPayload, type Webhook } from "./notification.ts";
+import { adminPayload, invitePayload, planAdminNotification, planInviteNotification, planNotification, planTournamentNotification, notificationPayload, type Webhook } from "./notification.ts";
 export { planNotification } from "./notification.ts";
 
 function env(name: string): string {
@@ -34,6 +34,12 @@ Deno.serve(async (req: Request) => {
     if (!plan) return Response.json({ sent: 0, skipped: true });
     uids = [plan.to];
     payload = invitePayload(plan);
+  } else if (hook.table === "tournaments") {
+    // 결승이 열리면 사람 결승 진출자 모두에게 보낸다.
+    const plan = planTournamentNotification(hook);
+    if (!plan) return Response.json({ sent: 0, skipped: true });
+    uids = plan.uids;
+    payload = notificationPayload(plan, plan.matchID);
   } else if (adminPlan) {
     const { data: admins, error } = await admin.from("app_admins").select("uid");
     if (error) return Response.json({ error: error.message }, { status: 500 });

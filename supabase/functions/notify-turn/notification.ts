@@ -11,6 +11,8 @@ interface MatchRecord {
   seat_count?: number;
   seat_uids?: (string | null)[] | null;
   seats?: { seat: number; uid: string | null; bot: string | null; dropped: boolean }[] | null;
+  /// 4인 토너먼트 대진 판(P18c). 일반 판은 null이거나 없다.
+  tournament_id?: string | null;
 }
 
 export interface Webhook {
@@ -34,7 +36,8 @@ export function planNotification(hook: Webhook): Notification | null {
   if (!name || record.status === "finished" || record.status === "abandoned") return null;
   // 3–4좌석 판은 방장이 시작할 때 모두 앉아 있으므로 "상대가 들어왔어요"가 없다.
   const group = (record.seat_count ?? 2) > 2;
-  if (!group && old_record && old_record.guest_uid === null && record.guest_uid !== null) {
+  // 토너먼트 대진 판은 서버가 두 사람을 함께 앉혀 열고, 결승은 따로 "결승이 열렸어요"를 보낸다.
+  if (!group && !record.tournament_id && old_record && old_record.guest_uid === null && record.guest_uid !== null) {
     return record.host_uid ? { uid: record.host_uid, title: `[${name}] 상대가 들어왔어요!` } : null;
   }
   if (record.turn_seat === null || old_record?.turn_seat === record.turn_seat) return null;
@@ -49,7 +52,31 @@ export function planNotification(hook: Webhook): Notification | null {
   return uid ? { uid, title: `[${name}] 차례가 돌아왔어요!` } : null;
 }
 
-export function notificationPayload(plan: Notification, matchID: string) {
+interface TournamentRecord {
+  id: string;
+  game: string;
+  stage: string;
+  entrants: { seat: number; uid: string | null; bot: string | null; left?: boolean }[];
+  games: { players: (number | null)[]; match: string | null }[];
+}
+
+/// 두 준결승이 끝나 결승 판이 열리면(stage semifinals → final) 사람 결승 진출자에게 알린다. 앱은 matchID로 결승 판을 연다.
+export function planTournamentNotification(hook: Webhook): { uids: string[]; title: string; matchID: string } | null {
+  if (hook.table !== "tournaments") return null;
+  const record = hook.record as unknown as TournamentRecord;
+  const old = hook.old_record as unknown as TournamentRecord | null;
+  if (record.stage !== "final" || old?.stage !== "semifinals") return null;
+  const name = Object.hasOwn(gameNames, record.game) ? gameNames[record.game] : undefined;
+  const final = record.games?.[2];
+  if (!name || !final?.match) return null;
+  const uids = final.players
+    .map((seat) => (seat === null ? undefined : record.entrants?.[seat]))
+    .filter((e) => e && !e.bot && !e.left && e.uid)
+    .map((e) => e!.uid as string);
+  return uids.length > 0 ? { uids, title: `[${name}] 결승이 열렸어요!`, matchID: final.match } : null;
+}
+
+export function notificationPayload(plan: { title: string }, matchID: string) {
   return { aps: { alert: { title: plan.title }, sound: "default", "thread-id": matchID }, matchID };
 }
 

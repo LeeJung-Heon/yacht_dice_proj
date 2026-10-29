@@ -33,8 +33,11 @@ final class RecordingRoomBackend: RoomBackend {
     var startedLogs: [JSONValue] = []
     /// 있으면 실제 서버처럼 보낸 첫 로그를 이 행에 그대로 담아 돌려준다.
     var echoRow: MatchRow?
+    /// 있으면 시작이 이 오류로 거절된다.
+    var startError: (any Error)?
     func start(_ id: UUID, log: JSONValue) async throws -> RoomStartResponse {
         startedLogs.append(log)
+        if let startError { throw startError }
         if var row = echoRow { row.log = try JSONEncoder().encode(log); return .match(row) }
         return startResult
     }

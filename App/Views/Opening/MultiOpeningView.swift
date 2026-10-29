@@ -36,18 +36,27 @@ struct MultiOpeningView: View {
             let compact = typeSize.isAccessibilitySize && (geometry.size.width < 400 || geometry.size.height < 820)
             ScrollView {
                 VStack(spacing: compact ? 8 : (typeSize.isAccessibilitySize ? 12 : 24)) {
+                    let showsTitle = !compact && (!typeSize.isAccessibilitySize || !isChoosing)
                     VStack(spacing: 8) {
-                        if !compact && (!typeSize.isAccessibilitySize || !isChoosing) {
+                        if showsTitle {
                             Text("가위바위보")
                                 .font(.system(typeSize.isAccessibilitySize ? .headline : .title, design: .rounded, weight: .heavy))
                                 .accessibilityAddTraits(.isHeader)
                                 .accessibilityIdentifier("multi.title")
                         }
-                        Text(message)
-                            .font((compact ? Font.caption2 : .caption).weight(.semibold))
-                            .foregroundStyle(theme.inkSecondary)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityIdentifier("multi.message")
+                        if showsTitle {
+                            messageText(compact: compact)
+                        } else {
+                            // 큰 글자에서 제목을 그리지 않을 때도 VoiceOver는 화면 이름 "가위바위보"를 안내보다 먼저 읽는다.
+                            // 안내 자리를 위아래로 나눠 두 요소를 두므로 초점 틀이 좌석으로 넘치지 않고 읽는 순서도 위에서 아래다.
+                            messageText(compact: compact)
+                                .accessibilityRepresentation {
+                                    VStack(spacing: 0) {
+                                        accessibilityHeader("가위바위보", id: "multi.title")
+                                        accessibilityHeader(message, id: "multi.message")
+                                    }
+                                }
+                        }
                     }
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -83,6 +92,22 @@ struct MultiOpeningView: View {
         .onChange(of: presentation.phase, initial: true) { _, _ in
             if let message = presentation.announcement { AccessibilityNotification.Announcement(message).post() }
         }
+    }
+
+    private func accessibilityHeader(_ label: String, id: String) -> some View {
+        Color.clear
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(id)
+    }
+
+    private func messageText(compact: Bool) -> some View {
+        Text(message)
+            .font((compact ? Font.caption2 : .caption).weight(.semibold))
+            .foregroundStyle(theme.inkSecondary)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("multi.message")
     }
 
     private func table(compact: Bool) -> some View {
@@ -167,7 +192,10 @@ struct MultiOpeningView: View {
                         }
                     }
                     .fixedSize(horizontal: compact, vertical: compact)
-                    Text(seat.name.replacingOccurrences(of: "#", with: "\n#").replacingOccurrences(of: " (", with: "\n("))
+                    // 짧은 화면의 방향 고르기는 방향 단추와 같은 짧은 이름을 한 줄로 보여 좌석 세 줄과 두 단추가 함께 들어가게 한다.
+                    // 번호와 난이도를 뺀 전체 이름은 좌석의 접근성 이름이 그대로 읽는다.
+                    Text(compact && isChoosing ? shortName(seat)
+                         : seat.name.replacingOccurrences(of: "#", with: "\n#").replacingOccurrences(of: " (", with: "\n("))
                         .font(.caption2.weight(.bold))
                         .lineLimit(compact ? 2 : nil)
                         .minimumScaleFactor(compact ? 0.75 : 1)
@@ -224,6 +252,11 @@ struct MultiOpeningView: View {
         }
     }
 
+    /// 번호(#0042)와 컴퓨터 난이도("(보통)")를 뺀 이름.
+    private func shortName(_ seat: MultiOpeningSeat) -> String {
+        seat.name.components(separatedBy: "#")[0].components(separatedBy: " (")[0]
+    }
+
     private var isChoosing: Bool {
         if case .choosingDirection = presentation.phase { return true }
         return false
@@ -264,9 +297,7 @@ struct MultiOpeningView: View {
                 let title = clockwise ? "시계 방향" : "반시계 방향"
                 let seats = presentation.orderedSeats(startingAt: chooser, clockwise: clockwise)
                 let preview = seats.map(\.name).joined(separator: " → ")
-                let shortNames = seats.map { seat in
-                    seat.name.components(separatedBy: "#")[0].components(separatedBy: " (")[0]
-                }
+                let shortNames = seats.map(shortName)
                 let displayPreview = typeSize.isAccessibilitySize
                     ? shortNames.prefix(2).joined(separator: " → ") + " →\n" + shortNames.dropFirst(2).joined(separator: " → ")
                     : preview

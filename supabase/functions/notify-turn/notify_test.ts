@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { adminPayload, invitePayload, planAdminNotification, planInviteNotification, planNotification, notificationPayload, type Webhook } from "./notification.ts";
+import { adminPayload, invitePayload, planAdminNotification, planInviteNotification, planNotification, planTournamentNotification, notificationPayload, type Webhook } from "./notification.ts";
 
 function hook(game = "yacht"): Webhook {
   const old = { id: "match", game, host_uid: "host", guest_uid: "guest", host_name: "A", guest_name: "B", status: "playing", turn_seat: 0 };
@@ -87,4 +87,45 @@ Deno.test("plan: 빠진 좌석과 N좌석의 입장 전환에는 보내지 않�
   assertEquals(planNotification(groupHook(2, dropped)), null);
   const joined = groupHook(1, four); joined.record.guest_uid = "b";
   assertEquals(planNotification(joined), { uid: "b", title: "[요트 다이스] 차례가 돌아왔어요!" });
+});
+
+function tournamentHook(stage: string, finalPlayers: (number | null)[], bots: (string | null)[], oldStage = "semifinals"): Webhook {
+  const entrants = bots.map((bot, seat) => ({ seat, uid: bot ? null : `u${seat}`, name: `p${seat}`, avatarStyle: null, bot }));
+  const games = [
+    { players: [0, 1], match: "a", winner: 0, how: "played" },
+    { players: [2, 3], match: "b", winner: 2, how: "played" },
+    { players: finalPlayers, match: stage === "final" ? "final" : null, winner: null, how: null },
+  ];
+  const old = { id: "t", room_id: "room", game: "archery", stage: oldStage, entrants, games, champion: null };
+  return { type: "UPDATE", table: "tournaments", record: { ...old, stage }, old_record: old } as unknown as Webhook;
+}
+const humans = [null, null, null, null];
+Deno.test("planTournamentNotification: 결승이 열리면 사람 결승 진출자 둘에게 보낸다", () => {
+  assertEquals(planTournamentNotification(tournamentHook("final", [0, 2], humans)),
+    { uids: ["u0", "u2"], title: "[활쏘기] 결승이 열렸어요!", matchID: "final" });
+});
+Deno.test("planTournamentNotification: 컴퓨터 결승 진출자는 빼고 보낸다", () => {
+  assertEquals(planTournamentNotification(tournamentHook("final", [0, 2], [null, null, "normal", "easy"])),
+    { uids: ["u0"], title: "[활쏘기] 결승이 열렸어요!", matchID: "final" });
+  const left = tournamentHook("final", [0, 2], humans);
+  (left.record as unknown as { entrants: { left?: boolean }[] }).entrants[2].left = true;
+  assertEquals(planTournamentNotification(left)?.uids, ["u0"]);
+});
+Deno.test("planTournamentNotification: 결승이 아닌 단계 바뀜은 보내지 않는다", () => {
+  assertEquals(planTournamentNotification(tournamentHook("finished", [0, 2], humans)), null);
+  assertEquals(planTournamentNotification(tournamentHook("final", [0, 2], humans, "final")), null);
+  assertEquals(planTournamentNotification(tournamentHook("void", [null, null], humans)), null);
+  assertEquals(planTournamentNotification(hook("archery")), null);
+  assertEquals(planNotification(tournamentHook("final", [0, 2], humans)), null);
+});
+Deno.test("planNotification: 컴퓨터 손님 차례는 보내지 않는다", () => {
+  const bot = hook("archery"); bot.record.guest_uid = null; bot.old_record!.guest_uid = null;
+  assertEquals(planNotification(bot), null);
+  bot.old_record!.turn_seat = 1; bot.record.turn_seat = 0;
+  assertEquals(planNotification(bot), { uid: "host", title: "[활쏘기] 차례가 돌아왔어요!" });
+});
+Deno.test("planNotification: 토너먼트 대진 판이 열릴 때는 상대가 들어왔어요를 보내지 않는다", () => {
+  const opened = hook("archery"); opened.old_record!.guest_uid = null; opened.record.turn_seat = null;
+  (opened.record as unknown as { tournament_id: string }).tournament_id = "t";
+  assertEquals(planNotification(opened), null);
 });

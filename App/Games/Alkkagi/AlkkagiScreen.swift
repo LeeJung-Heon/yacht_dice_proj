@@ -9,6 +9,16 @@ import GameCore
 struct AlkkagiScreen: View {
     let match: OnlineMatch<Alkkagi>
     var onReturn: () -> Void = {}
+    var tournament: TournamentMatchContext? = nil
+    var tournamentMatchInProgress = false
+    @State private var showingTournamentLeave = false
+    private func requestReturn() {
+        if tournamentMatchInProgress { showingTournamentLeave = true }
+        else { onReturn() }
+    }
+
+    private var spectating: Bool { tournament?.spectating == true }
+    private var returnLabel: String { spectating ? "대기실로" : tournament != nil ? "대진표로" : "메뉴로" }
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .alkkagi) }
     @Environment(\.scenePhase) private var scenePhase
@@ -63,7 +73,7 @@ struct AlkkagiScreen: View {
         if let playing { return playing }
         var stones = match.state.stones
         // 초안은 내가 놓을 차례에만 얹는다 — 상대가 놓는 동안 내 자리는 비어 있고 명패도 0을 든다.
-        if placingSeat == mySeat { stones[mySeat] = myDraft.map { Optional($0) } }
+        if !spectating, placingSeat == mySeat { stones[mySeat] = myDraft.map { Optional($0) } }
         // 상대가 놓는 중이면 상대가 지금 보고 있는 초안을 그 자리에 얹는다.
         else if let placingSeat, let draft = remoteLive?.draft() { stones[placingSeat] = draft.points.map { Optional($0) } }
         return stones
@@ -77,7 +87,7 @@ struct AlkkagiScreen: View {
     /// 지금 놓아야 하는 좌석. 배치가 끝났으면 nil이다.
     private var placingSeat: Int? { match.state.phase == .setup ? match.currentSeat : nil }
     /// 내가 놓을 차례인가.
-    private var isMyPlacement: Bool { placingSeat == mySeat && match.isLocalTurn }
+    private var isMyPlacement: Bool { !spectating && placingSeat == mySeat && match.isLocalTurn }
     /// 그릴 내 배치. 초안이 내 것이 아니면(아직 없거나 앞 좌석의 것이면) 기본 배치가 보인다.
     private var myDraft: [Alkkagi.Point] {
         guard let draft, draft.seat == mySeat else { return Alkkagi.defaultPlacement(seat: mySeat) }
@@ -161,16 +171,21 @@ struct AlkkagiScreen: View {
     var body: some View {
         layout.ignoresSafeArea(.keyboard)
             // 반응의 물결은 판만이 아니라 화면 전체를 덮는다.
-            .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+            .overlay { if !spectating, let reactions = match.reactions { ReactionOverlay(board: reactions) } }
             .clockScreenPresence(match.setOnScreen)
-            .openingLayer(match.opening, seatNames: seatNames)
+            .openingLayer(spectating ? nil : match.opening, seatNames: seatNames)
             .environment(\.theme, theme)
+            .tournamentMatchTypeSize(tournament)
+            .tournamentLeaveConfirmation(isPresented: $showingTournamentLeave, onLeave: onReturn)
     }
 
     private var layout: some View {
         ZStack {
             FeltBackground()
             VStack(spacing: 8) {
+                if let tournament {
+                    TournamentMatchHeader(context: tournament) { match.sendReaction($0) }
+                }
                 header
                 seats.zIndex(1)
                 GeometryReader { proxy in
@@ -197,7 +212,7 @@ struct AlkkagiScreen: View {
                                 .accessibilityValue("회전 \(quarterTurns * 90)°")
                                 .overlay {
                                     AlkkagiBoardInput(
-                                        enabled: !isSnapping && scenePhase == .active,
+                                        enabled: !spectating && !isSnapping && scenePhase == .active,
                                         generation: inputGeneration,
                                         onChanged: { dragChanged($0, size: proxy.size) },
                                         onEnded: { dragEnded($0, size: proxy.size) },
@@ -335,21 +350,28 @@ struct AlkkagiScreen: View {
 
     /// 머리글은 한 줄이다 — 판이 화면 폭과 높이를 최대한 쓰게 남은 자리를 줄인다.
     private var header: some View {
-        HStack(spacing: 10) {
-            Button(action: onReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
-                .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
-            Text("알까기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-            Spacer(minLength: 4)
-            Text(statusText)
-                .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
-            Text(turnText)
-                .font(.caption.weight(.medium)).foregroundStyle(theme.ivory).minimumScaleFactor(0.8).accessibilityIdentifier("header.turn")
-            if let reactions = match.reactions {
-                ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Button(action: requestReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
+                    .accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu").accessibilityLabel(returnLabel)
+                Text("알까기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
+                Spacer(minLength: 4)
+                Text(statusText)
+                    .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                if tournament == nil || !typeSize.isAccessibilitySize { headerTurn }
+                if !spectating, let reactions = match.reactions {
+                    ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
+                }
             }
+            .lineLimit(1)
+            if tournament != nil && typeSize.isAccessibilitySize { headerTurn }
         }
-        .lineLimit(1)
         .padding(.horizontal, 16).padding(.top, 8)
+    }
+
+    private var headerTurn: some View {
+        Text(turnText)
+            .font(.caption.weight(.medium)).foregroundStyle(theme.ivory).minimumScaleFactor(0.8).accessibilityIdentifier("header.turn")
     }
 
     private var statusText: String {
@@ -416,10 +438,12 @@ struct AlkkagiScreen: View {
                     .accessibilityIdentifier("alkkagi.result")
                 ServerEndReason(end: match.serverEnd, localSeat: match.localSeat)
                 MoneyResultView(mode: match.mode)
-                Button(action: onReturn) { Label("메뉴로", systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
+                Button(action: onReturn) { Label(returnLabel, systemImage: "chevron.left").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).accessibilityIdentifier("alkkagi.back")
             }
             .paperCard(ConcentricCards.button(inset: 14)).padding(.horizontal, 16)
+        } else if spectating {
+            EmptyView()
         } else if let result = match.state.roundOutcome, playing == nil {
             VStack(spacing: 8) {
                 Text(result == .draw ? "무승부 · 같은 맵에서 다시 시작" : "\(match.state.roundNumber)라운드 \(resultText(result))")
@@ -457,7 +481,7 @@ struct AlkkagiScreen: View {
     }
 
     private func advanceRound() {
-        guard match.isLocalTurn, !isPlaying, !advancingRound else { return }
+        guard !spectating, match.isLocalTurn, !isPlaying, !advancingRound else { return }
         advancingRound = true
         invalidateBoardInput()
         draft = nil
@@ -470,6 +494,7 @@ struct AlkkagiScreen: View {
     }
 
     private func placeDraft() {
+        guard !spectating, canPlace else { return }
         let points = myDraft
         // 판 밖의 단추를 누른 순간 잡던 돌을 놓아, 상태 갱신보다 늦게 온 손끝도 발사로 쓰지 않는다.
         invalidateBoardInput()
@@ -482,9 +507,9 @@ struct AlkkagiScreen: View {
 
     /// 손끝이 하는 일은 단계가 가른다 — 배치에서는 초안의 돌을 옮기고, 튕길 때는 새총을 당긴다.
     private func dragChanged(_ value: AlkkagiBoardDrag, size: CGSize) {
-        guard rotationStart == nil, !isSnapping else { return }
+        guard !spectating, rotationStart == nil, !isSnapping else { return }
         guard match.state.phase == .play else { return setupDragChanged(value, size: size) }
-        guard match.isLocalTurn, !isPlaying, let seat = match.currentSeat else { return }
+        guard !spectating, match.isLocalTurn, !isPlaying, let seat = match.currentSeat else { return }
         if grabbed == nil {
             grabbed = AlkkagiGeometry.stone(at: value.startLocation, stones: match.state.stones[seat], in: size, quarterTurns: quarterTurns)
         }
@@ -495,11 +520,11 @@ struct AlkkagiScreen: View {
     }
 
     private func dragEnded(_ value: AlkkagiBoardDrag, size: CGSize) {
-        guard rotationStart == nil, !isSnapping else { return cancelDrag() }
+        guard !spectating, rotationStart == nil, !isSnapping else { return cancelDrag() }
         guard match.state.phase == .play else { return setupDragEnded(value, size: size) }
         match.publishLive(AlkkagiLive?.none)
         defer { grabbed = nil; finger = nil }
-        guard match.isLocalTurn, !isPlaying, let grabbed, let seat = match.currentSeat,
+        guard !spectating, match.isLocalTurn, !isPlaying, let grabbed, let seat = match.currentSeat,
               let from = match.state.stones[seat][grabbed] else { return }
         // 점선이 그리던 그 점에서 힘을 얻는다 — 마지막으로 본 손가락과 놓은 자리가 어긋나도 본 대로 날아간다.
         let to = finger ?? AlkkagiGeometry.point(at: value.location, in: size, quarterTurns: quarterTurns)
@@ -543,7 +568,7 @@ struct AlkkagiScreen: View {
     }
 
     private func rotateBoard(_ degrees: Double) {
-        guard !isSnapping else { return }
+        guard !spectating, !isSnapping else { return }
         if rotationStart == nil { rotationStart = rotationDegrees }
         rotationDegrees = (rotationStart ?? rotationDegrees) + degrees
     }
@@ -677,6 +702,7 @@ struct AlkkagiScreen: View {
 
     /// 지금 차례를 배너로 알린다. 판이 끝났으면 알릴 차례가 없다.
     private func announceTurn() {
+        guard !spectating else { return }
         guard match.outcome == nil, match.state.phase != .roundOver,
               let seat = match.currentSeat else { return }
         // 배치는 누가 놓을 차례인지가 전부라 온라인에서도 이름을 부른다.

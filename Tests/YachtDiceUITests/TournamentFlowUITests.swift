@@ -1,0 +1,125 @@
+import XCTest
+
+/// 고정 대기실(-fakeRoom tournament: 나 0·상대 1·컴퓨터 2)에서 시작해 고정 토너먼트 흐름(-fakeTournamentFlow)을 끝까지 탄다.
+final class TournamentFlowUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor private func launch(_ flow: String? = nil, reduced: Bool = true, extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeAccount", "나#0001", "-fakeWallet",
+                               "-fakeRoom", "tournament", "-instantComputer", "-archeryReduceMotion",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
+        if reduced { app.launchArguments += ["-tournamentReduceMotion"] }
+        if let flow { app.launchArguments += ["-fakeTournamentFlow", flow] }
+        app.launchArguments += extra
+        app.launch()
+        return app
+    }
+
+    @MainActor private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// 빈 좌석 3을 컴퓨터(보통)로 채우고 방장이 시작 확인 팝업까지 거쳐 시작한다.
+    @MainActor private func start(_ app: XCUIApplication) {
+        let bot = app.buttons["room.seat.3.bot"]
+        XCTAssertTrue(bot.waitForExistence(timeout: 8))
+        bot.tap()
+        let normal = app.buttons["room.bot.normal"]
+        XCTAssertTrue(normal.waitForExistence(timeout: 5))
+        normal.tap()
+        let start = app.buttons["room.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)
+        wait(for: [enabled], timeout: 5)
+        start.tap()
+        let confirm = app.buttons["room.tournament.confirm.start"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+    }
+
+    /// 동작 줄이기면 추첨이 2초 안에 끝나 칸을 보기 전에 판이 열리므로, 이 시험만 추첨 연출을 끝까지 보인다.
+    @MainActor func test_방장이_시작하면_추첨_뒤_준결승_판이_머리띠와_함께_열린다() {
+        let app = launch(reduced: false)
+        start(app)
+        XCTAssertTrue(element(app, "tournament.screen").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "tournament.slot.0").waitForExistence(timeout: 5))
+        let band = element(app, "tournament.band")
+        XCTAssertTrue(band.waitForExistence(timeout: 25))
+        XCTAssertEqual(band.label, "준결승 B")
+        XCTAssertFalse(element(app, "spectator.banner").exists)
+    }
+
+    @MainActor func test_준결승에서_지면_결승_보기로_관전한다() {
+        let app = launch("eliminated")
+        start(app)
+        XCTAssertTrue(element(app, "tournament.eliminated").waitForExistence(timeout: 15))
+        XCTAssertFalse(element(app, "tournament.semi.A").exists, "탈락 팝업 뒤 대진표가 읽힌다")
+        app.buttons["tournament.watch"].tap()
+        XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 15))
+        XCTAssertTrue(element(app, "spectator.react").exists)
+        XCTAssertEqual(element(app, "tournament.band").label, "결승, 상금 20만 원")
+        let leave = app.buttons["tournament.match.leave"]
+        XCTAssertTrue(leave.isHittable)
+        leave.tap()
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+    }
+
+    @MainActor func test_준결승을_이기고_기다리는_동안_대기실로_나갔다가_돌아온다() {
+        let app = launch("waiting")
+        start(app)
+        XCTAssertTrue(element(app, "tournament.waiting").waitForExistence(timeout: 15))
+        XCTAssertTrue(element(app, "tournament.toRoom.note").exists)
+        app.buttons["tournament.toRoom"].tap()
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+        let rejoin = app.buttons["room.rejoin"]
+        XCTAssertTrue(rejoin.waitForExistence(timeout: 8))
+        rejoin.tap()
+        XCTAssertTrue(element(app, "tournament.waiting").waitForExistence(timeout: 8), "대기실에서 토너먼트로 돌아오지 못했다")
+    }
+
+    @MainActor func test_둘_다_없어_떨어지면_탈락_안내를_보이고_대진표로_간다() {
+        let app = launch("bothOut")
+        start(app)
+        let notice = element(app, "tournament.eliminated")
+        XCTAssertTrue(notice.waitForExistence(timeout: 15))
+        XCTAssertTrue(notice.label.contains("둘 다 떨어졌다"), notice.label)
+        app.buttons["tournament.watch"].tap()
+        XCTAssertTrue(element(app, "tournament.slot.0").waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "tournament.eliminated").exists)
+    }
+
+    @MainActor func test_대진_판을_읽지_못하면_판으로로_다시_연다() {
+        let app = launch(extra: ["-fakeTournamentMatchFailures", "3"])
+        start(app)
+        let retry = app.buttons["tournament.match.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["🪙 20만 원"].exists, "판돈 있는 토너먼트의 상금 줄이 없다")
+        retry.tap()
+        XCTAssertTrue(element(app, "tournament.band").waitForExistence(timeout: 15))
+    }
+
+    @MainActor func test_사람이_하나뿐인_토너먼트는_돈_줄과_돌려받았다는_말이_없다() {
+        let app = launch("solo", extra: ["-fakeTournamentMatchFailures", "99"])
+        start(app)
+        XCTAssertTrue(app.buttons["tournament.match.retry"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '🪙'")).count, 0, "판돈 없는 토너먼트에 돈 줄이 보인다")
+        app.terminate()
+        let void = launch("soloVoid")
+        start(void)
+        let notice = element(void, "tournament.void")
+        XCTAssertTrue(notice.waitForExistence(timeout: 15))
+        XCTAssertEqual(notice.label, "토너먼트가 무효가 되었다")
+    }
+
+    @MainActor func test_우승하면_상금을_보고_대기실로_돌아온다() {
+        let app = launch("champion")
+        start(app)
+        let champion = element(app, "tournament.champion")
+        XCTAssertTrue(champion.waitForExistence(timeout: 15))
+        XCTAssertEqual(champion.value as? String, "우승했다")
+        XCTAssertEqual(element(app, "tournament.pot").label, "20만 원")
+        app.buttons["tournament.continue"].tap()
+        XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+    }
+}

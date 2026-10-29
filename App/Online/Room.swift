@@ -3,8 +3,8 @@ import YachtBot
 
 /// 게임마다 고를 수 있는 방 인원과 4인 토너먼트 여부다.
 enum RoomCapacity {
-    /// 4인 토너먼트(18c)를 고를 수 있는가. 서버가 18c를 받기 전까지는 꺼 두고, UI 시험은 `-enableTournaments`로 켠다.
-    static let tournamentsEnabled = ProcessInfo.processInfo.arguments.contains("-enableTournaments")
+    /// 4인 토너먼트(18c)를 고를 수 있는가. 18c 서버와 함께 켰다.
+    static let tournamentsEnabled = true
 
     static func options(for game: GameID) -> [Int] {
         switch game {
@@ -68,6 +68,8 @@ struct RoomState: Decodable, Equatable, Sendable {
     let hostUid: UUID
     let currentMatch: UUID?
     let seats: [RoomSeat]
+    /// 진행 중인 4인 토너먼트. 18c 전 서버는 이 키를 싣지 않는다.
+    var currentTournament: UUID? = nil
 
     var isPlaying: Bool { status == "playing" }
     func seat(of uid: UUID?) -> RoomSeat? { seats.first { $0.uid == uid && uid != nil } }
@@ -101,17 +103,22 @@ struct AccountHit: Decodable, Identifiable, Equatable, Sendable {
     var displayName: String { "\(nickname)#\(String(format: "%04d", tag))" }
 }
 
-/// 서버 `start_room`의 응답. 사람끼리면 열린 판, 컴퓨터가 앉았으면 방장 기기의 로컬 컴퓨터 판이다.
+/// 서버 `start_room`의 응답. 사람끼리면 열린 판, 컴퓨터가 앉았으면 방장 기기의 로컬 컴퓨터 판, 4인 활쏘기·오목·알까기면 토너먼트다.
 enum RoomStartResponse: Decodable, Equatable, Sendable {
     case match(MatchRow)
+    /// 서버가 대진을 뽑아 두 준결승을 연 토너먼트(`kind` "tournament").
+    case tournament(TournamentState)
     case bot(level: String)
     /// 3–4인 방에 사람이 하나뿐이면 컴퓨터 여럿과의 로컬 판이다(좌석 순서의 컴퓨터 단계).
     case bots(levels: [String])
 
-    private enum Keys: String, CodingKey { case kind, match, level, bots }
+    private enum Keys: String, CodingKey { case kind, match, level, bots, tournament }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
-        if try c.decode(String.self, forKey: .kind) == "bot" {
+        let kind = try c.decode(String.self, forKey: .kind)
+        if kind == "tournament" {
+            self = .tournament(try c.decode(TournamentState.self, forKey: .tournament))
+        } else if kind == "bot" {
             if let levels = try c.decodeIfPresent([String].self, forKey: .bots) {
                 self = .bots(levels: levels)
             } else {

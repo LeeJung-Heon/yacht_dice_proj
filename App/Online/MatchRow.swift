@@ -39,6 +39,13 @@ struct MatchRow: Codable, Equatable, Sendable {
     var seatUids: [UUID?] = []
     /// 좌석별 이름·아바타·컴퓨터 단계·빠짐·순위.
     var groupSeats: [GroupSeat] = []
+    /// 2좌석 토너먼트 대진 판에서 손님 좌석이 컴퓨터면 그 단계("easy"·"normal"·"hard"). 손님 칸(`guestUid`)은 비어 있다.
+    /// 아래 셋은 서버만 쓰는 열이라 읽기만 하고 인코드하지 않는다.
+    var guestBot: String?
+    /// 대진 판이면 그 토너먼트.
+    var tournamentId: UUID?
+    /// 대진 판의 자리. 0 준결승 A, 1 준결승 B, 2 결승.
+    var bracketGame: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, code, log, status, totals, game, opening, clock
@@ -53,6 +60,7 @@ struct MatchRow: Codable, Equatable, Sendable {
         case updatedAt = "updated_at"
         case roomId = "room_id"
         case seatCount = "seat_count", seatUids = "seat_uids", groupSeats = "seats"
+        case guestBot = "guest_bot", tournamentId = "tournament_id", bracketGame = "bracket_game"
     }
 
     init(id: UUID, code: String, hostUid: UUID, guestUid: UUID?, hostName: String, guestName: String?,
@@ -97,6 +105,9 @@ struct MatchRow: Codable, Equatable, Sendable {
         seatCount = try c.decodeIfPresent(Int.self, forKey: .seatCount) ?? 2
         seatUids = try c.decodeIfPresent([UUID?].self, forKey: .seatUids) ?? []
         groupSeats = try c.decodeIfPresent([GroupSeat].self, forKey: .groupSeats) ?? []
+        guestBot = try c.decodeIfPresent(String.self, forKey: .guestBot)
+        tournamentId = try c.decodeIfPresent(UUID.self, forKey: .tournamentId)
+        bracketGame = try c.decodeIfPresent(Int.self, forKey: .bracketGame)
     }
 
     /// Supabase는 `2026-09-10T01:02:03.456789+00:00`처럼 소수 초까지 준다. 없는 형태도 받아 준다.
@@ -142,13 +153,13 @@ struct MatchRow: Codable, Equatable, Sendable {
     var isFinished: Bool { status == "finished" }
     var isAbandoned: Bool { status == "abandoned" }
 
-    /// 좌석은 항상 [호스트, 게스트]. 내 uid가 어느 쪽인지로 human/remote를 정한다.
+    /// 좌석은 항상 [호스트, 게스트]. 내 uid가 어느 쪽인지로 human/remote를 정하고, 손님 좌석이 컴퓨터면 bot이다.
     func seats(localUid: UUID) -> [SeatPlayer] {
         if seatCount > 2, !groupSeats.isEmpty {
             return groupSeats.map { SeatPlayer(id: $0.uid?.uuidString, name: $0.name, bot: $0.bot) }
         }
         return [SeatPlayer(id: hostUid.uuidString, name: hostName),
-                SeatPlayer(id: guestUid?.uuidString, name: guestName)]
+                SeatPlayer(id: guestUid?.uuidString, name: guestName, bot: guestBot)]
     }
 
     /// 그 계정의 좌석. 2좌석은 방장 0·손님 1이다.

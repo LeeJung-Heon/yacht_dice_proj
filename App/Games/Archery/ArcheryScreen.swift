@@ -7,6 +7,16 @@ struct ArcheryScreen: View {
     var onReturn: () -> Void
     var onAgain: () -> Void
     var makeScene: @MainActor () -> ArcheryScene = { ArcheryScene() }
+    var tournament: TournamentMatchContext? = nil
+    var tournamentMatchInProgress = false
+    @State private var showingTournamentLeave = false
+    private func requestReturn() {
+        if tournamentMatchInProgress { showingTournamentLeave = true }
+        else { onReturn() }
+    }
+
+    private var spectating: Bool { tournament?.spectating == true }
+    private var returnLabel: String { spectating ? "대기실로" : tournament != nil ? "대진표로" : "메뉴로" }
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -22,7 +32,7 @@ struct ArcheryScreen: View {
     private var reduceMotion: Bool { systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-archeryReduceMotion") }
     private var display: Archery.State { presented ?? match.state }
     private var names: [String] { match.participants.map(\.displayName) }
-    private var ready: Bool { phase == .aim && match.isLocalTurn && match.outcome == nil && !match.isComputerThinking }
+    private var ready: Bool { !spectating && phase == .aim && match.isLocalTurn && match.outcome == nil && !match.isComputerThinking }
     private var firstShot: Bool { ready && match.state.shotsTaken(by: match.state.nextSeat) == 0 }
     private var wind: Archery.Wind {
         let state = display
@@ -46,6 +56,9 @@ struct ArcheryScreen: View {
 
     var body: some View {
         VStack(spacing: 12) {
+            if let tournament {
+                TournamentMatchHeader(context: tournament) { match.sendReaction($0) }
+            }
             header
             seats.zIndex(1)
             if match.outcome != nil && (phase == .aim || match.serverEnd != nil) {
@@ -57,10 +70,12 @@ struct ArcheryScreen: View {
         }
         .background { FeltBackground() }
         .ignoresSafeArea(.keyboard)
-        .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
+        .overlay { if !spectating, let reactions = match.reactions { ReactionOverlay(board: reactions) } }
         .clockScreenPresence(match.setOnScreen)
-            .openingLayer(match.opening, seatNames: names)
+        .openingLayer(spectating ? nil : match.opening, seatNames: names)
         .environment(\.theme, theme)
+        .tournamentMatchTypeSize(tournament)
+        .tournamentLeaveConfirmation(isPresented: $showingTournamentLeave, onLeave: onReturn)
         .onAppear {
             if scene == nil { scene = makeScene() }
             resetAim()
@@ -97,12 +112,12 @@ struct ArcheryScreen: View {
     private var header: some View {
         VStack(spacing: 6) {
             HStack(spacing: 10) {
-                Button(action: onReturn) { Image(systemName: "chevron.left").font(.title3.weight(.bold)).frame(width: 32, height: 44) }
-                    .accessibilityLabel("메뉴로").accessibilityIdentifier("header.menu")
+                Button(action: requestReturn) { Image(systemName: "chevron.left").font(.title3.weight(.bold)).frame(width: 32, height: 44) }
+                    .accessibilityLabel(returnLabel).accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu")
                 Text("활쏘기").font(.system(.title3, design: .rounded, weight: .heavy))
                 Spacer(minLength: 0)
                 if !typeSize.isAccessibilitySize { headerStatus }
-                if let reactions = match.reactions {
+                if !spectating, let reactions = match.reactions {
                     ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
                 }
             }
@@ -393,9 +408,11 @@ struct ArcheryScreen: View {
                     }.font(.caption.weight(.bold))
                 }
             }.frame(maxWidth: .infinity)
-            Button(action: onAgain) { Text("한 판 더").frame(maxWidth: .infinity).brassButton() }
-                .buttonStyle(.plain).accessibilityIdentifier("archery.again")
-            Button(action: onReturn) { Text("메뉴로").frame(maxWidth: .infinity).brassButton(prominent: false) }
+            if !spectating {
+                Button(action: onAgain) { Text("한 판 더").frame(maxWidth: .infinity).brassButton() }
+                    .buttonStyle(.plain).accessibilityIdentifier("archery.again")
+            }
+            Button(action: onReturn) { Text(returnLabel).frame(maxWidth: .infinity).brassButton(prominent: false) }
                 .buttonStyle(.plain).accessibilityIdentifier("archery.back")
         }.foregroundStyle(theme.ink).paperCard(ConcentricCards.button(inset: 20))
     }

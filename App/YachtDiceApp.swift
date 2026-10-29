@@ -17,11 +17,16 @@ struct YachtDiceApp: App {
 struct AppRootContent: View {
     let container: AppContainer
     @Environment(\.scenePhase) private var scenePhase
+    @State private var tournamentPreviewDismissed = false
     @State private var narrowScreen = false
 
     var body: some View {
         ThemedRoot {
-            if let presentation = FakeGroupResultScreen.presentation() {
+            if !tournamentPreviewDismissed, let configuration = TournamentMatchPreviewScreen.configuration(from: ProcessInfo.processInfo.arguments) {
+                TournamentMatchPreviewScreen(configuration: configuration) { tournamentPreviewDismissed = true }
+            } else if !tournamentPreviewDismissed, let mode = TournamentPreviewScreen.mode(from: ProcessInfo.processInfo.arguments) {
+                TournamentPreviewScreen(mode: mode) { tournamentPreviewDismissed = true }
+            } else if let presentation = FakeGroupResultScreen.presentation() {
                 FakeGroupResultScreen(presentation: presentation)
             } else if let count = FakeGroupStripScreen.countArgument {
                 FakeGroupStripScreen(count: count)
@@ -59,18 +64,25 @@ struct AppRootContent: View {
                     AlkkagiMenu(container: container)
                 case .menu(.archery):
                     ArcheryMenu(container: container)
+                case .tournament:
+                    TournamentScreen(container: container)
                 case .playingArchery(let match):
+                    // 토너먼트 판의 "한 판 더"는 온라인 판처럼 메뉴로(토너먼트 화면으로) 간다.
                     ArcheryScreen(match: match, onReturn: { container.returnToMenu() }, onAgain: {
                         switch match.mode {
                         case .versusBot(let difficulty): container.startArcheryBot(difficulty)
                         case .passAndPlay(let names): container.startArcheryLocal(names: names)
                         default: container.returnToMenu()
                         }
-                    })
+                    }, tournament: tournamentContext(match.mode),
+                                  tournamentMatchInProgress: container.tournamentMatchInProgress)
+                        .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingOmok(let match):
-                    OmokScreen(match: match, onReturn: { container.returnToMenu() })
+                    OmokScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode),
+                                  tournamentMatchInProgress: container.tournamentMatchInProgress)
+                        .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingCupPong(let match):
@@ -78,7 +90,9 @@ struct AppRootContent: View {
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playingAlkkagi(let match):
-                    AlkkagiScreen(match: match, onReturn: { container.returnToMenu() })
+                    AlkkagiScreen(match: match, onReturn: { container.returnToMenu() }, tournament: tournamentContext(match.mode),
+                                  tournamentMatchInProgress: container.tournamentMatchInProgress)
+                        .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
                 case .playing(let session):
@@ -106,5 +120,11 @@ struct AppRootContent: View {
         .onGeometryChange(for: Bool.self) { $0.size.width < 400 } action: { narrowScreen = $0 }
         // 앉아 있는 대기실의 접속 소식은 앱이 앞에 있는 동안만 보낸다.
         .onChange(of: scenePhase) { _, phase in container.rooms.foreground = phase == .active }
+    }
+
+    /// 토너먼트 대진 판이면 머리띠 문맥. 로컬·컴퓨터 판과 일반 온라인 판은 nil이다.
+    private func tournamentContext(_ mode: GameMode) -> TournamentMatchContext? {
+        guard case .online(let id) = mode else { return nil }
+        return container.tournamentContext(matchID: id)
     }
 }

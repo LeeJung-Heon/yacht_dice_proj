@@ -198,6 +198,221 @@ struct AppContainerTests {
         #expect(container.roomGame == .yacht)
     }
 
+    /// 토너먼트 대진 판 행. 손님 좌석이 컴퓨터면 `guestUid`가 비고 `guestBot`에 단계가 있다.
+    private func bracketRow<G: Game>(_ game: G.Type, host: UUID, guest: UUID?, bot: String? = nil, bracket: Int) throws -> MatchRow {
+        var row = MatchRow(id: UUID(), code: "123456", hostUid: host, guestUid: guest, hostName: "A#0001",
+                           guestName: bot == nil ? "B#0002" : "컴퓨터 (보통)", log: try MoveLog<G>.awaitingOpening().encoded(),
+                           eventCount: 0, status: "playing", totals: nil, game: G.id)
+        row.guestBot = bot; row.tournamentId = UUID(); row.bracketGame = bracket
+        return row
+    }
+
+    @Test func 컴퓨터_좌석_행을_열면_컴퓨터가_붙은_서버_판이다() throws {
+        let (container, dir) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: dir) }
+        let me = UUID()
+        let row = try bracketRow(Omok.self, host: me, guest: nil, bot: "normal", bracket: 0)
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(container.openSupabaseMatch(row, localUid: me, transport: transport))
+        guard case .playingOmok(let match) = container.status else { Issue.record("오목이 아니다: \(container.status)"); return }
+        #expect(match.participants == [.human(name: "A#0001"), .bot(.normal)])
+        #expect(match.mode == .online(matchID: row.id.uuidString) && !match.isSpectating && match.localSeat == 0)
+        #expect(match.opening != nil, "사람은 서버 가위바위보에 손을 낸다")
+    }
+
+    @Test func 토너먼트_관전자는_자리_없이_결승을_연다() throws {
+        let (container, dir) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: dir) }
+        let a = UUID(), b = UUID(), me = UUID()
+        let row = try bracketRow(Archery.self, host: a, guest: b, bracket: 2)
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(!container.openSupabaseMatch(row, localUid: me, transport: transport), "자리가 없는 사람은 대국자로 열지 못한다")
+        #expect(container.openSupabaseMatch(row, localUid: me, transport: transport, spectating: true))
+        guard case .playingArchery(let match) = container.status else { Issue.record("활쏘기가 아니다: \(container.status)"); return }
+        #expect(match.isSpectating && match.localSeat == nil && match.opening == nil)
+        #expect(match.participants == [.remote(playerID: a.uuidString, name: "A#0001"), .remote(playerID: b.uuidString, name: "B#0002")])
+        // 컴퓨터가 결승에 오르면 컴퓨터 좌석도 관전자에게는 원격 좌석이다.
+        let botFinal = try bracketRow(Archery.self, host: a, guest: nil, bot: "normal", bracket: 2)
+        #expect(container.openSupabaseMatch(botFinal, localUid: me, transport: transport, spectating: true))
+        guard case .playingArchery(let botMatch) = container.status else { Issue.record("활쏘기가 아니다: \(container.status)"); return }
+        #expect(botMatch.participants == [.remote(playerID: a.uuidString, name: "A#0001"), .remote(playerID: "bot-1", name: "컴퓨터 (보통)")])
+        #expect(botMatch.isSpectating)
+    }
+
+    // MARK: 토너먼트 흐름 (고정 대기실 -fakeRoom tournament + 고정 토너먼트)
+
+    private typealias T = FixtureTournamentBackend
+
+    /// 고정 토너먼트 대기실의 빈 좌석 3에 컴퓨터를 앉히고 방장이 시작한다.
+    private func startedTournament(_ extra: [String] = []) async throws -> (AppContainer, URL) {
+        let (container, directory) = try await fixtureRoomContainer(extra, scenario: "tournament")
+        try await container.rooms.addBot(level: "normal")
+        try await container.startRoom()
+        return (container, directory)
+    }
+
+    private func wait(_ timeout: Duration = .seconds(3), _ condition: () -> Bool) async {
+        let deadline = ContinuousClock.now + timeout
+        while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    /// 서버가 판을 끝냈다는 시계를 흘린다.
+    private func serverEnd(_ transport: InMemoryTurnTransport, winner: Int) {
+        var clock = MatchClock(phase: .play, actors: [], present: [true, true], started: true)
+        clock.end = .init(reason: .timeout, winner: winner)
+        transport.emitClock(.init(clock: clock, status: "finished", winnerSeat: winner, serverNow: Date(), eventCount: 0, revision: Date(),
+                                  endReason: .timeout))
+    }
+
+    /// 서버가 사람 좌석과 첫 로그의 규칙 버전이 달라 토너먼트 시작을 거절하면, 상대 한 명이 아니라 모두에게 업데이트를 묻는다.
+    @Test func 토너먼트_시작이_규칙_버전으로_거절되면_모두_업데이트하라고_알린다() async throws {
+        func room(capacity: Int) -> RoomState {
+            let seats = (0..<capacity).map { seat in
+                RoomSeat(seat: seat, uid: seat == 0 ? FixtureRoomBackend.me : UUID(), nickname: "사람", tag: seat + 1, avatarStyle: nil,
+                         botLevel: nil, ready: true, present: true, wins: 0, games: 0)
+            }
+            return RoomState(id: UUID(), game: "archery", title: "넷이서", capacity: capacity, stake: 10_000, locked: false,
+                             status: "waiting", hostUid: FixtureRoomBackend.me, currentMatch: nil, seats: seats)
+        }
+        for (capacity, expected) in [(4, SupabaseService.ServiceError.tournamentVersionMismatch), (2, .rulesVersionMismatch)] {
+            let backend = RecordingRoomBackend(state: room(capacity: capacity))
+            backend.startError = SupabaseService.ServiceError.rulesVersionMismatch
+            let (store, directory) = try makeStore()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let container = AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter", "-fakeWallet"], roomBackend: backend)
+            await container.rooms.resume(backend.current.id)
+            await #expect(throws: expected) { try await container.startRoom() }
+        }
+        #expect(SupabaseService.ServiceError.tournamentVersionMismatch.errorDescription == "모두 같은 버전으로 업데이트해야 토너먼트를 시작할 수 있다")
+    }
+
+    /// 내 대진 판 행을 읽지 못하면 짧은 간격으로 몇 번 다시 읽고, 그래도 안 되면 토너먼트 화면이 "판으로" 단추를 보인다.
+    @Test func 내_대진_판을_읽지_못하면_다시_읽고_그래도_안_되면_판으로_단추를_보인다() async throws {
+        let (container, directory) = try await startedTournament(["-fakeTournamentMatchFailures", "5"])
+        defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
+        container.tournamentMatchRetryInterval = .milliseconds(20)
+        #expect(container.tournamentMatchRetries == 3)
+        #expect(await container.openTournamentMatch(T.semiB, spectating: false) == false)
+        #expect(container.tournamentMatchUnavailable == T.semiB)
+        guard case .tournament(.archery) = container.status else { Issue.record("토너먼트 화면을 떠났다: \(container.status)"); return }
+        // "판으로"를 누르면 다시 읽는다. 고정 서버는 다섯 번 실패한 뒤 판을 준다.
+        #expect(await container.openTournamentMatch(T.semiB, spectating: false))
+        #expect(container.tournamentMatchUnavailable == nil)
+        guard case .playingArchery = container.status else { Issue.record("판이 열리지 않았다: \(container.status)"); return }
+    }
+
+    @Test func 토너먼트_시작_응답이면_토너먼트_화면으로_간다() async throws {
+        let (container, directory) = try await startedTournament()
+        defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
+        guard case .tournament(.archery) = container.status else { Issue.record("토너먼트 화면이 아니다: \(container.status)"); return }
+        #expect(container.currentGame == .archery)
+        #expect(container.tournament?.id == T.tournamentID && container.tournament?.step == .drawing)
+        #expect(container.rooms.room?.currentTournament == T.tournamentID)
+    }
+
+    @Test func 토너먼트_판이_끝나고_메뉴로_가면_토너먼트_화면으로_돌아온다() async throws {
+        let (container, directory) = try await startedTournament(["-fakeMatchMoney", "win"])
+        defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
+        let (transport, _) = InMemoryTurnTransport.pair()
+        let row = try #require(T.row(T.semiB, flow: .semifinal))
+        #expect(container.openSupabaseMatch(row, localUid: FixtureRoomBackend.me, transport: transport))
+        guard case .playingArchery(let match) = container.status else { Issue.record("활쏘기가 아니다: \(container.status)"); return }
+        #expect(container.tournamentContext(matchID: row.id.uuidString) == .init(stage: .semifinalB, pot: 200_000, spectating: false))
+        #expect(container.tournamentMatchInProgress)
+        serverEnd(transport, winner: 0)
+        await wait { match.outcome != nil }
+        #expect(!container.tournamentMatchInProgress)
+        await wait { container.wallet.money[row.id] != nil }
+        #expect(container.wallet.money[row.id] != nil, "대국자의 대진 판은 결과를 보고한다")
+        container.returnToMenu()
+        guard case .tournament(.archery) = container.status else { Issue.record("토너먼트 화면으로 오지 않았다: \(container.status)"); return }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(transport.leaveCount == 0, "끝난 판을 기권했다")
+        // 세션이 아직 그 판을 가리켜도 다시 열지 않는다.
+        #expect(await container.openTournamentMatch(row.id, spectating: false) == false)
+        guard case .tournament = container.status else { Issue.record("끝난 판을 다시 열었다: \(container.status)"); return }
+    }
+
+    @Test func 토너먼트_판_도중_메뉴로_가면_기권하고_토너먼트_화면으로_간다() async throws {
+        let (container, directory) = try await startedTournament()
+        defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(container.openSupabaseMatch(try #require(T.row(T.semiB, flow: .semifinal)), localUid: FixtureRoomBackend.me, transport: transport))
+        container.returnToMenu()
+        guard case .tournament(.archery) = container.status else { Issue.record("토너먼트 화면으로 오지 않았다: \(container.status)"); return }
+        await wait { transport.leaveCount == 1 }
+        #expect(transport.leaveCount == 1)
+    }
+
+    @Test func 관전자가_메뉴로_가면_대기실로_간다() async throws {
+        let (container, directory) = try await startedTournament(["-fakeTournamentFlow", "eliminated"])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        #expect(container.tournament?.step == .drawing)
+        container.tournament?.finishDraw()
+        #expect(container.tournament?.step == .eliminated(winner: 1))
+        container.tournament?.watchFinal()
+        container.tournament?.finishAdvance()
+        #expect(container.tournament?.step == .watching(T.finalID))
+        #expect(await container.openTournamentMatch(T.finalID, spectating: true))
+        guard case .playingArchery(let match) = container.status else { Issue.record("결승이 열리지 않았다: \(container.status)"); return }
+        #expect(match.isSpectating && container.tournamentContext(matchID: T.finalID.uuidString)?.spectating == true)
+        #expect(!container.tournamentMatchInProgress)
+        container.returnToMenu()
+        guard case .room(.archery) = container.status else { Issue.record("대기실로 오지 않았다: \(container.status)"); return }
+    }
+
+    @Test func 토너먼트_중인_방에서는_컴퓨터_판_끝내기를_부르지_않는다() async throws {
+        let (container, directory) = try await startedTournament(["-fakeTournamentFlow", "eliminated"])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(container.openSupabaseMatch(try #require(T.row(T.finalID, flow: .eliminated)), localUid: FixtureRoomBackend.me,
+                                            transport: transport, spectating: true))
+        container.returnToMenu()
+        try await Task.sleep(for: .milliseconds(300))
+        await container.rooms.refreshRoom()
+        // 고정 방의 컴퓨터 판 끝내기는 방을 대기로 되돌린다. 토너먼트 중인 방은 그대로 진행 중이어야 한다.
+        #expect(container.rooms.room?.status == "playing" && container.rooms.room?.currentTournament == T.tournamentID)
+    }
+
+    @Test func 관전자는_돈_보고를_하지_않는다() async throws {
+        let (container, directory) = try await startedTournament(["-fakeTournamentFlow", "eliminated", "-fakeMatchMoney", "win"])
+        defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(container.openSupabaseMatch(try #require(T.row(T.finalID, flow: .eliminated)), localUid: FixtureRoomBackend.me,
+                                            transport: transport, spectating: true))
+        guard case .playingArchery(let match) = container.status else { Issue.record("결승이 열리지 않았다: \(container.status)"); return }
+        serverEnd(transport, winner: 1)
+        await wait { match.outcome != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(container.wallet.money[T.finalID] == nil, "관전자가 남의 판 결과를 보고했다")
+    }
+
+    @Test func 토너먼트_행을_알림으로_열면_세션을_붙여_머리띠를_준다() async throws {
+        let (container, directory) = try await fixtureRoomContainer(["-fakeTournamentFlow", "final"], scenario: "tournament")
+        defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
+        #expect(container.tournament == nil)
+        let row = try #require(T.row(T.finalID, flow: .final))
+        let (transport, _) = InMemoryTurnTransport.pair()
+        #expect(container.openSupabaseMatch(row, localUid: FixtureRoomBackend.me, transport: transport))
+        #expect(container.tournament?.id == row.tournamentId)
+        await wait { container.tournamentContext(matchID: row.id.uuidString) != nil }
+        #expect(container.tournamentContext(matchID: row.id.uuidString) == .init(stage: .final, pot: 200_000, spectating: false))
+        #expect(container.tournament?.step != .drawing, "알림으로 연 판에 추첨을 보였다")
+        // 알림으로 연 판도 메뉴로 가면 대기실이 아니라 토너먼트 화면으로 간다.
+        container.returnToMenu()
+        guard case .tournament(.archery) = container.status else { Issue.record("토너먼트 화면으로 오지 않았다: \(container.status)"); return }
+    }
+
+    @Test func 토너먼트에_남아_있으면_초대를_수락하지_못한다() async throws {
+        let (container, directory) = try await startedTournament(["-fakeInvite"])
+        defer { container.leaveTournament(); try? FileManager.default.removeItem(at: directory) }
+        #expect(container.tournament?.isStillIn == true)
+        await container.rooms.loadInvites()
+        let invite = try #require(container.rooms.invites.first)
+        await #expect(throws: SupabaseService.ServiceError.matchInProgress) { try await container.respondInvite(invite, accept: true) }
+        guard case .tournament = container.status else { Issue.record("토너먼트를 접었다: \(container.status)"); return }
+    }
+
     @Test("4인 방장이 시작하면 앱이 보낸 첫 로그를 담은 실제 4좌석 시작 행으로 판을 연다")
     func 대기실_4인_시작은_앱이_보낸_로그로_실제_행을_연다() async throws {
         // samples/start4.json의 행. 서버는 앱이 보낸 첫 로그를 그대로 행에 담는다.

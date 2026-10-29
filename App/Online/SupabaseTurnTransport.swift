@@ -13,11 +13,13 @@ import Supabase
 /// 때만 걸려, 빠른 길로 내 수를 먼저 받은 상대가 그 위에 둔 새 로그를 늦게 도착한 내 옛 갱신이 덮지 못한다. 3–4좌석 판은
 /// 쓰는 기기가 여럿이라 그것으로 모자라다 — 같은 사건을 다르게 쓴 두 기기 가운데 진 쪽의 더 긴 쓰기가 이긴 쪽을 덮는다. 그래서
 /// 이어 붙인 서버 사건 수(`baseCount`)와 정확히 같을 때만 고치고, 바뀐 행이 없으면 경합에 진 것으로 알려 다시 읽게 한다.
+/// 관전 전송(`spectating`)은 받기만 한다 — 수·접속 소식·시계·손놀림·반응을 보내지 않고 채널 Presence에도 오르지 않는다.
 final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     static let pollInterval: Duration = .seconds(3)
 
     private let client: SupabaseClient
     private let matchID: UUID
+    private let spectating: Bool
     /// 3–4좌석 판인가. 서버 행에서 읽은 갱신은 빠른 길로 먼저 받은 같은 사건 수의 갱신과 따로 한 번 더 흘린다.
     private let groupMatch: Bool
     private let openingUpdates: OpeningStatusChannel
@@ -34,8 +36,14 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
         let eventCount: Int?
         let revision: String?
     }
-    func reportPresence(_ present: Bool) async { await requestClock("match_presence", present: present) }
-    func tick() async { await requestClock("match_tick") }
+    func reportPresence(_ present: Bool) async {
+        guard !spectating else { return }
+        await requestClock("match_presence", present: present)
+    }
+    func tick() async {
+        guard !spectating else { return }
+        await requestClock("match_tick")
+    }
     private func requestClock(_ rpc: String, present: Bool? = nil) async {
         let sent = Date(), sentInstant = ContinuousClock.now
         var params: [String: JSONValue] = ["p_match": .string(matchID.uuidString)]
@@ -117,10 +125,11 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     private(set) var lastBroadcastError: String?
 
     init(client: SupabaseClient, matchID: UUID, realtimeEnabled: Bool = true, initialOpening: OpeningStatus? = nil,
-         initialClock: ClockUpdate? = nil, groupMatch: Bool = false) {
+         initialClock: ClockUpdate? = nil, groupMatch: Bool = false, spectating: Bool = false) {
         self.client = client
         self.matchID = matchID
         self.groupMatch = groupMatch
+        self.spectating = spectating
         self.openingUpdates = OpeningStatusChannel(initialOpening)
         self.clockUpdates = MatchClockChannel(initialClock)
         self.sendsClosed = initialClock?.serverEnd != nil
@@ -238,8 +247,8 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
                     self.isSubscribed = subscribed
                     self.connectionContinuation.yield(subscribed)
                     if subscribed {
-                        // 다시 붙으면 자기 상태를 올리고 끊긴 사이의 변경을 따라잡는다
-                        try? await channel.track(PresenceState(uid: session.user.id.uuidString))
+                        // 다시 붙으면 자기 상태를 올리고 끊긴 사이의 변경을 따라잡는다. 관전자는 대국자의 상대로 보이지 않게 오르지 않는다.
+                        if !self.spectating { try? await channel.track(PresenceState(uid: session.user.id.uuidString)) }
                         if wasSubscribed { await self.refresh() }
                         wasSubscribed = true
                     } else if wasSubscribed {
@@ -331,6 +340,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
 
     /// 채널로 먼저 보내고 DB를 갱신한다. 채널로 보내지 못해도 DB 경로가 받치므로 이유만 남긴다.
     func publish(_ payload: TurnPayload) async throws {
+        guard !spectating else { return }
         guard !lock.withLock({ sendsClosed }) else { throw URLError(.cancelled) }
         if let channel = subscribedChannel() {
             do {
@@ -346,7 +356,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     }
 
     func sendReaction(_ reaction: Reaction) async {
-        guard let channel = subscribedChannel() else { return }
+        guard !spectating, let channel = subscribedChannel() else { return }
         do {
             try await channel.broadcast(event: "emoji", message: ReactionMessage(reaction))
         } catch {
@@ -355,7 +365,7 @@ final class SupabaseTurnTransport: TurnTransport, @unchecked Sendable {
     }
 
     func sendLive(_ frame: LiveFrame) async {
-        guard let channel = subscribedChannel() else { return }
+        guard !spectating, let channel = subscribedChannel() else { return }
         do {
             try await channel.broadcast(event: "live", message: LiveMessage(frame))
         } catch {
