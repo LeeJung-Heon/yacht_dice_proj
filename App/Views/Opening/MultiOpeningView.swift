@@ -39,10 +39,13 @@ struct MultiOpeningView: View {
                         if !compact && (!typeSize.isAccessibilitySize || !isChoosing) {
                             Text("가위바위보")
                                 .font(.system(typeSize.isAccessibilitySize ? .headline : .title, design: .rounded, weight: .heavy))
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("multi.title")
                         }
                         Text(message)
                             .font((compact ? Font.caption2 : .caption).weight(.semibold))
                             .foregroundStyle(theme.inkSecondary)
+                            .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("multi.message")
                     }
                     .multilineTextAlignment(.center)
@@ -61,7 +64,7 @@ struct MultiOpeningView: View {
                             .padding(14)
                             .frame(maxWidth: .infinity)
                             .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: 24))
-                            .accessibilityLabel("차례 순서, " + preview)
+                            .accessibilityLabel("차례 순서, " + presentation.spokenOrder(order))
                             .accessibilityIdentifier("multi.order")
                     }
                 }
@@ -75,6 +78,9 @@ struct MultiOpeningView: View {
         .background {
             theme.table.ignoresSafeArea()
                 .accessibilityIdentifier("multi.opening")
+        }
+        .onChange(of: presentation.phase, initial: true) { _, _ in
+            if let message = presentation.announcement { AccessibilityNotification.Announcement(message).post() }
         }
     }
 
@@ -226,6 +232,8 @@ struct MultiOpeningView: View {
         VStack(spacing: 12) {
             HStack(spacing: 10) {
                 Text("손을 고른다").font(.caption.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("multi.hands.title")
                 MultiOpeningClock(remainingMs: presentation.remainingMs)
             }
             HStack(spacing: 8) {
@@ -240,6 +248,7 @@ struct MultiOpeningView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(hand.title)
+                    .accessibilityHint("이 손을 낸다. 모두 내면 함께 펼친다")
                     .accessibilityIdentifier("multi.hand.\(hand.identifier)")
                 }
             }
@@ -273,7 +282,8 @@ struct MultiOpeningView: View {
                     .brassButton(prominent: clockwise, compact: true)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(title), \(preview)")
+                .accessibilityLabel("\(title), \(presentation.spokenOrder(seats.map(\.id)))")
+                .accessibilityHint("이 순서로 판을 시작한다")
                 .accessibilityIdentifier(clockwise ? "multi.direction.clockwise" : "multi.direction.counterclockwise")
             }
         }

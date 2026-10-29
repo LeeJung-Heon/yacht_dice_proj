@@ -101,8 +101,8 @@ final class MultiOpeningUITests: XCTestCase {
                 }
             case "direction":
                 assertControls(app, ["multi.direction.clockwise", "multi.direction.counterclockwise"], count: count)
-                let forward = count == 3 ? "나#0001 → 주사위#0042 → 상대#0007" : "나#0001 → 주사위#0042 → 상대#0007 → 컴퓨터 (보통)"
-                let backward = count == 3 ? "나#0001 → 상대#0007 → 주사위#0042" : "나#0001 → 컴퓨터 (보통) → 상대#0007 → 주사위#0042"
+                let forward = "첫 번째 나#0001, 두 번째 주사위#0042, 세 번째 상대#0007" + (count == 4 ? ", 네 번째 컴퓨터 (보통)" : "")
+                let backward = count == 3 ? "첫 번째 나#0001, 두 번째 상대#0007, 세 번째 주사위#0042" : "첫 번째 나#0001, 두 번째 컴퓨터 (보통), 세 번째 상대#0007, 네 번째 주사위#0042"
                 XCTAssertEqual(app.buttons["multi.direction.clockwise"].label, "시계 방향, \(forward)")
                 XCTAssertEqual(app.buttons["multi.direction.counterclockwise"].label, "반시계 방향, \(backward)")
             default:

@@ -16,7 +16,7 @@ extension AppContainer {
         }
         // `opening`은 고정 대기실에서 시작한 직후처럼 모두가 함께 내는 가위바위보부터다(컴퓨터는 이미 냈다).
         let log = scenario == "result" ? Self.finishedGroupLog()
-            : scenario == "opening" ? MatchLog.awaitingOpening(playerCount: 4) : Self.openedGroupLog()
+            : scenario == "opening" ? MatchLog.awaitingOpening(playerCount: 4) : Self.openedGroupLog(firstSeat: scenario == "presence" ? 1 : 0)
         guard let data = try? log.encoded() else { return }
         var row = MatchRow(id: UUID(), code: "000000", hostUid: me, guestUid: nil, hostName: names[0], guestName: nil,
                            log: data, eventCount: log.events.count, status: log.isFinished ? "finished" : "playing",
@@ -44,6 +44,14 @@ extension AppContainer {
                                    misses: [0, 0, 0, 0], present: [true, true, true, true], seen: [now, now, now, now],
                                    awayUsedMs: [0, 0, 0, 0], awaySince: [nil, nil, nil, nil], started: true)
             clock.dropped = [false, false, false, false]; clock.bots = [false, false, false, true]
+            if scenario == "presence" {
+                clock.actors = [1]
+                clock.deadline = nil
+                clock.leftMs = clock.limitMs
+                clock.present[1] = false
+                clock.awaySince[1] = now
+                clock.awayUsedMs[1] = 241_000
+            }
             transport.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil, serverNow: now, eventCount: 0, revision: now))
             if scenario.hasPrefix("drop-") {
                 let reason = String(scenario.dropFirst(5))
@@ -98,9 +106,9 @@ extension AppContainer {
         }
     }
 
-    private static func openedGroupLog() -> MatchLog {
+    private static func openedGroupLog(firstSeat: Int = 0) -> MatchLog {
         var log = MatchLog.awaitingOpening(playerCount: 4)
-        log.open(.init(firstSeat: 0, seed: 1, direction: 1))
+        log.open(.init(firstSeat: firstSeat, seed: 1, direction: 1))
         return log
     }
 

@@ -21,6 +21,7 @@ struct WalletScreen: View {
                             .font(.footnote.weight(.heavy)).foregroundStyle(theme.inkSecondary)
                             .padding(.top, 6)
                             .accessibilityIdentifier("wallet.day.\(index)")
+                            .accessibilityAddTraits(.isHeader)
                         VStack(spacing: 0) {
                             ForEach(group.entries) { entry in
                                 WalletEntryRow(entry: entry)

@@ -60,14 +60,7 @@ struct PlayerStrip: View {
                             HStack(spacing: 4) {
                                 if case .bot = participant, !isGroup { Image(systemName: "cpu.fill").font(.caption2) }
                                 if case .remote = participant {
-                                    // 같은 채널에 있으면 초록, 없으면 회색
-                                    Circle()
-                                        .fill((session.clock?.present[index] ?? session.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5))
-                                        .frame(width: 7, height: 7)
-                                        .overlay(Circle().strokeBorder(isCurrent ? theme.brassInk : .clear, lineWidth: 1.5))
-                                        .accessibilityIdentifier("players.presence.\(index)")
-                                        .accessibilityLabel((session.clock?.present[index] ?? session.opponentPresent) ? "접속 중" : "자리 비움")
-                                        .awayBadge(session.awayCountdown(for: index), seat: index)
+                                    presenceIndicator(participant, index: index, isCurrent: isCurrent)
                                 }
                                 if !isGroup { SeatAvatar(participant: participant, online: session.record.mode.isOnline) }
                                 Text(narrowScreen && isGroup ? participant.displayName.replacingOccurrences(of: "#", with: "\n#") : participant.displayName)
@@ -107,6 +100,7 @@ struct PlayerStrip: View {
             .safetyMenu(participant, online: session.record.mode.isOnline)
             .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))\(isDropped ? ", 빠짐" : "")")
             .accessibilityHint("탭하면 이 사람의 점수판을 본다")
+            .accessibilityAddTraits(isViewed ? .isSelected : [])
             .clockRing(isDropped ? nil : session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)
             .reactionBadge(session.reactions?.badge(for: index)?.emoji, seat: index)
             .openingBubble(session.opening, seat: index)
@@ -125,6 +119,9 @@ struct PlayerStrip: View {
                 // 세 자리 점수가 이름의 너비를 빼앗지 않도록 작은 화면에서만 숫자 크기를 고정한다.
                 Text("\(total)").font(narrowScreen ? .system(size: 22, weight: .heavy, design: .rounded) : .caption2.weight(.heavy)).monospacedDigit()
                     .accessibilityIdentifier("players.score.\(index)")
+                if case .remote = participant {
+                    presenceIndicator(participant, index: index, isCurrent: session.currentSeat == index && !dropped)
+                }
             }
             .fixedSize(horizontal: true, vertical: true)
             VStack(spacing: 4) {
@@ -149,6 +146,17 @@ struct PlayerStrip: View {
     private func presenceLabel(for participant: Participant, seat: Int) -> String {
         guard case .remote = participant else { return "" }
         return (session.clock?.present[seat] ?? session.opponentPresent) ? ", 접속 중" : ", 자리 비움"
+    }
+
+    /// 큰 글자 명패에도 같은 접속 점·남은 시간을 둔다. 상태는 명패 이름과 별도 시간 요소로 읽힌다.
+    private func presenceIndicator(_ participant: Participant, index: Int, isCurrent: Bool) -> some View {
+        Circle()
+            .fill((session.clock?.present[index] ?? session.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5))
+            .frame(width: 7, height: 7)
+            .overlay(Circle().strokeBorder(isCurrent ? theme.brassInk : .clear, lineWidth: 1.5))
+            .accessibilityIdentifier("players.presence.\(index)")
+            .accessibilityLabel((session.clock?.present[index] ?? session.opponentPresent) ? "접속 중" : "자리 비움")
+            .awayBadge(session.awayCountdown(for: index), seat: index, name: isGroup ? participant.displayName : nil)
     }
 }
 
