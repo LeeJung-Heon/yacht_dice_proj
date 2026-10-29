@@ -253,6 +253,9 @@ final class FixtureWalletBackend: WalletBackend {
             WalletEntry(id: 6, amount: 40_000, balanceAfter: 180_000, kind: .bot, game: "omok", opponent: nil, level: "hard", createdAt: now - 2_400),
             WalletEntry(id: 7, amount: 40_000, balanceAfter: 220_000, kind: .bot, game: "omok", opponent: nil, level: "hard", createdAt: now - 1_800),
             WalletEntry(id: 8, amount: 100_000, balanceAfter: 320_000, kind: .win, game: "yacht", opponent: "주사위#0042", level: nil, createdAt: now - 600),
+            WalletEntry(id: 9, amount: 30_000, balanceAfter: 350_000, kind: .win, game: "yacht", opponent: "3명과의 판", level: nil, createdAt: now - 400),
+            WalletEntry(id: 10, amount: -10_000, balanceAfter: 340_000, kind: .loss, game: "yacht", opponent: "3명과의 판", level: nil, createdAt: now - 300),
+            WalletEntry(id: 11, amount: -20_000, balanceAfter: 320_000, kind: .loss, game: "yacht", opponent: "2명과의 판", level: nil, createdAt: now - 200),
         ]
         return Array(all.reversed().filter { before == nil || $0.id < before! }.prefix(limit))
     }

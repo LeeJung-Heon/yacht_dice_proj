@@ -108,18 +108,19 @@ struct WalletEntryRow: View {
 
     var body: some View {
         let large = dynamicTypeSize.isAccessibilitySize
+        let group = Self.groupOpponent(for: entry) != nil
         // 큰 글자에서는 설명을 한 줄 전체에 두고 금액을 그 아래에 둔다.
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(narrowScreen && large ? .system(size: 20, weight: .bold) : .body.weight(.bold))
+                Image(systemName: icon).font((narrowScreen || group) && large ? .system(size: 20, weight: .bold) : .body.weight(.bold))
                     .foregroundStyle(theme.brass).frame(width: 24)
                     .accessibilityHidden(true)
                 Text(Self.title(for: entry)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: large ? .leading : .trailing, spacing: 2) {
-                Text(Won.signed(entry.amount)).font(.subheadline.weight(.heavy)).monospacedDigit()
+                Text((group ? "🪙 " : "") + Won.signed(entry.amount)).font(.subheadline.weight(.heavy)).monospacedDigit()
                     .foregroundStyle(entry.amount >= 0 ? theme.success : theme.error)
                 Text(Won.text(entry.balanceAfter)).font(.caption2.weight(.medium)).monospacedDigit().foregroundStyle(theme.inkSecondary)
             }
@@ -131,7 +132,8 @@ struct WalletEntryRow: View {
     }
 
     private var icon: String {
-        switch entry.kind {
+        if Self.groupOpponent(for: entry) != nil { return "person.3.fill" }
+        return switch entry.kind {
         case .start: "gift.fill"
         case .attendance: "calendar.badge.checkmark"
         case .bot: "cpu"
@@ -141,6 +143,10 @@ struct WalletEntryRow: View {
     }
 
     static func title(for entry: WalletEntry) -> String {
+        if let opponents = groupOpponent(for: entry) {
+            let result = entry.amount > 0 ? "이김" : entry.amount < 0 ? "짐" : "변동 없음"
+            return "\(opponents) · \(result)"
+        }
         let game = entry.game.flatMap(GameID.init(rawValue:))?.title ?? ""
         switch entry.kind {
         case .start: return "시작 금액"
@@ -151,5 +157,12 @@ struct WalletEntryRow: View {
         case .win: return "\(game) 승리" + (entry.opponent.map { " · \($0)" } ?? "")
         case .loss: return "\(game) 패배" + (entry.opponent.map { " · \($0)" } ?? "")
         }
+    }
+
+    /// 서버는 전체 좌석 수가 아니라 나를 뺀 상대 수를 적는다. 순위·빠짐은 내역만으로 알 수 없다.
+    private static func groupOpponent(for entry: WalletEntry) -> String? {
+        guard entry.game == "yacht", entry.kind == .win || entry.kind == .loss,
+              let opponent = entry.opponent, ["2명과의 판", "3명과의 판"].contains(opponent) else { return nil }
+        return opponent
     }
 }
