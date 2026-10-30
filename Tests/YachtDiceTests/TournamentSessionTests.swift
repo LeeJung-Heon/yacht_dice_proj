@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Observation
 @testable import YachtDice
 
 /// 응원을 기록하고, 시험이 받은 응원을 흘려 넣는 채널.
@@ -240,14 +241,32 @@ struct TournamentSessionTests {
         session.start()
         defer { session.stop() }
         let spectators = try #require(session.spectators)
+        #expect(session.canSendCheer && session.cheerSecondsRemaining == 0)
         spectators.send("👏")
+        #expect(!session.canSendCheer && session.cheerSecondsRemaining == 1)
+        #expect(!spectators.availability().canSend && spectators.availability().secondsRemaining == 1)
         spectators.send("🔥")
         try await Task.sleep(for: .milliseconds(100))
         #expect(backend.channel.sent.map(\.emoji) == ["👏"])
         #expect(spectators.badges[0] == "👏", "보내지 않은 반응이 내 배지로 남았다")
         try await Task.sleep(for: .milliseconds(400))
+        #expect(session.canSendCheer && session.cheerSecondsRemaining == 0)
         spectators.send("🔥")
         await wait { backend.channel.sent.map(\.emoji) == ["👏", "🔥"] }
+    }
+
+    @Test func 간격에_걸린_응원은_배지를_잠깐도_바꾸지_않는다() async throws {
+        let (session, backend) = session([F.state(b: 1)], showDraw: false, badge: .seconds(5))
+        session.start()
+        defer { session.stop() }
+        let spectators = try #require(session.spectators)
+        spectators.send("👏")
+        await wait { backend.channel.sent.count == 1 }
+        let changes = BadgeChangeCount()
+        withObservationTracking { _ = spectators.badges[0] } onChange: { changes.record() }
+        spectators.send("🔥")
+        #expect(changes.count == 0, "거절할 응원을 내 배지에 먼저 썼다")
+        #expect(spectators.badges[0] == "👏")
     }
 
     @Test func 무효_토너먼트는_무효_단계다() {
@@ -281,4 +300,12 @@ struct TournamentSessionTests {
         session.stop()
         await wait { backend.channel.closed }
     }
+}
+
+/// 관찰 알림이 몇 번 왔는지 안전하게 기록한다.
+private final class BadgeChangeCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func record() { lock.withLock { value += 1 } }
 }

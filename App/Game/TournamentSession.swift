@@ -42,9 +42,7 @@ final class TournamentSession {
     @ObservationIgnored private var pollTask: Task<Void, Never>? = nil
     @ObservationIgnored private var cheerTask: Task<Void, Never>? = nil
     @ObservationIgnored private var channel: (any TournamentCheerChannel)? = nil
-    @ObservationIgnored private var lastCheerSent: ContinuousClock.Instant? = nil
-    /// 내가 마지막으로 보낸 반응. 간격에 걸려 보내지 못한 반응이 내 배지를 덮으면 이것으로 되돌린다.
-    @ObservationIgnored private var sentBadge: String? = nil
+    private var lastCheerSent: ContinuousClock.Instant? = nil
 
     init(id: UUID, game: GameID, localUid: UUID, backend: any TournamentBackend, initial: TournamentState?, showDraw: Bool,
          pollInterval: Duration = .seconds(2), cheerCooldown: Duration = ReactionBoard.defaultCooldown,
@@ -195,6 +193,20 @@ final class TournamentSession {
 
     // MARK: 관전 반응
 
+    /// 남은 시간을 올림해 간격이 끝나기 전에는 0초로 보이지 않는다.
+    var cheerSecondsRemaining: Int {
+        guard let lastCheerSent else { return 0 }
+        let left = (lastCheerSent + cheerCooldown) - ContinuousClock.now
+        guard left > .zero else { return 0 }
+        return Int(left.components.seconds) + (left.components.attoseconds > 0 ? 1 : 0)
+    }
+
+    var canSendCheer: Bool {
+        guard channel != nil, let mySeat, spectators?.players.contains(where: { $0.id == mySeat }) == true,
+              state?.stage == .semifinals || state?.stage == .final else { return false }
+        return cheerSecondsRemaining == 0
+    }
+
     /// 준결승에서 진 사람(둘 다 떨어진 사람 포함)이 관전자다. 관전자가 바뀌면 배지를 옮겨 새로 만든다.
     private func updateSpectators(_ state: TournamentState) {
         let losers = Set(state.games.prefix(2).filter { !Self.isOpen($0) }.flatMap { game in
@@ -205,25 +217,20 @@ final class TournamentSession {
         if let spectators, spectators.players == players, spectators.localID == localID { return }
         let fresh = TournamentSpectators(players: players, localID: localID)
         fresh.badges = spectators?.badges ?? [:]
-        fresh.onSend = { [weak self, weak fresh] emoji in
-            guard let self, let fresh else { return }
-            self.sendCheer(emoji, from: fresh)
+        fresh.availability = { [weak self] in
+            (self?.canSendCheer ?? false, self?.cheerSecondsRemaining ?? 0)
         }
+        fresh.onSend = { [weak self] emoji in self?.sendCheer(emoji) ?? false }
         spectators = fresh
     }
 
-    private func sendCheer(_ emoji: String, from spectators: TournamentSpectators) {
-        guard let seat = mySeat else { return }
-        if let last = lastCheerSent, ContinuousClock.now - last < cheerCooldown {
-            // 화면 모형은 보내기 전에 내 배지를 먼저 바꾼다. 보내지 않은 반응은 배지로 남기지 않는다.
-            spectators.badges[seat] = sentBadge
-            return
-        }
+    private func sendCheer(_ emoji: String) -> Bool {
+        guard canSendCheer, let seat = mySeat, ReactionBoard.isSingleEmoji(emoji), let channel else { return false }
         lastCheerSent = .now
-        sentBadge = emoji
         let cheer = TournamentCheer(emoji: emoji, seat: seat)
-        if let channel { Task { await channel.send(cheer) } }
-        expireBadge(seat: seat, emoji: emoji) { [weak self] in self?.sentBadge = nil }
+        Task { await channel.send(cheer) }
+        expireBadge(seat: seat, emoji: emoji)
+        return true
     }
 
     private func receive(_ cheer: TournamentCheer) {
@@ -233,13 +240,12 @@ final class TournamentSession {
     }
 
     /// 배지를 유지 시간 뒤에 지운다. 그 사이 같은 좌석이 새 반응을 보냈으면 그대로 둔다.
-    private func expireBadge(seat: Int, emoji: String, then: (@MainActor () -> Void)? = nil) {
+    private func expireBadge(seat: Int, emoji: String) {
         let duration = badgeDuration
         Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard let self, let spectators = self.spectators, spectators.badges[seat] == emoji else { return }
             spectators.badges[seat] = nil
-            then?()
         }
     }
 }

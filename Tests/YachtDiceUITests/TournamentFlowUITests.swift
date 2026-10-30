@@ -81,7 +81,15 @@ final class TournamentFlowUITests: XCTestCase {
         XCTAssertFalse(element(app, "tournament.semi.A").exists, "탈락 팝업 뒤 대진표가 읽힌다")
         app.buttons["tournament.watch"].tap()
         XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 15))
-        XCTAssertTrue(element(app, "spectator.react").exists)
+        let react = app.buttons["spectator.react"]
+        XCTAssertTrue(react.isEnabled)
+        react.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("👏")
+        XCTAssertFalse(react.isEnabled)
+        XCTAssertTrue(element(app, "spectator.cooldown").label.contains("초 뒤에 다시 보낼 수 있다"))
+        let ready = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: react)
+        wait(for: [ready], timeout: 5)
         XCTAssertEqual(element(app, "tournament.band").label, "결승, 상금 20만 원")
         let leave = app.buttons["tournament.match.leave"]
         XCTAssertTrue(leave.isHittable)
