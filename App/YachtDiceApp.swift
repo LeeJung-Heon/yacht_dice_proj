@@ -66,6 +66,8 @@ struct AppRootContent: View {
                     AlkkagiMenu(container: container)
                 case .menu(.archery):
                     ArcheryMenu(container: container)
+                case .menu(.matgo):
+                    MatgoMenuScreen(container: container)
                 case .tournament:
                     TournamentScreen(container: container)
                 case .playingArchery(let match):
@@ -87,6 +89,11 @@ struct AppRootContent: View {
                         .environment(\.tournamentSpectators, container.tournament?.spectators)
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)
                         .id(ObjectIdentifier(match))
+                case .playingMatgo(let match):
+                    MatgoScreen(match: match, onReturn: { container.returnToMenu() }, onAgain: {
+                        if case .versusBot(let difficulty) = match.mode { container.startMatgoBot(difficulty) } else { container.returnToMenu() }
+                    })
+                    .id(ObjectIdentifier(match))
                 case .playingCupPong(let match):
                     CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)

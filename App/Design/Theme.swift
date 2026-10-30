@@ -68,6 +68,8 @@ struct GameAccent: Sendable {
             GameAccent(fill: RGB(hex: 0xF79F79), ink: RGB(hex: 0x402016), deep: RGB(hex: 0xA9543C))
         case .alkkagi:
             GameAccent(fill: RGB(hex: 0xBD91DF), ink: RGB(hex: 0x34203F), deep: RGB(hex: 0x805FA3))
+        case .matgo:
+            GameAccent(fill: RGB(hex: 0xF38DA8), ink: RGB(hex: 0x46192B), deep: RGB(hex: 0xA74867))
         }
     }
 }
