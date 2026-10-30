@@ -47,15 +47,20 @@ struct InvitePopup: View {
                         chip(Text(Image(systemName: game.filledIcon)) + Text(" \(game.title)"), LobbyPalette.game)
                     }
                     chip(Text("\(invite.seated)/\(invite.capacity)"), LobbyPalette.count)
-                    chip(Text("🪙 \(Won.text(invite.stake))"), LobbyPalette.well)
+                    if game != .matgo { chip(Text("🪙 \(Won.text(invite.stake))"), LobbyPalette.well) }
+                }
+                if game == .matgo {
+                    MatgoStakeLabel(stake: invite.stake).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(invite.fromName) 님의 초대, \(invite.title), \(game?.title ?? invite.game), \(invite.seated)/\(invite.capacity)명, 판돈 \(Won.text(invite.stake))")
+            .accessibilityLabel("\(invite.fromName) 님의 초대, \(invite.title), \(game?.title ?? invite.game), \(invite.seated)/\(invite.capacity)명, " + (game == .matgo ? MatgoStakeLabel.reading(invite.stake) : "판돈 \(Won.text(invite.stake))"))
             .accessibilityIdentifier("invite.popup")
             .accessibilityAddTraits(.isHeader)
             if short {
-                Text("쓸 수 있는 돈이 판돈보다 적어 수락할 수 없다.").font(.footnote.weight(.semibold)).foregroundStyle(theme.error)
+                Text(game == .matgo ? "잔액 부족" : "쓸 수 있는 돈이 판돈보다 적어 수락할 수 없다.").font(.footnote.weight(.semibold)).foregroundStyle(theme.error)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("invite.short")
             }
             if let message {

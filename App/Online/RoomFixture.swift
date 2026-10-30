@@ -44,9 +44,12 @@ final class FixtureRoomBackend: RoomBackend {
             LobbyRoom(id: UUID(uuidString: String(format: "20000000-0000-4000-8000-%012d", index + 1))!, title: item.0, capacity: item.5,
                       seated: item.1, stake: item.2, locked: item.3, status: item.4)
         } : []
+        let inviteScenario = Self.argument(after: "-fakeInvite", in: arguments)
+        let matgoInvite = inviteScenario == "matgo" || inviteScenario == "matgo-big"
         invites = arguments.contains("-fakeInvite") ? [
             RoomInvite(id: UUID(uuidString: "30000000-0000-4000-8000-000000000001")!, roomId: Self.roomID, fromName: "주사위#0042",
-                       title: "친구끼리 한 판", game: "yacht", seated: 1, capacity: 2, stake: Self.argument(after: "-fakeInvite", in: arguments) == "big" ? 500_000 : 100_000),
+                       title: "친구끼리 한 판", game: matgoInvite ? "matgo" : "yacht", seated: 1, capacity: 2,
+                       stake: matgoInvite ? (inviteScenario == "matgo-big" ? 50_000 : 1_000) : (inviteScenario == "big" ? 500_000 : 100_000)),
         ] : []
         if scenario == "solo4" {
             // 나 하나와 컴퓨터 셋의 요트 4인 방.
@@ -85,8 +88,8 @@ final class FixtureRoomBackend: RoomBackend {
                  avatarStyle: seat, botLevel: nil, ready: ready, present: true, wins: me ? 5 : 13, games: me ? 9 : 21)
     }
 
-    private static func makeState(hostIsMe: Bool, otherReady: Bool, stake: Int, seats: [RoomSeat]? = nil, status: String = "waiting") -> RoomState {
-        RoomState(id: roomID, game: "yacht", title: "친구끼리 한 판", capacity: 2, stake: stake, locked: true, status: status,
+    private static func makeState(hostIsMe: Bool, otherReady: Bool, stake: Int, seats: [RoomSeat]? = nil, status: String = "waiting", game: String = "yacht") -> RoomState {
+        RoomState(id: roomID, game: game, title: "친구끼리 한 판", capacity: 2, stake: stake, locked: true, status: status,
                   hostUid: hostIsMe ? me : other, currentMatch: nil,
                   seats: seats ?? [seat(0, me: hostIsMe, ready: true), seat(1, me: !hostIsMe, ready: otherReady)])
     }
@@ -130,7 +133,8 @@ final class FixtureRoomBackend: RoomBackend {
     private func configured(_ room: LobbyRoom, game: String) -> LobbyRoom {
         let supported = RoomCapacity.options(for: GameID(rawValue: game) ?? .yacht).contains(room.capacity)
         return LobbyRoom(id: room.id, title: room.title, capacity: supported ? room.capacity : 2,
-                         seated: supported ? room.seated : 1, stake: room.stake, locked: room.locked, status: room.status)
+                         seated: supported ? room.seated : 1, stake: game == "matgo" ? room.stake / 10 : room.stake,
+                         locked: room.locked, status: room.status)
     }
 
     func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID {
@@ -238,9 +242,10 @@ final class FixtureRoomBackend: RoomBackend {
     func myRoom() async throws -> RoomState? { state }
 
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
+        let matgo = invites.first { $0.id == invite && $0.game == "matgo" }
         invites.removeAll { $0.id == invite }
         guard accept else { return nil }
-        state = Self.makeState(hostIsMe: false, otherReady: false, stake: 100_000)
+        state = Self.makeState(hostIsMe: false, otherReady: false, stake: matgo?.stake ?? 100_000, game: matgo?.game ?? "yacht")
         return state
     }
 }

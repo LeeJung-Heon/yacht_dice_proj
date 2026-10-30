@@ -5,11 +5,12 @@ final class MatgoUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
-    private func launch(_ scene: String, large: Bool = false, narrow: Bool = false, reduced: Bool = false, hold: Bool = false) -> XCUIApplication {
+    private func launch(_ scene: String, large: Bool = false, narrow: Bool = false, reduced: Bool = false, hold: Bool = false, phone17e: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-matgoFixture", scene,
                                "-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         if narrow { app.launchArguments.append("-matgoNarrow") }
+        if phone17e { app.launchArguments.append("-matgo17e") }
         if reduced { app.launchArguments.append("-matgoReduceMotion") }
         if hold { app.launchArguments.append("-matgoHoldEvents") }
         app.launch()
@@ -41,11 +42,71 @@ final class MatgoUITests: XCTestCase {
         XCTAssertTrue(element.isHittable, "\(element.identifier)를 누를 수 없다")
     }
 
-    @MainActor private func capture(_ app: XCUIApplication, _ scene: String, large: Bool = false, narrow: Bool = false) {
+    @MainActor private func capture(_ app: XCUIApplication, _ scene: String, large: Bool = false, narrow: Bool = false, phone17e: Bool = false) {
         let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "matgo-\(scene)" + (large ? "-ax5" : "-l") + (narrow ? "-375pt" : "")
+        shot.name = "matgo-\(scene)" + (large ? "-ax5" : "-l") + (narrow ? "-375pt" : "") + (phone17e ? "-17e-390x844" : "")
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    @MainActor
+    func test_온라인_내_차례의_두_명패에_좌석별_시계를_보인다() {
+        for size in ["default", "375pt", "17e"] {
+            let narrow = size == "375pt", phone17e = size == "17e"
+            for large in [false, true] {
+                let app = launch("online-my-turn", large: large, narrow: narrow, reduced: true, phone17e: phone17e)
+                XCTAssertTrue(item(app, "clock.turn.0").waitForExistence(timeout: 8))
+                XCTAssertTrue(item(app, "clock.turn.1").exists)
+                XCTAssertTrue(item(app, "matgo.me").exists)
+                XCTAssertTrue(item(app, "matgo.opponent").exists)
+                XCTAssertTrue((item(app, "matgo.opponent").value as? String)?.contains("접속 중") == true)
+                XCTAssertFalse(app.staticTexts["18초 남음"].exists, "시계와 남은 초가 중복된다")
+                capture(app, "online-my-turn", large: large, narrow: narrow, phone17e: phone17e)
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
+    func test_온라인_상대_자리_비움은_상대_좌석의_배지로_읽는다() {
+        for size in ["default", "375pt", "17e"] {
+            let narrow = size == "375pt", phone17e = size == "17e"
+            for large in [false, true] {
+                let app = launch("online-away", large: large, narrow: narrow, reduced: true, phone17e: phone17e)
+                let away = item(app, "clock.away.0")
+                XCTAssertTrue(away.waitForExistence(timeout: 8))
+                XCTAssertTrue(away.label.contains("상대") && away.label.contains("자리 비움"), away.label)
+                XCTAssertFalse(item(app, "clock.away.1").exists)
+                XCTAssertTrue(item(app, "clock.turn.1").exists)
+                XCTAssertTrue((item(app, "matgo.opponent").value as? String)?.contains("자리 비움") == true)
+                capture(app, "online-away", large: large, narrow: narrow, phone17e: phone17e)
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
+    func test_온라인_나가기의_잃을_돈과_계속_나가기_동작을_보인다() {
+        for size in ["default", "375pt", "17e"] {
+            let narrow = size == "375pt", phone17e = size == "17e"
+            for large in [false, true] {
+                let app = launch("online-leave", large: large, narrow: narrow, reduced: true, phone17e: phone17e)
+                let warning = item(app, "matgo.leave.warning")
+                XCTAssertTrue(warning.waitForExistence(timeout: 8))
+                XCTAssertEqual(warning.label, "잃을 돈 7,000원")
+                XCTAssertFalse(app.buttons["matgo.play"].isHittable)
+                let confirm = app.buttons["matgo.leave.confirm"]
+                reveal(app, confirm)
+                XCTAssertTrue(confirm.isHittable)
+                capture(app, "online-leave", large: large, narrow: narrow, phone17e: phone17e)
+                app.buttons["matgo.leave.stay"].tap()
+                XCTAssertFalse(warning.exists)
+                app.buttons["matgo.back"].tap()
+                confirm.tap()
+                choice(app, "leave")
+                app.terminate()
+            }
+        }
     }
 
     @MainActor
@@ -272,6 +333,7 @@ final class MatgoUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 8))
         back.tap()
         XCTAssertTrue(app.buttons["matgo.leave.confirm"].exists)
+        XCTAssertEqual(item(app, "matgo.leave.warning").label, "나가도 메뉴에서 이어 할 수 있다")
         choice(app, "없음")
         XCTAssertFalse(app.buttons["matgo.play"].isHittable)
         capture(app, "leave", large: true)
@@ -318,7 +380,11 @@ final class MatgoUITests: XCTestCase {
             attribution.tap()
             choice(app, "attribution")
             XCTAssertTrue(app.staticTexts["matgo.fixture.attribution"].exists)
-            XCTAssertFalse(app.buttons["menu.matgo.online"].exists)
+            app.buttons["matgo.fixture.attribution.close"].tap()
+            let online = app.buttons["menu.matgo.online"]
+            reveal(app, online)
+            online.tap()
+            choice(app, "online")
             app.terminate()
         }
     }

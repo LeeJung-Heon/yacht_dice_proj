@@ -29,16 +29,144 @@ final class LobbyUITests: XCTestCase {
     @MainActor private func openLobby(_ app: XCUIApplication, game: String = "yacht") {
         if game == "yacht" { app.openYachtMenu() } else {
             let tile = app.buttons["hub.\(game)"]
-            XCTAssertTrue(tile.waitForExistence(timeout: 8))
-            if !tile.isHittable { app.swipeUp() }
+            if game == "matgo" {
+                XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 8))
+                reveal(app, tile)
+            } else {
+                XCTAssertTrue(tile.waitForExistence(timeout: 8))
+                if !tile.isHittable { app.swipeUp() }
+            }
             tile.tap()
         }
         let online = app.buttons[game == "yacht" ? "menu.online" : "menu.\(game).online"]
+        if game == "matgo" { reveal(app, online) }
         XCTAssertTrue(online.waitForExistence(timeout: 8)); online.tap()
         XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 8))
     }
 
+    @MainActor
+    func test_맞고_온라인_카드가_맞고_로비를_연다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app, game: "matgo")
+        XCTAssertTrue(app.buttons["lobby.create"].exists)
+        capture(app, "matgo-online-lobby-entry-l")
+    }
+
     private static let roomIDs = (1...6).map { String(format: "20000000-0000-4000-8000-%012d", $0).lowercased() }
+
+    @MainActor private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
+        let containing = target.exists ? app.scrollViews.containing(.any, identifier: target.identifier).firstMatch : app.scrollViews.firstMatch
+        let scroll = containing.exists ? containing : app.scrollViews.firstMatch
+        if !scroll.exists { XCTAssertTrue(target.isHittable); return }
+        for _ in 0..<12 {
+            if target.exists && target.isHittable && scroll.frame.insetBy(dx: 0, dy: 5).contains(target.frame) { return }
+            let upward = !target.exists || target.frame.midY > scroll.frame.midY
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: upward ? 0.78 : 0.22))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: upward ? 0.35 : 0.65))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(target.exists && target.isHittable, "스크롤해도 대상을 누를 수 없다")
+    }
+
+    @MainActor
+    func test_맞고_로비_만들기_대기실의_점당_표시가_큰_글자와_375pt에서도_보인다() {
+        for size in ["default", "375pt", "17e"] {
+            let sizeArguments = size == "17e" ? ["-matgo17e"] : size == "375pt" ? ["-matgoOnlineNarrow"] : []
+            for large in [false, true] {
+                let suffix = (large ? "-ax5" : "-l") + (size == "default" ? "" : size == "17e" ? "-17e-390x844" : "-375pt")
+                let app = launch(["-fakeLobby"] + sizeArguments, large: large)
+                openLobby(app, game: "matgo")
+                let room = app.buttons["lobby.room.\(Self.roomIDs[0])"]
+                XCTAssertTrue(room.waitForExistence(timeout: 5))
+                reveal(app, room)
+                XCTAssertTrue(room.label.contains("점당 5,000원, 최대 50만 원"), room.label)
+                capture(app, "matgo-online-lobby" + suffix)
+                app.buttons["lobby.create"].tap()
+                XCTAssertTrue(app.textFields["create.title"].waitForExistence(timeout: 5))
+                capture(app, "matgo-online-create" + suffix)
+                let first = app.buttons["create.stake.1000"]
+                reveal(app, first); first.tap()
+                XCTAssertTrue(first.isSelected)
+                let last = app.buttons["create.stake.50000"]
+                reveal(app, last)
+                XCTAssertFalse(last.isEnabled)
+                XCTAssertTrue(last.label.contains("최대 500만 원"))
+                capture(app, "matgo-online-create-chips" + suffix)
+                let submit = app.buttons["create.submit"]
+                reveal(app, submit); submit.tap()
+                let stake = app.buttons["room.stake"]
+                XCTAssertTrue(stake.waitForExistence(timeout: 8))
+                XCTAssertEqual(stake.label, "점당 1,000원, 최대 10만 원")
+                XCTAssertTrue(onScreen(app, stake) && stake.isHittable)
+                if large {
+                    XCTAssertLessThanOrEqual(stake.frame.maxY, app.buttons["room.start"].frame.minY)
+                }
+                capture(app, "matgo-online-room" + suffix)
+                stake.tap()
+                let next = app.buttons["room.stake.chip.5000"]
+                reveal(app, next)
+                XCTAssertTrue(next.label.contains("최대 50만 원"))
+                capture(app, "matgo-online-room-stakes" + suffix)
+                next.tap()
+                wait(for: [expectation(for: NSPredicate(format: "label == %@", "점당 5,000원, 최대 50만 원"), evaluatedWith: stake)], timeout: 5)
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
+    func test_맞고_초대의_점당과_최대를_읽고_최소_잔액으로_수락을_막는다() {
+        for size in ["default", "375pt", "17e"] {
+            let sizeArguments = size == "17e" ? ["-matgo17e"] : size == "375pt" ? ["-matgoOnlineNarrow"] : []
+            for large in [false, true] {
+                let suffix = (large ? "-ax5" : "-l") + (size == "default" ? "" : size == "17e" ? "-17e-390x844" : "-375pt")
+                let app = launch(["-fakeInvite", "matgo"] + sizeArguments, large: large)
+                let icon = app.buttons["hub.invites"]
+                XCTAssertTrue(icon.waitForExistence(timeout: 10))
+                wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+                icon.tap()
+                let popup = element(app, "invite.popup")
+                XCTAssertTrue(popup.waitForExistence(timeout: 5))
+                XCTAssertTrue(popup.label.contains("맞고") && popup.label.contains("점당 1,000원, 최대 10만 원"), popup.label)
+                capture(app, "matgo-online-invite" + suffix)
+                let accept = app.buttons["invite.accept"]
+                reveal(app, accept)
+                XCTAssertTrue(accept.isEnabled && onScreen(app, accept))
+                capture(app, "matgo-online-invite-actions" + suffix)
+                accept.tap()
+                let stake = app.buttons["room.stake"]
+                XCTAssertTrue(stake.waitForExistence(timeout: 8))
+                XCTAssertEqual(stake.label, "점당 1,000원, 최대 10만 원")
+                XCTAssertTrue(app.buttons["room.ready"].exists)
+                app.terminate()
+            }
+        }
+        let app = launch(["-fakeInvite", "matgo-big"])
+        let icon = app.buttons["hub.invites"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "초대 1개"), evaluatedWith: icon)], timeout: 5)
+        icon.tap()
+        XCTAssertTrue(app.buttons["invite.accept"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["invite.accept"].isEnabled)
+        XCTAssertTrue(element(app, "invite.short").exists)
+    }
+
+    @MainActor
+    func test_맞고는_점당_네_금액과_최대를_보이고_최소_잔액으로_선택을_막는다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app, game: "matgo")
+        app.buttons["lobby.create"].tap()
+        let first = app.buttons["create.stake.1000"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        for (amount, maximum) in [(1000, "10만 원"), (5000, "50만 원"), (10000, "100만 원"), (50000, "500만 원")] {
+            let chip = app.buttons["create.stake.\(amount)"]
+            XCTAssertTrue(chip.exists)
+            XCTAssertTrue(chip.label.contains("점당") && chip.label.contains("최대 \(maximum)"), chip.label)
+            XCTAssertEqual(chip.isEnabled, amount != 50000)
+        }
+        XCTAssertFalse(app.buttons["create.stake.100000"].exists)
+        XCTAssertTrue(app.buttons["create.stake.50000"].label.contains("잔액 부족"))
+    }
 
     @MainActor
     func test_로비는_방을_두_줄_세_칸으로_보이고_테두리_색으로_상태를_가른다() {
@@ -110,13 +238,13 @@ final class LobbyUITests: XCTestCase {
         openLobby(app)
         let create = app.buttons["lobby.create"]
         XCTAssertTrue(create.waitForExistence(timeout: 5))
-        if !onScreen(app, create) { app.swipeUp() }
+        reveal(app, create)
         XCTAssertTrue(onScreen(app, create))
         capture(app, "lobby-ax5")
         create.tap()
         let submit = app.buttons["create.submit"]
         XCTAssertTrue(submit.waitForExistence(timeout: 5))
-        if !onScreen(app, submit) { app.swipeUp() }
+        reveal(app, submit)
         XCTAssertTrue(onScreen(app, submit), "\(submit.frame)")
         capture(app, "create-ax5")
     }

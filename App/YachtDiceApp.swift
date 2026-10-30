@@ -131,7 +131,11 @@ struct AppRootContent: View {
         // 다섯 게임의 결과 카드가 판돈 결과를 읽는다.
         .environment(container.wallet)
         .environment(\.isNarrowScreen, narrowScreen)
+        // 지정 시뮬레이터에서 맞고 로비도 375pt 너비로 점검한다.
+        .frame(maxWidth: ProcessInfo.processInfo.arguments.contains("-matgoOnlineNarrow") ? 375 : .infinity)
         .onGeometryChange(for: Bool.self) { $0.size.width < 400 } action: { narrowScreen = $0 }
+        .modifier(MatgoPhone17eViewport())
+        .frame(maxWidth: .infinity)
         // 앉아 있는 대기실의 접속 소식은 앱이 앞에 있는 동안만 보낸다.
         .onChange(of: scenePhase) { _, phase in container.rooms.foreground = phase == .active }
     }
@@ -140,5 +144,19 @@ struct AppRootContent: View {
     private func tournamentContext(_ mode: GameMode) -> TournamentMatchContext? {
         guard case .online(let id) = mode else { return nil }
         return container.tournamentContext(matchID: id)
+    }
+}
+
+/// 다른 시뮬레이터를 쓰지 않고 iPhone 17e의 390×844pt 화면 크기를 재현한다.
+private struct MatgoPhone17eViewport: ViewModifier {
+    func body(content: Content) -> some View {
+        if ProcessInfo.processInfo.arguments.contains("-matgo17e") {
+            GeometryReader { geometry in
+                content
+                    .frame(width: 390, height: min(geometry.size.height, 844 - geometry.safeAreaInsets.top - geometry.safeAreaInsets.bottom))
+                    .clipped()
+                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            }
+        } else { content }
     }
 }

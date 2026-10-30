@@ -4,6 +4,11 @@ import GameCore
 /// 맞고 판 화면이 그리는 값. 컴퓨터 대전은 엔진 상태에서, 온라인(19b)은 서버 공개 상태와 내 손패에서 만들고,
 /// 화면은 이 값만 보고 그리며 사람의 선택은 `MatgoTableActions`로 돌려준다.
 struct MatgoTableModel: Equatable, Sendable {
+    /// 온라인 판에서만 필요한 나가기 금액과 상대 접속 상태다.
+    struct Online: Equatable, Sendable {
+        var leavePenalty: Int
+        var opponentPresent: Bool
+    }
     /// 먹은 패를 광·열끗·띠·피 네 칸으로 나눈 것. 국진을 쌍피로 쓰면 피 칸에 들고 `gukjinAsPi`가 참이다.
     struct Captured: Equatable, Sendable {
         var gwang: [HwatuCard] = []
@@ -115,6 +120,13 @@ struct MatgoTableModel: Equatable, Sendable {
     /// 쌓인 나가리 배수(1이면 표시하지 않는다).
     var nagariMultiplier: Int
     var result: Result?
+    var online: Online? = nil
+}
+
+/// 좌석 번호로 온라인 차례와 자리 비움의 남은 시간을 읽는다.
+struct MatgoClockReading {
+    let turn: (Int) -> OpeningSession.Countdown?
+    let away: (Int) -> OpeningSession.Countdown?
 }
 
 /// 족보 표시.
