@@ -96,6 +96,9 @@ struct AppRootContent: View {
                         if case .versusBot(let difficulty) = match.mode { container.startMatgoBot(difficulty) } else { container.returnToMenu() }
                     })
                     .id(ObjectIdentifier(match))
+                case .playingMatgoOnline(let match):
+                    MatgoOnlineScreen(match: match, onReturn: { container.returnToMenu() })
+                        .id(ObjectIdentifier(match))
                 case .playingCupPong(let match):
                     CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)

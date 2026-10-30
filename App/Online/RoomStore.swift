@@ -229,7 +229,8 @@ extension SupabaseService: RoomBackend {
     func invite(_ id: UUID, to: UUID) async throws {
         try await perform("invite_to_room", ["p_room": .string(id.uuidString), "p_to": .string(to.uuidString)])
     }
-    func myInvites() async throws -> [RoomInvite] { try await call("my_invites", [:]) }
+    /// 인자 없는 호출(예전 앱)에는 맞고 초대가 없다. 이 앱은 맞고를 알므로 함께 받는다.
+    func myInvites() async throws -> [RoomInvite] { try await call("my_invites", ["p_matgo": .bool(true)]) }
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
         try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept), "p_tournaments": .bool(true),
                                           "p_rules_versions": rulesVersionsParameter])

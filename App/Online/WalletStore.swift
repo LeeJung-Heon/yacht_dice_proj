@@ -66,6 +66,9 @@ final class WalletStore {
     private static let ticketKey = "wallet.botTicket", claimKey = "wallet.botClaim"
 
     /// 새 컴퓨터 판을 시작할 때 서버에서 표를 받아 둔다. 이어하기는 부르지 않아 처음 받은 표를 그대로 쓴다.
+    /// 보상이 없는 컴퓨터 판(대기실)을 열 때 앞선 판의 보상을 결과에 남기지 않는다.
+    func forgetLastReward() { lastReward = nil }
+
     func beginComputerGame(game: String, level: BotDifficulty) async {
         lastReward = nil
         defaults.removeObject(forKey: Self.ticketKey)

@@ -1,0 +1,24 @@
+import Foundation
+import GameCore
+
+extension AppContainer {
+    /// UI 시험 전용(`-fakeMatgoOnline`): 운영 서버 없이 Swift 엔진이 서버를 흉내 내는 온라인 맞고 판을 연다.
+    /// 선은 정해져 있고(내가 선), 상대 좌석은 대역 서버가 컴퓨터로 곧바로 둔다. 점당은 1,000원이다.
+    func openFakeMatgoOnline() {
+        let server = InMemoryMatgoServer(state: Matgo.initial(Opening(firstSeat: 0, seed: 11)), autoplay: 1)
+        let (mine, theirs) = InMemoryTurnTransport.pair(uidA: "me", uidB: "rival")
+        let now = Date()
+        let clock = MatchClock(phase: .play, actors: [0], limitMs: 90_000, deadline: now.addingTimeInterval(90),
+                               present: [true, true], seen: [now, now], started: true)
+        mine.emitClock(.init(clock: clock, status: "playing", winnerSeat: nil, serverNow: now, eventCount: 1, revision: now))
+        let players = [MatgoSession.Seat(name: "나", avatarStyle: 0, money: 1_000_000),
+                       MatgoSession.Seat(name: "상대", avatarStyle: 1, money: 1_000_000)]
+        Task {
+            await server.attach(mine, seat: 0)
+            await server.attach(theirs, seat: 1)
+            let match = MatgoOnlineMatch(matchID: UUID(), mySeat: 0, players: players, pointValue: 1_000, needsOpening: false,
+                                         transport: mine, backend: await server.backend(seat: 0))
+            launchMatgoOnline(match)
+        }
+    }
+}
