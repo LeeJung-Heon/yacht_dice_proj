@@ -25,6 +25,8 @@ create schema vault; create table vault.decrypted_secrets(name text, decrypted_s
 create schema net; create table net.calls(id serial primary key, body jsonb);
 create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds int) returns bigint language plpgsql as $$ begin insert into net.calls(body) values (body); return 1; end $$;
 create schema extensions;
+-- 맞고 서버 섞기(20261106)가 extensions.gen_random_bytes를 쓴다. 운영 Supabase도 pgcrypto를 extensions에 둔다.
+create extension if not exists pgcrypto with schema extensions;
 create schema cron; create table cron.jobs(name text, sched text, cmd text);
 create function cron.schedule(text,text,text) returns bigint language plpgsql as $$ begin insert into cron.jobs values ($1,$2,$3); return 1; end $$;
 -- P5 기본 표. 2026-10-27 운영 정의(열·검사·외래 키·정책)를 따른다.
