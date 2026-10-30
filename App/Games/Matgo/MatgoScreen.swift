@@ -43,9 +43,14 @@ struct MatgoMenuScreen: View {
     let container: AppContainer
     @State private var showingCredits = false
 
+    private var resume: (subtitle: String, action: () -> Void)? {
+        guard let saved = container.savedRecord, saved.game == Matgo.id else { return nil }
+        return (saved.mode.title, { container.resumeSavedGame() })
+    }
+
     var body: some View {
         MatgoMenu(onStart: { container.startMatgoBot($0) }, onBack: { container.returnToHub() },
-                  onAttribution: { showingCredits = true })
+                  onAttribution: { showingCredits = true }, resume: resume)
             .sheet(isPresented: $showingCredits) {
                 NavigationStack { HwatuCreditsView() }.environment(\.theme, Theme.felt).preferredColorScheme(.dark)
             }

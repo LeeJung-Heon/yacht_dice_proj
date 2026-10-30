@@ -6,6 +6,8 @@ struct MatgoMenu: View {
     let onStart: (BotDifficulty) -> Void
     let onBack: () -> Void
     let onAttribution: () -> Void
+    /// 저장된 맞고 판이 있으면 이어하기 카드를 보인다(제목은 판의 모드 이름).
+    var resume: (subtitle: String, action: () -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -16,6 +18,10 @@ struct MatgoMenu: View {
                     VStack(spacing: 14) {
                         Text("맞고").font(.largeTitle.weight(.heavy)).foregroundStyle(Theme.felt.ivory)
                             .accessibilityAddTraits(.isHeader).padding(.vertical, 16)
+                        if let resume {
+                            ModeCard(icon: "bookmark.fill", title: "이어하기", subtitle: resume.subtitle, identifier: "menu.resume",
+                                     action: resume.action)
+                        }
                         ForEach(BotDifficulty.allCases, id: \.self) { difficulty in
                             ModeCard(icon: icon(difficulty), title: difficulty.displayName,
                                      subtitle: "🪙 \(MatgoStyle.money(reward(difficulty)))",

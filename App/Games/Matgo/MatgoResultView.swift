@@ -67,13 +67,13 @@ struct MatgoLeaveView: View {
     var body: some View {
         MatgoModal {
             VStack(spacing: 16) {
-                Label("패배", systemImage: "flag.slash.fill").font(.title.bold())
+                // 컴퓨터 대전은 다른 게임처럼 판이 저장되어 메뉴의 이어하기로 돌아온다.
+                Label("나가기", systemImage: "pause.circle.fill").font(.title.bold())
                     .foregroundStyle(MatgoStyle.theme.brass)
-                    .accessibilityLabel("나가면 진다").accessibilityIdentifier("matgo.leave.warning")
+                    .accessibilityLabel("나가도 메뉴에서 이어 할 수 있다").accessibilityIdentifier("matgo.leave.warning")
                     .accessibilityFocused($focused)
                 MatgoButton(title: "계속", id: "matgo.leave.stay", prominent: true, action: stay)
                 MatgoButton(title: "나가기", id: "matgo.leave.confirm", action: leave)
-                    .accessibilityHint("컴퓨터 대전에서 지고 나간다")
             }
         }
         .accessibilityAction(.escape, stay)
