@@ -29,7 +29,7 @@ struct InvitePopup: View {
     private func card(_ invite: RoomInvite) -> some View {
         let game = GameID(rawValue: invite.game)
         let available = container.wallet.status?.balance
-        let short = available.map { $0 < invite.stake } ?? false
+        let short = available.map { $0 < StakeRules.minimumBalance(for: game, stake: invite.stake) } ?? false
         let large = dynamicTypeSize.isAccessibilitySize
         let compact = large && narrowScreen
         let chips = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))

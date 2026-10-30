@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 방 만들기의 판돈 칩. 쓸 수 있는 돈보다 큰 판돈은 흐리게 막고 "잔액 부족"을 보인다.
 struct StakePicker: View {
-    static let stakeOptions = [10_000, 50_000, 100_000, 500_000]
+    static let stakeOptions = StakeRules.stakes
     /// 쓸 수 있는 돈. 아직 모르면 모든 칩을 막는다.
     let available: Int?
     @Binding var selection: Int
@@ -13,7 +13,7 @@ struct StakePicker: View {
 
     /// 처음 고르는 판돈. 쓸 수 있는 것 중 10만 원 이하에서 가장 큰 값이다.
     static func defaultStake(available: Int) -> Int? {
-        stakeOptions.filter { $0 <= min(available, 100_000) }.last
+        StakeRules.defaultStake(for: .yacht, available: available)
     }
 
     var body: some View {
