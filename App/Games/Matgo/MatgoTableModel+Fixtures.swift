@@ -23,6 +23,9 @@ enum MatgoFixtureScene: String, CaseIterable {
     case events, eventPpeok = "event-ppeok", eventTtadak = "event-ttadak", eventSseul = "event-sseul"
     case eventShake = "event-shake", eventBomb = "event-bomb", eventGo = "event-go", eventPi = "event-pi"
     case win, winFactors = "win-factors", lose, nagari, menu, motionOpponent = "motion-opponent"
+    case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeave = "online-leave"
+
+    private var isOnline: Bool { [.onlineMyTurn, .onlineAway, .onlineLeave].contains(self) }
 
     var events: [MatgoTableModel.Event] {
         switch self {
@@ -106,8 +109,8 @@ enum MatgoFixtureScene: String, CaseIterable {
         let deck = rest.filter { !opponent.contains($0) }
         let myTurn = self != .opponentTurn && self != .motionOpponent
         let model = MatgoTableModel(
-            mySeat: 0,
-            opponent: .init(name: "컴퓨터", avatarStyle: 2, money: nil, score: self == .lose ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
+            mySeat: self == .onlineAway ? 1 : 0,
+            opponent: .init(name: isOnline ? "상대" : "컴퓨터", avatarStyle: 2, money: isOnline ? 320_000 : nil, score: self == .lose ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
                             isTurn: !myTurn, captured: self == .lose ? captured : opponentCaptured, shakes: shown.isEmpty ? 0 : 1),
             me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop || self == .win || self == .winFactors ? 7 : self == .nagari ? 9 : 0, goCount: self == .winFactors ? 3 : self == .nagari ? 1 : 0,
                       isTurn: myTurn, captured: self == .lose ? .init() : captured,
@@ -119,7 +122,8 @@ enum MatgoFixtureScene: String, CaseIterable {
             hand: hand.map { card in .init(card: card, matchesFloor: myTurn && floorCards.contains { $0.month == card.month },
                                            canShake: self == .shake && card.month == 1, canBomb: self == .bomb && card.month == 1) },
             isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
-            events: events, secondsLeft: nil, nagariMultiplier: self == .winFactors ? 4 : self == .nagari ? 2 : 1, result: result)
+            events: events, secondsLeft: isOnline ? 18 : nil, nagariMultiplier: self == .winFactors ? 4 : self == .nagari ? 2 : 1, result: result,
+            online: isOnline ? .init(leavePenalty: 7_000, opponentPresent: self != .onlineAway) : nil)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
     }
 
@@ -150,10 +154,22 @@ struct MatgoFixtureScreen: View {
     @State private var lastChoice = "없음"
     @State private var model: MatgoTableModel
     @State private var showingAttribution = false
+    @State private var clock: MatgoClockReading?
 
     init(scene: MatgoFixtureScene) {
         self.scene = scene
         _model = State(initialValue: scene.deal.model)
+        if scene.deal.model.online != nil {
+            let ownSeat = scene.deal.model.mySeat
+            let turn = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(18)), total: .seconds(60))
+            let otherTurn = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(42)), total: .seconds(60))
+            let away = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(45)), total: .seconds(180))
+            _clock = State(initialValue: MatgoClockReading(
+                turn: { seat in seat == ownSeat ? turn : scene == .onlineMyTurn ? otherTurn : nil },
+                away: { seat in scene == .onlineAway && seat == 1 - ownSeat ? away : nil }))
+        } else {
+            _clock = State(initialValue: nil)
+        }
     }
 
     static func requested(_ arguments: [String]) -> MatgoFixtureScene? {
@@ -216,7 +232,8 @@ struct MatgoFixtureScreen: View {
             }
         } else {
             MatgoTableView(model: model, actions: actions, onAgain: { lastChoice = "again" },
-                           motionSpeed: scene == .motionOpponent ? 4 : 1)
+                           motionSpeed: scene == .motionOpponent ? 4 : 1,
+                           clock: clock, initialLeaveConfirmation: scene == .onlineLeave)
         }
     }
 
