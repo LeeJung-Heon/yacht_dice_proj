@@ -66,7 +66,7 @@ struct TournamentMatchPreviewScreen: View {
             // 두 번째 관전자가 함께 반응한 수신 예시다. 실제 전송을 만들지 않는다.
             let spectators = spectators
             spectators.badges[3] = "👍"
-            spectators.onSend = { [weak spectators] _ in spectators?.badges[3] = "👍" }
+            spectators.onSend = { [weak spectators] _ in spectators?.badges[3] = "👍"; return true }
         }
     }
 

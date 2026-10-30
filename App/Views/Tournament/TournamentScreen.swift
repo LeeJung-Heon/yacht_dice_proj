@@ -128,18 +128,9 @@ struct TournamentScreen: View {
     }
 
     private func voidNotice(_ presentation: TournamentPresentation) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            // 사람이 하나뿐인 토너먼트는 판돈이 없어 돌려받을 것도 없다.
-            Text(presentation.pot > 0 ? "토너먼트가 무효가 되어 판돈을 돌려받았다" : "토너먼트가 무효가 되었다")
-                .font(.system(.title2, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("tournament.void")
+        VStack(spacing: 18) {
+            TournamentVoidView(presentation: presentation) { container.leaveTournament() }
             TournamentBracketView(presentation: presentation)
-            Button { container.leaveTournament() } label: {
-                Text("대기실로").frame(maxWidth: .infinity).brassButton()
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("tournament.void.leave")
         }
     }
 

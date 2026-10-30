@@ -28,6 +28,8 @@ struct TournamentPresentation: Equatable, Sendable {
     var stage: Stage
     /// 서버의 정산 결과를 그대로 받는다. 생략한 호출자는 기존 우승 상금 표시를 쓴다.
     var money: MoneyState? = nil
+    /// 둘 다 자리에 오지 않아 끝난 판의 참가자 좌석이다.
+    var absentPlayers: [Int] = []
 
     var moneyState: MoneyState { money ?? .won(pot) }
 

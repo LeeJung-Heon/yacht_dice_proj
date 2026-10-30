@@ -47,16 +47,16 @@ final class TournamentSpectators {
     let players: [TournamentPlayer]
     let localID: Int
     var badges: [Int: String] = [:]
-    var onSend: (String) -> Void = { _ in }
+    var availability: () -> (canSend: Bool, secondsRemaining: Int) = { (true, 0) }
+    var onSend: (String) -> Bool = { _ in true }
 
     init(players: [TournamentPlayer], localID: Int) {
         self.players = players; self.localID = localID
     }
 
     func send(_ emoji: String) {
-        guard ReactionBoard.isSingleEmoji(emoji) else { return }
+        guard ReactionBoard.isSingleEmoji(emoji), availability().canSend, onSend(emoji) else { return }
         badges[localID] = emoji
-        onSend(emoji)
     }
 }
 
@@ -84,9 +84,12 @@ struct TournamentMatchHeader: View {
         VStack(spacing: 6) {
             TournamentMatchBand(stage: context.stage, pot: context.pot)
             if context.spectating {
-                SpectatorBanner { emoji in
-                    if let spectators { spectators.send(emoji) }
-                    else { onReact(emoji) }
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let availability = spectators?.availability() ?? (canSend: true, secondsRemaining: 0)
+                    SpectatorBanner(canSend: availability.canSend, secondsRemaining: availability.secondsRemaining) { emoji in
+                        if let spectators { spectators.send(emoji) }
+                        else { onReact(emoji) }
+                    }
                 }
             }
             if context.stage == .final, let spectators {
