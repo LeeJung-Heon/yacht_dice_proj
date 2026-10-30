@@ -301,6 +301,8 @@ final class MatgoUITests: XCTestCase {
         for large in [false, true] {
             let app = launch("menu", large: large)
             XCTAssertTrue(app.buttons["menu.matgo.bot.easy"].waitForExistence(timeout: 8))
+            // 어려움이 보통보다 아주 조금만 세서 보상도 서버 표(2만 5천 원)와 맞춘다.
+            XCTAssertTrue(app.buttons["menu.matgo.bot.hard"].label.contains("보상 2만 5,000원"), app.buttons["menu.matgo.bot.hard"].label)
             for difficulty in ["easy", "normal", "hard"] {
                 let button = app.buttons["menu.matgo.bot.\(difficulty)"]
                 reveal(app, button)

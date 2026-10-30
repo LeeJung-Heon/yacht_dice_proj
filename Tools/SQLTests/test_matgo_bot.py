@@ -13,9 +13,14 @@ def test_맞고_컴퓨터를_이기면_난이도별_보상을_받는다():
     me = account_user('맞고봇')
     paid = [json.loads(as_user(me, f"select public.claim_bot_reward('{ticket(me, l, 61)}');"))['paid']
             for l in ('easy', 'normal', 'hard')]
-    assert paid == [5000, 15000, 40000], paid
+    # 맞고 어려움은 보통보다 아주 조금만 세서 2만 5천 원이다.
+    assert paid == [5000, 15000, 25000], paid
     last = json.loads(sql(f"select row_to_json(e) from public.wallet_entries e where uid = '{me}' order by id desc limit 1"))
     assert (last['kind'], last['game'], last['level']) == ('bot', 'matgo', 'hard'), last
+    # 다른 게임의 어려움 보상은 그대로 4만 원이다.
+    omok = as_user(me, "select public.start_bot_game('omok', 'hard');")
+    sql(f"update public.bot_tickets set issued_at = now() - interval '25 seconds' where id = '{omok}';")
+    assert json.loads(as_user(me, f"select public.claim_bot_reward('{omok}');"))['paid'] == 40000
 
 
 def test_맞고는_60초_전에_청구하면_거절한다():
