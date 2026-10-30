@@ -10,10 +10,26 @@ struct MatgoTableView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selected: HwatuCard?
     @State private var sortByKind = false
+    @State private var localChoice: MatgoLocalChoice?
+    @State private var waitingForPrompt = false
 
     private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
 
-    private var canPlay: Bool { model.isMyTurn && model.prompt == .none && model.result == nil }
+    private var canPlay: Bool { model.isMyTurn && model.prompt == .none && model.result == nil && localChoice == nil }
+    private var decision: MatgoDecision? {
+        switch model.prompt {
+        case .chooseFloor(let played, let options): return .floor(played, options)
+        case .gukjin: return .gukjin
+        case .chongtong(let month): return .chongtong(model.hand.map(\.card).filter { $0.month == month })
+        case .goStop(_, let amount, _): return .goStop(amount)
+        case .none: break
+        }
+        switch localChoice {
+        case .shake(let card): return .shake(card, model.hand.map(\.card).filter { $0.month == card.month })
+        case .bomb(let card): return .bomb(card, model.hand.map(\.card).filter { $0.month == card.month })
+        case nil: return nil
+        }
+    }
     private var sortedHand: [MatgoTableModel.HandCard] {
         model.hand.sorted {
             if sortByKind, rank($0.card) != rank($1.card) { return rank($0.card) < rank($1.card) }
@@ -37,12 +53,21 @@ struct MatgoTableView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+            .allowsHitTesting(decision == nil).accessibilityHidden(decision != nil)
+            if let decision {
+                MatgoPromptView(decision: decision, actions: actions, onAnswer: {
+                    if localChoice != nil { localChoice = nil; selected = nil }
+                    else { waitingForPrompt = true }
+                }, waiting: waitingForPrompt)
+            }
         }
         .environment(\.theme, MatgoStyle.theme)
         .onChange(of: model.hand) { _, hand in
             if !hand.contains(where: { $0.card == selected }) { selected = nil }
+            localChoice = nil
         }
-        .onChange(of: model.isMyTurn) { _, _ in selected = nil }
+        .onChange(of: model.isMyTurn) { _, _ in selected = nil; localChoice = nil }
+        .onChange(of: model.prompt) { _, _ in selected = nil; localChoice = nil; waitingForPrompt = false }
     }
 
     private var opponentHand: some View {
@@ -175,6 +200,8 @@ struct MatgoTableView: View {
 
     private func submit(_ handCard: MatgoTableModel.HandCard) {
         guard canPlay else { return }
+        if handCard.canBomb { localChoice = .bomb(handCard.card); return }
+        if handCard.canShake { localChoice = .shake(handCard.card); return }
         actions.play(handCard.card, false)
         selected = nil
     }

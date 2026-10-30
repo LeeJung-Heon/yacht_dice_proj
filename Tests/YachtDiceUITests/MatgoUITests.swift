@@ -96,4 +96,43 @@ final class MatgoUITests: XCTestCase {
         app.buttons["matgo.play"].tap()
         choice(app, "play:01-pi-1:false")
     }
+
+    @MainActor
+    func test_흔들기와_폭탄을_묻고_고른_동작만_보낸다() {
+        for (scene, action, expected) in [
+            ("shake", "plain", "play:01-pi-1:false"), ("shake", "shake", "play:01-pi-1:true"),
+            ("bomb", "plain", "play:01-pi-1:false"), ("bomb", "bomb", "bomb:1")
+        ] {
+            let app = launch(scene)
+            let card = app.buttons["matgo.hand.01-pi-1"]
+            XCTAssertTrue(card.waitForExistence(timeout: 8))
+            reveal(app, card)
+            card.tap()
+            app.buttons["matgo.play"].tap()
+            choice(app, "없음")
+            XCTAssertFalse(app.buttons["matgo.play"].isHittable)
+            app.buttons["matgo.choice.\(action)"].tap()
+            choice(app, expected)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_바닥_국진_총통_고스톱의_각_선택을_보낸다() {
+        for (scene, action, expected) in [
+            ("choose-floor", "floor.03-pi-1", "floor:03-pi-1"),
+            ("choose-floor", "floor.03-pi-2", "floor:03-pi-2"),
+            ("gukjin", "yeol", "gukjin:false"), ("gukjin", "pi", "gukjin:true"),
+            ("chongtong", "continue", "chongtong:false"), ("chongtong", "win", "chongtong:true"),
+            ("go-stop", "go", "go"), ("go-stop", "stop", "stop")
+        ] {
+            let app = launch(scene, large: true)
+            let button = app.buttons["matgo.choice.\(action)"]
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            XCTAssertFalse(app.buttons["matgo.play"].exists, "팝업 뒤 판이 VoiceOver에 노출된다")
+            button.tap()
+            choice(app, expected)
+            app.terminate()
+        }
+    }
 }

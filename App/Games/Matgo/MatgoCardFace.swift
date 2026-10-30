@@ -4,6 +4,12 @@ import GameCore
 enum MatgoStyle {
     static let accent = GameAccent(fill: RGB(hex: 0xF38DA8), ink: RGB(hex: 0x46192B), deep: RGB(hex: 0xA74867))
     static let theme = Theme(palette: Theme.felt.palette.accented(with: accent), isDark: true, accent: accent)
+
+    static func money(_ amount: Int) -> String {
+        let amount = abs(amount)
+        guard amount >= 10_000, amount < 100_000_000, amount % 10_000 != 0 else { return Won.text(amount) }
+        return "\(amount / 10_000)만 \((amount % 10_000).formatted(.number.locale(Locale(identifier: "ko_KR"))))원"
+    }
 }
 
 private struct MatgoReduceMotionKey: EnvironmentKey { static let defaultValue = false }

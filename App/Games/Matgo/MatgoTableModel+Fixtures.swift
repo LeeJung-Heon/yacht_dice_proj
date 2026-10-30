@@ -19,16 +19,40 @@ struct MatgoFixtureDeal {
 
 enum MatgoFixtureScene: String, CaseIterable {
     case myTurn = "my-turn", opponentTurn = "opponent-turn", floor12 = "floor-12", drawOnly = "draw-only"
+    case chooseFloor = "choose-floor", shake, bomb, gukjin, chongtong, goStop = "go-stop"
 
     var deal: MatgoFixtureDeal {
         let baseHand: [HwatuCard] = [.m01Pi1, .m02Hongdan, .m03Pi1, .m04Yeol, .m05Pi1,
                                      .m06Cheongdan, .m07Pi1, .m08Gwang, .m09Pi1, .m10Yeol]
-        let floorCards: [HwatuCard] = self == .floor12
+        var floorCards: [HwatuCard] = self == .floor12
             ? [.m01Gwang, .m02Yeol, .m03Gwang, .m04Chodan, .m05Yeol, .m06Yeol,
                .m07Chodan, .m08Yeol, .m09Cheongdan, .m10Cheongdan, .m11Gwang, .m12Gwang]
             : [.m01Gwang, .m02Yeol, .m03Gwang, .m04Chodan, .m05Yeol, .m06Yeol, .m07Chodan, .m08Yeol]
-        let hand = self == .drawOnly ? Array(baseHand.prefix(4)) : baseHand
-        let used = Set(hand + floorCards)
+        var hand = self == .drawOnly ? Array(baseHand.prefix(4)) : baseHand
+        var captured = MatgoTableModel.Captured()
+        var prompt = MatgoTableModel.Prompt.none
+        switch self {
+        case .shake, .bomb:
+            hand = [.m01Pi1, .m01Pi2, .m01Hongdan] + Array(baseHand.filter { $0.month != 1 }.prefix(7))
+            if self == .shake { floorCards.removeAll { $0.month == 1 } }
+        case .chooseFloor:
+            floorCards.removeAll { $0.month == 3 }
+            floorCards += [.m03Pi1, .m03Pi2]
+            hand = hand.map { $0 == .m03Pi1 ? .m03Gwang : $0 }
+            // 처리가 끝나기 전 낸 패는 손패에 보존하고, 물음 안에서는 같은 패의 참조를 그린다.
+            prompt = .chooseFloor(played: .m03Gwang, options: [.m03Pi1, .m03Pi2])
+        case .gukjin:
+            captured.yeol = [.m09Yeol]
+            prompt = .gukjin
+        case .chongtong:
+            hand = HwatuCard.allCases.filter { $0.month == 1 } + Array(baseHand.filter { $0.month != 1 }.prefix(6))
+            floorCards.removeAll { $0.month == 1 }
+            prompt = .chongtong(month: 1)
+        case .goStop:
+            prompt = .goStop(score: 7, stopAmount: 14_000, goCount: 0)
+        default: break
+        }
+        let used = Set(hand + floorCards + captured.yeol)
         let rest = HwatuCard.allCases.filter { !used.contains($0) }
         let opponent = Array(rest.prefix(10))
         let deck = Array(rest.dropFirst(10))
@@ -37,12 +61,14 @@ enum MatgoFixtureScene: String, CaseIterable {
             mySeat: 0,
             opponent: .init(name: "컴퓨터", avatarStyle: 2, money: nil, score: 0, goCount: 0,
                             isTurn: !myTurn, captured: .init(), shakes: 0),
-            me: .init(name: "나", avatarStyle: 0, money: 960_000, score: 0, goCount: 0,
-                      isTurn: myTurn, captured: .init(), shakes: 0),
+            me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop ? 7 : 0, goCount: 0,
+                      isTurn: myTurn, captured: captured, shakes: 0),
             opponentHandCount: opponent.count, opponentShown: [],
-            floor: floorCards.map { .init(month: $0.month, cards: [$0]) }, deckCount: deck.count,
-            hand: hand.map { card in .init(card: card, matchesFloor: myTurn && floorCards.contains { $0.month == card.month }) },
-            isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: .none,
+            floor: Dictionary(grouping: floorCards, by: \.month).sorted { $0.key < $1.key }
+                .map { .init(month: $0.key, cards: $0.value, isTarget: self == .chooseFloor && $0.key == 3) }, deckCount: deck.count,
+            hand: hand.map { card in .init(card: card, matchesFloor: myTurn && floorCards.contains { $0.month == card.month },
+                                           canShake: self == .shake && card.month == 1, canBomb: self == .bomb && card.month == 1) },
+            isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
             events: [], secondsLeft: nil, nagariMultiplier: 1, result: nil)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
     }
