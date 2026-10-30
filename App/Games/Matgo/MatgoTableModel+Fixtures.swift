@@ -69,7 +69,7 @@ enum MatgoFixtureScene: String, CaseIterable {
             floorCards.removeAll { $0.month == 1 }
             prompt = .chongtong(month: 1)
         case .goStop:
-            prompt = .goStop(score: 7, stopAmount: 14_000, goCount: 0)
+            prompt = .goStop(score: 7, stopPoints: 14, stopAmount: 14_000, goCount: 0)
         case .win:
             result = .init(winner: 0, points: 7, multipliers: [.piBak, .gwangBak, .shake], totalMultiplier: 8, money: 40_000)
         case .winFactors:

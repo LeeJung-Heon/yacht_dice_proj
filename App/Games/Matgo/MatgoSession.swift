@@ -77,7 +77,8 @@ enum MatgoSession {
             return .chongtong(month: month)
         case .goStop(let seat) where seat == mySeat:
             let preview = Matgo.stopPreview(s, seat: mySeat)
-            return .goStop(score: Matgo.score(s, seat: mySeat).total, stopAmount: pointValue.map { preview.points * $0 },
+            return .goStop(score: Matgo.score(s, seat: mySeat).total, stopPoints: preview.points,
+                           stopAmount: pointValue.map { preview.points * $0 },
                            goCount: s.goCount[mySeat])
         default:
             return .none
@@ -106,7 +107,7 @@ enum MatgoSession {
         if r.goMultiplier > 1 { badges.append(.go) }
         if r.nagari > 1 { badges.append(.nagari) }
         let money = pointValue.map { r.points * $0 * (r.winner == mySeat ? 1 : -1) }
-        return MatgoTableModel.Result(winner: r.winner, points: r.points, multipliers: badges,
+        return MatgoTableModel.Result(winner: r.winner, points: r.base + r.goAdd, multipliers: badges,
                                       totalMultiplier: r.goMultiplier * (1 << r.multipliers.count) * r.nagari,
                                       money: money, isChongtong: r.chongtong, goFactor: r.goMultiplier, nagariFactor: r.nagari)
     }

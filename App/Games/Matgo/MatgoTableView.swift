@@ -39,7 +39,7 @@ struct MatgoTableView: View {
         case .chooseFloor(let played, let options): return .floor(played, options)
         case .gukjin: return .gukjin
         case .chongtong(let month): return .chongtong(model.hand.map(\.card).filter { $0.month == month })
-        case .goStop(_, let amount, _): return .goStop(amount)
+        case .goStop(_, let points, let amount, _): return .goStop(points, amount)
         case .none: break
         }
         switch localChoice {

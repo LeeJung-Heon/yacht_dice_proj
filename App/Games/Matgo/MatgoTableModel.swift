@@ -61,8 +61,9 @@ struct MatgoTableModel: Equatable, Sendable {
         case gukjin
         /// 처음 손패에 같은 월 넉 장이 있다. 바로 이길지(10점) 계속 칠지 고른다.
         case chongtong(month: Int)
-        /// 7점 이상이 되었다. `stopAmount`는 지금 스톱할 때 받을 돈(컴퓨터 대전은 nil), `goCount`는 지금까지의 고 수.
-        case goStop(score: Int, stopAmount: Int?, goCount: Int)
+        /// 7점 이상이 되었다. `stopPoints`는 지금 스톱할 때의 최종 점수(배수까지), `stopAmount`는 그때 받을 돈
+        /// (컴퓨터 대전은 nil), `goCount`는 지금까지의 고 수.
+        case goStop(score: Int, stopPoints: Int, stopAmount: Int?, goCount: Int)
     }
 
     /// 방금 일어난 사건. 짧은 배지와 움직임, VoiceOver 알림으로만 보인다.
@@ -82,7 +83,7 @@ struct MatgoTableModel: Equatable, Sendable {
         }
         /// nil이면 나가리다(경기 안에서 다시 친다).
         var winner: Int?
-        /// 고 가산까지 더한 점수.
+        /// 곱하기 전 점수(먹은 패 점수 + 고 가산). 최종 점수는 `points × totalMultiplier`다.
         var points: Int
         /// 곱한 배수 배지와 그 배수(같은 종류가 두 번이면 두 개).
         var multipliers: [Multiplier]

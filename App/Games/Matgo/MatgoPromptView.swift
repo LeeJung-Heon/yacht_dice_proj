@@ -7,7 +7,8 @@ enum MatgoLocalChoice: Equatable {
 
 enum MatgoDecision: Equatable {
     case shake(HwatuCard, [HwatuCard]), bomb(HwatuCard, [HwatuCard])
-    case floor(HwatuCard, [HwatuCard]), gukjin, chongtong([HwatuCard]), goStop(Int?)
+    /// 고·스톱: 지금 스톱할 때의 최종 점수와 받을 돈(컴퓨터 대전은 nil).
+    case floor(HwatuCard, [HwatuCard]), gukjin, chongtong([HwatuCard]), goStop(Int, Int?)
 
     var isSheet: Bool { if case .goStop = self { true } else { false } }
 }
@@ -58,11 +59,16 @@ struct MatgoPromptView: View {
                         action("계속", "continue", first: true) { actions.chongtong(false) }
                         action("바로 이긴다", "win", prominent: true) { actions.chongtong(true) }
                     }
-                case .goStop(let amount):
+                case .goStop(let points, let amount):
+                    // 돈이 걸린 판은 받을 돈을, 컴퓨터 대전은 스톱할 때의 점수를 보인다.
                     if let amount {
                         Text("🪙 \(MatgoStyle.money(amount))").font(.title2.bold()).multilineTextAlignment(.center)
                             .accessibilityLabel("스톱할 때 받을 돈 \(MatgoStyle.money(amount))")
                             .accessibilityIdentifier("matgo.choice.amount")
+                    } else {
+                        Text("\(points)점").font(.title2.bold()).multilineTextAlignment(.center)
+                            .accessibilityLabel("스톱하면 \(points)점")
+                            .accessibilityIdentifier("matgo.choice.points")
                     }
                     buttons {
                         action("고", "go", first: true, perform: actions.go)
