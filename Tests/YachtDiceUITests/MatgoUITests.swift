@@ -1,0 +1,99 @@
+import XCTest
+
+/// 실제 판 보기에서 누른 선택이 계약의 어떤 동작으로 나갔는지 확인한다.
+final class MatgoUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor
+    private func launch(_ scene: String, large: Bool = false, narrow: Bool = false, reduced: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-matgoFixture", scene,
+                               "-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
+        if narrow { app.launchArguments.append("-matgoNarrow") }
+        if reduced { app.launchArguments.append("-matgoReduceMotion") }
+        app.launch()
+        return app
+    }
+
+    private func item(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func choice(_ app: XCUIApplication, _ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+        let marker = item(app, "matgo.fixture.choice")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: marker)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 3), .completed,
+                      "선택이 다르다: \(marker.value ?? "없음")", file: file, line: line)
+    }
+
+    private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<10 {
+            if element.exists && element.isHittable && scroll.frame.insetBy(dx: 0, dy: 8).contains(element.frame) { return }
+            let upward = !element.exists || element.frame.midY > scroll.frame.midY
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: upward ? 0.75 : 0.25))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: upward ? 0.35 : 0.65))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(element.isHittable, "\(element.identifier)를 누를 수 없다")
+    }
+
+    private func capture(_ app: XCUIApplication, _ scene: String, large: Bool = false, narrow: Bool = false) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "matgo-\(scene)" + (large ? "-ax5" : "-l") + (narrow ? "-375pt" : "")
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
+    func test_두_번_누르기와_내기_단추는_고른_패를_낸다() {
+        for large in [false, true] {
+            let app = launch("my-turn", large: large)
+            let card = app.buttons["matgo.hand.01-pi-1"]
+            XCTAssertTrue(card.waitForExistence(timeout: 8))
+            reveal(app, card)
+            card.tap()
+            choice(app, "없음")
+            XCTAssertEqual(card.value as? String, "들어 올림")
+            card.tap()
+            choice(app, "play:01-pi-1:false")
+            let other = app.buttons["matgo.hand.02-hongdan"]
+            other.tap()
+            app.buttons["matgo.play"].tap()
+            choice(app, "play:02-hongdan:false")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_상대_차례는_패를_막고_폭탄_뒤에는_뒤집기만_한다() {
+        let app = launch("opponent-turn")
+        let card = app.buttons["matgo.hand.01-pi-1"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        reveal(app, card)
+        XCTAssertFalse(card.isEnabled)
+        XCTAssertFalse(app.buttons["matgo.play"].isEnabled)
+        choice(app, "없음")
+        app.terminate()
+        let draw = launch("draw-only")
+        let button = draw.buttons["matgo.draw"]
+        XCTAssertTrue(button.waitForExistence(timeout: 8))
+        reveal(draw, button)
+        XCTAssertFalse(draw.buttons["matgo.hand.01-pi-1"].exists)
+        button.tap()
+        choice(draw, "drawOnly")
+    }
+
+    @MainActor
+    func test_정렬을_바꿔도_선택한_패를_낸다() {
+        let app = launch("my-turn")
+        let card = app.buttons["matgo.hand.01-pi-1"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        reveal(app, card)
+        card.tap()
+        app.buttons["matgo.sort.kind"].tap()
+        XCTAssertEqual(app.buttons["matgo.sort.kind"].value as? String, "선택됨")
+        app.buttons["matgo.play"].tap()
+        choice(app, "play:01-pi-1:false")
+    }
+}
