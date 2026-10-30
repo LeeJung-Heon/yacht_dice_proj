@@ -550,3 +550,185 @@ end;
 $$;
 revoke execute on function public.matgo_move(uuid, integer, jsonb) from public, anon;
 grant execute on function public.matgo_move(uuid, integer, jsonb) to authenticated;
+
+-- ── 3부: 대신 두기·나가기·정산 ──────────────────────────────────────────────────
+-- 시간이 넘은 차례는 서버가 정한 수(matgo_default_move)로 차례 좌석이 바뀌거나 새로 나누거나 끝날 때까지 이어 두고,
+-- 그 사이의 사건을 이어 붙여 행 하나로 쓴다. 이미 놓친 차례라 시계는 다시 세지 않는다.
+create or replace function public.matgo_substitute(p_match uuid, p_now timestamptz)
+returns void language plpgsql security definer set search_path = '' as $$
+declare m public.matches; s jsonb; seat integer; events jsonb := '[]'; i integer := 0;
+begin
+  select * into m from public.matches where id = p_match for update;
+  if m.status <> 'playing' or not (m.log ? 'matgo') then return; end if;
+  select state into s from public.matgo_secrets where match_id = p_match for update;
+  seat := public.matgo_current_seat(s);
+  if seat is null then return; end if;
+  loop
+    s := public.matgo_apply(s, seat, public.matgo_default_move(s));
+    events := events || (s -> 'events');
+    i := i + 1;
+    exit when public.matgo_current_seat(s) is distinct from seat or s -> 'phase' ->> 'type' = 'finished'
+           or exists (select 1 from jsonb_array_elements(s -> 'events') e where e ->> 'type' = 'nagari') or i >= 20;
+  end loop;
+  perform public.matgo_write(p_match, s || jsonb_build_object('events', events), m.clock, seat, p_now);
+end;
+$$;
+revoke execute on function public.matgo_substitute(uuid, timestamptz) from public, anon, authenticated;
+
+create or replace function public.clock_tick_as(p_match uuid, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; result jsonb; c jsonb; expired jsonb; s integer; r integer; winner integer;
+begin
+  select * into m from public.matches where id = p_match for update;
+  c := m.clock;
+  if m.status = 'playing' and c is not null then
+    result := public.clock_step(c, public.clock_tick_event(m), p_now);
+    c := result -> 'clock'; expired := result -> 'expired';
+    perform public.clock_store_drops(p_match, c, coalesce(result -> 'drops', '[]'::jsonb));
+    -- 맞고는 차례 주인 기기가 대신 두지 않고 서버가 둔다. 세 번째 초과는 tick이 이미 끝냈다.
+    if m.game = 'matgo' and m.log ? 'matgo' and c ->> 'end' is null and c ->> 'phase' = 'play'
+       and (c ->> 'turnMissed')::boolean and not coalesce((m.clock ->> 'turnMissed')::boolean, false) then
+      perform public.matgo_substitute(p_match, p_now);
+    end if;
+    if c ->> 'end' is null and jsonb_array_length(expired) > 0 then
+      r := (m.opening ->> 'round')::integer;
+      winner := coalesce((m.opening ->> 'winner')::integer, (m.opening ->> 'chooser')::integer);
+      if winner is not null and m.seat_count > 2 then
+        perform public.group_rps_choose(p_match, true, winner::smallint, p_now);
+      elsif winner is not null then
+        perform public.rps_choose_as(p_match, true, winner::smallint, p_now);
+      else
+        for s in select value::integer from jsonb_array_elements_text(expired) loop
+          select * into m from public.matches where id = p_match;
+          if m.seat_count > 2 then
+            if m.status = 'playing' and (m.opening ->> 'round')::integer = r and not m.opening ? 'chooser'
+               and m.opening -> 'active' @> to_jsonb(s) and not (m.opening -> 'thrown' ->> s)::boolean then
+              perform public.group_rps_throw(p_match, floor(random() * 3)::smallint, s::smallint, p_now);
+            end if;
+          elsif m.status = 'playing' and (m.opening ->> 'round')::integer = r
+             and m.opening ->> 'winner' is null and not (m.opening -> 'thrown' ->> s)::boolean then
+            perform public.rps_throw_as(p_match, floor(random() * 3)::smallint, s::smallint, p_now);
+          end if;
+        end loop;
+      end if;
+      select * into m from public.matches where id = p_match;
+      c := m.clock;
+    end if;
+  end if;
+  select * into m from public.matches where id = p_match;
+  return jsonb_build_object('clock', m.clock, 'now', p_now, 'status', m.status,
+    'winnerSeat', m.winner_seat, 'eventCount', m.event_count, 'revision', m.updated_at);
+end;
+$$;
+revoke execute on function public.clock_tick_as(uuid, timestamptz) from public, anon, authenticated;
+
+-- 2좌석 맞고 판도 나갈 수 있다. 첫 수 전이면 무효로 모두 돌려받고, 그 뒤면 남은 사람이 이긴다.
+create or replace function public.leave_match(p_match uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid()); s smallint; c jsonb;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  s := public.seat_in(m, v_uid);
+  if s is null then raise exception 'not a participant'; end if;
+  if m.seat_count = 2 and m.tournament_id is null and m.game <> 'matgo' then raise exception 'not a group match'; end if;
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match;
+  if m.seat_count = 2 then
+    if m.status = 'playing' and m.clock is not null and m.clock ->> 'end' is null then
+      c := jsonb_set(m.clock, array['present', s::text], 'false'::jsonb);
+      c := c || jsonb_build_object('deadline', null, 'end',
+        case when m.game = 'matgo' and not coalesce((m.clock ->> 'started')::boolean, false)
+             then jsonb_build_object('reason', 'void', 'winner', null)
+             else jsonb_build_object('reason', 'away', 'winner', 1 - s) end);
+      perform public.clock_store(p_match, c);
+    end if;
+    return public.clock_tick_as(p_match, now());
+  end if;
+  if m.status = 'playing' and m.clock is not null and m.clock ->> 'end' is null
+     and not (m.seats -> s::integer ->> 'dropped')::boolean then
+    c := public.clock_drop(m.clock, s, 'left', coalesce((m.opening ->> 'direction')::integer, 1), now(), true);
+    perform public.clock_store_drops(p_match, c,
+      case when (c -> 'dropped' ->> s::integer)::boolean then jsonb_build_array(s) else '[]'::jsonb end);
+  end if;
+  return public.clock_tick_as(p_match, now());
+end;
+$$;
+revoke execute on function public.leave_match(uuid) from public, anon;
+grant execute on function public.leave_match(uuid) to authenticated;
+
+-- 진 사람 묶음에서 min(금액, 묶음)만 이긴 사람에게 옮기고 나머지와 이긴 사람 묶음은 돌려준다(settle_pay와 같은 내역).
+create or replace function public.matgo_settle_pay(p_match uuid, p_winner smallint, p_amount bigint)
+returns text language plpgsql security definer set search_path = '' as $$
+declare hw public.stake_holds; hl public.stake_holds; v_pay bigint; v_loser_balance bigint;
+begin
+  if p_winner is not null then
+    select * into hw from public.stake_holds where match_id = p_match and seat = p_winner;
+    select * into hl from public.stake_holds where match_id = p_match and seat = 1 - p_winner;
+  end if;
+  if hw.match_id is null or hl.match_id is null or coalesce(p_amount, 0) <= 0 then
+    perform public.stake_release(p_match);
+    return 'refunded';
+  end if;
+  v_pay := least(p_amount, hl.amount);
+  delete from public.stake_holds where match_id = p_match;
+  update public.wallets set held = held - hw.amount, balance = balance + hw.amount where uid = hw.uid;
+  update public.wallets set held = held - hl.amount, balance = balance + (hl.amount - v_pay) where uid = hl.uid
+  returning balance + held into v_loser_balance;
+  perform public.wallet_credit(hw.uid, v_pay, 'win', 'matgo', p_match, public.account_display_name(hl.uid));
+  insert into public.wallet_entries(uid, amount, balance_after, kind, game, match_id, opponent)
+  values (hl.uid, -v_pay, v_loser_balance, 'loss', 'matgo', p_match, public.account_display_name(hw.uid));
+  return 'settled';
+end;
+$$;
+revoke execute on function public.matgo_settle_pay(uuid, smallint, bigint) from public, anon, authenticated;
+
+-- 점수는 서버가 계산했으므로 결과 보고·다툼 없이 곧바로 정산한다. 서버가 끝낸 판(나가기·시간 초과·자리 비움)은
+-- 점당 × 7 × 그때의 나가리 배수, 그 밖은 결과 점수 × 점당이다.
+create or replace function public.matgo_settle(p_match uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare m public.matches; s jsonb; v_amount bigint;
+begin
+  select * into m from public.matches where id = p_match;
+  if m.status = 'abandoned' or m.winner_seat is null then
+    perform public.stake_release(p_match);
+    return 'refunded';
+  end if;
+  select state into s from public.matgo_secrets where match_id = p_match;
+  if m.end_reason in ('timeout', 'away', 'last') then
+    v_amount := m.stake::bigint * 7 * coalesce((s ->> 'nagari')::integer, 1);
+  else
+    v_amount := (s -> 'result' ->> 'points')::bigint * m.stake;
+  end if;
+  return public.matgo_settle_pay(p_match, m.winner_seat, v_amount);
+end;
+$$;
+revoke execute on function public.matgo_settle(uuid) from public, anon, authenticated;
+
+create or replace function public.matches_stake_settle()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.stake is null or old.status not in ('waiting', 'playing') or new.status not in ('finished', 'abandoned')
+     or exists (select 1 from public.match_settlements s where s.match_id = new.id) then
+    return null;
+  end if;
+  if new.game = 'matgo' then
+    insert into public.match_settlements(match_id, state, resolved_at) values (new.id, public.matgo_settle(new.id), now());
+    return null;
+  end if;
+  if new.status = 'abandoned' then
+    perform public.stake_release(new.id);
+    insert into public.match_settlements(match_id, state, resolved_at) values (new.id, 'refunded', now());
+  elsif new.end_reason in ('timeout', 'away', 'last') then
+    insert into public.match_settlements(match_id, state, resolved_at)
+    values (new.id, case when new.seat_count > 2 then public.settle_ranked(new.id)
+                         else public.settle_pay(new.id, new.winner_seat) end, now());
+  else
+    insert into public.match_settlements(match_id, state, due_at) values (new.id, 'pending', now() + interval '10 minutes');
+    perform public.settlement_evaluate(new.id);
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function public.matches_stake_settle() from public, anon, authenticated;
