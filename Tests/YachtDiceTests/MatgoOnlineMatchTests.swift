@@ -105,6 +105,15 @@ struct MatgoOnlineMatchTests {
         #expect(match.serverEnd?.winnerSeat == 1 && match.model?.result?.winner == 1 && match.model?.result?.points == 7)
     }
 
+    @Test("온라인 판 모형은 나가면 잃을 돈(점당 × 7 × 나가리)과 상대 접속을 든다")
+    func 온라인_값() async throws {
+        var next = Matgo.deal(deck: HwatuCard.allCases, dealer: 0, nagari: 4, rng: 3)
+        next.events = []
+        let (match, _, _) = await session(next)
+        await until { match.model != nil }
+        #expect(match.model?.online == MatgoTableModel.Online(leavePenalty: 28_000, opponentPresent: true))
+    }
+
     @Test("나가기는 서버의 leave_match를 부른다")
     func 나가기() async throws {
         let (match, _, transport) = await session(dealt)

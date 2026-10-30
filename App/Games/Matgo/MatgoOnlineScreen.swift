@@ -17,7 +17,8 @@ struct MatgoOnlineScreen: View {
                         await match.leave()
                         onReturn()
                     }
-                }), onAgain: onReturn)
+                }), onAgain: onReturn, clock: MatgoClockReading(turn: { match.clockSession.turnCountdown(for: $0) },
+                                                                 away: { match.clockSession.awayCountdown(for: $0) }))
             } else {
                 Color.black.opacity(0.9).ignoresSafeArea()
             }
