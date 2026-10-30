@@ -12,6 +12,7 @@ struct MatgoTableView: View {
     @State private var sortByKind = false
     @State private var localChoice: MatgoLocalChoice?
     @State private var waitingForPrompt = false
+    @Namespace private var cardMotion
 
     private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
 
@@ -44,9 +45,9 @@ struct MatgoTableView: View {
                 VStack(spacing: 12) {
                     player(model.opponent, mine: false)
                     opponentHand
-                    MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent")
-                    MatgoFloorRing(slots: model.floor, deckCount: model.deckCount)
-                    MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me")
+                    MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
+                    MatgoFloorRing(slots: model.floor, deckCount: model.deckCount, motion: cardMotion, reduceMotion: reduceMotion)
+                    MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me", motion: cardMotion)
                     hand
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -54,6 +55,8 @@ struct MatgoTableView: View {
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom, spacing: 0) { controls }
             .allowsHitTesting(decision == nil).accessibilityHidden(decision != nil)
+            MatgoEventView(events: model.events, mySeat: model.mySeat, reduceMotion: reduceMotion)
+                .accessibilityHidden(decision != nil)
             if let decision {
                 MatgoPromptView(decision: decision, actions: actions, onAnswer: {
                     if localChoice != nil { localChoice = nil; selected = nil }
@@ -62,6 +65,7 @@ struct MatgoTableView: View {
             }
         }
         .environment(\.theme, MatgoStyle.theme)
+        .animation(reduceMotion ? nil : .timingCurve(0.2, 0.75, 0.25, 1, duration: 0.32), value: model)
         .onChange(of: model.hand) { _, hand in
             if !hand.contains(where: { $0.card == selected }) { selected = nil }
             localChoice = nil
@@ -152,6 +156,7 @@ struct MatgoTableView: View {
                     else { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { selected = handCard.card } }
                 } label: {
                     MatgoCardFace(card: handCard.card)
+                        .matchedGeometryEffect(id: handCard.id, in: cardMotion)
                         .padding(3)
                         .background(raised ? MatgoStyle.theme.brass : (handCard.matchesFloor && canPlay ? Theme.felt.inkSecondary : .clear),
                                     in: RoundedRectangle(cornerRadius: 8))
@@ -214,6 +219,9 @@ struct MatgoTableView: View {
 struct MatgoFloorRing: View {
     let slots: [MatgoTableModel.FloorSlot]
     let deckCount: Int
+    let motion: Namespace.ID
+    let reduceMotion: Bool
+    @State private var turning = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -226,6 +234,7 @@ struct MatgoFloorRing: View {
                     ZStack {
                         ForEach(Array(slot.cards.enumerated()), id: \.element.id) { offset, card in
                             MatgoCardFace(card: card).frame(width: 36)
+                                .matchedGeometryEffect(id: card.id, in: motion)
                                 .offset(x: CGFloat(offset) * 3, y: CGFloat(offset) * -3)
                         }
                     }
@@ -242,6 +251,7 @@ struct MatgoFloorRing: View {
                 }
                 ZStack {
                     MatgoCardFace().frame(width: 48)
+                        .rotation3DEffect(.degrees(turning ? 180 : 0), axis: (x: 0, y: 1, z: 0))
                     Text("\(deckCount)").font(.body.bold()).padding(6)
                         .foregroundStyle(Theme.felt.table).background(Theme.felt.ivory, in: RoundedRectangle(cornerRadius: 10))
                 }
@@ -251,6 +261,10 @@ struct MatgoFloorRing: View {
             }
         }
         .frame(height: slots.count > 10 ? 350 : 290)
+        .onChange(of: deckCount) { old, new in
+            guard new < old, !reduceMotion else { return }
+            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.24)) { turning.toggle() }
+        }
     }
 }
 
@@ -258,6 +272,7 @@ struct MatgoCapturedRow: View {
     let captured: MatgoTableModel.Captured
     let owner: String
     let prefix: String
+    let motion: Namespace.ID
 
     var body: some View {
         HStack(spacing: 6) {
@@ -275,6 +290,7 @@ struct MatgoCapturedRow: View {
                     ForEach(Array(cards.enumerated()), id: \.element.id) { offset, card in
                         MatgoCardFace(card: card, asPi: card.isGukjin && captured.gukjinAsPi)
                             .frame(width: 25)
+                            .matchedGeometryEffect(id: card.id, in: motion)
                             .offset(x: CGFloat(offset) * min(5, max(0, geometry.size.width - 25) / CGFloat(max(1, cards.count - 1))))
                     }
                     if cards.isEmpty {

@@ -5,12 +5,13 @@ final class MatgoUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
-    private func launch(_ scene: String, large: Bool = false, narrow: Bool = false, reduced: Bool = false) -> XCUIApplication {
+    private func launch(_ scene: String, large: Bool = false, narrow: Bool = false, reduced: Bool = false, hold: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-matgoFixture", scene,
                                "-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         if narrow { app.launchArguments.append("-matgoNarrow") }
         if reduced { app.launchArguments.append("-matgoReduceMotion") }
+        if hold { app.launchArguments.append("-matgoHoldEvents") }
         app.launch()
         return app
     }
@@ -132,6 +133,22 @@ final class MatgoUITests: XCTestCase {
             XCTAssertFalse(app.buttons["matgo.play"].exists, "팝업 뒤 판이 VoiceOver에 노출된다")
             button.tap()
             choice(app, expected)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_사건을_알리고_동작_줄이기에서도_알림을_걷는다() {
+        for reduced in [false, true] {
+            let app = launch("events", reduced: reduced)
+            let replay = app.buttons["matgo.fixture.replay"]
+            XCTAssertTrue(replay.waitForExistence(timeout: 8))
+            replay.tap()
+            let event = item(app, "matgo.event")
+            XCTAssertTrue(event.waitForExistence(timeout: 3))
+            XCTAssertTrue(event.label.contains("쪽, 상대 피 한 장"), event.label)
+            capture(app, reduced ? "events-reduced" : "events")
+            XCTAssertTrue(event.waitForNonExistence(timeout: 6))
             app.terminate()
         }
     }

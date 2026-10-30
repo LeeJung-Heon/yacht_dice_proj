@@ -20,6 +20,22 @@ struct MatgoFixtureDeal {
 enum MatgoFixtureScene: String, CaseIterable {
     case myTurn = "my-turn", opponentTurn = "opponent-turn", floor12 = "floor-12", drawOnly = "draw-only"
     case chooseFloor = "choose-floor", shake, bomb, gukjin, chongtong, goStop = "go-stop"
+    case events, eventPpeok = "event-ppeok", eventTtadak = "event-ttadak", eventSseul = "event-sseul"
+    case eventShake = "event-shake", eventBomb = "event-bomb", eventGo = "event-go", eventPi = "event-pi"
+
+    var events: [MatgoTableModel.Event] {
+        switch self {
+        case .events: [.jjok(seat: 0), .stolePi(from: 1, card: .m11Pi1)]
+        case .eventPpeok: [.ppeok(seat: 0)]
+        case .eventTtadak: [.ttadak(seat: 0)]
+        case .eventSseul: [.sseul(seat: 0)]
+        case .eventShake: [.shake(seat: 0, cards: [.m01Hongdan, .m01Pi1, .m01Pi2])]
+        case .eventBomb: [.bomb(seat: 0)]
+        case .eventGo: [.go(seat: 0, count: 1)]
+        case .eventPi: [.stolePi(from: 1, card: .m11Pi1)]
+        default: []
+        }
+    }
 
     var deal: MatgoFixtureDeal {
         let baseHand: [HwatuCard] = [.m01Pi1, .m02Hongdan, .m03Pi1, .m04Yeol, .m05Pi1,
@@ -32,9 +48,9 @@ enum MatgoFixtureScene: String, CaseIterable {
         var captured = MatgoTableModel.Captured()
         var prompt = MatgoTableModel.Prompt.none
         switch self {
-        case .shake, .bomb:
+        case .shake, .bomb, .eventShake:
             hand = [.m01Pi1, .m01Pi2, .m01Hongdan] + Array(baseHand.filter { $0.month != 1 }.prefix(7))
-            if self == .shake { floorCards.removeAll { $0.month == 1 } }
+            if self != .bomb { floorCards.removeAll { $0.month == 1 } }
         case .chooseFloor:
             floorCards.removeAll { $0.month == 3 }
             floorCards += [.m03Pi1, .m03Pi2]
@@ -52,7 +68,8 @@ enum MatgoFixtureScene: String, CaseIterable {
             prompt = .goStop(score: 7, stopAmount: 14_000, goCount: 0)
         default: break
         }
-        let used = Set(hand + floorCards + captured.yeol)
+        if self == .events || self == .eventPi { captured.pi = [.m11Pi1]; captured.piCount = 1 }
+        let used = Set(hand + floorCards + captured.yeol + captured.pi)
         let rest = HwatuCard.allCases.filter { !used.contains($0) }
         let opponent = Array(rest.prefix(10))
         let deck = Array(rest.dropFirst(10))
@@ -69,7 +86,7 @@ enum MatgoFixtureScene: String, CaseIterable {
             hand: hand.map { card in .init(card: card, matchesFloor: myTurn && floorCards.contains { $0.month == card.month },
                                            canShake: self == .shake && card.month == 1, canBomb: self == .bomb && card.month == 1) },
             isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
-            events: [], secondsLeft: nil, nagariMultiplier: 1, result: nil)
+            events: events, secondsLeft: nil, nagariMultiplier: 1, result: nil)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
     }
 }
@@ -77,6 +94,12 @@ enum MatgoFixtureScene: String, CaseIterable {
 struct MatgoFixtureScreen: View {
     let scene: MatgoFixtureScene
     @State private var lastChoice = "없음"
+    @State private var model: MatgoTableModel
+
+    init(scene: MatgoFixtureScene) {
+        self.scene = scene
+        _model = State(initialValue: scene.deal.model)
+    }
 
     static func requested(_ arguments: [String]) -> MatgoFixtureScene? {
         guard let index = arguments.firstIndex(of: "-matgoFixture"), arguments.indices.contains(index + 1) else { return nil }
@@ -84,14 +107,27 @@ struct MatgoFixtureScreen: View {
     }
 
     var body: some View {
-        MatgoTableView(model: scene.deal.model, actions: actions)
+        MatgoTableView(model: model, actions: actions)
             .environment(\.matgoReduceMotion, ProcessInfo.processInfo.arguments.contains("-matgoReduceMotion"))
+            .environment(\.matgoHoldEvents, ProcessInfo.processInfo.arguments.contains("-matgoHoldEvents"))
             .frame(maxWidth: ProcessInfo.processInfo.arguments.contains("-matgoNarrow") ? 375 : .infinity)
             .overlay(alignment: .topLeading) {
                 // 화면 밖 로그 대신 시험 전용 잎 요소의 접근성 값으로 선택을 남긴다.
                 Color.clear.frame(width: 1, height: 1).accessibilityElement(children: .ignore)
                     .accessibilityLabel("마지막 선택").accessibilityValue(lastChoice)
                     .accessibilityIdentifier("matgo.fixture.choice")
+            }
+            .overlay(alignment: .topTrailing) {
+                if scene == .events {
+                    Button {
+                        model.events = []
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(100))
+                            model.events = scene.events
+                        }
+                    } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).background(Theme.felt.paper) }
+                    .accessibilityLabel("사건 다시 보기").accessibilityIdentifier("matgo.fixture.replay")
+                }
             }
             .frame(maxWidth: .infinity).background(Theme.felt.table)
     }
