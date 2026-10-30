@@ -72,7 +72,7 @@ struct TournamentServiceTests {
     /// 대진 판은 방장 앱의 첫 로그로 열리므로, 서버가 사람 좌석의 규칙 버전을 견주도록 앉을 때마다 게임별 버전을 알린다.
     @Test func 방을_만들고_앉을_때_게임별_규칙_버전을_알린다() async throws {
         let expected: [String: Int] = ["yacht": MatchLog.rulesVersion, Omok.id: Omok.rulesVersion, CupPong.id: CupPong.rulesVersion,
-                                       Alkkagi.id: Alkkagi.rulesVersion, Archery.id: Archery.rulesVersion]
+                                       Alkkagi.id: Alkkagi.rulesVersion, Archery.id: Archery.rulesVersion, Matgo.id: Matgo.rulesVersion]
         let service = service()
         TournamentHTTP.state.reset(Data("\"\(UUID().uuidString)\"".utf8))
         _ = try await service.createRoom(game: Archery.id, title: "넷이서", stake: 10_000, capacity: 4, password: nil)

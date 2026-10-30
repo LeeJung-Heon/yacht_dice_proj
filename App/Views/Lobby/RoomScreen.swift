@@ -210,28 +210,39 @@ struct RoomScreen: View {
             .padding(.horizontal, 10).padding(.vertical, 8).background(color, in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private func bottomBar(_ room: RoomState) -> some View {
-        // 큰 글자에서는 나가기·판돈을 한 줄에, 시작(준비)을 그 아래 한 줄에 둔다.
+    @ViewBuilder private func bottomBar(_ room: RoomState) -> some View {
+        // 맞고의 큰 글자에서는 두 금액에 한 줄 전체를 주고 행동 단추를 아래에 둔다.
         let large = dynamicTypeSize.isAccessibilitySize
         let tournament = isTournament(room)
-        return VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                leaveButton
+        if game == .matgo && large {
+            VStack(spacing: 8) {
                 stakeButton(room)
-                if !large && !tournament { primaryButton(room) }
-            }
-            if tournament {
-                HStack(spacing: 12) {
-                    if !room.isPlaying, room.seats.count < room.capacity {
-                        Text("\(room.capacity - room.seats.count)자리 남았다")
-                            .font(.caption.weight(.semibold)).foregroundStyle(theme.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("room.tournament.remaining")
-                    }
-                    primaryButton(room).frame(maxWidth: .infinity)
+                HStack(spacing: 8) {
+                    leaveButton.frame(maxWidth: .infinity)
+                    primaryButton(room)
                 }
-            } else if large { primaryButton(room).frame(maxWidth: .infinity) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    leaveButton
+                    stakeButton(room)
+                    if !large && !tournament { primaryButton(room) }
+                }
+                if tournament {
+                    HStack(spacing: 12) {
+                        if !room.isPlaying, room.seats.count < room.capacity {
+                            Text("\(room.capacity - room.seats.count)자리 남았다")
+                                .font(.caption.weight(.semibold)).foregroundStyle(theme.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("room.tournament.remaining")
+                        }
+                        primaryButton(room).frame(maxWidth: .infinity)
+                    }
+                } else if large { primaryButton(room).frame(maxWidth: .infinity) }
+            }
         }
     }
 
@@ -245,14 +256,21 @@ struct RoomScreen: View {
 
     private func stakeButton(_ room: RoomState) -> some View {
         Button { showingStake = true } label: {
-            Text("🪙 \(Won.text(room.stake))").font(.subheadline.weight(.heavy)).monospacedDigit().foregroundStyle(theme.brass)
+            if game == .matgo {
+                MatgoStakeLabel(stake: room.stake).font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
+                    .padding(8).frame(maxWidth: .infinity, minHeight: 44)
+                    .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 12))
+            } else {
+                Text("🪙 \(Won.text(room.stake))").font(.subheadline.weight(.heavy)).monospacedDigit().foregroundStyle(theme.brass)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(theme.brass, lineWidth: 1.5))
+            }
         }
         .buttonStyle(.plain).disabled(!iAmHost || room.isPlaying)
-        .accessibilityLabel("판돈 \(Won.text(room.stake))").accessibilityHint(iAmHost ? "누르면 판돈을 바꾼다" : "")
+        .accessibilityLabel(game == .matgo ? MatgoStakeLabel.reading(room.stake) : "판돈 \(Won.text(room.stake))")
+        .accessibilityHint(iAmHost ? (game == .matgo ? "누르면 점당 금액을 바꾼다" : "누르면 판돈을 바꾼다") : "")
         .accessibilityIdentifier("room.stake")
     }
 
@@ -290,13 +308,15 @@ struct RoomScreen: View {
 
     private func stakePopup(_ room: RoomState) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("판돈").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+            Text(game == .matgo ? "점당" : "판돈").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text("판돈을 바꾸면 모두 다시 준비해야 한다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+            if game != .matgo {
+                Text("판돈을 바꾸면 모두 다시 준비해야 한다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+            }
             StakePicker(available: container.wallet.status?.balance, selection: Binding(get: { room.stake }, set: { stake in
                 showingStake = false
                 act { try await rooms.setStake(stake) }
-            }), idPrefix: "room.stake.chip")
+            }), idPrefix: "room.stake.chip", game: game)
         }
     }
 

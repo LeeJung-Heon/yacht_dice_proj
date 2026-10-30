@@ -9,9 +9,10 @@ create schema auth; grant usage on schema auth to anon, authenticated;
 create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)$$;
 create function auth.uid() returns uuid language sql stable as $$select nullif(auth.jwt() ->> 'sub', '')::uuid$$;
 grant execute on function auth.jwt(), auth.uid() to anon, authenticated;
-create table auth.users(id uuid primary key, is_anonymous boolean not null default false);
+create table auth.users(id uuid primary key, is_anonymous boolean not null default false, aud text, role text);
 -- 로그인 제공자. Sign in with Apple 계정은 provider = 'apple' 줄을 가진다.
-create table auth.identities(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, provider text not null);
+create table auth.identities(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, provider text not null,
+  provider_id text, identity_data jsonb);
 create schema realtime; grant usage on schema realtime to authenticated;
 create table realtime.messages(id serial primary key, extension text, topic text, payload jsonb);
 alter table realtime.messages enable row level security;
@@ -25,6 +26,8 @@ create schema vault; create table vault.decrypted_secrets(name text, decrypted_s
 create schema net; create table net.calls(id serial primary key, body jsonb);
 create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds int) returns bigint language plpgsql as $$ begin insert into net.calls(body) values (body); return 1; end $$;
 create schema extensions;
+-- 맞고 서버 섞기(20261106)가 extensions.gen_random_bytes를 쓴다. 운영 Supabase도 pgcrypto를 extensions에 둔다.
+create extension if not exists pgcrypto with schema extensions;
 create schema cron; create table cron.jobs(name text, sched text, cmd text);
 create function cron.schedule(text,text,text) returns bigint language plpgsql as $$ begin insert into cron.jobs values ($1,$2,$3); return 1; end $$;
 -- P5 기본 표. 2026-10-27 운영 정의(열·검사·외래 키·정책)를 따른다.

@@ -23,6 +23,8 @@ final class AppContainer {
         case playingAlkkagi(OnlineMatch<Alkkagi>)
         case playingArchery(OnlineMatch<Archery>)
         case playingMatgo(OnlineMatch<Matgo>)
+        /// 서버가 패를 쥐는 온라인 맞고.
+        case playingMatgoOnline(MatgoOnlineMatch)
         /// 4인 토너먼트의 추첨·대진표·탈락·우승 화면. 대진 판은 위의 판 상태로 열리고 끝나면 여기로 돌아온다.
         case tournament(GameID)
         case failed(String)
@@ -127,6 +129,7 @@ final class AppContainer {
             case .playingAlkkagi(let match): mode = match.mode
             case .playingArchery(let match): mode = match.mode
             case .playingMatgo(let match): mode = match.mode
+            case .playingMatgoOnline(let match): return match.matchID
             default: return nil
             }
             guard case .online(let id) = mode else { return nil }
@@ -144,6 +147,7 @@ final class AppContainer {
             openFakeOnlineClock(game: game, scenario: argument("-fakeClockScenario") ?? "turn")
         }
         if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
+        if arguments.contains("-fakeMatgoOnline") { openFakeMatgoOnline() }
         if let scenario = argument("-fakeGroupMatch") { openFakeGroupMatch(scenario: scenario) }
         if arguments.contains("-fakeRoom") {
             // 작은 화면 시험에서 같은 고정 방의 허브 복귀 카드도 확인한다.
@@ -229,7 +233,7 @@ final class AppContainer {
         case .playingCupPong: .cuppong
         case .playingAlkkagi: .alkkagi
         case .playingArchery: .archery
-        case .playingMatgo: .matgo
+        case .playingMatgo, .playingMatgoOnline: .matgo
         default: nil
         }
     }
@@ -461,6 +465,7 @@ final class AppContainer {
         case .playingAlkkagi(let match): return live(match)
         case .playingArchery(let match): return live(match)
         case .playingMatgo(let match): return live(match)
+        case .playingMatgoOnline(let match): return !match.isFinished
         default: return false
         }
     }
@@ -491,6 +496,7 @@ final class AppContainer {
         if case .playingAlkkagi(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingArchery(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingMatgo(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
+        if case .playingMatgoOnline(let match) = status, match.matchID == id { return }
         if supabase.uid == nil { await supabase.restoreSession() }
         guard let row = try? await supabase.fetchMatch(id: id) else {
             onlineError = "매치를 읽지 못했다"
@@ -646,7 +652,8 @@ final class AppContainer {
         savedRecord = nil
         let record = MatchRecord(game: G.id, mode: .versusBot(difficulty), participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? MoveLog<G>.awaitingOpening().encoded()) ?? Data())
-        if roomGame == nil { Task { await wallet.beginComputerGame(game: G.id, level: difficulty) } }
+        // 대기실의 컴퓨터 판은 보상이 없으므로 앞선 컴퓨터 대전의 보상을 결과에 남기지 않는다.
+        if roomGame == nil { Task { await wallet.beginComputerGame(game: G.id, level: difficulty) } } else { wallet.forgetLastReward() }
         if !launch(record) { discardSavedGame() }
     }
 
@@ -965,10 +972,40 @@ final class AppContainer {
             return launchAlkkagi(MatchRecord(game: Alkkagi.id, mode: .online(matchID: row.id.uuidString),
                                              participants: participants, moveLog: row.log),
                                  transport: transport, spectating: spectating)
+        case .matgo:
+            if case .playingMatgoOnline(let match) = status, match.matchID == row.id { return true }
+            guard !spectating, let seat = row.seat(of: localUid) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
+            onlineError = nil
+            let players = row.seats(localUid: localUid).enumerated().map { index, player in
+                MatgoSession.Seat(name: player.name ?? "상대", avatarStyle: index, money: index == seat ? wallet.status?.balance : nil)
+            }
+            // 선이 정해지는 순간 서버가 나눠 log.matgo를 쓰므로, 그것이 없으면 아직 가위바위보 중이다.
+            let decoded = try? JSONSerialization.jsonObject(with: row.log) as? [String: Any]
+            launchMatgoOnline(MatgoOnlineMatch(matchID: row.id, mySeat: seat, players: players, pointValue: row.stake ?? 0,
+                                               needsOpening: decoded?["matgo"] == nil, transport: transport,
+                                               backend: SupabaseMatgoBackend(client: supabase.client), openingTiming: openingTiming))
+            return true
         default:
             onlineError = "아직 지원하지 않는 게임이다: \(row.game)"
             return false
         }
+    }
+
+    /// 온라인 맞고 판을 연다. 끝나면 서버가 곧바로 정산한 돈을 읽어 결과에 넣는다.
+    func launchMatgoOnline(_ match: MatgoOnlineMatch) {
+        match.onFinished = { [weak self, weak match] in
+            guard let self, let match else { return }
+            Task {
+                await self.records.reload()
+                let outcome: LocalOutcome = match.view?.result.map { .win(seat: $0.winner) }
+                    ?? match.serverEnd?.winnerSeat.map { .win(seat: $0) } ?? .unfinished
+                await self.wallet.track(match: match.matchID, outcome: outcome, serverEnded: true)
+                if let money = self.wallet.money(for: match.matchID), money.state == .settled { match.settledMoney = money.amount }
+            }
+        }
+        stopCurrentGame()
+        status = .playingMatgoOnline(match)
+        match.start()
     }
 
     private func readMoveLog<G: Game>(_ record: MatchRecord, game: G.Type) -> MoveLog<G>? {
@@ -1064,6 +1101,7 @@ final class AppContainer {
         case .playingAlkkagi(let match): match.stop()
         case .playingArchery(let match): match.stop()
         case .playingMatgo(let match): match.stop()
+        case .playingMatgoOnline(let match): match.stop()
         default: break
         }
     }

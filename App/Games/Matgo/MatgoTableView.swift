@@ -5,6 +5,7 @@ import GameCore
 struct MatgoTableView: View {
     private let incoming: MatgoTableModel
     private let motionSpeed: Double
+    private let clock: MatgoClockReading?
     @State private var playback: MatgoPlayback
     private var model: MatgoTableModel { playback.model }
     let actions: MatgoTableActions
@@ -25,11 +26,14 @@ struct MatgoTableView: View {
     private var finished: Bool { model.result?.winner != nil }
     private var blocked: Bool { decision != nil || showingLeave || finished }
     private var covered: Bool { showingLeave || finished }
-    init(model: MatgoTableModel, actions: MatgoTableActions, onAgain: @escaping () -> Void, motionSpeed: Double = 1) {
+    init(model: MatgoTableModel, actions: MatgoTableActions, onAgain: @escaping () -> Void, motionSpeed: Double = 1,
+         clock: MatgoClockReading? = nil, initialLeaveConfirmation: Bool = false) {
         incoming = model
         self.actions = actions
         self.onAgain = onAgain
         self.motionSpeed = motionSpeed
+        self.clock = clock
+        _showingLeave = State(initialValue: initialLeaveConfirmation)
         _playback = State(initialValue: MatgoPlayback(model: model))
     }
 
@@ -87,7 +91,7 @@ struct MatgoTableView: View {
                                 winnerGoCount: winner == model.mySeat ? model.me.goCount : model.opponent.goCount,
                                 onAgain: onAgain, onLeave: actions.leave)
             } else if showingLeave {
-                MatgoLeaveView(stay: { showingLeave = false }, leave: actions.leave)
+                MatgoLeaveView(stay: { showingLeave = false }, leave: actions.leave, leavePenalty: model.online?.leavePenalty)
             } else if let decision {
                 MatgoPromptView(decision: decision, actions: actions, onAnswer: {
                     if localChoice != nil { localChoice = nil; selected = nil }
@@ -172,27 +176,46 @@ struct MatgoTableView: View {
     }
 
     private func player(_ player: MatgoTableModel.Player, mine: Bool) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            AvatarView(style: player.avatarStyle, photo: nil, size: 32)
-            if player.isTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(player.name).font(.headline).lineLimit(2)
-                if let money = player.money {
-                    Text("🪙 \(Won.text(money))").font(.caption)
-                        .accessibilityLabel("보유금 \(Won.text(money))")
+        let seat = mine ? model.mySeat : 1 - model.mySeat
+        let ink = player.isTurn ? MatgoStyle.theme.brassInk : Theme.felt.ink
+        let stackedMoney = model.online != nil && typeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 10) {
+                AvatarView(style: player.avatarStyle, photo: nil, size: 32)
+                if let online = model.online, !mine {
+                    Image(systemName: online.opponentPresent ? "circle.fill" : "circle")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(online.opponentPresent ? Theme.felt.success : ink)
+                        .accessibilityHidden(true)
+                        .awayBadge(clock?.away(seat), seat: seat, name: player.name)
                 }
+                if player.isTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(player.name).font(.headline).lineLimit(2)
+                    if let money = player.money, !stackedMoney {
+                        Text("🪙 \(Won.text(money))").font(.caption)
+                            .accessibilityLabel("보유금 \(Won.text(money))")
+                    }
+                }
+                Spacer(minLength: 4)
+                if player.goCount > 0 { Text("\(player.goCount)고").font(.caption.bold()) }
+                if player.shakes > 0 { Text("×\(Int(pow(2.0, Double(min(player.shakes, 10)))))").font(.caption.bold()) }
+                Text("\(player.score)점").font(.title3.bold()).fixedSize()
             }
-            Spacer(minLength: 4)
-            if player.goCount > 0 { Text("\(player.goCount)고").font(.caption.bold()) }
-            if player.shakes > 0 { Text("×\(Int(pow(2.0, Double(min(player.shakes, 10)))))").font(.caption.bold()) }
-            Text("\(player.score)점").font(.title3.bold()).fixedSize()
+            if let money = player.money, stackedMoney {
+                Text("🪙 \(Won.text(money))").font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("보유금 \(Won.text(money))")
+            }
         }
         .padding(typeSize.isAccessibilitySize ? 10 : 6)
         .foregroundStyle(player.isTurn ? MatgoStyle.theme.brassInk : Theme.felt.ink)
-        .background(player.isTurn ? MatgoStyle.theme.brass : Theme.felt.plate, in: RoundedRectangle(cornerRadius: 22))
+        .background(player.isTurn ? MatgoStyle.theme.brass : Theme.felt.plate,
+                    in: RoundedRectangle(cornerRadius: model.online == nil ? 22 : 18))
         .accessibilityElement(children: .combine)
-        .accessibilityValue(player.isTurn ? "차례" : "기다림")
+        .accessibilityValue((player.isTurn ? "차례" : "기다림") + (model.online.map { ", " + ($0.opponentPresent ? "접속 중" : "자리 비움") } ?? ""))
         .accessibilityIdentifier(mine ? "matgo.me" : "matgo.opponent")
+        .clockRing(clock?.turn(seat), seat: seat, ink: ink)
     }
 
     private var hand: some View {
@@ -319,14 +342,22 @@ struct MatgoTableView: View {
                     Text("🪙 \(MatgoStyle.money(money))").font(.caption).lineLimit(1).minimumScaleFactor(0.75)
                         .accessibilityLabel("보유금 \(MatgoStyle.money(money))")
                 }
+                if let away = clock?.away(model.mySeat) {
+                    Color.clear.awayBadge(away, seat: model.mySeat, name: model.me.name)
+                }
             }
+            .padding(model.online == nil ? 0 : 8)
+            .background(model.online == nil ? Color.clear : Theme.felt.plate, in: RoundedRectangle(cornerRadius: 18))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("matgo.me")
+            .clockRing(clock?.turn(model.mySeat), seat: model.mySeat, ink: Theme.felt.ink)
             Spacer(minLength: 0)
         }
     }
 
     private var statistics: some View {
         HStack(spacing: 8) {
-            if let seconds = model.secondsLeft {
+            if clock == nil, let seconds = model.secondsLeft {
                 Text("\(seconds)초").font(.body.monospacedDigit()).accessibilityLabel("\(seconds)초 남음")
             }
             Spacer(minLength: 0)

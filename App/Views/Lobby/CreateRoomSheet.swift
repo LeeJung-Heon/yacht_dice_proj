@@ -33,8 +33,8 @@ struct CreateRoomSheet: View {
                     .accessibilityIdentifier("create.title")
                     .accessibilityLabel("방 제목").accessibilityHint("스무 글자까지 입력한다")
             }
-            field("판돈") {
-                StakePicker(available: available, selection: $stake, idPrefix: "create.stake")
+            field(game == .matgo ? "점당" : "판돈") {
+                StakePicker(available: available, selection: $stake, idPrefix: "create.stake", game: game)
             }
             field("인원 수") {
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
@@ -83,14 +83,18 @@ struct CreateRoomSheet: View {
                     }
                 } label: { Text("방 만들기").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain)
-                    .disabled(busy || !titleValid || !passwordValid || (available.map { stake > $0 } ?? true))
+                    .disabled(busy || !titleValid || !passwordValid || (available.map { StakeRules.minimumBalance(for: game, stake: stake) > $0 } ?? true))
                     .accessibilityIdentifier("create.submit")
                     .accessibilityHint("선택한 조건으로 대기실을 만든다")
             }
         }
         .onAppear {
             title = defaultTitle
-            if let available, let fallback = StakePicker.defaultStake(available: available) { stake = fallback }
+            if let available, let fallback = StakeRules.defaultStake(for: game, available: available) {
+                stake = fallback
+            } else if !StakeRules.options(for: game).contains(stake), let first = StakeRules.options(for: game).first {
+                stake = first
+            }
         }
     }
 
