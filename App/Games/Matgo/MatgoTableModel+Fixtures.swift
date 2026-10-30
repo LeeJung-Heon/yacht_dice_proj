@@ -22,6 +22,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     case chooseFloor = "choose-floor", shake, bomb, gukjin, chongtong, goStop = "go-stop"
     case events, eventPpeok = "event-ppeok", eventTtadak = "event-ttadak", eventSseul = "event-sseul"
     case eventShake = "event-shake", eventBomb = "event-bomb", eventGo = "event-go", eventPi = "event-pi"
+    case win, lose, nagari
 
     var events: [MatgoTableModel.Event] {
         switch self {
@@ -33,6 +34,7 @@ enum MatgoFixtureScene: String, CaseIterable {
         case .eventBomb: [.bomb(seat: 0)]
         case .eventGo: [.go(seat: 0, count: 1)]
         case .eventPi: [.stolePi(from: 1, card: .m11Pi1)]
+        case .nagari: [.nagari(multiplier: 2)]
         default: []
         }
     }
@@ -47,6 +49,7 @@ enum MatgoFixtureScene: String, CaseIterable {
         var hand = self == .drawOnly ? Array(baseHand.prefix(4)) : baseHand
         var captured = MatgoTableModel.Captured()
         var prompt = MatgoTableModel.Prompt.none
+        var result: MatgoTableModel.Result?
         switch self {
         case .shake, .bomb, .eventShake:
             hand = [.m01Pi1, .m01Pi2, .m01Hongdan] + Array(baseHand.filter { $0.month != 1 }.prefix(7))
@@ -66,27 +69,43 @@ enum MatgoFixtureScene: String, CaseIterable {
             prompt = .chongtong(month: 1)
         case .goStop:
             prompt = .goStop(score: 7, stopAmount: 14_000, goCount: 0)
+        case .win:
+            result = .init(winner: 0, points: 7, multipliers: [.piBak, .gwangBak, .shake], totalMultiplier: 8, money: 40_000)
+        case .lose:
+            result = .init(winner: 1, points: 7, multipliers: [.piBak], totalMultiplier: 2, money: nil)
+        case .nagari:
+            result = .init(winner: nil, points: 0, multipliers: [.nagari], totalMultiplier: 2, money: nil)
         default: break
         }
         if self == .events || self == .eventPi { captured.pi = [.m11Pi1]; captured.piCount = 1 }
-        let used = Set(hand + floorCards + captured.yeol + captured.pi)
+        if self == .win || self == .goStop || self == .lose {
+            captured.gwang = [.m01Gwang, .m03Gwang, .m08Gwang]
+            captured.tti = [.m01Hongdan, .m03Hongdan, .m04Chodan, .m06Cheongdan, .m09Cheongdan]
+            captured.pi = [.m01Pi1, .m01Pi2, .m02Pi1, .m02Pi2, .m03Pi1, .m03Pi2,
+                           .m04Pi1, .m04Pi2, .m05Pi1, .m05Pi2, .m06Pi1, .m06Pi2]
+            captured.piCount = 12
+        }
+        let capturedCards = captured.gwang + captured.yeol + captured.tti + captured.pi
+        hand.removeAll { capturedCards.contains($0) }
+        floorCards.removeAll { capturedCards.contains($0) }
+        let used = Set(hand + floorCards + capturedCards)
         let rest = HwatuCard.allCases.filter { !used.contains($0) }
         let opponent = Array(rest.prefix(10))
         let deck = Array(rest.dropFirst(10))
         let myTurn = self != .opponentTurn
         let model = MatgoTableModel(
             mySeat: 0,
-            opponent: .init(name: "컴퓨터", avatarStyle: 2, money: nil, score: 0, goCount: 0,
-                            isTurn: !myTurn, captured: .init(), shakes: 0),
-            me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop ? 7 : 0, goCount: 0,
-                      isTurn: myTurn, captured: captured, shakes: 0),
+            opponent: .init(name: "컴퓨터", avatarStyle: 2, money: nil, score: self == .lose ? 7 : 0, goCount: 0,
+                            isTurn: !myTurn, captured: self == .lose ? captured : .init(), shakes: 0),
+            me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop || self == .win ? 7 : 0, goCount: 0,
+                      isTurn: myTurn, captured: self == .lose ? .init() : captured, shakes: self == .win ? 1 : 0),
             opponentHandCount: opponent.count, opponentShown: [],
             floor: Dictionary(grouping: floorCards, by: \.month).sorted { $0.key < $1.key }
                 .map { .init(month: $0.key, cards: $0.value, isTarget: self == .chooseFloor && $0.key == 3) }, deckCount: deck.count,
             hand: hand.map { card in .init(card: card, matchesFloor: myTurn && floorCards.contains { $0.month == card.month },
                                            canShake: self == .shake && card.month == 1, canBomb: self == .bomb && card.month == 1) },
             isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
-            events: events, secondsLeft: nil, nagariMultiplier: 1, result: nil)
+            events: events, secondsLeft: nil, nagariMultiplier: self == .nagari ? 2 : 1, result: result)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
     }
 }
@@ -107,7 +126,7 @@ struct MatgoFixtureScreen: View {
     }
 
     var body: some View {
-        MatgoTableView(model: model, actions: actions)
+        MatgoTableView(model: model, actions: actions, onAgain: { lastChoice = "again" })
             .environment(\.matgoReduceMotion, ProcessInfo.processInfo.arguments.contains("-matgoReduceMotion"))
             .environment(\.matgoHoldEvents, ProcessInfo.processInfo.arguments.contains("-matgoHoldEvents"))
             .frame(maxWidth: ProcessInfo.processInfo.arguments.contains("-matgoNarrow") ? 375 : .infinity)
@@ -130,6 +149,13 @@ struct MatgoFixtureScreen: View {
                 }
             }
             .frame(maxWidth: .infinity).background(Theme.felt.table)
+            .task {
+                if scene == .nagari, !ProcessInfo.processInfo.arguments.contains("-matgoHoldEvents") {
+                    do { try await Task.sleep(for: .seconds(3.2)) } catch { return }
+                    model = MatgoFixtureScene.myTurn.deal.model
+                    model.nagariMultiplier = 2
+                }
+            }
     }
 
     private var actions: MatgoTableActions {

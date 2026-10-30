@@ -5,6 +5,8 @@ import GameCore
 struct MatgoTableView: View {
     let model: MatgoTableModel
     let actions: MatgoTableActions
+    /// 계약에 다시 하기 동작이 없어 판 생명주기 콜백으로 분리한다. 규칙 선택에는 쓰지 않는다.
+    let onAgain: () -> Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.matgoReduceMotion) private var fixtureReduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -12,9 +14,19 @@ struct MatgoTableView: View {
     @State private var sortByKind = false
     @State private var localChoice: MatgoLocalChoice?
     @State private var waitingForPrompt = false
+    @State private var showingLeave = false
     @Namespace private var cardMotion
 
     private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
+    private var finished: Bool { model.result?.winner != nil }
+    private var blocked: Bool { decision != nil || showingLeave || finished }
+    private var events: [MatgoTableModel.Event] {
+        if let result = model.result, result.winner == nil,
+           !model.events.contains(where: { if case .nagari = $0 { true } else { false } }) {
+            return model.events + [.nagari(multiplier: max(2, model.nagariMultiplier))]
+        }
+        return model.events
+    }
 
     private var canPlay: Bool { model.isMyTurn && model.prompt == .none && model.result == nil && localChoice == nil }
     private var decision: MatgoDecision? {
@@ -54,10 +66,15 @@ struct MatgoTableView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom, spacing: 0) { controls }
-            .allowsHitTesting(decision == nil).accessibilityHidden(decision != nil)
-            MatgoEventView(events: model.events, mySeat: model.mySeat, reduceMotion: reduceMotion)
-                .accessibilityHidden(decision != nil)
-            if let decision {
+            .allowsHitTesting(!blocked).accessibilityHidden(blocked)
+            MatgoEventView(events: events, mySeat: model.mySeat, reduceMotion: reduceMotion)
+                .accessibilityHidden(blocked)
+            if let result = model.result, let winner = result.winner {
+                MatgoResultView(result: result, winnerName: winner == model.mySeat ? model.me.name : model.opponent.name,
+                                onAgain: onAgain, onLeave: actions.leave)
+            } else if showingLeave {
+                MatgoLeaveView(stay: { showingLeave = false }, leave: actions.leave)
+            } else if let decision {
                 MatgoPromptView(decision: decision, actions: actions, onAnswer: {
                     if localChoice != nil { localChoice = nil; selected = nil }
                     else { waitingForPrompt = true }
@@ -183,7 +200,7 @@ struct MatgoTableView: View {
     private var controls: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Button(action: actions.leave) { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                Button { showingLeave = true } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
                     .accessibilityLabel("뒤로").accessibilityIdentifier("matgo.back")
                 Text(model.me.name).font(.headline).lineLimit(1)
                 Spacer()

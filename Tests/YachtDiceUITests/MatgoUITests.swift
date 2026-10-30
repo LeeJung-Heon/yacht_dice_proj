@@ -152,4 +152,49 @@ final class MatgoUITests: XCTestCase {
             app.terminate()
         }
     }
+
+    @MainActor
+    func test_결과의_다시_하기와_나가기를_보낸다() {
+        for (scene, button, expected) in [("win", "again", "again"), ("lose", "leave", "leave")] {
+            let app = launch(scene, large: true, narrow: true)
+            let action = app.buttons["matgo.result.\(button)"]
+            XCTAssertTrue(action.waitForExistence(timeout: 8))
+            reveal(app, action)
+            XCTAssertFalse(app.buttons["matgo.play"].exists)
+            action.tap()
+            choice(app, expected)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_뒤로는_확인을_거쳐야_나간다() {
+        let app = launch("my-turn", large: true)
+        let back = app.buttons["matgo.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        back.tap()
+        XCTAssertTrue(app.buttons["matgo.leave.confirm"].exists)
+        choice(app, "없음")
+        XCTAssertFalse(app.buttons["matgo.play"].exists)
+        capture(app, "leave", large: true)
+        app.buttons["matgo.leave.stay"].tap()
+        XCTAssertTrue(back.exists)
+        back.tap()
+        app.buttons["matgo.leave.confirm"].tap()
+        choice(app, "leave")
+    }
+
+    @MainActor
+    func test_나가리는_결과_단추_없이_다음_판을_받는다() {
+        let app = launch("nagari")
+        XCTAssertTrue(app.buttons["matgo.back"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["matgo.result.again"].exists)
+        let card = app.buttons["matgo.hand.01-pi-1"]
+        reveal(app, card)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 6), .completed)
+        card.tap()
+        app.buttons["matgo.play"].tap()
+        choice(app, "play:01-pi-1:false")
+    }
 }
