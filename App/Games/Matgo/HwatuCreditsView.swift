@@ -3,8 +3,8 @@ import SwiftUI
 enum HwatuCredits {
     static let originalURL = URL(string: "https://commons.wikimedia.org/wiki/File:Hwatu_overview.svg")!
     static let licenseURL = URL(string: "https://creativecommons.org/licenses/by-sa/4.0/deed.ko")!
-    /// 공개 위치를 정하면 연결한다. 미정인 주소나 비활성 단추는 보이지 않는다.
-    static let modifiedArtworkURL: URL? = nil
+    /// 다듬은 앞면·새 뒷면의 SVG·PNG와 출처 문서를 DRM 없이 받는 공개 묶음이다.
+    static let modifiedArtworkURL: URL? = URL(string: "https://github.com/LeeJung-Heon/yacht-dice-hwatu")
 }
 
 /// 설정과 앞으로 만들 맞고 메뉴에서 함께 여는 그림 출처다.
@@ -53,6 +53,8 @@ struct HwatuCreditsView: View {
                             .frame(minHeight: 44, alignment: .leading)
                             .accessibilityIdentifier("hwatu.credits.modifiedSource")
                     }
+                    Text("뒷면: Yacht Dice project · CC BY-SA 4.0.")
+                        .accessibilityIdentifier("hwatu.credits.back")
                 }
                 .creditSurface(theme: theme)
             }
