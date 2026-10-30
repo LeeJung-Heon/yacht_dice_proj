@@ -30,6 +30,7 @@ final class MatgoOnlineMatch {
     private var refreshTask: Task<Void, Never>?
     private var refreshAgain = false
     private var didFinish = false
+    private let pollInterval: Duration
 
     var serverEnd: ServerEnd? { clockSession.serverEnd }
     var clock: MatchClock? { clockSession.clock }
@@ -41,7 +42,8 @@ final class MatgoOnlineMatch {
 
     init(matchID: UUID, mySeat: Int, players: [MatgoSession.Seat], pointValue: Int, needsOpening: Bool,
          transport: any TurnTransport, backend: any MatgoBackend,
-         openingTiming: OpeningTiming = .standard, clockTiming: ClockTiming = .init()) {
+         openingTiming: OpeningTiming = .standard, clockTiming: ClockTiming = .init(), pollInterval: Duration = .seconds(3)) {
+        self.pollInterval = pollInterval
         self.matchID = matchID
         self.mySeat = mySeat
         self.players = players
@@ -58,6 +60,8 @@ final class MatgoOnlineMatch {
         }
         clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
         clockSession.onEnd = { [weak self] in self?.noteFinished() }
+        // 시계가 바뀌면(차례가 넘어가거나 서버가 대신 두면) 행 방송을 놓쳤어도 다시 읽는다.
+        clockSession.onClock = { [weak self] in self?.refresh() }
     }
 
     /// 화면 모형. 서버가 끝낸 판(시간 초과·나감)은 엔진 결과가 없으므로 이긴 좌석과 7점 판의 배수로 결과를 만든다.
@@ -71,7 +75,11 @@ final class MatgoOnlineMatch {
                                                   goFactor: 1, nagariFactor: state.nagari)
             model.prompt = .none
         }
-        if let settledMoney { model.result?.money = settledMoney }
+        // 서버는 진 사람 묶음(최대 점당 × 100)까지만 옮기므로 받을 돈을 그 한도로 자르고, 결과 돈은 정산을 받은 뒤에만 보인다.
+        if case .goStop(let score, let points, let amount?, let goCount) = model.prompt {
+            model.prompt = .goStop(score: score, stopPoints: points, stopAmount: min(amount, pointValue * 100), goCount: goCount)
+        }
+        model.result?.money = settledMoney
         // 나가면 남은 사람이 이기고 나는 점당 × 7 × 쌓인 나가리 배수를 낸다(묶음이 그보다 적으면 묶음만큼).
         let other = 1 - mySeat
         let present = clock.flatMap { $0.present.indices.contains(other) ? $0.present[other] : nil } ?? opponentPresent
@@ -100,6 +108,14 @@ final class MatgoOnlineMatch {
                 guard !Task.isCancelled, let self else { return }
                 self.opponentPresent = !present.isEmpty
                 self.opening?.opponentPresent = self.opponentPresent
+            }
+        })
+        // 행 방송은 참가자가 보낸 위조 방송으로 거르기가 막힐 수 있으므로, 끝날 때까지 주기적으로도 읽는다.
+        tasks.append(Task { [weak self, pollInterval] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: pollInterval)
+                guard !Task.isCancelled, let self, !self.isFinished else { return }
+                self.refresh()
             }
         })
         refresh()
@@ -131,9 +147,20 @@ final class MatgoOnlineMatch {
     func refresh() {
         if refreshTask != nil { refreshAgain = true; return }
         refreshTask = Task { [weak self] in
+            var failures = 0
             while let self, !Task.isCancelled {
                 self.refreshAgain = false
-                if let snapshot = try? await self.backend.hand(match: self.matchID) { self.apply(snapshot) }
+                do {
+                    self.apply(try await self.backend.hand(match: self.matchID))
+                    failures = 0
+                } catch {
+                    // 일시적인 망 오류는 짧게 쉬었다 다시 읽는다. 그 뒤로는 주기적 읽기가 잇는다.
+                    failures += 1
+                    if failures < 5 {
+                        try? await Task.sleep(for: .milliseconds(300 * failures))
+                        self.refreshAgain = true
+                    }
+                }
                 if !self.refreshAgain { break }
             }
             self?.refreshTask = nil

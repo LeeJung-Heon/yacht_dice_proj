@@ -9,8 +9,23 @@ struct MatgoOnlineMatchTests {
     private let players = [MatgoSession.Seat(name: "나", avatarStyle: 0, money: 100_000),
                            MatgoSession.Seat(name: "상대", avatarStyle: 1, money: 100_000)]
 
+    /// 손패 읽기를 처음 몇 번 실패시키는 서버 함수(일시적인 망 오류).
+    private actor Failures { var left: Int; init(_ n: Int) { left = n }; func take() -> Bool { guard left > 0 else { return false }; left -= 1; return true } }
+    private struct FlakyBackend: MatgoBackend {
+        let inner: InMemoryMatgoBackend
+        let failures: Failures
+        func move(match: UUID, revision: Int, move: MatgoWire.Move) async throws -> MatgoSnapshot {
+            try await inner.move(match: match, revision: revision, move: move)
+        }
+        func hand(match: UUID) async throws -> MatgoSnapshot {
+            if await failures.take() { throw URLError(.networkConnectionLost) }
+            return try await inner.hand(match: match)
+        }
+    }
+
     /// 서버 대역과 그 서버를 보는 내 세션(좌석 0). `attach`가 거짓이면 서버가 바뀌어도 세션에 알리지 않는다.
-    private func session(_ state: Matgo.State?, needsOpening: Bool = false, attach: Bool = true)
+    private func session(_ state: Matgo.State?, needsOpening: Bool = false, attach: Bool = true, failures: Int = 0,
+                         poll: Duration = .seconds(30))
         async -> (MatgoOnlineMatch, InMemoryMatgoServer, InMemoryTurnTransport) {
         let server = InMemoryMatgoServer(state: state)
         let (mine, theirs) = InMemoryTurnTransport.pair()
@@ -18,8 +33,10 @@ struct MatgoOnlineMatchTests {
             await server.attach(mine, seat: 0)
             await server.attach(theirs, seat: 1)
         }
+        let inner = await server.backend(seat: 0)
+        let backend: any MatgoBackend = failures > 0 ? FlakyBackend(inner: inner, failures: Failures(failures)) : inner
         let match = MatgoOnlineMatch(matchID: UUID(), mySeat: 0, players: players, pointValue: 1_000, needsOpening: needsOpening,
-                                     transport: mine, backend: await server.backend(seat: 0))
+                                     transport: mine, backend: backend, pollInterval: poll)
         match.start()
         return (match, server, mine)
     }
@@ -112,6 +129,39 @@ struct MatgoOnlineMatchTests {
         let (match, _, _) = await session(next)
         await until { match.model != nil }
         #expect(match.model?.online == MatgoTableModel.Online(leavePenalty: 28_000, opponentPresent: true))
+    }
+
+    @Test("행 갱신이 오지 않아도(위조 방송으로 거르기가 막혀도) 주기적으로 읽어 따라잡는다")
+    func 방송_없이_따라잡기() async throws {
+        let (match, server, _) = await session(dealt, attach: false, poll: .milliseconds(50))
+        await until { match.model != nil }
+        let card = dealt.hands[0][0]
+        _ = try await server.move(seat: 0, revision: 1, move: .play(card, shake: false))
+        await until { match.revision == 2 }
+        #expect(match.revision == 2 && !match.hand.contains(card))
+    }
+
+    @Test("손패 읽기가 일시적으로 실패해도 다시 읽어 판을 그린다")
+    func 읽기_실패_다시_시도() async throws {
+        let (match, _, _) = await session(dealt, failures: 2)
+        await until { match.model != nil }
+        #expect(match.model?.hand.count == 10)
+    }
+
+    @Test("스톱 때 받을 돈과 정산 전 결과 돈은 한 판 최대 묶음(점당 × 100)을 넘겨 보이지 않는다")
+    func 묶음_한도_표시() async throws {
+        var s = Matgo.deal(deck: HwatuCard.allCases, dealer: 0, nagari: 8, rng: 1)
+        s.captured[0] = [.m01Gwang, .m03Gwang, .m08Gwang, .m11Gwang, .m12Gwang]
+        s.phase = .goStop(seat: 0)
+        let (match, server, _) = await session(s)
+        await until { match.model != nil }
+        guard case .goStop(_, let points, let amount, _) = try #require(match.model).prompt else { Issue.record("고·스톱 물음이 없다"); return }
+        #expect(points * 1_000 > 100_000 && amount == 100_000)
+        await server.serverMoves([.stop])
+        await until { match.model?.result != nil }
+        #expect(match.model?.result?.money == nil)
+        match.settledMoney = 30_000
+        #expect(match.model?.result?.money == 30_000)
     }
 
     @Test("나가기는 서버의 leave_match를 부른다")
