@@ -44,6 +44,27 @@ final class TournamentFlowUITests: XCTestCase {
         }
     }
 
+    @MainActor func test_컴퓨터가_우승하면_결승에서_진_사람이_상금을_받았다고_보인다() {
+        for (flow, person) in [("paidToMe", "내가"), ("paidToOther", "상대#0007")] {
+            for large in [false, true] {
+                let app = launch(flow, large: large)
+                start(app)
+                let note = element(app, "tournament.money.note")
+                XCTAssertTrue(note.waitForExistence(timeout: 15))
+                capture(app, "tournament-paid-to-loser-\(flow)-\(large ? "ax5" : "l")")
+                XCTAssertTrue(note.label.contains("컴퓨터가 우승"))
+                XCTAssertTrue(note.label.contains("결승에서 진"))
+                XCTAssertTrue(note.label.contains(person))
+                XCTAssertEqual(element(app, "tournament.pot").label, "20만 원")
+                let leave = app.buttons["tournament.continue"]
+                if !leave.isHittable { app.swipeUp() }
+                leave.tap()
+                XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+                app.terminate()
+            }
+        }
+    }
+
     /// 빈 좌석 3을 컴퓨터(보통)로 채우고 방장이 시작 확인 팝업까지 거쳐 시작한다.
     @MainActor private func start(_ app: XCUIApplication) {
         let bot = app.buttons["room.seat.3.bot"]
