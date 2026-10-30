@@ -22,7 +22,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     case chooseFloor = "choose-floor", shake, bomb, gukjin, chongtong, goStop = "go-stop"
     case events, eventPpeok = "event-ppeok", eventTtadak = "event-ttadak", eventSseul = "event-sseul"
     case eventShake = "event-shake", eventBomb = "event-bomb", eventGo = "event-go", eventPi = "event-pi"
-    case win, lose, nagari, menu
+    case win, lose, nagari, menu, motionOpponent = "motion-opponent"
 
     var events: [MatgoTableModel.Event] {
         switch self {
@@ -102,7 +102,7 @@ enum MatgoFixtureScene: String, CaseIterable {
         let shown: [HwatuCard] = self == .opponentTurn ? [.m11Gwang, .m11Ssangpi, .m11Pi1] : []
         let opponent = shown + Array(rest.filter { !shown.contains($0) }.prefix(10 - shown.count))
         let deck = rest.filter { !opponent.contains($0) }
-        let myTurn = self != .opponentTurn
+        let myTurn = self != .opponentTurn && self != .motionOpponent
         let model = MatgoTableModel(
             mySeat: 0,
             opponent: .init(name: "컴퓨터", avatarStyle: 2, money: nil, score: self == .lose ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
@@ -119,6 +119,21 @@ enum MatgoFixtureScene: String, CaseIterable {
             isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
             events: events, secondsLeft: nil, nagariMultiplier: self == .nagari ? 2 : 1, result: result)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
+    }
+
+    var motionTarget: MatgoTableModel {
+        var next = deal.model
+        next.opponentHandCount -= 1
+        next.deckCount -= 1
+        next.floor.removeAll { $0.month == 1 || $0.month == 6 }
+        next.opponent.captured = Self.capture([.m01Hongdan, .m01Gwang, .m06Pi1, .m06Yeol])
+        next.isMyTurn = true
+        next.me.isTurn = true
+        next.opponent.isTurn = false
+        next.events = [.played(seat: 1, cards: [.m01Hongdan]), .flipped(seat: 1, card: .m06Pi1),
+                       .captured(seat: 1, cards: [.m01Hongdan, .m01Gwang]),
+                       .captured(seat: 1, cards: [.m06Pi1, .m06Yeol])]
+        return next
     }
 
     private static func capture(_ cards: [HwatuCard]) -> MatgoTableModel.Captured {
@@ -156,12 +171,16 @@ struct MatgoFixtureScreen: View {
                     .accessibilityIdentifier("matgo.fixture.choice")
             }
             .overlay(alignment: .topTrailing) {
-                if scene == .events {
+                if scene == .events || scene == .motionOpponent {
                     Button {
-                        model.events = []
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(100))
-                            model.events = scene.events
+                        if scene == .motionOpponent {
+                            model = scene.motionTarget
+                        } else {
+                            model.events = []
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(100))
+                                model.events = scene.events
+                            }
                         }
                     } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).background(Theme.felt.paper) }
                     .accessibilityLabel("사건 다시 보기").accessibilityIdentifier("matgo.fixture.replay")
@@ -194,7 +213,8 @@ struct MatgoFixtureScreen: View {
                 }
             }
         } else {
-            MatgoTableView(model: model, actions: actions, onAgain: { lastChoice = "again" })
+            MatgoTableView(model: model, actions: actions, onAgain: { lastChoice = "again" },
+                           motionSpeed: scene == .motionOpponent ? 4 : 1)
         }
     }
 

@@ -83,6 +83,27 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_상대가_내고_뒤집고_먹는_동안_손패를_막는다() {
+        for reduced in [false, true] {
+            let app = launch("motion-opponent", reduced: reduced)
+            let replay = app.buttons["matgo.fixture.replay"]
+            XCTAssertTrue(replay.waitForExistence(timeout: 8))
+            replay.tap()
+            let card = app.buttons["matgo.hand.01-pi-1"]
+            if !reduced {
+                XCTAssertFalse(card.isEnabled, "상대 패가 움직이는 동안 내 패가 열린다")
+                capture(app, "opponent-moving")
+            }
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: card)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
+            XCTAssertTrue(item(app, "matgo.captured.opponent.0").label.contains("광 1장"))
+            XCTAssertTrue(item(app, "matgo.captured.opponent.3").label.contains("피 1피"))
+            capture(app, reduced ? "motion-reduced" : "motion-finished")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_두_번_누르기와_내기_단추는_고른_패를_낸다() {
         for large in [false, true] {
             let app = launch("my-turn", large: large)

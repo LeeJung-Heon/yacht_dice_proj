@@ -25,10 +25,15 @@ extension EnvironmentValues {
 struct MatgoCardFace: View {
     var card: HwatuCard?
     var asPi = false
+    @Environment(\.matgoMovingCards) private var movingCards
 
     var body: some View {
         HwatuCardView(card: card, badge: asPi ? .ssangpi : nil)
             .aspectRatio(92.0 / 144, contentMode: .fit)
+            .anchorPreference(key: MatgoAnchors.self, value: .bounds) { anchor in
+                card.map { ["card.\($0.id)": anchor] } ?? [:]
+            }
+            .opacity(card.map { movingCards.contains($0) } == true ? 0 : 1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(card.map { $0.spokenName + (asPi ? ", 쌍피로 씀" : "") } ?? "패 뒷면")
     }

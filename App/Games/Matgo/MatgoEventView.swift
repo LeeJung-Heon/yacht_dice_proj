@@ -46,49 +46,19 @@ extension EnvironmentValues {
     }
 }
 
-/// 한 사건이 끝나면 다음 사건을 보인다. 새 묶음이 오면 이전 지연 작업은 취소한다.
+/// 재생기가 고른 배지만 보인다. 패 이동과 배지 유지 시간은 같은 사건 줄에서 관리한다.
 struct MatgoEventView: View {
-    let events: [MatgoTableModel.Event]
-    let mySeat: Int
-    let reduceMotion: Bool
-    @Environment(\.matgoHoldEvents) private var hold
-    @State private var current: MatgoEventPresentation?
-    @State private var landed = false
+    let current: MatgoEventPresentation?
 
     var body: some View {
-        ZStack {
-            if let current {
-                VStack(spacing: 10) {
-                    Text(current.title).font(.title3.bold()).multilineTextAlignment(.center)
-                        .padding(.horizontal, 18).padding(.vertical, 12)
-                        .foregroundStyle(MatgoStyle.theme.brassInk)
-                        .background(MatgoStyle.theme.brass, in: RoundedRectangle(cornerRadius: 24))
-                        .offset(y: reduceMotion || landed ? 0 : -5)
-                    if let card = current.stolenCard {
-                        MatgoCardFace(card: card).frame(width: 36)
-                            .offset(y: reduceMotion ? 0 : (landed ? 38 : -38) * (current.towardMe ? 1 : -1))
-                    }
-                }
-                .padding(16)
+        if let current {
+            Text(current.title).font(.title3.bold()).multilineTextAlignment(.center)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .foregroundStyle(MatgoStyle.theme.brassInk)
+                .background(MatgoStyle.theme.brass, in: RoundedRectangle(cornerRadius: 24))
                 .accessibilityElement(children: .ignore).accessibilityLabel(current.spoken)
                 .accessibilityIdentifier("matgo.event")
-            }
-        }
-        .allowsHitTesting(false)
-        .task(id: events) {
-            current = nil
-            for event in MatgoEventPresentation.make(events, mySeat: mySeat) {
-                guard !Task.isCancelled else { return }
-                var transaction = Transaction(); transaction.disablesAnimations = true
-                withTransaction(transaction) { current = event; landed = false }
-                AccessibilityNotification.Announcement(event.spoken).post()
-                if !reduceMotion {
-                    withAnimation(.timingCurve(0.2, 0.75, 0.25, 1, duration: 0.32)) { landed = true }
-                }
-                if hold { return }
-                do { try await Task.sleep(for: .seconds(2.8)) } catch { return }
-                current = nil
-            }
+                .allowsHitTesting(false)
         }
     }
 }
