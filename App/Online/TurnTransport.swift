@@ -209,4 +209,6 @@ final class InMemoryTurnTransport: TurnTransport, @unchecked Sendable {
     func emitPresence(_ uids: Set<String>) { presenceContinuation?.yield(uids) }
     /// 테스트용: 이 쪽의 연결 상태를 바꾼다.
     func emitConnection(_ connected: Bool) { connectionContinuation?.yield(connected) }
+    /// 테스트용: 서버가 판 행을 바꾼 것처럼 이 쪽에 갱신을 흘린다(서버가 패를 쥐는 맞고 대역).
+    func emitIncoming(_ update: RemoteUpdate) { continuation?.yield(update) }
 }
