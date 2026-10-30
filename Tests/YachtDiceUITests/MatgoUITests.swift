@@ -67,6 +67,21 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_한_줄_손패의_열_장을_각각_골라_올린다() {
+        let app = launch("my-turn", narrow: true)
+        XCTAssertTrue(app.buttons["matgo.play"].waitForExistence(timeout: 8))
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.hand.'")).allElementsBoundByIndex
+        XCTAssertEqual(cards.count, 10)
+        XCTAssertLessThan((cards.map { $0.frame.midY }.max() ?? 0) - (cards.map { $0.frame.midY }.min() ?? 0), 20)
+        for card in cards {
+            card.tap()
+            XCTAssertEqual(card.value as? String, "들어 올림", card.identifier)
+            choice(app, "없음")
+        }
+        capture(app, "fan-selected", narrow: true)
+    }
+
+    @MainActor
     func test_두_번_누르기와_내기_단추는_고른_패를_낸다() {
         for large in [false, true] {
             let app = launch("my-turn", large: large)

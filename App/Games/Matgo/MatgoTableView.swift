@@ -66,7 +66,7 @@ struct MatgoTableView: View {
                         .scrollBounceBehavior(.basedOnSize)
                 } else {
                     GeometryReader { geometry in
-                        tableContent(floorHeight: max(200, geometry.size.height - 390))
+                        tableContent(floorHeight: max(200, geometry.size.height - 292))
                     }
                 }
                 controls
@@ -155,29 +155,24 @@ struct MatgoTableView: View {
     }
 
     private var hand: some View {
-        VStack(spacing: 4) {
-            HStack {
-                if model.me.shakes > 0 {
-                    Text("×\(Int(pow(2.0, Double(min(model.me.shakes, 10)))))")
-                        .font(.caption.bold()).padding(8)
-                        .foregroundStyle(MatgoStyle.theme.brassInk)
-                        .background(MatgoStyle.theme.brass, in: RoundedRectangle(cornerRadius: 12))
-                        .accessibilityLabel("흔들기와 폭탄 \(model.me.shakes)회")
-                }
-                Spacer()
-                sortButton("월", byKind: false)
-                sortButton("종", byKind: true)
-            }
+        HStack(alignment: .center, spacing: 4) {
             if model.drawOnlyTurns > 0 {
                 MatgoButton(title: "뒤집기", id: "matgo.draw", prominent: true, action: actions.drawOnly)
                     .disabled(!canPlay).accessibilityHint("더미에서 한 장 뒤집는다")
             } else {
-                // 다섯 장씩 얕은 부채꼴로 놓아 작은 화면에서도 앞면과 누를 자리를 가리지 않는다.
-                ForEach(Array(stride(from: 0, to: sortedHand.count, by: 5)), id: \.self) { start in
-                    fan(Array(sortedHand[start..<min(start + 5, sortedHand.count)]))
+                fan(sortedHand)
+            }
+            VStack(spacing: 4) {
+                sortButton("월", byKind: false)
+                sortButton("종", byKind: true)
+                if model.me.shakes > 0 {
+                    Text("×\(Int(pow(2.0, Double(min(model.me.shakes, 10)))))")
+                        .font(.caption.bold()).foregroundStyle(MatgoStyle.theme.brass)
+                        .accessibilityLabel("흔들기와 폭탄 \(model.me.shakes)회")
                 }
             }
         }
+        .frame(height: 132)
         .opacity(model.isMyTurn ? 1 : 0.45)
     }
 
@@ -197,17 +192,15 @@ struct MatgoTableView: View {
     }
 
     private func fan(_ cards: [MatgoTableModel.HandCard]) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
-                let fraction = cards.count < 2 ? 0 : Double(index) / Double(cards.count - 1) * 2 - 1
-                let raised = selected == handCard.card
-                Button {
-                    guard canPlay else { return }
-                    if raised { submit(handCard) }
-                    else { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { selected = handCard.card } }
-                } label: {
+        GeometryReader { geometry in
+            let edge: CGFloat = 56
+            let step = max(0, geometry.size.width - edge * 2) / CGFloat(max(1, cards.count - 1))
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
+                    let fraction = cards.count < 2 ? 0 : Double(index) / Double(cards.count - 1) * 2 - 1
+                    let raised = selected == handCard.card
                     MatgoCardFace(card: handCard.card)
-                        .matchedGeometryEffect(id: handCard.id, in: cardMotion)
+                        .frame(width: 68)
                         .padding(3)
                         .background(raised ? MatgoStyle.theme.brass : (handCard.matchesFloor && canPlay ? Theme.felt.inkSecondary : .clear),
                                     in: RoundedRectangle(cornerRadius: 8))
@@ -217,18 +210,35 @@ struct MatgoTableView: View {
                                     .foregroundStyle(MatgoStyle.theme.brassInk).padding(6)
                             }
                         }
-                        .rotationEffect(.degrees(raised ? 0 : fraction * 7))
-                        .offset(y: raised ? -14 : abs(fraction) * 5)
+                        .rotationEffect(.degrees(raised ? 0 : fraction * 15), anchor: UnitPoint(x: 0.5, y: 0.82))
+                        .position(x: cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step,
+                                  y: raised ? 60 : 68 + abs(fraction) * 4.8)
+                        .zIndex(raised ? 100 : Double(index))
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                .buttonStyle(.plain).frame(width: 44)
-                .disabled(!canPlay)
-                .accessibilityLabel(handCard.card.spokenName)
-                .accessibilityValue(raised ? "들어 올림" : (handCard.matchesFloor ? "짝 있음" : "들어 올리지 않음"))
-                .accessibilityHint(raised ? "한 번 더 누르면 낸다" : "누르면 들어 올린다")
-                .accessibilityIdentifier("matgo.hand.\(handCard.id)")
+                // 그림은 겹치고 누르는 영역은 겹치지 않는다. 양끝도 한 번에 고를 수 있다.
+                ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
+                    let left = index == 0 ? 0 : edge + (CGFloat(index) - 0.5) * step
+                    let right = index == cards.count - 1 ? geometry.size.width : edge + (CGFloat(index) + 0.5) * step
+                    Button {
+                        guard canPlay else { return }
+                        if selected == handCard.card { submit(handCard) }
+                        else { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { selected = handCard.card } }
+                    } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: max(1, right - left), height: 120)
+                    .position(x: (left + right) / 2, y: 66)
+                    .disabled(!canPlay)
+                    .accessibilityLabel(handCard.card.spokenName)
+                    .accessibilityValue(selected == handCard.card ? "들어 올림" : (handCard.matchesFloor ? "짝 있음" : "들어 올리지 않음"))
+                    .accessibilityHint(selected == handCard.card ? "한 번 더 누르면 낸다" : "누르면 들어 올린다")
+                    .accessibilityIdentifier("matgo.hand.\(handCard.id)")
+                    .zIndex(200)
+                }
             }
         }
-        .padding(.top, 10).padding(.bottom, 4).frame(maxWidth: .infinity)
     }
 
     private var controls: some View {
