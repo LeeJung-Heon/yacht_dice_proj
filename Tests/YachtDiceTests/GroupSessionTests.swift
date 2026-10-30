@@ -30,7 +30,8 @@ struct GroupSessionTests {
     static func participants(_ kinds: [Kind], me: Int) -> [Participant] {
         kinds.indices.map { seat in
             switch kinds[seat] {
-            case .bot: .bot(.easy)
+            // 운전과 동기화를 검증한다. 같은 눈을 바로 기록하는 보통 봇으로 무작위 고정·생각 횟수를 제거한다.
+            case .bot: .bot(.normal)
             case .person: seat == me ? .human(name: "P\(seat)") : .remote(playerID: "u\(seat)", name: "P\(seat)")
             }
         }
