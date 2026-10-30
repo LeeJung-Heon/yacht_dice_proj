@@ -22,7 +22,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     case chooseFloor = "choose-floor", shake, bomb, gukjin, chongtong, goStop = "go-stop"
     case events, eventPpeok = "event-ppeok", eventTtadak = "event-ttadak", eventSseul = "event-sseul"
     case eventShake = "event-shake", eventBomb = "event-bomb", eventGo = "event-go", eventPi = "event-pi"
-    case win, lose, nagari
+    case win, lose, nagari, menu
 
     var events: [MatgoTableModel.Event] {
         switch self {
@@ -114,6 +114,7 @@ struct MatgoFixtureScreen: View {
     let scene: MatgoFixtureScene
     @State private var lastChoice = "없음"
     @State private var model: MatgoTableModel
+    @State private var showingAttribution = false
 
     init(scene: MatgoFixtureScene) {
         self.scene = scene
@@ -126,7 +127,7 @@ struct MatgoFixtureScreen: View {
     }
 
     var body: some View {
-        MatgoTableView(model: model, actions: actions, onAgain: { lastChoice = "again" })
+        content
             .environment(\.matgoReduceMotion, ProcessInfo.processInfo.arguments.contains("-matgoReduceMotion"))
             .environment(\.matgoHoldEvents, ProcessInfo.processInfo.arguments.contains("-matgoHoldEvents"))
             .frame(maxWidth: ProcessInfo.processInfo.arguments.contains("-matgoNarrow") ? 375 : .infinity)
@@ -156,6 +157,27 @@ struct MatgoFixtureScreen: View {
                     model.nagariMultiplier = 2
                 }
             }
+    }
+
+    @ViewBuilder private var content: some View {
+        if scene == .menu {
+            MatgoMenu(onStart: { lastChoice = "bot:\($0.rawValue)" }, onBack: { lastChoice = "back" }, onAttribution: {
+                lastChoice = "attribution"
+                showingAttribution = true
+            })
+            .overlay {
+                if showingAttribution {
+                    MatgoModal {
+                        VStack(spacing: 16) {
+                            Text("화투 그림 출처").font(.title2.bold()).accessibilityIdentifier("matgo.fixture.attribution")
+                            MatgoButton(title: "닫기", id: "matgo.fixture.attribution.close", prominent: true) { showingAttribution = false }
+                        }
+                    }
+                }
+            }
+        } else {
+            MatgoTableView(model: model, actions: actions, onAgain: { lastChoice = "again" })
+        }
     }
 
     private var actions: MatgoTableActions {

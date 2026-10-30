@@ -197,4 +197,26 @@ final class MatgoUITests: XCTestCase {
         app.buttons["matgo.play"].tap()
         choice(app, "play:01-pi-1:false")
     }
+
+    @MainActor
+    func test_메뉴의_세_난이도와_그림_출처를_연다() {
+        for large in [false, true] {
+            let app = launch("menu", large: large)
+            XCTAssertTrue(app.buttons["menu.matgo.bot.easy"].waitForExistence(timeout: 8))
+            for difficulty in ["easy", "normal", "hard"] {
+                let button = app.buttons["menu.matgo.bot.\(difficulty)"]
+                reveal(app, button)
+                button.tap()
+                choice(app, "bot:\(difficulty)")
+            }
+            let attribution = app.buttons["menu.matgo.attribution"]
+            reveal(app, attribution)
+            capture(app, "menu", large: large)
+            attribution.tap()
+            choice(app, "attribution")
+            XCTAssertTrue(app.staticTexts["matgo.fixture.attribution"].exists)
+            XCTAssertFalse(app.buttons["menu.matgo.online"].exists)
+            app.terminate()
+        }
+    }
 }

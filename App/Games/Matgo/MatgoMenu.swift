@@ -1,0 +1,50 @@
+import SwiftUI
+import YachtBot
+
+/// 판 시작과 출처 화면 연결은 앱 조립 단계에서 주입한다.
+struct MatgoMenu: View {
+    let onStart: (BotDifficulty) -> Void
+    let onBack: () -> Void
+    let onAttribution: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                FeltBackground().accessibilityHidden(true)
+                ScrollView {
+                    VStack(spacing: 14) {
+                        Text("맞고").font(.largeTitle.weight(.heavy)).foregroundStyle(Theme.felt.ivory)
+                            .accessibilityAddTraits(.isHeader).padding(.vertical, 16)
+                        ForEach(BotDifficulty.allCases, id: \.self) { difficulty in
+                            ModeCard(icon: icon(difficulty), title: difficulty.displayName,
+                                     subtitle: "🪙 \(MatgoStyle.money(reward(difficulty)))",
+                                     identifier: "menu.matgo.bot.\(difficulty.rawValue)") {
+                                onStart(difficulty)
+                            }
+                            .accessibilityLabel("컴퓨터 대전, \(difficulty.displayName), 보상 \(MatgoStyle.money(reward(difficulty)))")
+                        }
+                        ModeCard(icon: "photo.on.rectangle", title: "화투 그림 출처", subtitle: "",
+                                 identifier: "menu.matgo.attribution", action: onAttribution)
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, 24)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onBack) { Image(systemName: "chevron.left").foregroundStyle(Theme.felt.ivory) }
+                        .accessibilityIdentifier("menu.back").accessibilityLabel("허브로")
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .environment(\.theme, MatgoStyle.theme).tint(MatgoStyle.theme.brass).preferredColorScheme(.dark)
+    }
+
+    private func icon(_ difficulty: BotDifficulty) -> String {
+        switch difficulty { case .easy: "tortoise.fill"; case .normal: "hare.fill"; case .hard: "brain" }
+    }
+
+    private func reward(_ difficulty: BotDifficulty) -> Int {
+        switch difficulty { case .easy: 5_000; case .normal: 15_000; case .hard: 40_000 }
+    }
+}
