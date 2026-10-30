@@ -92,7 +92,11 @@ final class MatgoUITests: XCTestCase {
             let card = app.buttons["matgo.hand.01-pi-1"]
             if !reduced {
                 XCTAssertFalse(card.isEnabled, "상대 패가 움직이는 동안 내 패가 열린다")
+                XCTAssertFalse(app.buttons["matgo.sort.kind"].isEnabled)
+                XCTAssertFalse(app.buttons["matgo.sort.month"].isEnabled)
                 capture(app, "opponent-moving")
+                XCTAssertTrue(item(app, "matgo.flight.06-pi-1").waitForExistence(timeout: 6))
+                capture(app, "opponent-flipped")
             }
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: card)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
@@ -108,7 +112,8 @@ final class MatgoUITests: XCTestCase {
         for large in [false, true] {
             let app = launch("win-factors", large: large, narrow: true)
             XCTAssertTrue(item(app, "matgo.result.points").waitForExistence(timeout: 8))
-            for (index, text) in ["3고 ×2", "나가리 ×4", "피박 ×2"].enumerated() {
+            XCTAssertEqual(item(app, "matgo.result.points").label, "9점 ×32")
+            for (index, text) in ["3고 ×2", "나가리 ×4", "피박 ×2", "광박 ×2"].enumerated() {
                 let badge = item(app, "matgo.result.multiplier.\(index)")
                 reveal(app, badge)
                 XCTAssertEqual(badge.label, text)
@@ -302,7 +307,7 @@ final class MatgoUITests: XCTestCase {
     @MainActor
     func test_모든_장면을_L과_AX5로_담는다() {
         let scenes = ["my-turn", "opponent-turn", "floor-12", "choose-floor", "shake", "bomb", "draw-only",
-                      "gukjin", "chongtong", "go-stop", "win", "lose", "nagari"]
+                      "gukjin", "chongtong", "go-stop", "win", "win-factors", "lose", "nagari", "motion-opponent"]
         for large in [false, true] {
             for scene in scenes {
                 let app = launch(scene, large: large, hold: true)
@@ -326,7 +331,7 @@ final class MatgoUITests: XCTestCase {
                         capture(app, scene + "-hand-bottom", large: large)
                     }
                 }
-                if scene == "win" || scene == "lose" {
+                if scene == "win" || scene == "win-factors" || scene == "lose" {
                     reveal(app, app.buttons["matgo.result.leave"])
                     capture(app, scene + "-actions", large: large)
                 }
@@ -374,14 +379,16 @@ final class MatgoUITests: XCTestCase {
 
     @MainActor
     func test_각_사건의_짧은_배지를_담는다() {
-        for (scene, text) in [("event-ppeok", "뻑"), ("event-ttadak", "따닥"), ("event-sseul", "쓸"),
-                              ("event-shake", "흔들기"), ("event-bomb", "폭탄"), ("event-go", "1고"), ("event-pi", "상대 피 한 장")] {
-            let app = launch(scene, hold: true)
-            let event = item(app, "matgo.event")
-            XCTAssertTrue(event.waitForExistence(timeout: 8))
-            XCTAssertEqual(event.label, text)
-            capture(app, scene)
-            app.terminate()
+        for large in [false, true] {
+            for (scene, text) in [("events", "쪽, 상대 피 한 장"), ("event-ppeok", "뻑"), ("event-ttadak", "따닥"), ("event-sseul", "쓸"),
+                                  ("event-shake", "흔들기"), ("event-bomb", "폭탄"), ("event-go", "1고"), ("event-pi", "상대 피 한 장")] {
+                let app = launch(scene, large: large, hold: true)
+                let event = item(app, "matgo.event")
+                XCTAssertTrue(event.waitForExistence(timeout: 8))
+                XCTAssertEqual(event.label, text)
+                capture(app, scene, large: large)
+                app.terminate()
+            }
         }
     }
 }

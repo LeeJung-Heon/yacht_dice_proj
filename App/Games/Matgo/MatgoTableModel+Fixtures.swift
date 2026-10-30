@@ -73,7 +73,7 @@ enum MatgoFixtureScene: String, CaseIterable {
         case .win:
             result = .init(winner: 0, points: 7, multipliers: [.piBak, .gwangBak, .shake], totalMultiplier: 8, money: 40_000)
         case .winFactors:
-            result = .init(winner: 0, points: 7, multipliers: [.go, .nagari, .piBak], totalMultiplier: 16, money: 40_000, goFactor: 2, nagariFactor: 4)
+            result = .init(winner: 0, points: 9, multipliers: [.go, .nagari, .piBak, .gwangBak], totalMultiplier: 32, money: 40_000, goFactor: 2, nagariFactor: 4)
         case .lose:
             result = .init(winner: 1, points: 7, multipliers: [.piBak], totalMultiplier: 2, money: nil)
         case .nagari:
@@ -119,7 +119,7 @@ enum MatgoFixtureScene: String, CaseIterable {
             hand: hand.map { card in .init(card: card, matchesFloor: myTurn && floorCards.contains { $0.month == card.month },
                                            canShake: self == .shake && card.month == 1, canBomb: self == .bomb && card.month == 1) },
             isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
-            events: events, secondsLeft: nil, nagariMultiplier: self == .nagari ? 2 : 1, result: result)
+            events: events, secondsLeft: nil, nagariMultiplier: self == .winFactors ? 4 : self == .nagari ? 2 : 1, result: result)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
     }
 

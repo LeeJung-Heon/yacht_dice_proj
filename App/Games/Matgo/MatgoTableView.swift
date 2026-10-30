@@ -152,16 +152,18 @@ struct MatgoTableView: View {
     }
 
     private var opponentHand: some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            HStack(spacing: -7) {
-                ForEach(0..<max(0, model.opponentHandCount), id: \.self) { _ in MatgoCardFace().frame(width: 16) }
+        HStack(spacing: 4) {
+            HStack(spacing: model.opponentShown.isEmpty ? -7 : -4) {
+                ForEach(0..<max(0, model.opponentHandCount), id: \.self) { _ in
+                    MatgoCardFace().frame(width: model.opponentShown.isEmpty ? 16 : 8)
+                }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(model.opponent.name) 손패 \(model.opponentHandCount)장")
             .accessibilityIdentifier("matgo.opponent.hand")
             .matgoAnchor("opponentHand")
             if !model.opponentShown.isEmpty {
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     ForEach(model.opponentShown) { card in MatgoCardFace(card: card).frame(width: 16) }
                 }
             }
@@ -225,6 +227,7 @@ struct MatgoTableView: View {
                             in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
+        .disabled(playback.isPlaying)
         .accessibilityLabel(byKind ? "종류 순으로 정렬" : "월 순으로 정렬")
         .accessibilityValue(sortByKind == byKind ? "선택됨" : "선택 안 됨")
         .accessibilityIdentifier(byKind ? "matgo.sort.kind" : "matgo.sort.month")
@@ -356,7 +359,7 @@ struct MatgoFloorRing: View {
     var body: some View {
         GeometryReader { geometry in
             let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
-            let cardWidth: CGFloat = slots.count > 10 ? (geometry.size.width < 360 ? 42 : 45) : (geometry.size.width < 360 ? 60 : 64)
+            let cardWidth: CGFloat = slots.count > 8 ? (geometry.size.width < 360 ? 42 : 45) : (geometry.size.width < 360 ? 60 : 64)
             let radiusX = (geometry.size.width - 80) / 2
             let radiusY = (geometry.size.height - 100) / 2
             ZStack {

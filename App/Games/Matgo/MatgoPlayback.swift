@@ -186,13 +186,17 @@ final class MatgoPlayback {
                 for (index, event) in job.events.enumerated() {
                     try Task.checkCancellation()
                     let paths = MatgoMotionFrame.flights(event, target: job.target)
+                    var announced = false
                     let stolen: Bool = { if case .stolePi = event { true } else { false } }()
                     if paths.isEmpty || stolen {
                         if !stolen || badge == nil {
                             let next = job.events.dropFirst(index + 1).first
                             let paired = next.map { if case .stolePi = $0 { true } else { false } } ?? false
                             badge = MatgoEventPresentation.make([event] + (paired ? [next!] : []), mySeat: model.mySeat).first
-                            if let badge { AccessibilityNotification.Announcement(badge.spoken).post() }
+                            if let badge {
+                                AccessibilityNotification.Announcement(badge.spoken).post()
+                                announced = true
+                            }
                         }
                     } else { badge = nil }
                     if !paths.isEmpty, !job.reduced {
@@ -218,7 +222,7 @@ final class MatgoPlayback {
                     onEvent(event)
                     if badge != nil {
                         if job.hold { break }
-                        if paths.isEmpty || index == 0 { try await pause(hasMotion ? 0.65 : 2.8) }
+                        if paths.isEmpty || announced { try await pause(hasMotion ? 0.65 : 2.8) }
                     } else if !job.reduced { try await pause(0.14 * job.speed) }
                 }
                 model = job.target
