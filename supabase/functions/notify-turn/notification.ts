@@ -24,7 +24,7 @@ export interface Webhook {
 }
 
 const gameNames: Record<string, string> = {
-  yacht: "요트 다이스", omok: "오목", cuppong: "컵퐁", alkkagi: "알까기", archery: "활쏘기",
+  yacht: "요트 다이스", omok: "오목", cuppong: "컵퐁", alkkagi: "알까기", archery: "활쏘기", matgo: "맞고",
 };
 type Notification = { uid: string; title: string };
 

@@ -129,3 +129,13 @@ Deno.test("planNotification: 토너먼트 대진 판이 열릴 때는 상대가 
   (opened.record as unknown as { tournament_id: string }).tournament_id = "t";
   assertEquals(planNotification(opened), null);
 });
+
+Deno.test("맞고 차례 알림과 초대는 맞고 이름을 쓰고 패 정보를 싣지 않는다", () => {
+  const turn = hook("matgo");
+  (turn.record as unknown as Record<string, unknown>).log = { matgo: { floor: ["01-gwang"], handCounts: [10, 9] } };
+  const plan = planNotification(turn);
+  assertEquals(plan, { uid: "guest", title: "[맞고] 차례가 돌아왔어요!" });
+  assertEquals(JSON.stringify(notificationPayload(plan!, "match")).includes("01-gwang"), false);
+  const invite = { type: "INSERT", table: "room_invites", record: { id: "invite", to_uid: "to" }, old_record: null } as unknown as Webhook;
+  assertEquals(planInviteNotification(invite, "A", "matgo")?.body, "A 님이 맞고 방에 초대했어요");
+});
