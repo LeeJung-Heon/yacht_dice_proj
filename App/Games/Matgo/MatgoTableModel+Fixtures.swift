@@ -203,7 +203,7 @@ struct MatgoFixtureScreen: View {
             MatgoMenu(onStart: { lastChoice = "bot:\($0.rawValue)" }, onBack: { lastChoice = "back" }, onAttribution: {
                 lastChoice = "attribution"
                 showingAttribution = true
-            })
+            }, onOnline: { lastChoice = "online" })
             .overlay {
                 if showingAttribution {
                     MatgoModal {

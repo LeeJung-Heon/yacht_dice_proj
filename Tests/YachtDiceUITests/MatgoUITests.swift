@@ -318,7 +318,11 @@ final class MatgoUITests: XCTestCase {
             attribution.tap()
             choice(app, "attribution")
             XCTAssertTrue(app.staticTexts["matgo.fixture.attribution"].exists)
-            XCTAssertFalse(app.buttons["menu.matgo.online"].exists)
+            app.buttons["matgo.fixture.attribution.close"].tap()
+            let online = app.buttons["menu.matgo.online"]
+            reveal(app, online)
+            online.tap()
+            choice(app, "online")
             app.terminate()
         }
     }

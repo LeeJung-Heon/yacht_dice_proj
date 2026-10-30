@@ -38,7 +38,7 @@ struct MatgoScreen: View {
     }
 }
 
-/// 맞고 메뉴. 컴퓨터 단계를 고르면 판을 열고, "화투 그림 출처"는 시트로 연다. 온라인은 19b에서 더한다.
+/// 맞고 메뉴. 컴퓨터 단계를 고르면 판을 열고, "화투 그림 출처"는 시트로 연다. 온라인 카드는 맞고 로비로 간다.
 struct MatgoMenuScreen: View {
     let container: AppContainer
     @State private var showingCredits = false
@@ -50,7 +50,7 @@ struct MatgoMenuScreen: View {
 
     var body: some View {
         MatgoMenu(onStart: { container.startMatgoBot($0) }, onBack: { container.returnToHub() },
-                  onAttribution: { showingCredits = true }, resume: resume)
+                  onAttribution: { showingCredits = true }, onOnline: { container.showLobby(.matgo) }, resume: resume)
             .sheet(isPresented: $showingCredits) {
                 NavigationStack { HwatuCreditsView() }.environment(\.theme, Theme.felt).preferredColorScheme(.dark)
             }

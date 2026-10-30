@@ -38,6 +38,14 @@ final class LobbyUITests: XCTestCase {
         XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 8))
     }
 
+    @MainActor
+    func test_맞고_온라인_카드가_맞고_로비를_연다() {
+        let app = launch(["-fakeLobby"])
+        openLobby(app, game: "matgo")
+        XCTAssertTrue(app.buttons["lobby.create"].exists)
+        capture(app, "matgo-online-lobby-entry-l")
+    }
+
     private static let roomIDs = (1...6).map { String(format: "20000000-0000-4000-8000-%012d", $0).lowercased() }
 
     @MainActor
