@@ -1,0 +1,395 @@
+import SwiftUI
+import GameCore
+
+/// 규칙을 판정하지 않고 공개 모형과 선택 콜백만으로 그린다.
+struct MatgoTableView: View {
+    let model: MatgoTableModel
+    let actions: MatgoTableActions
+    /// 계약에 다시 하기 동작이 없어 판 생명주기 콜백으로 분리한다. 규칙 선택에는 쓰지 않는다.
+    let onAgain: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.matgoReduceMotion) private var fixtureReduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var selected: HwatuCard?
+    @State private var sortByKind = false
+    @State private var localChoice: MatgoLocalChoice?
+    @State private var waitingForPrompt = false
+    @State private var showingLeave = false
+    @Namespace private var cardMotion
+
+    private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
+    private var finished: Bool { model.result?.winner != nil }
+    private var blocked: Bool { decision != nil || showingLeave || finished }
+    private var events: [MatgoTableModel.Event] {
+        if let result = model.result, result.winner == nil,
+           !model.events.contains(where: { if case .nagari = $0 { true } else { false } }) {
+            return model.events + [.nagari(multiplier: max(2, model.nagariMultiplier))]
+        }
+        return model.events
+    }
+
+    private var canPlay: Bool { model.isMyTurn && model.prompt == .none && model.result == nil && localChoice == nil }
+    private var decision: MatgoDecision? {
+        switch model.prompt {
+        case .chooseFloor(let played, let options): return .floor(played, options)
+        case .gukjin: return .gukjin
+        case .chongtong(let month): return .chongtong(model.hand.map(\.card).filter { $0.month == month })
+        case .goStop(_, let amount, _): return .goStop(amount)
+        case .none: break
+        }
+        switch localChoice {
+        case .shake(let card): return .shake(card, model.hand.map(\.card).filter { $0.month == card.month })
+        case .bomb(let card): return .bomb(card, model.hand.map(\.card).filter { $0.month == card.month })
+        case nil: return nil
+        }
+    }
+    private var sortedHand: [MatgoTableModel.HandCard] {
+        model.hand.sorted {
+            if sortByKind, rank($0.card) != rank($1.card) { return rank($0.card) < rank($1.card) }
+            return $0.id < $1.id
+        }
+    }
+    private var highlightedFloor: [MatgoTableModel.FloorSlot] {
+        model.floor.map { slot in
+            var slot = slot
+            slot.isTarget = slot.isTarget || (canPlay && selected?.month == slot.month)
+            return slot
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            FeltBackground().accessibilityHidden(true)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        player(model.opponent, mine: false)
+                        opponentHand
+                        MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
+                        MatgoFloorRing(slots: highlightedFloor, deckCount: model.deckCount, motion: cardMotion, reduceMotion: reduceMotion)
+                        MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me", motion: cardMotion)
+                        hand
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                controls
+            }
+            .allowsHitTesting(!blocked)
+            .accessibilityElement(children: .contain).accessibilityHidden(blocked)
+            MatgoEventView(events: events, mySeat: model.mySeat, reduceMotion: reduceMotion)
+                .accessibilityHidden(blocked)
+            if let result = model.result, let winner = result.winner {
+                MatgoResultView(result: result, winnerName: winner == model.mySeat ? model.me.name : model.opponent.name,
+                                onAgain: onAgain, onLeave: actions.leave)
+            } else if showingLeave {
+                MatgoLeaveView(stay: { showingLeave = false }, leave: actions.leave)
+            } else if let decision {
+                MatgoPromptView(decision: decision, actions: actions, onAnswer: {
+                    if localChoice != nil { localChoice = nil; selected = nil }
+                    else { waitingForPrompt = true }
+                }, waiting: waitingForPrompt)
+            }
+        }
+        .environment(\.theme, MatgoStyle.theme)
+        .animation(reduceMotion ? nil : .timingCurve(0.2, 0.75, 0.25, 1, duration: 0.32), value: model)
+        .onChange(of: model.hand) { _, hand in
+            if !hand.contains(where: { $0.card == selected }) { selected = nil }
+            localChoice = nil
+        }
+        .onChange(of: model.isMyTurn) { _, _ in selected = nil; localChoice = nil }
+        .onChange(of: model.prompt) { _, _ in selected = nil; localChoice = nil; waitingForPrompt = false }
+    }
+
+    private var opponentHand: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: -6) {
+                ForEach(0..<max(0, model.opponentHandCount), id: \.self) { _ in MatgoCardFace().frame(width: 16) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(model.opponent.name) 손패 \(model.opponentHandCount)장")
+            .accessibilityIdentifier("matgo.opponent.hand")
+            Spacer(minLength: 4)
+            ForEach(model.opponentShown) { card in MatgoCardFace(card: card).frame(width: 28) }
+        }
+    }
+
+    private func player(_ player: MatgoTableModel.Player, mine: Bool) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            AvatarView(style: player.avatarStyle, photo: nil, size: 32)
+            if player.isTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(player.name).font(.headline).lineLimit(2)
+                if let money = player.money {
+                    Text("🪙 \(Won.text(money))").font(.caption)
+                        .accessibilityLabel("보유금 \(Won.text(money))")
+                }
+            }
+            Spacer(minLength: 4)
+            if player.goCount > 0 { Text("\(player.goCount)고").font(.caption.bold()) }
+            if player.shakes > 0 { Text("×\(Int(pow(2.0, Double(min(player.shakes, 10)))))").font(.caption.bold()) }
+            Text("\(player.score)점").font(.title3.bold()).fixedSize()
+        }
+        .padding(10)
+        .foregroundStyle(player.isTurn ? MatgoStyle.theme.brassInk : Theme.felt.ink)
+        .background(player.isTurn ? MatgoStyle.theme.brass : Theme.felt.plate, in: RoundedRectangle(cornerRadius: 22))
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(player.isTurn ? "차례" : "기다림")
+        .accessibilityIdentifier(mine ? "matgo.me" : "matgo.opponent")
+    }
+
+    private var hand: some View {
+        VStack(spacing: 4) {
+            HStack {
+                if model.me.shakes > 0 {
+                    Text("×\(Int(pow(2.0, Double(min(model.me.shakes, 10)))))")
+                        .font(.caption.bold()).padding(8)
+                        .foregroundStyle(MatgoStyle.theme.brassInk)
+                        .background(MatgoStyle.theme.brass, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel("흔들기와 폭탄 \(model.me.shakes)회")
+                }
+                Spacer()
+                sortButton("월", byKind: false)
+                sortButton("종", byKind: true)
+            }
+            if model.drawOnlyTurns > 0 {
+                MatgoButton(title: "뒤집기", id: "matgo.draw", prominent: true, action: actions.drawOnly)
+                    .disabled(!canPlay).accessibilityHint("더미에서 한 장 뒤집는다")
+            } else {
+                // 다섯 장씩 얕은 부채꼴로 놓아 작은 화면에서도 앞면과 누를 자리를 가리지 않는다.
+                ForEach(Array(stride(from: 0, to: sortedHand.count, by: 5)), id: \.self) { start in
+                    fan(Array(sortedHand[start..<min(start + 5, sortedHand.count)]))
+                }
+            }
+        }
+        .opacity(model.isMyTurn ? 1 : 0.45)
+    }
+
+    private func sortButton(_ title: String, byKind: Bool) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { sortByKind = byKind }
+        } label: {
+            Text(title).font(.body.bold()).frame(minWidth: 44, minHeight: 44)
+                .foregroundStyle(sortByKind == byKind ? MatgoStyle.theme.brassInk : Theme.felt.ink)
+                .background(sortByKind == byKind ? MatgoStyle.theme.brass : Theme.felt.raised,
+                            in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(byKind ? "종류 순으로 정렬" : "월 순으로 정렬")
+        .accessibilityValue(sortByKind == byKind ? "선택됨" : "선택 안 됨")
+        .accessibilityIdentifier(byKind ? "matgo.sort.kind" : "matgo.sort.month")
+    }
+
+    private func fan(_ cards: [MatgoTableModel.HandCard]) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
+                let fraction = cards.count < 2 ? 0 : Double(index) / Double(cards.count - 1) * 2 - 1
+                let raised = selected == handCard.card
+                Button {
+                    guard canPlay else { return }
+                    if raised { submit(handCard) }
+                    else { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { selected = handCard.card } }
+                } label: {
+                    MatgoCardFace(card: handCard.card)
+                        .matchedGeometryEffect(id: handCard.id, in: cardMotion)
+                        .padding(3)
+                        .background(raised ? MatgoStyle.theme.brass : (handCard.matchesFloor && canPlay ? Theme.felt.inkSecondary : .clear),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(alignment: .topLeading) {
+                            if handCard.matchesFloor && canPlay {
+                                Image(systemName: "circle.fill").font(.system(size: 7))
+                                    .foregroundStyle(MatgoStyle.theme.brassInk).padding(6)
+                            }
+                        }
+                        .rotationEffect(.degrees(raised ? 0 : fraction * 7))
+                        .offset(y: raised ? -14 : abs(fraction) * 5)
+                }
+                .buttonStyle(.plain).frame(maxWidth: 55).frame(minWidth: 44)
+                .disabled(!canPlay)
+                .accessibilityLabel(handCard.card.spokenName)
+                .accessibilityValue(raised ? "들어 올림" : (handCard.matchesFloor ? "짝 있음" : "들어 올리지 않음"))
+                .accessibilityHint(raised ? "한 번 더 누르면 낸다" : "누르면 들어 올린다")
+                .accessibilityIdentifier("matgo.hand.\(handCard.id)")
+            }
+        }
+        .padding(.top, 18).padding(.bottom, 8).frame(maxWidth: .infinity)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 6) {
+            if typeSize.isAccessibilitySize {
+                identity
+                statistics
+            } else {
+                HStack(spacing: 8) { identity; statistics }
+            }
+            MatgoButton(title: "내기", id: "matgo.play", prominent: true) {
+                if let handCard = model.hand.first(where: { $0.card == selected }) { submit(handCard) }
+            }
+            .disabled(!canPlay || selected == nil || model.drawOnlyTurns > 0)
+            .accessibilityHidden(blocked)
+        }
+        .foregroundStyle(Theme.felt.ink).padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Theme.felt.table)
+    }
+
+    private var identity: some View {
+        HStack(spacing: 8) {
+            Button { showingLeave = true } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                .accessibilityLabel("뒤로").accessibilityIdentifier("matgo.back")
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    if model.isMyTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
+                    Text(model.me.name).font(.headline).lineLimit(1)
+                }
+                .foregroundStyle(model.isMyTurn ? MatgoStyle.theme.brass : Theme.felt.ink)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(model.me.name), \(model.isMyTurn ? "내 차례" : "기다림")")
+                if let money = model.me.money {
+                    Text("🪙 \(MatgoStyle.money(money))").font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityLabel("보유금 \(MatgoStyle.money(money))")
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var statistics: some View {
+        HStack(spacing: 8) {
+            if let seconds = model.secondsLeft {
+                Text("\(seconds)초").font(.body.monospacedDigit()).accessibilityLabel("\(seconds)초 남음")
+            }
+            Spacer(minLength: 0)
+            if model.me.goCount > 0 { Text("\(model.me.goCount)고").font(.caption.bold()) }
+            Text("\(model.me.score)점").font(.title3.bold()).fixedSize().accessibilityIdentifier("matgo.score")
+            if model.nagariMultiplier > 1 {
+                Text("×\(model.nagariMultiplier)").font(.caption.bold()).accessibilityLabel("나가리 \(model.nagariMultiplier)배")
+            }
+        }
+    }
+
+    private func submit(_ handCard: MatgoTableModel.HandCard) {
+        guard canPlay else { return }
+        if handCard.canBomb { localChoice = .bomb(handCard.card); return }
+        if handCard.canShake { localChoice = .shake(handCard.card); return }
+        actions.play(handCard.card, false)
+        selected = nil
+    }
+
+    private func rank(_ card: HwatuCard) -> Int {
+        switch card.kind { case .gwang: 0; case .yeol: 1; case .tti: 2; case .ssangpi: 3; case .pi: 4 }
+    }
+}
+
+struct MatgoFloorRing: View {
+    let slots: [MatgoTableModel.FloorSlot]
+    let deckCount: Int
+    let motion: Namespace.ID
+    let reduceMotion: Bool
+    @State private var turning = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            let radiusX = (geometry.size.width - 68) / 2
+            let radiusY = (geometry.size.height - 78) / 2
+            ZStack {
+                ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
+                    let angle = -Double.pi / 2 + Double(index) * 2 * .pi / Double(max(1, slots.count))
+                    ZStack {
+                        ForEach(Array(slot.cards.enumerated()), id: \.element.id) { offset, card in
+                            MatgoCardFace(card: card).frame(width: 36)
+                                .matchedGeometryEffect(id: card.id, in: motion)
+                                .offset(x: CGFloat(offset) * 3, y: CGFloat(offset) * -3)
+                        }
+                    }
+                    .frame(width: 46, height: 66)
+                    .background(slot.isTarget ? MatgoStyle.theme.brass.opacity(0.35) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(alignment: .bottomTrailing) {
+                        if slot.isPpeok { Image(systemName: "3.circle.fill").foregroundStyle(MatgoStyle.theme.brass) }
+                        else if slot.isTarget { Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(Theme.felt.ink) }
+                    }
+                    .position(x: center.x + cos(angle) * radiusX, y: center.y + sin(angle) * radiusY)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(slot.month)월, \(slot.cards.map(\.spokenName).joined(separator: ", "))\(slot.isPpeok ? ", 뻑" : "")")
+                    .accessibilityIdentifier("matgo.floor.\(slot.month)")
+                }
+                ZStack {
+                    MatgoCardFace().frame(width: 48)
+                        .rotation3DEffect(.degrees(turning ? 180 : 0), axis: (x: 0, y: 1, z: 0))
+                    Text("\(deckCount)").font(.body.bold()).padding(6)
+                        .foregroundStyle(Theme.felt.table).background(Theme.felt.ivory, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .position(center)
+                .accessibilityElement(children: .ignore).accessibilityLabel("더미 \(deckCount)장")
+                .accessibilityIdentifier("matgo.deck")
+            }
+        }
+        .frame(height: slots.count > 10 ? 350 : 290)
+        .onChange(of: deckCount) { old, new in
+            guard new < old, !reduceMotion else { return }
+            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.24)) { turning.toggle() }
+        }
+    }
+}
+
+struct MatgoCapturedRow: View {
+    let captured: MatgoTableModel.Captured
+    let owner: String
+    let prefix: String
+    let motion: Namespace.ID
+
+    var body: some View {
+        HStack(spacing: 6) {
+            pile(captured.gwang, name: "광", count: captured.gwang.count, index: 0)
+            pile(captured.yeol, name: "열끗", count: captured.yeol.count, index: 1)
+            pile(captured.tti, name: "띠", count: captured.tti.count, index: 2)
+            pile(captured.pi, name: "피", count: captured.piCount, index: 3)
+        }
+    }
+
+    private func pile(_ cards: [HwatuCard], name: String, count: Int, index: Int) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    ForEach(Array(cards.enumerated()), id: \.element.id) { offset, card in
+                        MatgoCardFace(card: card, asPi: card.isGukjin && captured.gukjinAsPi)
+                            .frame(width: 25)
+                            .matchedGeometryEffect(id: card.id, in: motion)
+                            .offset(x: CGFloat(offset) * min(5, max(0, geometry.size.width - 25) / CGFloat(max(1, cards.count - 1))))
+                    }
+                    if cards.isEmpty {
+                        RoundedRectangle(cornerRadius: 4).fill(Theme.felt.table).frame(width: 25, height: 39)
+                    }
+                }
+            }
+            .frame(height: 40)
+            Text("\(count)").font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 5).padding(.vertical, 3)
+                .foregroundStyle(Theme.felt.ink).background(Theme.felt.raised, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .padding(7).frame(maxWidth: .infinity)
+        .background(Theme.felt.paper, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .topTrailing) {
+            if hasSet(index) { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(MatgoStyle.theme.brass).padding(4) }
+            else if cards.isEmpty {
+                Image(systemName: ["sun.max", "bird", "bookmark", "leaf"][index])
+                    .font(.system(size: 12)).foregroundStyle(Theme.felt.inkSecondary).padding(5)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(owner), \(name) \(count)\(index == 3 ? "피" : "장"), \(cards.map { $0.spokenName + ($0.isGukjin && captured.gukjinAsPi ? " 쌍피로 씀" : "") }.joined(separator: ", "))\(setNames(index))")
+        .accessibilityIdentifier("matgo.captured.\(prefix).\(index)")
+    }
+
+    private func hasSet(_ index: Int) -> Bool {
+        index == 1 ? captured.sets.contains(.godori) : index == 2 && captured.sets.contains { $0 != .godori }
+    }
+
+    private func setNames(_ index: Int) -> String {
+        let sets = captured.sets.filter { index == 1 ? $0 == .godori : index == 2 && $0 != .godori }
+        return sets.map { item in
+            switch item { case .hongdan: ", 홍단"; case .cheongdan: ", 청단"; case .chodan: ", 초단"; case .godori: ", 고도리" }
+        }.joined()
+    }
+}
