@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 시작 화면. 게임 타일 다섯과 진행 중인 판·전적 카드.
+/// 시작 화면. 게임 타일 여섯과 진행 중인 판·전적 카드.
 struct HubScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
@@ -61,7 +61,7 @@ struct HubScreen: View {
 
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
                                                  count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-                            ForEach(GameID.allCases.filter { $0 != .archery }, id: \.self) { game in
+                            ForEach(GameID.allCases, id: \.self) { game in
                                 Button { container.showMenu(game) } label: {
                                     VStack(alignment: .leading, spacing: 10) {
                                         HStack(alignment: .top) {
@@ -86,23 +86,6 @@ struct HubScreen: View {
                                 .accessibilityLabel("\(game.title)\(game.isAvailable ? "" : ", 준비 중")")
                             }
                         }
-
-                        Button { container.showMenu(.archery) } label: {
-                            HStack(spacing: 14) {
-                                gameBadge(.archery)
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(GameID.archery.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
-                                    Text(GameID.archery.subtitle).font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(.system(size: 16, weight: .heavy))
-                                    .foregroundStyle(theme.inkSecondary).accessibilityHidden(true)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .paperCard(ConcentricCards.hub)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("hub.archery").accessibilityLabel(GameID.archery.title)
 
                         RecordsCard(container: container)
                     }

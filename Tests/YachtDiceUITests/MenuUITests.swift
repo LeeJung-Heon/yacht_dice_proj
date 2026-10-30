@@ -3,14 +3,14 @@ import XCTest
 final class MenuUITests: XCTestCase {
 
     @MainActor
-    func test_활쏘기는_넓은_다섯째_카드로_메뉴를_연다() {
+    func test_활쏘기는_같은_너비의_다섯째_카드로_메뉴를_연다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
         app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
         app.launch()
         let tile = app.buttons["hub.archery"]
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
-        XCTAssertGreaterThan(tile.frame.width, app.buttons["hub.yacht"].frame.width * 1.8)
+        XCTAssertEqual(tile.frame.width, app.buttons["hub.yacht"].frame.width, accuracy: 1)
         if !tile.isHittable { app.swipeUp() }
         tile.tap()
         XCTAssertTrue(app.buttons["menu.archery.local"].waitForExistence(timeout: 5))
@@ -21,6 +21,41 @@ final class MenuUITests: XCTestCase {
         attachment.name = "fix-hub"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor
+    func test_여섯_게임의_격자에서_맞고_메뉴를_연다() {
+        for large in [false, true] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-UIPreferredContentSizeCategoryName",
+                                   large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
+            app.launch()
+            XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 10))
+            var widths: [CGFloat] = []
+            for game in ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo"] {
+                let tile = app.buttons["hub.\(game)"]
+                for _ in 0..<8 {
+                    if tile.exists && tile.isHittable { break }
+                    app.swipeUp()
+                }
+                XCTAssertTrue(tile.isHittable, game)
+                widths.append(tile.frame.width)
+            }
+            XCTAssertLessThan((widths.max() ?? 0) - (widths.min() ?? 0), 1)
+            let tile = app.buttons["hub.matgo"]
+            if large { XCTAssertGreaterThan(tile.frame.width, app.frame.width * 0.8) }
+            else {
+                XCTAssertLessThan(tile.frame.width, app.frame.width * 0.5)
+                XCTAssertEqual(tile.frame.midY, app.buttons["hub.archery"].frame.midY, accuracy: 1)
+            }
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = large ? "hub-six-ax5" : "hub-six-l"; shot.lifetime = .keepAlways; add(shot)
+            tile.tap()
+            XCTAssertTrue(app.buttons["menu.matgo.bot.easy"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["menu.matgo.bot.normal"].exists)
+            XCTAssertTrue(app.buttons["menu.matgo.bot.hard"].exists)
+            app.terminate()
+        }
     }
 
     @MainActor
