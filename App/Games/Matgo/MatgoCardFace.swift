@@ -21,50 +21,16 @@ extension EnvironmentValues {
     }
 }
 
-/// 패 그림 담당의 HwatuCardView가 합쳐지면 이 보기의 본문만 바꾼다.
-/// 현재는 월 숫자와 종류 기호로 구별하는 자리표시다.
+/// 판의 패 한 장. 그림은 Codex B의 `HwatuCardView`(다듬은 위키미디어 화투)를 쓰고, 들어 올림·강조는 판 화면이 겉에서 그린다.
 struct MatgoCardFace: View {
     var card: HwatuCard?
     var asPi = false
 
     var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            ZStack {
-                RoundedRectangle(cornerRadius: width * 0.08)
-                    .fill(card == nil ? MatgoStyle.theme.brass : Theme.felt.ivory)
-                if let card {
-                    VStack(spacing: 2) {
-                        Text("\(card.month)").font(.system(size: width * 0.32, weight: .black, design: .rounded))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Spacer(minLength: 0)
-                        Image(systemName: symbol(card)).font(.system(size: width * 0.43, weight: .bold))
-                        Spacer(minLength: 0)
-                        if card.kind == .ssangpi || asPi {
-                            HStack(spacing: 3) { Circle(); Circle() }.frame(width: width * 0.3, height: width * 0.11)
-                        }
-                    }
-                    .padding(width * 0.12)
-                    .foregroundStyle(MatgoStyle.theme.brassInk)
-                } else {
-                    Image(systemName: "suit.diamond.fill")
-                        .font(.system(size: width * 0.5)).foregroundStyle(MatgoStyle.theme.brassInk)
-                }
-            }
-        }
-        .aspectRatio(92.0 / 144, contentMode: .fit)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(card.map { $0.spokenName + (asPi ? ", 쌍피로 씀" : "") } ?? "패 뒷면")
-    }
-
-    private func symbol(_ card: HwatuCard) -> String {
-        switch card.kind {
-        case .gwang: "sun.max.fill"
-        case .yeol: "bird.fill"
-        case .tti: "bookmark.fill"
-        case .ssangpi: "leaf.fill"
-        case .pi: "leaf"
-        }
+        HwatuCardView(card: card, badge: asPi ? .ssangpi : nil)
+            .aspectRatio(92.0 / 144, contentMode: .fit)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(card.map { $0.spokenName + (asPi ? ", 쌍피로 씀" : "") } ?? "패 뒷면")
     }
 }
 
