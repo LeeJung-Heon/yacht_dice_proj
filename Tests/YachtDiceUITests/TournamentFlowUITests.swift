@@ -4,11 +4,11 @@ import XCTest
 final class TournamentFlowUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    @MainActor private func launch(_ flow: String? = nil, reduced: Bool = true, extra: [String] = []) -> XCUIApplication {
+    @MainActor private func launch(_ flow: String? = nil, reduced: Bool = true, large: Bool = false, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeAccount", "나#0001", "-fakeWallet",
                                "-fakeRoom", "tournament", "-instantComputer", "-archeryReduceMotion",
-                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
+                               "-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         if reduced { app.launchArguments += ["-tournamentReduceMotion"] }
         if let flow { app.launchArguments += ["-fakeTournamentFlow", flow] }
         app.launchArguments += extra
@@ -18,6 +18,30 @@ final class TournamentFlowUITests: XCTestCase {
 
     @MainActor private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    @MainActor func test_무효면_오지_않은_참가자와_돌려받은_내_판돈을_보인다() {
+        for large in [false, true] {
+            let app = launch("voidRefunded", large: large)
+            start(app)
+            XCTAssertTrue(element(app, "tournament.void").waitForExistence(timeout: 15))
+            capture(app, "tournament-void-\(large ? "ax5" : "l")")
+            let reason = element(app, "tournament.void.reason")
+            XCTAssertTrue(reason.label.contains("나#0001"))
+            XCTAssertTrue(reason.label.contains("컴퓨터"))
+            XCTAssertEqual(element(app, "tournament.pot").label, "10만 원")
+            let leave = app.buttons["tournament.void.leave"]
+            if !leave.isHittable { app.swipeUp() }
+            XCTAssertTrue(leave.isHittable)
+            leave.tap()
+            XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+            app.terminate()
+        }
     }
 
     /// 빈 좌석 3을 컴퓨터(보통)로 채우고 방장이 시작 확인 팝업까지 거쳐 시작한다.

@@ -9,7 +9,7 @@ import GameCore
 /// `-fakeTournamentMatchFailures N`이면 대진 판 행 읽기가 처음 N번 실패한다.
 @MainActor
 final class FixtureTournamentBackend: TournamentBackend {
-    enum Flow: String { case semifinal, eliminated, final, champion, waiting, bothOut, solo, soloVoid }
+    enum Flow: String { case semifinal, eliminated, final, champion, waiting, bothOut, solo, soloVoid, voidRefunded }
     static let tournamentID = UUID(uuidString: "40000000-0000-4000-8000-000000000018")!
     static let semiB = UUID(uuidString: "40000000-0000-4000-8000-00000000000b")!
     static let finalID = UUID(uuidString: "40000000-0000-4000-8000-0000000000ff")!
@@ -82,6 +82,11 @@ final class FixtureTournamentBackend: TournamentBackend {
             games = [semiA, open, TournamentGame(players: [nil, nil], match: nil, winner: nil, how: nil)]
             stage = .semifinals
             money = TournamentMoney(state: .noStake, amount: nil, balanceAfter: nil)
+        case .voidRefunded:
+            games = [semiA, TournamentGame(players: [0, 1], match: semiB, winner: 0, how: .played),
+                     TournamentGame(players: [0, 2], match: finalID, winner: nil, how: .bothOut)]
+            stage = .void
+            money = TournamentMoney(state: .refunded, amount: 0, balanceAfter: 320_000)
         case .soloVoid:
             games = [semiA, TournamentGame(players: [0, 1], match: semiB, winner: nil, how: .bothOut),
                      TournamentGame(players: [nil, nil], match: nil, winner: nil, how: nil)]

@@ -168,7 +168,10 @@ final class TournamentSession {
         default: state.stage == .final ? .final : .semifinals
         }
         return TournamentPresentation(players: players, bracket: state.bracket, semifinalWinners: [state.games[0].winner, state.games[1].winner],
-                                      champion: state.champion, pot: state.pot, stage: stage, money: money(state, players: players))
+                                      champion: state.champion, pot: state.pot, stage: stage, money: money(state, players: players),
+                                      absentPlayers: state.entrants.map(\.seat).filter { seat in
+                                          state.games.contains { $0.how == .bothOut && $0.players.contains(seat) }
+                                      })
     }
 
     /// 서버 정산 상태를 우승 화면의 돈 줄로 옮긴다. 돈은 사람만 센 순위로 가므로, 컴퓨터가 우승하면 결승의 다른 쪽(사람)이 받는다.
