@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Observation
 @testable import YachtDice
 
 /// 응원을 기록하고, 시험이 받은 응원을 흘려 넣는 채널.
@@ -240,14 +241,32 @@ struct TournamentSessionTests {
         session.start()
         defer { session.stop() }
         let spectators = try #require(session.spectators)
+        #expect(session.canSendCheer && session.cheerSecondsRemaining == 0)
         spectators.send("👏")
+        #expect(!session.canSendCheer && session.cheerSecondsRemaining == 1)
+        #expect(!spectators.availability().canSend && spectators.availability().secondsRemaining == 1)
         spectators.send("🔥")
         try await Task.sleep(for: .milliseconds(100))
         #expect(backend.channel.sent.map(\.emoji) == ["👏"])
         #expect(spectators.badges[0] == "👏", "보내지 않은 반응이 내 배지로 남았다")
         try await Task.sleep(for: .milliseconds(400))
+        #expect(session.canSendCheer && session.cheerSecondsRemaining == 0)
         spectators.send("🔥")
         await wait { backend.channel.sent.map(\.emoji) == ["👏", "🔥"] }
+    }
+
+    @Test func 간격에_걸린_응원은_배지를_잠깐도_바꾸지_않는다() async throws {
+        let (session, backend) = session([F.state(b: 1)], showDraw: false, badge: .seconds(5))
+        session.start()
+        defer { session.stop() }
+        let spectators = try #require(session.spectators)
+        spectators.send("👏")
+        await wait { backend.channel.sent.count == 1 }
+        let changes = BadgeChangeCount()
+        withObservationTracking { _ = spectators.badges[0] } onChange: { changes.record() }
+        spectators.send("🔥")
+        #expect(changes.count == 0, "거절할 응원을 내 배지에 먼저 썼다")
+        #expect(spectators.badges[0] == "👏")
     }
 
     @Test func 무효_토너먼트는_무효_단계다() {
@@ -267,11 +286,35 @@ struct TournamentSessionTests {
         #expect(session.step == .play(F.semiB))
     }
 
-    @Test func 처음_상태가_없으면_읽어_온_뒤에_단계를_정한다() async {
+    @Test func 처음_상태가_없으면_읽어_온_진행_단계를_바로_연다() async {
         let (session, backend) = session([F.state()], initial: false)
         #expect(session.state == nil && session.presentation == nil)
         await session.refresh()
-        #expect(backend.stateCalls == 1 && session.step == .drawing && session.state == F.state())
+        #expect(backend.stateCalls == 1 && session.step == .play(F.semiB) && session.state == F.state())
+    }
+
+    @Test func 다시_읽어_연_토너먼트는_추첨과_진출_연출을_건너뛴다() async {
+        for (state, expected) in [
+            (F.state(), TournamentSession.Step.play(F.semiB)),
+            (F.state(b: 0), .waiting),
+            (F.state(a: 3, b: 0), .play(F.final)),
+            (F.state(a: 3, b: 0, final: 0), .finished),
+            (F.state(stage: .void), .void)
+        ] {
+            let (session, _) = session([state], initial: false)
+            await session.refresh()
+            #expect(session.step == expected, "다시 연 현재 단계를 가렸다")
+            await session.refresh()
+            #expect(session.step == expected)
+        }
+    }
+
+    @Test func 아직_열린_준결승이_없으면_첫_추첨을_보인다() async {
+        var unopened = replacing(F.state(), game: 0, with: F.game([2, 3], nil))
+        unopened = replacing(unopened, game: 1, with: F.game([0, 1], nil))
+        let (session, _) = session([unopened], initial: false)
+        await session.refresh()
+        #expect(session.step == .drawing && session.presentation?.stage == .draw)
     }
 
     @Test func 멈추면_응원_채널을_닫는다() async {
@@ -281,4 +324,12 @@ struct TournamentSessionTests {
         session.stop()
         await wait { backend.channel.closed }
     }
+}
+
+/// 관찰 알림이 몇 번 왔는지 안전하게 기록한다.
+private final class BadgeChangeCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func record() { lock.withLock { value += 1 } }
 }

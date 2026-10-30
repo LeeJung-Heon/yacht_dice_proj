@@ -103,7 +103,7 @@ struct TournamentChampionView: View {
                     moneyAmount(credited)
                     moneyNote(finished ? "받았다" : "상금을 받는다")
                 case .paidTo(let name, let amount, let isMe):
-                    moneyNote("돈은 사람 가운데 가장 높이 오른 \(isMe ? "내가" : "\(name)이") 받았다")
+                    moneyNote("컴퓨터가 우승했다. 결승에서 진 \(isMe ? "내가" : "\(name)이") 상금을 받았다")
                         // 긴 정산 설명은 AX1까지 키워 우승자·금액·복귀 단추를 함께 읽게 한다.
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     moneyAmount(amount)

@@ -163,7 +163,7 @@ final class TournamentUITests: XCTestCase {
     }
 
     @MainActor func test_컴퓨터가_우승해도_돈을_받는_사람을_따로_보인다() {
-        assertMoneyState("bot", note: "돈은 사람 가운데 가장 높이 오른 주사위#0042이 받았다",
+        assertMoneyState("bot", note: "컴퓨터가 우승했다. 결승에서 진 주사위#0042이 상금을 받았다",
                          amount: "30만 원", champion: "우승, 컴퓨터 (보통)")
     }
 
@@ -171,7 +171,7 @@ final class TournamentUITests: XCTestCase {
         let app = launch("champion-bot", large: true, reduced: true, mine: true)
         let note = element(app, "tournament.money.note")
         XCTAssertTrue(note.waitForExistence(timeout: 8))
-        XCTAssertEqual(note.label, "돈은 사람 가운데 가장 높이 오른 내가 받았다")
+        XCTAssertEqual(note.label, "컴퓨터가 우승했다. 결승에서 진 내가 상금을 받았다")
         XCTAssertEqual(element(app, "tournament.champion").label, "우승, 컴퓨터 (보통)")
         XCTAssertEqual(element(app, "tournament.pot").label, "30만 원")
         XCTAssertFalse(element(app, "tournament.coins").exists)

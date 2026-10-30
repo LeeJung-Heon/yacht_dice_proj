@@ -4,11 +4,11 @@ import XCTest
 final class TournamentFlowUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    @MainActor private func launch(_ flow: String? = nil, reduced: Bool = true, extra: [String] = []) -> XCUIApplication {
+    @MainActor private func launch(_ flow: String? = nil, reduced: Bool = true, large: Bool = false, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeAccount", "나#0001", "-fakeWallet",
                                "-fakeRoom", "tournament", "-instantComputer", "-archeryReduceMotion",
-                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
+                               "-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         if reduced { app.launchArguments += ["-tournamentReduceMotion"] }
         if let flow { app.launchArguments += ["-fakeTournamentFlow", flow] }
         app.launchArguments += extra
@@ -18,6 +18,70 @@ final class TournamentFlowUITests: XCTestCase {
 
     @MainActor private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    @MainActor func test_무효면_오지_않은_참가자와_돌려받은_내_판돈을_보인다() {
+        for large in [false, true] {
+            let app = launch("voidRefunded", large: large)
+            start(app)
+            XCTAssertTrue(element(app, "tournament.void").waitForExistence(timeout: 15))
+            capture(app, "tournament-void-\(large ? "ax5" : "l")")
+            let reason = element(app, "tournament.void.reason")
+            XCTAssertTrue(reason.label.contains("나#0001"))
+            XCTAssertTrue(reason.label.contains("컴퓨터"))
+            XCTAssertEqual(element(app, "tournament.pot").label, "10만 원")
+            let leave = app.buttons["tournament.void.leave"]
+            if !leave.isHittable { app.swipeUp() }
+            XCTAssertTrue(leave.isHittable)
+            leave.tap()
+            XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_컴퓨터가_우승하면_결승에서_진_사람이_상금을_받았다고_보인다() {
+        for (flow, person) in [("paidToMe", "내가"), ("paidToOther", "상대#0007")] {
+            for large in [false, true] {
+                let app = launch(flow, large: large)
+                start(app)
+                let note = element(app, "tournament.money.note")
+                XCTAssertTrue(note.waitForExistence(timeout: 15))
+                capture(app, "tournament-paid-to-loser-\(flow)-\(large ? "ax5" : "l")")
+                XCTAssertTrue(note.label.contains("컴퓨터가 우승"))
+                XCTAssertTrue(note.label.contains("결승에서 진"))
+                XCTAssertTrue(note.label.contains(person))
+                XCTAssertEqual(element(app, "tournament.pot").label, "20만 원")
+                let leave = app.buttons["tournament.continue"]
+                if !leave.isHittable { app.swipeUp() }
+                leave.tap()
+                XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor func test_관전하던_결승이_끝나면_우승_화면을_보고_나간다() {
+        for large in [false, true] {
+            let app = launch("spectatorChampion", large: large)
+            start(app)
+            let watch = app.buttons["tournament.watch"]
+            XCTAssertTrue(watch.waitForExistence(timeout: 15))
+            watch.tap()
+            XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 8))
+            let champion = element(app, "tournament.champion")
+            XCTAssertTrue(champion.waitForExistence(timeout: 15))
+            XCTAssertEqual(champion.label, "우승, 컴퓨터 (보통)")
+            XCTAssertTrue(element(app, "tournament.money.note").label.contains("상대#0007"))
+            capture(app, "tournament-spectator-champion-\(large ? "ax5" : "l")")
+            app.buttons["tournament.continue"].tap()
+            XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+            app.terminate()
+        }
     }
 
     /// 빈 좌석 3을 컴퓨터(보통)로 채우고 방장이 시작 확인 팝업까지 거쳐 시작한다.
@@ -57,7 +121,15 @@ final class TournamentFlowUITests: XCTestCase {
         XCTAssertFalse(element(app, "tournament.semi.A").exists, "탈락 팝업 뒤 대진표가 읽힌다")
         app.buttons["tournament.watch"].tap()
         XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 15))
-        XCTAssertTrue(element(app, "spectator.react").exists)
+        let react = app.buttons["spectator.react"]
+        XCTAssertTrue(react.isEnabled)
+        react.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("👏")
+        XCTAssertFalse(react.isEnabled)
+        XCTAssertTrue(element(app, "spectator.cooldown").label.contains("초 뒤에 다시 보낼 수 있다"))
+        let ready = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: react)
+        wait(for: [ready], timeout: 5)
         XCTAssertEqual(element(app, "tournament.band").label, "결승, 상금 20만 원")
         let leave = app.buttons["tournament.match.leave"]
         XCTAssertTrue(leave.isHittable)

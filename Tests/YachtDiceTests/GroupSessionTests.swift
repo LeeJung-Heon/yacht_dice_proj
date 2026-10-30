@@ -86,6 +86,8 @@ struct GroupSessionTests {
         defer { table.stop() }
         let a = try #require(table.sessions[0]), b = try #require(table.sessions[1])
         #expect(a.isDriver && !b.isDriver)
+        // 다인 판의 컴퓨터는 동작마다 뜸을 들이므로 고정 4초보다 실제 작업 완료를 먼저 기다린다.
+        await a.waitForBotTurn()
         await waitUntil { a.visibleState.currentPlayer == 0 && b.visibleState.currentPlayer == 0 && !b.isBusy }
         #expect(a.visibleState.scorecards[2].filledCount == 1, "컴퓨터가 첫 차례를 두지 않았다")
         #expect(table.transports[1]?.sent.isEmpty == true, "운전 기기가 아닌 기기가 컴퓨터 수를 썼다")
@@ -124,6 +126,7 @@ struct GroupSessionTests {
         let table = try makeTable([.person, .person, .bot], first: 2)
         defer { table.stop() }
         let a = try #require(table.sessions[0]), b = try #require(table.sessions[1])
+        await a.waitForBotTurn()
         await waitUntil { b.visibleState.currentPlayer == 0 && !b.isBusy }
         await playTurn(a)
         await waitUntil { b.isLocalTurn }
@@ -134,6 +137,7 @@ struct GroupSessionTests {
         let before = table.hub.writers.count
         await playTurn(b)
         // 컴퓨터가 두고 빠진 0을 건너뛰어 다시 1의 차례다.
+        await b.waitForBotTurn()
         await waitUntil { b.visibleState.currentPlayer == 1 && b.visibleState.scorecards[2].filledCount == 2 && !b.isBusy }
         #expect(b.visibleState.scorecards[2].filledCount == 2, "이어 받은 기기가 컴퓨터 차례를 두지 않았다")
         #expect(table.hub.writers.dropFirst(before).allSatisfy { $0.seat == 1 }, "빠진 기기가 수를 썼다: \(table.hub.writers)")
@@ -163,6 +167,7 @@ struct GroupSessionTests {
         let a = try #require(table.sessions[0]), b = try #require(table.sessions[1]), c = try #require(table.sessions[2])
         let all = [a, b, c]
         await playTurn(a)
+        await a.waitForBotTurn()
         await waitUntil { c.isLocalTurn }
         #expect(c.isLocalTurn)
         table.hub.drop(seat: 2)
@@ -172,6 +177,7 @@ struct GroupSessionTests {
         await playTurn(b)
         await waitUntil { a.isLocalTurn }
         await playTurn(a)
+        await a.waitForBotTurn()
         await waitUntil { all.allSatisfy { $0.visibleState.currentPlayer == 1 && !$0.isBusy } && b.isLocalTurn }
         #expect(all.allSatisfy { $0.visibleState.currentPlayer == 1 && $0.visibleState.turnIndex == 2 })
         #expect(all.allSatisfy { $0.visibleState.scorecards[2].filledCount == 0 })
