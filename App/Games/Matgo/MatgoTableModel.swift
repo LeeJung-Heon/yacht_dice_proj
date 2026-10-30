@@ -126,6 +126,8 @@ struct MatgoTableActions {
     var stop: () -> Void
     var leave: () -> Void
 
-    static let none = MatgoTableActions(play: { _, _ in }, bomb: { _ in }, drawOnly: {}, chooseFloor: { _ in },
-                                        gukjin: { _ in }, chongtong: { _ in }, go: {}, stop: {}, leave: {})
+    static var none: MatgoTableActions {
+        MatgoTableActions(play: { _, _ in }, bomb: { _ in }, drawOnly: {}, chooseFloor: { _ in },
+                          gukjin: { _ in }, chongtong: { _ in }, go: {}, stop: {}, leave: {})
+    }
 }
