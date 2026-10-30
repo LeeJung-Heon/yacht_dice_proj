@@ -1,0 +1,353 @@
+-- P19b 맞고 온라인 대전. 서버가 패를 쥐고(matgo_secrets) 판정·정산하는 2인 맞고 방을 연다.
+-- 판정 함수는 20261106_matgo_engine.sql에 있다. 이 파일은 방·점당(1부), 서버가 쥐는 판(2부), 대신 두기·나가기·정산(3부)이다.
+-- 예전 앱(빌드 ≤22)은 맞고 규칙 버전을 보내지 않으므로 맞고 방에 앉지 못하고, 인자 없는 my_invites()에는 맞고 초대가 없다.
+
+-- ── 1부: 방과 점당 ──────────────────────────────────────────────────────────────
+-- 맞고는 판돈 열에 점당 금액(1천·5천·1만·5만 원)을 두고, 앉고 준비하려면 쓸 수 있는 돈이 점당 × 20 이상이어야 한다.
+create or replace function public.stake_allowed(p_game text, p_stake integer)
+returns boolean language sql immutable set search_path = '' as $$
+  select case when p_game = 'matgo' then p_stake in (1000, 5000, 10000, 50000)
+              else p_stake in (10000, 50000, 100000, 500000) end
+$$;
+revoke execute on function public.stake_allowed(text, integer) from public, anon, authenticated;
+
+create or replace function public.stake_minimum(p_game text, p_stake integer)
+returns bigint language sql immutable set search_path = '' as $$
+  select case when p_game = 'matgo' then p_stake::bigint * 20 else p_stake::bigint end
+$$;
+revoke execute on function public.stake_minimum(text, integer) from public, anon, authenticated;
+
+alter table public.matches drop constraint if exists matches_game_check;
+alter table public.matches add constraint matches_game_check
+  check (game in ('yacht', 'omok', 'cuppong', 'alkkagi', 'archery', 'matgo'));
+alter table public.matches drop constraint if exists matches_stake_check;
+-- 제약은 쓰는 사람의 권한으로 검사되므로 함수 없이 풀어 쓴다(stake_allowed와 같은 목록).
+alter table public.matches add constraint matches_stake_check
+  check (stake is null or (game = 'matgo' and stake in (1000, 5000, 10000, 50000))
+         or (game <> 'matgo' and stake in (10000, 50000, 100000, 500000)));
+alter table public.rooms drop constraint if exists rooms_game_check;
+alter table public.rooms add constraint rooms_game_check
+  check (game in ('yacht', 'omok', 'cuppong', 'alkkagi', 'archery', 'matgo'));
+alter table public.rooms drop constraint if exists rooms_stake_check;
+alter table public.rooms add constraint rooms_stake_check
+  check ((game = 'matgo' and stake in (1000, 5000, 10000, 50000)) or (game <> 'matgo' and stake in (10000, 50000, 100000, 500000)));
+
+create or replace function public.matches_stake_check()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  -- 판돈 판은 서버 시계가 끝을 정하도록 가위바위보가 있는 방만 허락한다.
+  if new.stake is not null and (not public.stake_allowed(new.game, new.stake) or new.opening is null) then
+    raise exception 'invalid stake';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.matches_stake_check() from public, anon, authenticated;
+
+-- 맞고 판의 묶음은 matgo_start_room이 좌석마다 min(쓸 수 있는 돈, 점당 × 100)으로 묶는다.
+create or replace function public.matches_stake_hold()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.stake is not null and new.seat_count = 2 and new.game <> 'matgo' then
+    if not public.is_account(new.host_uid) then raise exception 'account required'; end if;
+    perform public.stake_take(new.id, 0::smallint, new.host_uid, new.stake);
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function public.matches_stake_hold() from public, anon, authenticated;
+
+-- 맞고 방은 맞고 규칙 버전 1을 아는 앱만 만들거나 앉는다.
+create or replace function public.matgo_room_check(p_game text, p_stake integer, p_uid uuid, p_rules_versions jsonb)
+returns void language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_game <> 'matgo' then return; end if;
+  if public.room_rules_version(p_rules_versions, 'matgo') is distinct from 1 then raise exception 'rules version mismatch'; end if;
+  if coalesce((select balance from public.wallets where uid = p_uid), 0) < public.stake_minimum(p_game, p_stake) then
+    raise exception 'insufficient funds';
+  end if;
+end;
+$$;
+revoke execute on function public.matgo_room_check(text, integer, uuid, jsonb) from public, anon, authenticated;
+
+create or replace function public.create_room(p_game text, p_title text, p_stake integer, p_capacity smallint, p_password text default null,
+                                              p_rules_versions jsonb default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_player(); v_id uuid; v_salt text; v_title text := btrim(coalesce(p_title, ''));
+begin
+  if p_game not in ('yacht', 'omok', 'cuppong', 'alkkagi', 'archery', 'matgo') then raise exception 'invalid game'; end if;
+  if char_length(v_title) not between 1 and 20 then raise exception 'invalid title'; end if;
+  if p_stake is null or not public.stake_allowed(p_game, p_stake) then raise exception 'invalid stake'; end if;
+  if p_capacity is null or not (p_capacity = 2 or (p_game = 'yacht' and p_capacity between 3 and 4)
+                                or (p_game in ('omok', 'alkkagi', 'archery') and p_capacity = 4)) then
+    raise exception 'invalid capacity';
+  end if;
+  if p_password is not null and p_password !~ '^[0-9]{4,8}$' then raise exception 'invalid password'; end if;
+  perform public.matgo_room_check(p_game, p_stake, v_uid, p_rules_versions);
+  perform public.room_leave_others(v_uid, null);
+  if p_password is not null then v_salt := gen_random_uuid()::text; end if;
+  insert into public.rooms(game, title, capacity, stake, password_salt, password_hash, host_uid)
+  values (p_game, v_title, p_capacity, p_stake, v_salt,
+          case when p_password is null then null else public.room_password_hash(v_salt, p_password) end, v_uid)
+  returning id into v_id;
+  insert into public.room_seats(room_id, seat, uid, rules_version)
+  values (v_id, 0, v_uid, public.room_rules_version(p_rules_versions, p_game));
+  return v_id;
+end;
+$$;
+revoke execute on function public.create_room(text, text, integer, smallint, text, jsonb) from public, anon;
+grant execute on function public.create_room(text, text, integer, smallint, text, jsonb) to authenticated;
+
+create or replace function public.room_take_seat(p_room uuid, p_uid uuid, p_password text, p_check_password boolean, p_tournaments boolean,
+                                                 p_rules_versions jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.rooms; v_seat smallint;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.id is null or r.status <> 'waiting'
+     or exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid is not null and public.blocked_between(s.uid, p_uid)) then
+    raise exception 'room not found';
+  end if;
+  if exists (select 1 from public.room_seats s where s.room_id = p_room and s.uid = p_uid) then
+    -- 이미 앉은 사람이 다시 들어오면(앱을 업데이트한 뒤처럼) 새로 알린 버전으로 고친다.
+    if p_rules_versions is not null then
+      update public.room_seats set rules_version = public.room_rules_version(p_rules_versions, r.game)
+       where room_id = p_room and uid = p_uid;
+    end if;
+    return public.room_state(p_room);
+  end if;
+  if r.capacity = 4 and r.game in ('omok', 'alkkagi', 'archery') and not coalesce(p_tournaments, false) then
+    raise exception 'rules version mismatch';
+  end if;
+  perform public.matgo_room_check(r.game, r.stake, p_uid, p_rules_versions);
+  if p_check_password and r.password_hash is not null
+     and (p_password is null or public.room_password_hash(r.password_salt, p_password) <> r.password_hash) then
+    raise exception 'wrong password';
+  end if;
+  select min(g.n)::smallint into v_seat from generate_series(0, r.capacity - 1) g(n)
+   where not exists (select 1 from public.room_seats s where s.room_id = p_room and s.seat = g.n);
+  if v_seat is null then raise exception 'room full'; end if;
+  perform public.room_leave_others(p_uid, p_room);
+  insert into public.room_seats(room_id, seat, uid, rules_version)
+  values (p_room, v_seat, p_uid, public.room_rules_version(p_rules_versions, r.game));
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.room_take_seat(uuid, uuid, text, boolean, boolean, jsonb) from public, anon, authenticated;
+
+create or replace function public.set_ready(p_room uuid, p_ready boolean)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := public.require_room_seat(p_room); r public.rooms;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.status <> 'waiting' then raise exception 'room is playing'; end if;
+  if p_ready and coalesce((select balance from public.wallets where uid = v_uid), 0) < public.stake_minimum(r.game, r.stake) then
+    raise exception 'insufficient funds';
+  end if;
+  update public.room_seats set ready = p_ready, seen_at = now() where room_id = p_room and uid = v_uid;
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.set_ready(uuid, boolean) from public, anon;
+grant execute on function public.set_ready(uuid, boolean) to authenticated;
+
+-- 판돈이 바뀌면 모두가 바뀐 판돈을 보고 다시 준비하도록 준비를 푼다.
+create or replace function public.set_room_stake(p_room uuid, p_stake integer)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.rooms := public.require_room_host(p_room);
+begin
+  if p_stake is null or not public.stake_allowed(r.game, p_stake) then raise exception 'invalid stake'; end if;
+  update public.rooms set stake = p_stake where id = p_room;
+  update public.room_seats set ready = false where room_id = p_room and uid is not null;
+  return public.room_state(p_room);
+end;
+$$;
+revoke execute on function public.set_room_stake(uuid, integer) from public, anon;
+grant execute on function public.set_room_stake(uuid, integer) to authenticated;
+
+-- 앱은 쓸 수 있는 돈을 p_max_stake로 보낸다. 맞고 방은 점당 × 20과 견준다.
+create or replace function public.lobby_rooms(p_game text, p_open_seat boolean default false, p_no_password boolean default false,
+                                              p_max_stake integer default null)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(x.item order by x.created_at desc), '[]'::jsonb) from (
+    select r.created_at, jsonb_build_object(
+             'id', r.id, 'title', r.title, 'capacity', r.capacity, 'stake', r.stake, 'locked', r.password_hash is not null,
+             'status', r.status, 'seated', (select count(*) from public.room_seats s where s.room_id = r.id)) as item
+      from public.rooms r
+     where r.game = p_game
+       and public.is_account((select auth.uid()))
+       and not exists (select 1 from public.room_seats s where s.room_id = r.id and s.uid is not null
+                         and public.blocked_between(s.uid, (select auth.uid())))
+       and (not p_open_seat or (r.status = 'waiting' and (select count(*) from public.room_seats s where s.room_id = r.id) < r.capacity))
+       and (not p_no_password or r.password_hash is null)
+       and (p_max_stake is null or public.stake_minimum(r.game, r.stake) <= p_max_stake)
+     order by r.created_at desc
+     limit 60) x;
+$$;
+revoke execute on function public.lobby_rooms(text, boolean, boolean, integer) from public, anon;
+grant execute on function public.lobby_rooms(text, boolean, boolean, integer) to authenticated;
+
+-- 예전 앱은 인자 없이 부르므로 맞고 초대를 받지 않는다. 새 앱은 p_matgo => true로 부른다.
+drop function if exists public.my_invites();
+create or replace function public.my_invites(p_matgo boolean default false)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public.require_account();
+begin
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', i.id, 'roomId', r.id, 'fromName', public.account_display_name(i.from_uid), 'title', r.title, 'game', r.game,
+             'seated', (select count(*) from public.room_seats s where s.room_id = r.id), 'capacity', r.capacity, 'stake', r.stake)
+             order by i.created_at desc)
+      from public.room_invites i join public.rooms r on r.id = i.room_id
+     where i.to_uid = v_uid and r.status = 'waiting' and (coalesce(p_matgo, false) or r.game <> 'matgo')
+       and (select count(*) from public.room_seats s where s.room_id = r.id) < r.capacity
+       and not exists (select 1 from public.room_seats s where s.room_id = r.id and s.uid is not null and public.blocked_between(s.uid, v_uid))),
+    '[]'::jsonb);
+end;
+$$;
+revoke execute on function public.my_invites(boolean) from public, anon;
+grant execute on function public.my_invites(boolean) to authenticated;
+
+-- 사람 둘의 맞고 방을 시작한다. 판 행은 서버가 정한 로그로 만들고(앱의 p_log는 쓰지 않는다), 좌석마다
+-- min(쓸 수 있는 돈, 점당 × 100)을 묶는다. 시작하는 순간 쓸 수 있는 돈이 점당 × 20 미만인 사람이 있으면 아무것도 묶지 않는다.
+create or replace function public.matgo_start_room(r public.rooms)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_guest uuid; m public.matches; v_code text; v_host_balance bigint; v_guest_balance bigint;
+begin
+  select s.uid into v_guest from public.room_seats s where s.room_id = r.id and s.uid <> r.host_uid order by s.seat limit 1;
+  perform public.ensure_match_available(array[r.host_uid, v_guest], null, null);
+  select balance into v_host_balance from public.wallets where uid = r.host_uid;
+  select balance into v_guest_balance from public.wallets where uid = v_guest;
+  if coalesce(v_host_balance, 0) < public.stake_minimum(r.game, r.stake)
+     or coalesce(v_guest_balance, 0) < public.stake_minimum(r.game, r.stake) then
+    raise exception 'insufficient funds';
+  end if;
+  delete from public.matches where host_uid = r.host_uid and status = 'waiting';
+  loop
+    v_code := lpad((floor(random() * 1000000))::int::text, 6, '0');
+    begin
+      insert into public.matches(code, host_uid, host_name, game, log, opening, stake, room_id, seat_count)
+      values (v_code, r.host_uid, public.account_display_name(r.host_uid), 'matgo', '{"rulesVersion":1}'::jsonb,
+              public.opening_initial(2), r.stake, r.id, 2)
+      returning * into m;
+      exit;
+    exception when unique_violation then
+      if sqlerrm not like '%code%' then raise; end if;
+    end;
+  end loop;
+  perform public.stake_take(m.id, 0::smallint, r.host_uid, least(v_host_balance, r.stake::bigint * 100));
+  perform public.stake_take(m.id, 1::smallint, v_guest, least(v_guest_balance, r.stake::bigint * 100));
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches
+     set clock = public.clock_step(null,
+           '{"type":"step","phase":"opening","actors":[0,1],"limitMs":8000,"started":false}'::jsonb, now()) -> 'clock',
+         guest_uid = v_guest, guest_name = public.account_display_name(v_guest), status = 'playing'
+   where id = m.id
+   returning * into m;
+  perform set_config('yacht.clock', 'off', true);
+  update public.rooms set status = 'playing', current_match = m.id where id = r.id;
+  return jsonb_build_object('kind', 'match', 'match', to_jsonb(m));
+end;
+$$;
+revoke execute on function public.matgo_start_room(public.rooms) from public, anon, authenticated;
+
+create or replace function public.start_room(p_room uuid, p_log jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  r public.rooms := public.require_room_host(p_room);
+  v_guest uuid; v_bot text; v_filled integer; m public.matches; v_code text;
+  v_humans integer; v_uids uuid[]; v_seats jsonb; v_bots boolean[]; v_actors jsonb; v_human record;
+begin
+  select count(*) into v_filled from public.room_seats where room_id = p_room;
+  if v_filled < r.capacity or exists (
+       select 1 from public.room_seats s where s.room_id = p_room and s.uid is not null and s.uid <> r.host_uid
+          and (not s.ready or s.seen_at <= now() - interval '30 seconds')) then
+    raise exception 'not ready';
+  end if;
+  update public.room_seats set seen_at = now() where room_id = p_room and uid = r.host_uid;
+  -- 시작한 방의 초대는 무효다. 판이 끝나 대기로 돌아와도 옛 초대가 되살아나지 않는다.
+  delete from public.room_invites where room_id = p_room;
+  -- 4인 활쏘기·오목·알까기는 곧 토너먼트다. 사람이 하나여도 서버에서 대진을 연다(돈은 묶지 않는다).
+  if r.capacity = 4 and r.game in ('omok', 'alkkagi', 'archery') then
+    return public.tournament_start(r, p_log);
+  end if;
+  select count(*) into v_humans from public.room_seats where room_id = p_room and uid is not null;
+  select s.bot_level into v_bot from public.room_seats s where s.room_id = p_room and s.uid is null order by s.seat limit 1;
+  if r.capacity = 2 and v_bot is not null then
+    update public.rooms set status = 'playing', current_match = null where id = p_room;
+    return jsonb_build_object('kind', 'bot', 'level', v_bot);
+  end if;
+  if r.capacity > 2 and v_humans = 1 then
+    update public.rooms set status = 'playing', current_match = null where id = p_room;
+    return jsonb_build_object('kind', 'bot', 'level', v_bot,
+      'bots', (select jsonb_agg(bot_level order by seat) from public.room_seats where room_id = p_room and uid is null));
+  end if;
+  -- 사람 둘의 맞고는 서버가 패를 쥐는 판이다.
+  if r.game = 'matgo' then
+    return public.matgo_start_room(r);
+  end if;
+
+  if r.capacity = 2 then
+    select s.uid into v_guest from public.room_seats s where s.room_id = p_room and s.uid <> r.host_uid order by s.seat limit 1;
+    perform public.ensure_match_available(array[r.host_uid, v_guest], null, null);
+  else
+    -- 18b 20261103과 같다: 앱은 첫 로그의 playerCount로 좌석을 재생한다. 방 인원과 다르면 아무도 두지 못하는 판이 열린다.
+    -- 토너먼트(위에서 tournament_start로 갈라진 4인 활쏘기·오목·알까기)와 사람 하나뿐인 컴퓨터 판은 여기에 오지 않는다.
+    if p_log -> 'playerCount' is distinct from to_jsonb(r.capacity::integer) then raise exception 'log seats mismatch'; end if;
+    select array_agg(uid order by seat), array_agg(uid is null order by seat),
+           jsonb_agg(jsonb_build_object(
+             'seat', seat, 'uid', uid,
+             'name', case when uid is null then public.bot_name(bot_level) else public.account_display_name(uid) end,
+             'avatarStyle', (select a.avatar_style from public.accounts a where a.uid = room_seats.uid),
+             'bot', bot_level, 'dropped', false, 'rank', null) order by seat),
+           jsonb_agg(seat order by seat) filter (where uid is not null)
+      into v_uids, v_bots, v_seats, v_actors
+      from public.room_seats where room_id = p_room;
+    perform public.ensure_match_available(v_uids, null, null);
+  end if;
+  -- 예전 방 코드로 열어 둔 대기 판이 있으면 한 사람 한 대기 판 규칙에 걸리므로 먼저 닫는다(묶인 판돈은 풀린다).
+  delete from public.matches where host_uid = r.host_uid and status = 'waiting';
+  loop
+    v_code := lpad((floor(random() * 1000000))::int::text, 6, '0');
+    begin
+      insert into public.matches(code, host_uid, host_name, game, log, opening, stake, room_id, seat_count, seat_uids, seats)
+      values (v_code, r.host_uid, public.account_display_name(r.host_uid), r.game, p_log,
+              public.opening_initial(r.capacity), r.stake, p_room, r.capacity, v_uids, v_seats)
+      returning * into m;
+      exit;
+    exception when unique_violation then
+      if sqlerrm not like '%code%' then raise; end if;
+    end;
+  end loop;
+  perform set_config('yacht.clock', 'on', true);
+  if r.capacity = 2 then
+    perform public.stake_take(m.id, 1::smallint, v_guest, r.stake);
+    update public.matches
+       set clock = public.clock_step(null,
+             '{"type":"step","phase":"opening","actors":[0,1],"limitMs":8000,"started":false}'::jsonb, now()) -> 'clock',
+           guest_uid = v_guest, guest_name = public.account_display_name(v_guest), status = 'playing'
+     where id = m.id
+     returning * into m;
+  else
+    for v_human in select seat, uid from public.room_seats where room_id = p_room and uid is not null order by seat loop
+      perform public.stake_take(m.id, v_human.seat, v_human.uid, r.stake);
+    end loop;
+    update public.matches
+       set clock = public.clock_step(public.clock_initial(v_bots),
+             jsonb_build_object('type', 'step', 'phase', 'opening', 'actors', v_actors, 'limitMs', 8000, 'started', false), now()) -> 'clock',
+           status = 'playing'
+     where id = m.id
+     returning * into m;
+  end if;
+  perform set_config('yacht.clock', 'off', true);
+  if r.capacity > 2 then
+    -- 컴퓨터는 첫 판의 손을 바로 낸다.
+    perform public.group_rps_settle(m.id, now());
+    select * into m from public.matches where id = m.id;
+  end if;
+  update public.rooms set status = 'playing', current_match = m.id where id = p_room;
+  return jsonb_build_object('kind', 'match', 'match', to_jsonb(m));
+end;
+$$;
+revoke execute on function public.start_room(uuid, jsonb) from public, anon;
+grant execute on function public.start_room(uuid, jsonb) to authenticated;
