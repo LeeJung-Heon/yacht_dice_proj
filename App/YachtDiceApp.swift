@@ -22,7 +22,9 @@ struct AppRootContent: View {
 
     var body: some View {
         ThemedRoot {
-            if !tournamentPreviewDismissed, let configuration = TournamentMatchPreviewScreen.configuration(from: ProcessInfo.processInfo.arguments) {
+            if ProcessInfo.processInfo.arguments.contains("-fakeHwatuGallery") {
+                HwatuGalleryScreen()
+            } else if !tournamentPreviewDismissed, let configuration = TournamentMatchPreviewScreen.configuration(from: ProcessInfo.processInfo.arguments) {
                 TournamentMatchPreviewScreen(configuration: configuration) { tournamentPreviewDismissed = true }
             } else if !tournamentPreviewDismissed, let mode = TournamentPreviewScreen.mode(from: ProcessInfo.processInfo.arguments) {
                 TournamentPreviewScreen(mode: mode) { tournamentPreviewDismissed = true }
