@@ -74,6 +74,7 @@ struct MatgoButton: View {
     var id: String
     var prominent = false
     var action: () -> Void
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
@@ -81,8 +82,8 @@ struct MatgoButton: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .foregroundStyle(prominent ? MatgoStyle.theme.brassInk : Theme.felt.ink)
-                .background(prominent ? MatgoStyle.theme.brass : Theme.felt.raised,
+                .foregroundStyle(enabled && prominent ? MatgoStyle.theme.brassInk : Theme.felt.ink)
+                .background(enabled && prominent ? MatgoStyle.theme.brass : Theme.felt.raised,
                             in: RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain).accessibilityIdentifier(id)

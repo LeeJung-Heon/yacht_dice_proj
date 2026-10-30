@@ -16,19 +16,20 @@ final class MatgoUITests: XCTestCase {
         return app
     }
 
-    private func item(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+    @MainActor private func item(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    private func choice(_ app: XCUIApplication, _ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+    @MainActor private func choice(_ app: XCUIApplication, _ expected: String, file: StaticString = #filePath, line: UInt = #line) {
         let marker = item(app, "matgo.fixture.choice")
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: marker)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 3), .completed,
                       "선택이 다르다: \(marker.value ?? "없음")", file: file, line: line)
     }
 
-    private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
-        let scroll = app.scrollViews.firstMatch
+    @MainActor private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
+        let containing = app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
+        let scroll = containing.exists ? containing : app.scrollViews.firstMatch
         for _ in 0..<10 {
             if element.exists && element.isHittable && scroll.frame.insetBy(dx: 0, dy: 8).contains(element.frame) { return }
             let upward = !element.exists || element.frame.midY > scroll.frame.midY
@@ -39,7 +40,7 @@ final class MatgoUITests: XCTestCase {
         XCTAssertTrue(element.isHittable, "\(element.identifier)를 누를 수 없다")
     }
 
-    private func capture(_ app: XCUIApplication, _ scene: String, large: Bool = false, narrow: Bool = false) {
+    @MainActor private func capture(_ app: XCUIApplication, _ scene: String, large: Bool = false, narrow: Bool = false) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "matgo-\(scene)" + (large ? "-ax5" : "-l") + (narrow ? "-375pt" : "")
         shot.lifetime = .keepAlways
@@ -120,20 +121,24 @@ final class MatgoUITests: XCTestCase {
 
     @MainActor
     func test_바닥_국진_총통_고스톱의_각_선택을_보낸다() {
-        for (scene, action, expected) in [
-            ("choose-floor", "floor.03-pi-1", "floor:03-pi-1"),
-            ("choose-floor", "floor.03-pi-2", "floor:03-pi-2"),
-            ("gukjin", "yeol", "gukjin:false"), ("gukjin", "pi", "gukjin:true"),
-            ("chongtong", "continue", "chongtong:false"), ("chongtong", "win", "chongtong:true"),
-            ("go-stop", "go", "go"), ("go-stop", "stop", "stop")
-        ] {
-            let app = launch(scene, large: true)
-            let button = app.buttons["matgo.choice.\(action)"]
-            XCTAssertTrue(button.waitForExistence(timeout: 8))
-            XCTAssertFalse(app.buttons["matgo.play"].exists, "팝업 뒤 판이 VoiceOver에 노출된다")
-            button.tap()
-            choice(app, expected)
-            app.terminate()
+        for large in [false, true] {
+            for (scene, action, expected) in [
+                ("choose-floor", "floor.03-gwang", "floor:03-gwang"),
+                ("choose-floor", "floor.03-pi-1", "floor:03-pi-1"),
+                ("gukjin", "yeol", "gukjin:false"), ("gukjin", "pi", "gukjin:true"),
+                ("chongtong", "continue", "chongtong:false"), ("chongtong", "win", "chongtong:true"),
+                ("go-stop", "go", "go"), ("go-stop", "stop", "stop")
+            ] {
+                let app = launch(scene, large: large)
+                let button = app.buttons["matgo.choice.\(action)"]
+                XCTAssertTrue(button.waitForExistence(timeout: 8))
+                XCTAssertFalse(app.buttons["matgo.play"].isHittable, "팝업 뒤 판이 눌린다")
+                XCTAssertTrue(app.alerts.firstMatch.buttons["matgo.choice.\(action)"].exists)
+                capture(app, scene, large: large)
+                button.tap()
+                choice(app, expected)
+                app.terminate()
+            }
         }
     }
 
@@ -160,7 +165,7 @@ final class MatgoUITests: XCTestCase {
             let action = app.buttons["matgo.result.\(button)"]
             XCTAssertTrue(action.waitForExistence(timeout: 8))
             reveal(app, action)
-            XCTAssertFalse(app.buttons["matgo.play"].exists)
+            XCTAssertFalse(app.buttons["matgo.play"].isHittable)
             action.tap()
             choice(app, expected)
             app.terminate()
@@ -175,7 +180,7 @@ final class MatgoUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.buttons["matgo.leave.confirm"].exists)
         choice(app, "없음")
-        XCTAssertFalse(app.buttons["matgo.play"].exists)
+        XCTAssertFalse(app.buttons["matgo.play"].isHittable)
         capture(app, "leave", large: true)
         app.buttons["matgo.leave.stay"].tap()
         XCTAssertTrue(back.exists)
@@ -206,6 +211,9 @@ final class MatgoUITests: XCTestCase {
             for difficulty in ["easy", "normal", "hard"] {
                 let button = app.buttons["menu.matgo.bot.\(difficulty)"]
                 reveal(app, button)
+                for icon in button.images.allElementsBoundByIndex {
+                    XCTAssertTrue(app.windows.firstMatch.frame.contains(icon.frame), "메뉴 아이콘이 화면 밖으로 나간다")
+                }
                 button.tap()
                 choice(app, "bot:\(difficulty)")
             }
@@ -216,6 +224,90 @@ final class MatgoUITests: XCTestCase {
             choice(app, "attribution")
             XCTAssertTrue(app.staticTexts["matgo.fixture.attribution"].exists)
             XCTAssertFalse(app.buttons["menu.matgo.online"].exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_모든_장면을_L과_AX5로_담는다() {
+        let scenes = ["my-turn", "opponent-turn", "floor-12", "choose-floor", "shake", "bomb", "draw-only",
+                      "gukjin", "chongtong", "go-stop", "win", "lose", "nagari"]
+        for large in [false, true] {
+            for scene in scenes {
+                let app = launch(scene, large: large, hold: true)
+                XCTAssertTrue(item(app, "matgo.fixture.choice").waitForExistence(timeout: 8))
+                capture(app, scene, large: large)
+                if ["my-turn", "opponent-turn", "floor-12", "shake", "bomb"].contains(scene) {
+                    let card = app.buttons["matgo.hand.01-pi-1"]
+                    reveal(app, card)
+                    capture(app, scene + "-hand", large: large)
+                    for hand in app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.hand.'")).allElementsBoundByIndex {
+                        XCTAssertGreaterThanOrEqual(hand.frame.minX, 0)
+                        XCTAssertLessThanOrEqual(hand.frame.maxX, app.windows.firstMatch.frame.maxX)
+                    }
+                    if scene == "shake" || scene == "bomb" {
+                        card.tap()
+                        app.buttons["matgo.play"].tap()
+                        XCTAssertTrue(app.buttons["matgo.choice.plain"].exists)
+                        capture(app, scene + "-choice", large: large)
+                    } else if let last = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.hand.'")).allElementsBoundByIndex.last {
+                        reveal(app, last)
+                        capture(app, scene + "-hand-bottom", large: large)
+                    }
+                }
+                if scene == "win" || scene == "lose" {
+                    reveal(app, app.buttons["matgo.result.leave"])
+                    capture(app, scene + "-actions", large: large)
+                }
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
+    func test_375pt의_바닥_열두_자리가_겹치지_않고_결과를_읽는다() {
+        for large in [false, true] {
+            let app = launch("floor-12", large: large, narrow: true)
+            let deck = item(app, "matgo.deck")
+            XCTAssertTrue(deck.waitForExistence(timeout: 8))
+            reveal(app, item(app, "matgo.floor.7"))
+            let slots = (1...12).map { item(app, "matgo.floor.\($0)") }
+            for (index, slot) in slots.enumerated() {
+                XCTAssertTrue(slot.exists)
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(slot.frame), "\(slot.identifier): \(slot.frame)")
+                XCTAssertFalse(slot.frame.intersects(deck.frame), "바닥이 더미를 가린다")
+                for other in slots.dropFirst(index + 1) {
+                    XCTAssertFalse(slot.frame.intersects(other.frame), "\(slot.identifier)와 \(other.identifier)가 겹친다")
+                }
+            }
+            capture(app, "floor-12", large: large, narrow: true)
+            app.terminate()
+            for scene in ["win", "lose"] {
+                let result = launch(scene, large: large, narrow: true)
+                XCTAssertTrue(item(result, "matgo.result.points").waitForExistence(timeout: 8))
+                capture(result, scene, large: large, narrow: true)
+                if scene == "win" {
+                    XCTAssertEqual(item(result, "matgo.result.points").label, "7점 ×8")
+                    XCTAssertEqual(item(result, "matgo.result.money").label, "받은 돈 4만 원")
+                    for index in 0..<3 { XCTAssertTrue(item(result, "matgo.result.multiplier.\(index)").exists) }
+                }
+                reveal(result, result.buttons["matgo.result.leave"])
+                XCTAssertTrue(result.buttons["matgo.result.again"].isHittable)
+                capture(result, scene + "-actions", large: large, narrow: true)
+                result.terminate()
+            }
+        }
+    }
+
+    @MainActor
+    func test_각_사건의_짧은_배지를_담는다() {
+        for (scene, text) in [("event-ppeok", "뻑"), ("event-ttadak", "따닥"), ("event-sseul", "쓸"),
+                              ("event-shake", "흔들기"), ("event-bomb", "폭탄"), ("event-go", "1고"), ("event-pi", "상대 피 한 장")] {
+            let app = launch(scene, hold: true)
+            let event = item(app, "matgo.event")
+            XCTAssertTrue(event.waitForExistence(timeout: 8))
+            XCTAssertEqual(event.label, text)
+            capture(app, scene)
             app.terminate()
         }
     }

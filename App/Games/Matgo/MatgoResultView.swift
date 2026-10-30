@@ -66,7 +66,7 @@ struct MatgoLeaveView: View {
     var body: some View {
         MatgoModal {
             VStack(spacing: 16) {
-                Image(systemName: "flag.slash.fill").font(.system(size: 42))
+                Label("패배", systemImage: "flag.slash.fill").font(.title.bold())
                     .foregroundStyle(MatgoStyle.theme.brass)
                     .accessibilityLabel("나가면 진다").accessibilityIdentifier("matgo.leave.warning")
                     .accessibilityFocused($focused)

@@ -6,6 +6,7 @@ struct MatgoMenu: View {
     let onStart: (BotDifficulty) -> Void
     let onBack: () -> Void
     let onAttribution: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -37,7 +38,10 @@ struct MatgoMenu: View {
             }
             .toolbarBackground(.hidden, for: .navigationBar)
         }
-        .environment(\.theme, MatgoStyle.theme).tint(MatgoStyle.theme.brass).preferredColorScheme(.dark)
+        .environment(\.theme, MatgoStyle.theme)
+        // 기존 카드의 고정 폭 아이콘이 AX5에서 면 밖으로 자라지 않게 한다.
+        .environment(\.isNarrowScreen, typeSize.isAccessibilitySize)
+        .tint(MatgoStyle.theme.brass).preferredColorScheme(.dark)
     }
 
     private func icon(_ difficulty: BotDifficulty) -> String {

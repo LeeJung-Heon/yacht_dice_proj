@@ -23,4 +23,18 @@ struct MatgoFixtureTests {
             #expect(Set(deal.model.opponentShown).isSubset(of: Set(deal.opponentCards)))
         }
     }
+
+    @Test func 특수_선택의_고정_패가_조건에_맞는다() {
+        let shake = MatgoFixtureScene.shake.deal.model
+        #expect(shake.hand.filter { $0.card.month == 1 && $0.canShake }.count == 3)
+        #expect(!shake.floor.contains { $0.month == 1 })
+        let bomb = MatgoFixtureScene.bomb.deal.model
+        #expect(bomb.hand.filter { $0.card.month == 1 && $0.canBomb }.count == 3)
+        #expect(bomb.floor.first { $0.month == 1 }?.cards.count == 1)
+        let nagari = MatgoFixtureScene.nagari.deal.model
+        #expect(nagari.hand.isEmpty && nagari.deckCount == 0 && nagari.opponentHandCount == 0)
+        if case .chooseFloor(_, let options) = MatgoFixtureScene.chooseFloor.deal.model.prompt {
+            #expect(options.map(\.kind) == [.gwang, .pi])
+        } else { Issue.record("바닥 선택 장면에 물음이 없다") }
+    }
 }

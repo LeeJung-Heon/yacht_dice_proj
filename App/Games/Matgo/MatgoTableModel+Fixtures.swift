@@ -48,6 +48,7 @@ enum MatgoFixtureScene: String, CaseIterable {
             : [.m01Gwang, .m02Yeol, .m03Gwang, .m04Chodan, .m05Yeol, .m06Yeol, .m07Chodan, .m08Yeol]
         var hand = self == .drawOnly ? Array(baseHand.prefix(4)) : baseHand
         var captured = MatgoTableModel.Captured()
+        var opponentCaptured = MatgoTableModel.Captured()
         var prompt = MatgoTableModel.Prompt.none
         var result: MatgoTableModel.Result?
         switch self {
@@ -56,10 +57,10 @@ enum MatgoFixtureScene: String, CaseIterable {
             if self != .bomb { floorCards.removeAll { $0.month == 1 } }
         case .chooseFloor:
             floorCards.removeAll { $0.month == 3 }
-            floorCards += [.m03Pi1, .m03Pi2]
-            hand = hand.map { $0 == .m03Pi1 ? .m03Gwang : $0 }
+            floorCards += [.m03Gwang, .m03Pi1]
+            hand = hand.map { $0 == .m03Pi1 ? .m03Hongdan : $0 }
             // 처리가 끝나기 전 낸 패는 손패에 보존하고, 물음 안에서는 같은 패의 참조를 그린다.
-            prompt = .chooseFloor(played: .m03Gwang, options: [.m03Pi1, .m03Pi2])
+            prompt = .chooseFloor(played: .m03Hongdan, options: [.m03Gwang, .m03Pi1])
         case .gukjin:
             captured.yeol = [.m09Yeol]
             prompt = .gukjin
@@ -75,6 +76,13 @@ enum MatgoFixtureScene: String, CaseIterable {
             result = .init(winner: 1, points: 7, multipliers: [.piBak], totalMultiplier: 2, money: nil)
         case .nagari:
             result = .init(winner: nil, points: 0, multipliers: [.nagari], totalMultiplier: 2, money: nil)
+            hand = []
+            floorCards = []
+            captured = Self.capture(Array(HwatuCard.allCases.prefix(24)))
+            opponentCaptured = Self.capture(Array(HwatuCard.allCases.suffix(24)))
+        case .eventPpeok:
+            hand.removeAll { $0.month == 3 }
+            floorCards += [.m03Pi1, .m03Pi2]
         default: break
         }
         if self == .events || self == .eventPi { captured.pi = [.m11Pi1]; captured.piCount = 1 }
@@ -88,25 +96,35 @@ enum MatgoFixtureScene: String, CaseIterable {
         let capturedCards = captured.gwang + captured.yeol + captured.tti + captured.pi
         hand.removeAll { capturedCards.contains($0) }
         floorCards.removeAll { capturedCards.contains($0) }
-        let used = Set(hand + floorCards + capturedCards)
+        let opponentCapturedCards = opponentCaptured.gwang + opponentCaptured.yeol + opponentCaptured.tti + opponentCaptured.pi
+        let used = Set(hand + floorCards + capturedCards + opponentCapturedCards)
         let rest = HwatuCard.allCases.filter { !used.contains($0) }
-        let opponent = Array(rest.prefix(10))
-        let deck = Array(rest.dropFirst(10))
+        let shown: [HwatuCard] = self == .opponentTurn ? [.m11Gwang, .m11Ssangpi, .m11Pi1] : []
+        let opponent = shown + Array(rest.filter { !shown.contains($0) }.prefix(10 - shown.count))
+        let deck = rest.filter { !opponent.contains($0) }
         let myTurn = self != .opponentTurn
         let model = MatgoTableModel(
             mySeat: 0,
-            opponent: .init(name: "컴퓨터", avatarStyle: 2, money: nil, score: self == .lose ? 7 : 0, goCount: 0,
-                            isTurn: !myTurn, captured: self == .lose ? captured : .init(), shakes: 0),
-            me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop || self == .win ? 7 : 0, goCount: 0,
-                      isTurn: myTurn, captured: self == .lose ? .init() : captured, shakes: self == .win ? 1 : 0),
-            opponentHandCount: opponent.count, opponentShown: [],
+            opponent: .init(name: "컴퓨터", avatarStyle: 2, money: nil, score: self == .lose ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
+                            isTurn: !myTurn, captured: self == .lose ? captured : opponentCaptured, shakes: shown.isEmpty ? 0 : 1),
+            me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop || self == .win ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
+                      isTurn: myTurn, captured: self == .lose ? .init() : captured,
+                      shakes: [.win, .eventShake, .eventBomb].contains(self) ? 1 : 0),
+            opponentHandCount: opponent.count, opponentShown: shown,
             floor: Dictionary(grouping: floorCards, by: \.month).sorted { $0.key < $1.key }
-                .map { .init(month: $0.key, cards: $0.value, isTarget: self == .chooseFloor && $0.key == 3) }, deckCount: deck.count,
+                .map { .init(month: $0.key, cards: $0.value, isPpeok: self == .eventPpeok && $0.key == 3,
+                             isTarget: self == .chooseFloor && $0.key == 3) }, deckCount: deck.count,
             hand: hand.map { card in .init(card: card, matchesFloor: myTurn && floorCards.contains { $0.month == card.month },
                                            canShake: self == .shake && card.month == 1, canBomb: self == .bomb && card.month == 1) },
             isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
             events: events, secondsLeft: nil, nagariMultiplier: self == .nagari ? 2 : 1, result: result)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
+    }
+
+    private static func capture(_ cards: [HwatuCard]) -> MatgoTableModel.Captured {
+        .init(gwang: cards.filter { $0.kind == .gwang }, yeol: cards.filter { $0.kind == .yeol },
+              tti: cards.filter { $0.kind == .tti }, pi: cards.filter { $0.kind == .pi || $0.kind == .ssangpi },
+              piCount: cards.reduce(0) { $0 + ($1.kind == .ssangpi ? 2 : $1.kind == .pi ? 1 : 0) })
     }
 }
 

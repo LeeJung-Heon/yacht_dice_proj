@@ -49,24 +49,34 @@ struct MatgoTableView: View {
             return $0.id < $1.id
         }
     }
+    private var highlightedFloor: [MatgoTableModel.FloorSlot] {
+        model.floor.map { slot in
+            var slot = slot
+            slot.isTarget = slot.isTarget || (canPlay && selected?.month == slot.month)
+            return slot
+        }
+    }
 
     var body: some View {
         ZStack {
             FeltBackground().accessibilityHidden(true)
-            ScrollView {
-                VStack(spacing: 12) {
-                    player(model.opponent, mine: false)
-                    opponentHand
-                    MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
-                    MatgoFloorRing(slots: model.floor, deckCount: model.deckCount, motion: cardMotion, reduceMotion: reduceMotion)
-                    MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me", motion: cardMotion)
-                    hand
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        player(model.opponent, mine: false)
+                        opponentHand
+                        MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
+                        MatgoFloorRing(slots: highlightedFloor, deckCount: model.deckCount, motion: cardMotion, reduceMotion: reduceMotion)
+                        MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me", motion: cardMotion)
+                        hand
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .scrollBounceBehavior(.basedOnSize)
+                controls
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .safeAreaInset(edge: .bottom, spacing: 0) { controls }
-            .allowsHitTesting(!blocked).accessibilityHidden(blocked)
+            .allowsHitTesting(!blocked)
+            .accessibilityElement(children: .contain).accessibilityHidden(blocked)
             MatgoEventView(events: events, mySeat: model.mySeat, reduceMotion: reduceMotion)
                 .accessibilityHidden(blocked)
             if let result = model.result, let winner = result.winner {
@@ -107,6 +117,7 @@ struct MatgoTableView: View {
     private func player(_ player: MatgoTableModel.Player, mine: Bool) -> some View {
         HStack(alignment: .center, spacing: 10) {
             AvatarView(style: player.avatarStyle, photo: nil, size: 32)
+            if player.isTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.name).font(.headline).lineLimit(2)
                 if let money = player.money {
@@ -130,6 +141,13 @@ struct MatgoTableView: View {
     private var hand: some View {
         VStack(spacing: 4) {
             HStack {
+                if model.me.shakes > 0 {
+                    Text("×\(Int(pow(2.0, Double(min(model.me.shakes, 10)))))")
+                        .font(.caption.bold()).padding(8)
+                        .foregroundStyle(MatgoStyle.theme.brassInk)
+                        .background(MatgoStyle.theme.brass, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel("흔들기와 폭탄 \(model.me.shakes)회")
+                }
                 Spacer()
                 sortButton("월", byKind: false)
                 sortButton("종", byKind: true)
@@ -199,25 +217,55 @@ struct MatgoTableView: View {
 
     private var controls: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Button { showingLeave = true } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                    .accessibilityLabel("뒤로").accessibilityIdentifier("matgo.back")
-                Text(model.me.name).font(.headline).lineLimit(1)
-                Spacer()
-                if let seconds = model.secondsLeft {
-                    Text("\(seconds)초").font(.body.monospacedDigit()).accessibilityLabel("\(seconds)초 남음")
-                }
-                Text("\(model.me.score)점").font(.title3.bold()).accessibilityIdentifier("matgo.score")
-                if model.nagariMultiplier > 1 { Text("×\(model.nagariMultiplier)").font(.caption.bold()).accessibilityLabel("나가리 \(model.nagariMultiplier)배") }
+            if typeSize.isAccessibilitySize {
+                identity
+                statistics
+            } else {
+                HStack(spacing: 8) { identity; statistics }
             }
             MatgoButton(title: "내기", id: "matgo.play", prominent: true) {
                 if let handCard = model.hand.first(where: { $0.card == selected }) { submit(handCard) }
             }
             .disabled(!canPlay || selected == nil || model.drawOnlyTurns > 0)
-            .opacity(canPlay && selected != nil && model.drawOnlyTurns == 0 ? 1 : 0.4)
+            .accessibilityHidden(blocked)
         }
         .foregroundStyle(Theme.felt.ink).padding(.horizontal, 16).padding(.vertical, 8)
         .background(Theme.felt.table)
+    }
+
+    private var identity: some View {
+        HStack(spacing: 8) {
+            Button { showingLeave = true } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                .accessibilityLabel("뒤로").accessibilityIdentifier("matgo.back")
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    if model.isMyTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
+                    Text(model.me.name).font(.headline).lineLimit(1)
+                }
+                .foregroundStyle(model.isMyTurn ? MatgoStyle.theme.brass : Theme.felt.ink)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(model.me.name), \(model.isMyTurn ? "내 차례" : "기다림")")
+                if let money = model.me.money {
+                    Text("🪙 \(MatgoStyle.money(money))").font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityLabel("보유금 \(MatgoStyle.money(money))")
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var statistics: some View {
+        HStack(spacing: 8) {
+            if let seconds = model.secondsLeft {
+                Text("\(seconds)초").font(.body.monospacedDigit()).accessibilityLabel("\(seconds)초 남음")
+            }
+            Spacer(minLength: 0)
+            if model.me.goCount > 0 { Text("\(model.me.goCount)고").font(.caption.bold()) }
+            Text("\(model.me.score)점").font(.title3.bold()).fixedSize().accessibilityIdentifier("matgo.score")
+            if model.nagariMultiplier > 1 {
+                Text("×\(model.nagariMultiplier)").font(.caption.bold()).accessibilityLabel("나가리 \(model.nagariMultiplier)배")
+            }
+        }
     }
 
     private func submit(_ handCard: MatgoTableModel.HandCard) {
@@ -324,13 +372,24 @@ struct MatgoCapturedRow: View {
         .background(Theme.felt.paper, in: RoundedRectangle(cornerRadius: 14))
         .overlay(alignment: .topTrailing) {
             if hasSet(index) { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(MatgoStyle.theme.brass).padding(4) }
+            else if cards.isEmpty {
+                Image(systemName: ["sun.max", "bird", "bookmark", "leaf"][index])
+                    .font(.system(size: 12)).foregroundStyle(Theme.felt.inkSecondary).padding(5)
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(owner), \(name) \(count)\(index == 3 ? "피" : "장"), \(cards.map { $0.spokenName + ($0.isGukjin && captured.gukjinAsPi ? " 쌍피로 씀" : "") }.joined(separator: ", "))")
+        .accessibilityLabel("\(owner), \(name) \(count)\(index == 3 ? "피" : "장"), \(cards.map { $0.spokenName + ($0.isGukjin && captured.gukjinAsPi ? " 쌍피로 씀" : "") }.joined(separator: ", "))\(setNames(index))")
         .accessibilityIdentifier("matgo.captured.\(prefix).\(index)")
     }
 
     private func hasSet(_ index: Int) -> Bool {
         index == 1 ? captured.sets.contains(.godori) : index == 2 && captured.sets.contains { $0 != .godori }
+    }
+
+    private func setNames(_ index: Int) -> String {
+        let sets = captured.sets.filter { index == 1 ? $0 == .godori : index == 2 && $0 != .godori }
+        return sets.map { item in
+            switch item { case .hongdan: ", 홍단"; case .cheongdan: ", 청단"; case .chodan: ", 초단"; case .godori: ", 고도리" }
+        }.joined()
     }
 }
