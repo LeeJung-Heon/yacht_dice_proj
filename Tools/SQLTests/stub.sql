@@ -9,9 +9,10 @@ create schema auth; grant usage on schema auth to anon, authenticated;
 create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)$$;
 create function auth.uid() returns uuid language sql stable as $$select nullif(auth.jwt() ->> 'sub', '')::uuid$$;
 grant execute on function auth.jwt(), auth.uid() to anon, authenticated;
-create table auth.users(id uuid primary key, is_anonymous boolean not null default false);
+create table auth.users(id uuid primary key, is_anonymous boolean not null default false, aud text, role text);
 -- 로그인 제공자. Sign in with Apple 계정은 provider = 'apple' 줄을 가진다.
-create table auth.identities(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, provider text not null);
+create table auth.identities(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, provider text not null,
+  provider_id text, identity_data jsonb);
 create schema realtime; grant usage on schema realtime to authenticated;
 create table realtime.messages(id serial primary key, extension text, topic text, payload jsonb);
 alter table realtime.messages enable row level security;
