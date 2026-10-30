@@ -18,6 +18,8 @@ extension AppContainer {
             case .cuppong: log = try (pending ? MoveLog<CupPong>.awaitingOpening() : .init(opening: .init(firstSeat: actor, seed: 1))).encoded()
             case .alkkagi: log = try (pending ? MoveLog<Alkkagi>.awaitingOpening() : .init(opening: .init(firstSeat: actor, seed: 1))).encoded()
             case .archery: log = try (pending ? MoveLog<Archery>.awaitingOpening() : .init(opening: .init(firstSeat: actor, seed: 1))).encoded()
+            // 맞고의 온라인 판은 19b에서 서버가 연다.
+            case .matgo: return
             }
         } catch { return }
         let host = UUID()

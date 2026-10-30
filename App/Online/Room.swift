@@ -11,6 +11,8 @@ enum RoomCapacity {
         case .yacht: [2, 3, 4]
         case .archery, .omok, .alkkagi: tournamentsEnabled ? [2, 4] : [2]
         case .cuppong: [2]
+        // 맞고 방은 19b에서 연다. 늘 2인이다.
+        case .matgo: [2]
         }
     }
 

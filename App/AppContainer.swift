@@ -22,6 +22,7 @@ final class AppContainer {
         case playingCupPong(OnlineMatch<CupPong>)
         case playingAlkkagi(OnlineMatch<Alkkagi>)
         case playingArchery(OnlineMatch<Archery>)
+        case playingMatgo(OnlineMatch<Matgo>)
         /// 4인 토너먼트의 추첨·대진표·탈락·우승 화면. 대진 판은 위의 판 상태로 열리고 끝나면 여기로 돌아온다.
         case tournament(GameID)
         case failed(String)
@@ -125,6 +126,7 @@ final class AppContainer {
             case .playingCupPong(let match): mode = match.mode
             case .playingAlkkagi(let match): mode = match.mode
             case .playingArchery(let match): mode = match.mode
+            case .playingMatgo(let match): mode = match.mode
             default: return nil
             }
             guard case .online(let id) = mode else { return nil }
@@ -227,6 +229,7 @@ final class AppContainer {
         case .playingCupPong: .cuppong
         case .playingAlkkagi: .alkkagi
         case .playingArchery: .archery
+        case .playingMatgo: .matgo
         default: nil
         }
     }
@@ -396,6 +399,7 @@ final class AppContainer {
         case .cuppong: startCupPongBot(level)
         case .alkkagi: startAlkkagiBot(level)
         case .archery: startArcheryBot(level)
+        case .matgo: startMatgoBot(level)
         }
     }
 
@@ -456,6 +460,7 @@ final class AppContainer {
         case .playingCupPong(let match): return live(match)
         case .playingAlkkagi(let match): return live(match)
         case .playingArchery(let match): return live(match)
+        case .playingMatgo(let match): return live(match)
         default: return false
         }
     }
@@ -485,6 +490,7 @@ final class AppContainer {
         if case .playingCupPong(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingAlkkagi(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingArchery(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
+        if case .playingMatgo(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if supabase.uid == nil { await supabase.restoreSession() }
         guard let row = try? await supabase.fetchMatch(id: id) else {
             onlineError = "매치를 읽지 못했다"
@@ -509,6 +515,7 @@ final class AppContainer {
         case .cuppong: if !launchCupPong(record, transport: nil) { discardSavedGame() }
         case .alkkagi: if !launchAlkkagi(record, transport: nil) { discardSavedGame() }
         case .archery: if !launchArchery(record, transport: nil) { discardSavedGame() }
+        case .matgo: if !launchMatgo(record) { discardSavedGame() }
         default: return
         }
     }
@@ -593,6 +600,44 @@ final class AppContainer {
                                  moveLog: (try? log.encoded()) ?? Data())
         Task { await wallet.beginComputerGame(game: Omok.id, level: .normal) }
         if !launchOmok(record, transport: nil) { discardSavedGame() }
+    }
+
+    /// 맞고 컴퓨터 대전 새 판. 같은 기기에서 두 사람이 하는 모드는 없다(손패를 숨겨야 한다).
+    func startMatgoBot(_ difficulty: BotDifficulty) {
+        startComputerGame(Matgo.self, difficulty: difficulty) { launchMatgo($0) }
+    }
+
+    /// 기록을 읽어 맞고 컴퓨터 판을 연다. 온라인 맞고(서버가 패를 쥐는 판)는 19b에서 따로 연다.
+    @discardableResult
+    private func launchMatgo(_ record: MatchRecord) -> Bool {
+        guard let log = readMoveLog(record, game: Matgo.self) else { return false }
+        guard record.participants.count == Matgo.seatCount else {
+            onlineError = "맞고 기록의 자리 수가 맞지 않다"
+            return false
+        }
+        let match = OnlineMatch(game: Matgo.self, mode: record.mode, participants: record.participants, log: log, transport: nil,
+                                computer: computer(for: record.participants) { state, level in
+                                    var random = SystemRandomNumberGenerator()
+                                    return MatgoBot.move(for: state, level: level, using: &random)
+                                }, openingTiming: openingTiming, forcedHand: openingHand, forcedChoice: openingChoice,
+                                substitute: { state in
+                                    var random = SystemRandomNumberGenerator()
+                                    return MatgoBot.move(for: state, level: .easy, using: &random)
+                                })
+        match.onFinished = { [weak self, weak match] in
+            Task { await self?.records.reload() }
+            if let match { Task { await self?.trackMoney(match) } }
+        }
+        if !log.isFinished { try? store.save(record) }
+        let store = store
+        var saved = record
+        match.onLogChanged = { data in
+            if let data { saved.moveLog = data; try? store.save(saved) } else { try? store.clear() }
+        }
+        stopCurrentGame()
+        status = .playingMatgo(match)
+        match.startComputer()
+        return true
     }
 
     /// 컴퓨터 대전 새 판. 저장된 판은 새 판에 밀린다. 사람이 좌석 0, 컴퓨터가 좌석 1이다.
@@ -1018,6 +1063,7 @@ final class AppContainer {
         case .playingCupPong(let match): match.stop()
         case .playingAlkkagi(let match): match.stop()
         case .playingArchery(let match): match.stop()
+        case .playingMatgo(let match): match.stop()
         default: break
         }
     }
