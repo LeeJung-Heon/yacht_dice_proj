@@ -62,11 +62,11 @@ struct MatgoTableView: View {
             FeltBackground().accessibilityHidden(true)
             VStack(spacing: 0) {
                 if typeSize.isAccessibilitySize {
-                    ScrollView { tableContent(floorHeight: 350) }
+                    ScrollView { tableContent(floorHeight: 386) }
                         .scrollBounceBehavior(.basedOnSize)
                 } else {
                     GeometryReader { geometry in
-                        tableContent(floorHeight: max(200, geometry.size.height - 292))
+                        tableContent(floorHeight: min(386, max(300, geometry.size.height - 292)))
                     }
                 }
                 controls
@@ -118,15 +118,18 @@ struct MatgoTableView: View {
     }
 
     private var opponentHand: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: -6) {
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(spacing: -7) {
                 ForEach(0..<max(0, model.opponentHandCount), id: \.self) { _ in MatgoCardFace().frame(width: 16) }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(model.opponent.name) 손패 \(model.opponentHandCount)장")
             .accessibilityIdentifier("matgo.opponent.hand")
-            Spacer(minLength: 4)
-            ForEach(model.opponentShown) { card in MatgoCardFace(card: card).frame(width: 28) }
+            if !model.opponentShown.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(model.opponentShown) { card in MatgoCardFace(card: card).frame(width: 16) }
+                }
+            }
         }
     }
 
@@ -212,7 +215,7 @@ struct MatgoTableView: View {
                         }
                         .rotationEffect(.degrees(raised ? 0 : fraction * 15), anchor: UnitPoint(x: 0.5, y: 0.82))
                         .position(x: cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step,
-                                  y: raised ? 60 : 68 + abs(fraction) * 4.8)
+                                  y: raised ? 54 : 62 + abs(fraction) * 4.8)
                         .zIndex(raised ? 100 : Double(index))
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
@@ -313,24 +316,24 @@ struct MatgoFloorRing: View {
     let motion: Namespace.ID
     let reduceMotion: Bool
     var height: CGFloat = 290
-    @State private var turning = false
 
     var body: some View {
         GeometryReader { geometry in
             let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
-            let radiusX = (geometry.size.width - 68) / 2
-            let radiusY = (geometry.size.height - 78) / 2
+            let cardWidth: CGFloat = slots.count > 10 ? (geometry.size.width < 360 ? 42 : 45) : (geometry.size.width < 360 ? 60 : 64)
+            let radiusX = (geometry.size.width - 80) / 2
+            let radiusY = (geometry.size.height - 100) / 2
             ZStack {
                 ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
                     let angle = -Double.pi / 2 + Double(index) * 2 * .pi / Double(max(1, slots.count))
                     ZStack {
                         ForEach(Array(slot.cards.enumerated()), id: \.element.id) { offset, card in
-                            MatgoCardFace(card: card).frame(width: 36)
+                            MatgoCardFace(card: card).frame(width: cardWidth)
                                 .matchedGeometryEffect(id: card.id, in: motion)
-                                .offset(x: CGFloat(offset) * 3, y: CGFloat(offset) * -3)
+                                .offset(x: CGFloat(offset) * 4, y: CGFloat(offset) * -3)
                         }
                     }
-                    .frame(width: 46, height: 66)
+                    .frame(width: cardWidth, height: cardWidth * 144 / 92)
                     .background(slot.isTarget ? MatgoStyle.theme.brass.opacity(0.35) : .clear, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(alignment: .bottomTrailing) {
                         if slot.isPpeok { Image(systemName: "3.circle.fill").foregroundStyle(MatgoStyle.theme.brass) }
@@ -342,8 +345,10 @@ struct MatgoFloorRing: View {
                     .accessibilityIdentifier("matgo.floor.\(slot.month)")
                 }
                 ZStack {
-                    MatgoCardFace().frame(width: 48)
-                        .rotation3DEffect(.degrees(turning ? 180 : 0), axis: (x: 0, y: 1, z: 0))
+                    ForEach(0..<3) { layer in
+                        HwatuCardView(card: nil).frame(width: 56, height: 56 * 144 / 92)
+                            .offset(x: CGFloat(layer - 1) * 3, y: CGFloat(1 - layer) * 3)
+                    }
                     Text("\(deckCount)").font(.body.bold()).padding(6)
                         .foregroundStyle(Theme.felt.table).background(Theme.felt.ivory, in: RoundedRectangle(cornerRadius: 10))
                 }
@@ -353,10 +358,7 @@ struct MatgoFloorRing: View {
             }
         }
         .frame(height: height)
-        .onChange(of: deckCount) { old, new in
-            guard new < old, !reduceMotion else { return }
-            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.24)) { turning.toggle() }
-        }
+
     }
 }
 

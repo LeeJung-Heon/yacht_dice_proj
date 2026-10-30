@@ -54,6 +54,7 @@ final class MatgoUITests: XCTestCase {
             let app = launch("my-turn", narrow: narrow)
             XCTAssertTrue(app.buttons["matgo.play"].waitForExistence(timeout: 8))
             XCTAssertEqual(app.scrollViews.count, 0, "기본 글자 판이 스크롤된다")
+            XCTAssertGreaterThanOrEqual(item(app, "matgo.floor.1").frame.width, 58)
             let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.hand.'")).allElementsBoundByIndex
             XCTAssertEqual(cards.count, 10)
             for card in cards {
@@ -308,6 +309,8 @@ final class MatgoUITests: XCTestCase {
             let slots = (1...12).map { item(app, "matgo.floor.\($0)") }
             for (index, slot) in slots.enumerated() {
                 XCTAssertTrue(slot.exists)
+                XCTAssertGreaterThanOrEqual(slot.frame.width, 40)
+                XCTAssertLessThanOrEqual(slot.frame.width, 50)
                 XCTAssertTrue(app.windows.firstMatch.frame.contains(slot.frame), "\(slot.identifier): \(slot.frame)")
                 XCTAssertFalse(slot.frame.intersects(deck.frame), "바닥이 더미를 가린다")
                 for other in slots.dropFirst(index + 1) {
