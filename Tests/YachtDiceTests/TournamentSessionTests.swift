@@ -286,11 +286,35 @@ struct TournamentSessionTests {
         #expect(session.step == .play(F.semiB))
     }
 
-    @Test func 처음_상태가_없으면_읽어_온_뒤에_단계를_정한다() async {
+    @Test func 처음_상태가_없으면_읽어_온_진행_단계를_바로_연다() async {
         let (session, backend) = session([F.state()], initial: false)
         #expect(session.state == nil && session.presentation == nil)
         await session.refresh()
-        #expect(backend.stateCalls == 1 && session.step == .drawing && session.state == F.state())
+        #expect(backend.stateCalls == 1 && session.step == .play(F.semiB) && session.state == F.state())
+    }
+
+    @Test func 다시_읽어_연_토너먼트는_추첨과_진출_연출을_건너뛴다() async {
+        for (state, expected) in [
+            (F.state(), TournamentSession.Step.play(F.semiB)),
+            (F.state(b: 0), .waiting),
+            (F.state(a: 3, b: 0), .play(F.final)),
+            (F.state(a: 3, b: 0, final: 0), .finished),
+            (F.state(stage: .void), .void)
+        ] {
+            let (session, _) = session([state], initial: false)
+            await session.refresh()
+            #expect(session.step == expected, "다시 연 현재 단계를 가렸다")
+            await session.refresh()
+            #expect(session.step == expected)
+        }
+    }
+
+    @Test func 아직_열린_준결승이_없으면_첫_추첨을_보인다() async {
+        var unopened = replacing(F.state(), game: 0, with: F.game([2, 3], nil))
+        unopened = replacing(unopened, game: 1, with: F.game([0, 1], nil))
+        let (session, _) = session([unopened], initial: false)
+        await session.refresh()
+        #expect(session.step == .drawing && session.presentation?.stage == .draw)
     }
 
     @Test func 멈추면_응원_채널을_닫는다() async {

@@ -8,7 +8,7 @@ import Observation
 @Observable
 final class TournamentSession {
     enum Step: Equatable {
-        /// 추첨 연출. 시작 응답이나 대기실에서 따라 연 때만 보인다.
+        /// 새 토너먼트의 추첨 연출이다. 이미 열린 대진으로 다시 들어오면 건너뛴다.
         case drawing
         /// 내가 둘 대진 판(준결승·결승·비겨서 다시 두는 판).
         case play(UUID)
@@ -100,6 +100,14 @@ final class TournamentSession {
 
     func refresh() async {
         guard let fresh = try? await backend.tournamentState(id) else { return }
+        // 시작 응답 없이 다시 읽어 붙는 세션은 이미 열린 대진의 연출을 반복하지 않는다.
+        // 새 시작 응답(initial)이 있는 세션은 첫 추첨이 끝날 때까지 그대로 둔다.
+        if state == nil, fresh.stage != .semifinals || fresh.games.prefix(2).contains(where: {
+            $0.match != nil || $0.winner != nil || $0.how != nil
+        }) {
+            showDraw = false
+            advanceShown = true
+        }
         if fresh != state { state = fresh }
         update()
     }
