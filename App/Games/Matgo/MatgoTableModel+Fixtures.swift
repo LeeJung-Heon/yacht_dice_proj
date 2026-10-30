@@ -22,7 +22,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     case chooseFloor = "choose-floor", shake, bomb, gukjin, chongtong, goStop = "go-stop"
     case events, eventPpeok = "event-ppeok", eventTtadak = "event-ttadak", eventSseul = "event-sseul"
     case eventShake = "event-shake", eventBomb = "event-bomb", eventGo = "event-go", eventPi = "event-pi"
-    case win, lose, nagari, menu, motionOpponent = "motion-opponent"
+    case win, winFactors = "win-factors", lose, nagari, menu, motionOpponent = "motion-opponent"
 
     var events: [MatgoTableModel.Event] {
         switch self {
@@ -72,6 +72,8 @@ enum MatgoFixtureScene: String, CaseIterable {
             prompt = .goStop(score: 7, stopAmount: 14_000, goCount: 0)
         case .win:
             result = .init(winner: 0, points: 7, multipliers: [.piBak, .gwangBak, .shake], totalMultiplier: 8, money: 40_000)
+        case .winFactors:
+            result = .init(winner: 0, points: 7, multipliers: [.go, .nagari, .piBak], totalMultiplier: 16, money: 40_000, goFactor: 2, nagariFactor: 4)
         case .lose:
             result = .init(winner: 1, points: 7, multipliers: [.piBak], totalMultiplier: 2, money: nil)
         case .nagari:
@@ -86,7 +88,7 @@ enum MatgoFixtureScene: String, CaseIterable {
         default: break
         }
         if self == .events || self == .eventPi { captured.pi = [.m11Pi1]; captured.piCount = 1 }
-        if self == .win || self == .goStop || self == .lose {
+        if self == .win || self == .winFactors || self == .goStop || self == .lose {
             captured.gwang = [.m01Gwang, .m03Gwang, .m08Gwang]
             captured.tti = [.m01Hongdan, .m03Hongdan, .m04Chodan, .m06Cheongdan, .m09Cheongdan]
             captured.pi = [.m01Pi1, .m01Pi2, .m02Pi1, .m02Pi2, .m03Pi1, .m03Pi2,
@@ -107,7 +109,7 @@ enum MatgoFixtureScene: String, CaseIterable {
             mySeat: 0,
             opponent: .init(name: "컴퓨터", avatarStyle: 2, money: nil, score: self == .lose ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
                             isTurn: !myTurn, captured: self == .lose ? captured : opponentCaptured, shakes: shown.isEmpty ? 0 : 1),
-            me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop || self == .win ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
+            me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop || self == .win || self == .winFactors ? 7 : self == .nagari ? 9 : 0, goCount: self == .winFactors ? 3 : self == .nagari ? 1 : 0,
                       isTurn: myTurn, captured: self == .lose ? .init() : captured,
                       shakes: [.win, .eventShake, .eventBomb].contains(self) ? 1 : 0),
             opponentHandCount: opponent.count, opponentShown: shown,

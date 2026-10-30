@@ -104,6 +104,21 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_결과_배지마다_고와_나가리의_실제_배수를_읽는다() {
+        for large in [false, true] {
+            let app = launch("win-factors", large: large, narrow: true)
+            XCTAssertTrue(item(app, "matgo.result.points").waitForExistence(timeout: 8))
+            for (index, text) in ["3고 ×2", "나가리 ×4", "피박 ×2"].enumerated() {
+                let badge = item(app, "matgo.result.multiplier.\(index)")
+                reveal(app, badge)
+                XCTAssertEqual(badge.label, text)
+            }
+            capture(app, "win-factors", large: large, narrow: true)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_두_번_누르기와_내기_단추는_고른_패를_낸다() {
         for large in [false, true] {
             let app = launch("my-turn", large: large)

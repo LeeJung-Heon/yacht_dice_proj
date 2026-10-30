@@ -83,6 +83,7 @@ struct MatgoTableView: View {
                 .accessibilityHidden(blocked)
             if let result = model.result, let winner = result.winner {
                 MatgoResultView(result: result, winnerName: winner == model.mySeat ? model.me.name : model.opponent.name,
+                                winnerGoCount: winner == model.mySeat ? model.me.goCount : model.opponent.goCount,
                                 onAgain: onAgain, onLeave: actions.leave)
             } else if showingLeave {
                 MatgoLeaveView(stay: { showingLeave = false }, leave: actions.leave)

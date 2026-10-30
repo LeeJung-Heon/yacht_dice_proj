@@ -3,6 +3,7 @@ import SwiftUI
 struct MatgoResultView: View {
     let result: MatgoTableModel.Result
     let winnerName: String
+    let winnerGoCount: Int
     let onAgain: () -> Void
     let onLeave: () -> Void
     @AccessibilityFocusState private var focused: Bool
@@ -46,14 +47,14 @@ struct MatgoResultView: View {
 
     private func name(_ multiplier: MatgoTableModel.Result.Multiplier) -> String {
         switch multiplier {
-        case .piBak: "피박"
-        case .gwangBak: "광박"
-        case .meongTta: "멍따"
-        case .shake: "흔들기"
-        case .bomb: "폭탄"
-        case .goBak: "고박"
-        case .nagari: "나가리"
-        case .go: "고"
+        case .piBak: "피박 ×2"
+        case .gwangBak: "광박 ×2"
+        case .meongTta: "멍따 ×2"
+        case .shake: "흔들기 ×2"
+        case .bomb: "폭탄 ×2"
+        case .goBak: "고박 ×2"
+        case .nagari: "나가리 ×\(result.nagariFactor)"
+        case .go: (winnerGoCount > 0 ? "\(winnerGoCount)고" : "고") + " ×\(result.goFactor)"
         }
     }
 }
