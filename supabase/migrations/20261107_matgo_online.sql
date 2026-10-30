@@ -351,3 +351,202 @@ end;
 $$;
 revoke execute on function public.start_room(uuid, jsonb) from public, anon;
 grant execute on function public.start_room(uuid, jsonb) to authenticated;
+
+-- ── 2부: 서버가 쥐는 판 ─────────────────────────────────────────────────────────
+-- 판의 전체 상태(손패·더미 포함)는 앱이 읽을 수 없는 이 표에만 있다. matches.log.matgo에는 공개 투영만 둔다.
+create table public.matgo_secrets (
+  match_id uuid primary key references public.matches(id) on delete cascade,
+  state jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.matgo_secrets enable row level security;
+revoke all on table public.matgo_secrets from public, anon, authenticated;
+
+-- 앱은 맞고 판 행을 만들거나 수·차례·끝을 쓰지 못한다. 수는 matgo_move로만 보낸다.
+create or replace function public.matches_guard_matgo()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if current_user <> 'authenticated' then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.game = 'matgo' then raise exception 'server owned match'; end if;
+    return new;
+  end if;
+  if old.game = 'matgo' and (new.log is distinct from old.log or new.event_count is distinct from old.event_count
+      or new.turn_seat is distinct from old.turn_seat or new.status is distinct from old.status
+      or new.winner_seat is distinct from old.winner_seat or new.totals is distinct from old.totals
+      or new.throws is distinct from old.throws or new.game is distinct from old.game) then
+    raise exception 'server owned match';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.matches_guard_matgo() from public, anon, authenticated;
+create trigger matches_guard_matgo before insert or update on public.matches
+  for each row execute function public.matches_guard_matgo();
+
+-- 맞고 한 차례(내기와 그 차례의 고르기·국진·고/스톱까지)는 90초다.
+create or replace function public.turn_limit_ms(p_game text)
+returns integer language sql immutable set search_path = '' as $$
+  select case when p_game = 'yacht' then 60000 when p_game = 'matgo' then 90000 else 30000 end;
+$$;
+revoke execute on function public.turn_limit_ms(text) from public, anon;
+grant execute on function public.turn_limit_ms(text) to authenticated;
+
+-- 판 행에 공개 투영·차례·시계·끝을 쓴다. 차례 좌석이 바뀌거나 새로 나눴거나 끝났을 때만 시계를 step하고,
+-- 같은 차례 안의 물음은 마감을 새로 채우지 않는다(matches_tick_turn의 2좌석 갈래와 같다).
+create or replace function public.matgo_write(p_match uuid, p_state jsonb, p_clock jsonb, p_mover integer, p_now timestamptz)
+returns void language plpgsql security definer set search_path = '' as $$
+declare c jsonb := p_clock; nxt integer := public.matgo_current_seat(p_state);
+  finished boolean := p_state -> 'phase' ->> 'type' = 'finished';
+  new_deal boolean := exists (select 1 from jsonb_array_elements(p_state -> 'events') e where e ->> 'type' = 'nagari');
+  reason text;
+begin
+  if c is not null and c ->> 'end' is null then
+    if finished then
+      c := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play', 'actors', '[]'::jsonb,
+        'limitMs', public.turn_limit_ms('matgo'), 'moved', p_mover, 'started', true), p_now) -> 'clock';
+      if c ->> 'end' is null then
+        c := c || '{"deadline":null,"leftMs":null,"actors":[],"awaySince":[null,null]}'::jsonb;
+      end if;
+    elsif nxt is distinct from p_mover or new_deal then
+      c := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play', 'actors', jsonb_build_array(nxt),
+        'limitMs', public.turn_limit_ms('matgo'), 'moved', p_mover, 'started', true), p_now) -> 'clock';
+    else
+      c := c || '{"started":true}'::jsonb;
+    end if;
+  end if;
+  reason := c -> 'end' ->> 'reason';
+  update public.matgo_secrets set state = p_state, updated_at = now() where match_id = p_match;
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches
+     set log = log || jsonb_build_object('matgo', public.matgo_view(p_state)),
+         event_count = event_count + 1,
+         turn_seat = case when finished or reason is not null then null else nxt end,
+         clock = c,
+         status = case when reason = 'void' then 'abandoned' when reason is not null or finished then 'finished' else status end,
+         winner_seat = case when reason is not null then (c -> 'end' ->> 'winner')::smallint
+                            when finished then (p_state -> 'phase' ->> 'winner')::smallint else winner_seat end,
+         end_reason = reason
+   where id = p_match;
+  perform set_config('yacht.clock', 'off', true);
+end;
+$$;
+revoke execute on function public.matgo_write(uuid, jsonb, jsonb, integer, timestamptz) from public, anon, authenticated;
+
+-- 선이 정해지면 서버가 섞어 나눈다. 총통 물음이 후에게 있으면 시계도 그 좌석의 차례로 다시 건다.
+create or replace function public.matgo_begin(p_match uuid, p_dealer integer, p_now timestamptz)
+returns void language plpgsql security definer set search_path = '' as $$
+declare s jsonb := public.matgo_new_deal(p_dealer, 1); m public.matches; v_seat integer; c jsonb;
+begin
+  insert into public.matgo_secrets(match_id, state) values (p_match, s)
+  on conflict (match_id) do update set state = excluded.state, updated_at = now();
+  select * into m from public.matches where id = p_match for update;
+  v_seat := public.matgo_current_seat(s);
+  c := m.clock;
+  if v_seat is distinct from p_dealer and c is not null then
+    c := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play', 'actors', jsonb_build_array(v_seat),
+      'limitMs', public.turn_limit_ms('matgo'), 'started', false), p_now) -> 'clock';
+  end if;
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches set log = log || jsonb_build_object('matgo', public.matgo_view(s)), event_count = 1, turn_seat = v_seat, clock = c
+   where id = p_match;
+  perform set_config('yacht.clock', 'off', true);
+end;
+$$;
+revoke execute on function public.matgo_begin(uuid, integer, timestamptz) from public, anon, authenticated;
+
+create or replace function public.rps_choose_as(p_match uuid, p_first boolean, p_seat smallint, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  m public.matches;
+  v_seat integer := p_seat;
+  v_winner integer;
+  v_first integer;
+  v_seed bigint;
+  v_opening jsonb;
+begin
+  if p_seat is null or p_seat not in (0, 1) then raise exception 'invalid seat'; end if;
+  if p_first is null then raise exception 'invalid choice'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  if m.status <> 'playing' or m.opening is null then raise exception 'opening unavailable'; end if;
+  if m.opening ->> 'firstSeat' is not null then raise exception 'opening is decided'; end if;
+  v_winner := (m.opening ->> 'winner')::integer;
+  if v_winner is distinct from v_seat then raise exception 'only winner can choose'; end if;
+  v_first := case when p_first then v_winner else 1 - v_winner end;
+  v_seed := floor(random() * 4294967296)::bigint;
+  v_opening := m.opening || jsonb_build_object('firstSeat', v_first, 'seed', v_seed);
+  perform set_config('yacht.opening', 'on', true);
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches
+     set clock = public.opening_clock(m.clock, v_opening, m.game, p_now), opening = v_opening,
+         log = jsonb_set(log, '{opening}', jsonb_build_object('firstSeat', v_first, 'seed', v_seed)),
+         turn_seat = v_first
+   where id = p_match;
+  perform set_config('yacht.opening', 'off', true);
+  perform set_config('yacht.clock', 'off', true);
+  -- 맞고는 공개된 seed를 쓰지 않고 서버의 난수로 섞어 나눈다.
+  if m.game = 'matgo' then perform public.matgo_begin(p_match, v_first, p_now); end if;
+  return v_opening;
+end;
+$$;
+revoke execute on function public.rps_choose_as(uuid, boolean, smallint, timestamptz) from public, anon, authenticated;
+
+-- 부른 사람 좌석의 손패와 공개 투영. 나누기 전이면 손패가 비고 view가 null이다.
+create or replace function public.matgo_snapshot(p_match uuid, p_seat integer)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('seat', p_seat, 'revision', m.event_count, 'view', m.log -> 'matgo',
+                            'hand', coalesce(s.state -> 'hands' -> p_seat, '[]'::jsonb))
+    from public.matches m left join public.matgo_secrets s on s.match_id = m.id
+   where m.id = p_match;
+$$;
+revoke execute on function public.matgo_snapshot(uuid, integer) from public, anon, authenticated;
+
+create or replace function public.matgo_seat(p_match uuid)
+returns integer language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); m public.matches; s integer;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match;
+  s := case when m.id is null or m.game <> 'matgo' then null else public.seat_in(m, v_uid) end;
+  if s is null then raise exception 'not a participant'; end if;
+  return s;
+end;
+$$;
+revoke execute on function public.matgo_seat(uuid) from public, anon, authenticated;
+
+create or replace function public.matgo_hand(p_match uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  return public.matgo_snapshot(p_match, public.matgo_seat(p_match));
+end;
+$$;
+revoke execute on function public.matgo_hand(uuid) from public, anon;
+grant execute on function public.matgo_hand(uuid) to authenticated;
+
+-- 앱이 본 상태 번호(event_count)와 함께 수를 보낸다. 판정·뒤집기·점수·끝은 서버가 정한다.
+create or replace function public.matgo_move(p_match uuid, p_revision integer, p_move jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_seat integer := public.matgo_seat(p_match); m public.matches; s jsonb; ns jsonb; c jsonb;
+begin
+  -- 이미 지난 세 번째 마감이나 자리 비움 소진을 뒤늦은 수로 피하지 못한다.
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match for update;
+  if m.status <> 'playing' or not (m.log ? 'matgo') then raise exception 'match not playing'; end if;
+  if p_revision is distinct from m.event_count then raise exception 'stale revision'; end if;
+  select state into s from public.matgo_secrets where match_id = p_match for update;
+  if public.matgo_current_seat(s) is distinct from v_seat then raise exception 'not your turn'; end if;
+  ns := public.matgo_apply(s, v_seat, p_move);
+  -- 차례 주인이 직접 둔 수는 접속 소식이기도 하다.
+  insert into public.match_presence(match_id, seat, seen_at) values (p_match, v_seat, now())
+  on conflict (match_id, seat) do update set seen_at = excluded.seen_at;
+  c := m.clock;
+  if c is not null and c ->> 'end' is null then
+    c := public.clock_step(c, jsonb_build_object('type', 'presence', 'seat', v_seat, 'present', true), now()) -> 'clock';
+  end if;
+  perform public.matgo_write(p_match, ns, c, v_seat, now());
+  return public.matgo_snapshot(p_match, v_seat);
+end;
+$$;
+revoke execute on function public.matgo_move(uuid, integer, jsonb) from public, anon;
+grant execute on function public.matgo_move(uuid, integer, jsonb) to authenticated;
