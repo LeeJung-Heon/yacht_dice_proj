@@ -24,6 +24,7 @@ struct MatgoTableView: View {
     private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
     private var finished: Bool { model.result?.winner != nil }
     private var blocked: Bool { decision != nil || showingLeave || finished }
+    private var covered: Bool { showingLeave || finished }
     init(model: MatgoTableModel, actions: MatgoTableActions, onAgain: @escaping () -> Void, motionSpeed: Double = 1) {
         incoming = model
         self.actions = actions
@@ -259,7 +260,8 @@ struct MatgoTableView: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
                 // 그림은 겹치고 누르는 영역은 겹치지 않는다. 양끝도 한 번에 고를 수 있다.
-                ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
+                // 결과·나가기 창이 덮으면 투명한 누름 영역이 창 단추의 접근성 적중을 가로채므로 만들지 않는다.
+                if !covered { ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
                     let left = index == 0 ? 0 : edge + (CGFloat(index) - 0.5) * step
                     let right = index == cards.count - 1 ? geometry.size.width : edge + (CGFloat(index) + 0.5) * step
                     Button {
@@ -278,7 +280,7 @@ struct MatgoTableView: View {
                     .accessibilityHint(selected == handCard.card ? "한 번 더 누르면 낸다" : "누르면 들어 올린다")
                     .accessibilityIdentifier("matgo.hand.\(handCard.id)")
                     .zIndex(200)
-                }
+                } }
             }
         }
     }

@@ -248,6 +248,23 @@ final class MatgoUITests: XCTestCase {
         }
     }
 
+    /// 창 뒤의 손패가 접근성 적중을 가로채면 작은 화면에서 창 단추를 누를 수 없다.
+    @MainActor
+    func test_결과와_나가기_창이_뜨면_판은_접근성에서_숨는다() {
+        let hand = NSPredicate(format: "identifier BEGINSWITH 'matgo.hand.'")
+        let result = launch("win")
+        XCTAssertTrue(result.buttons["matgo.result.leave"].waitForExistence(timeout: 8))
+        XCTAssertEqual(result.buttons.matching(hand).count, 0, "결과 창 뒤의 손패가 드러난다")
+        result.terminate()
+
+        let leave = launch("my-turn")
+        XCTAssertTrue(leave.buttons["matgo.back"].waitForExistence(timeout: 8))
+        XCTAssertEqual(leave.buttons.matching(hand).count, 10)
+        leave.buttons["matgo.back"].tap()
+        XCTAssertTrue(leave.buttons["matgo.leave.confirm"].waitForExistence(timeout: 3))
+        XCTAssertEqual(leave.buttons.matching(hand).count, 0, "나가기 창 뒤의 손패가 드러난다")
+    }
+
     @MainActor
     func test_뒤로는_확인을_거쳐야_나간다() {
         let app = launch("my-turn", large: true)
