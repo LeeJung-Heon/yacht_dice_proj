@@ -1,4 +1,4 @@
--- P19a 맞고 컴퓨터 대전: 컴퓨터 보상 표에 맞고를 더하고 맞고의 최소 진행 시간을 60초로 둔다.
+-- P19a 맞고 컴퓨터 대전: 컴퓨터 보상 표에 맞고를 더하고(어려움 2만 5천 원) 맞고의 최소 진행 시간을 60초로 둔다.
 -- 온라인 맞고(matches·rooms의 게임 목록)는 19b에서 더한다.
 
 alter table public.bot_tickets drop constraint bot_tickets_game_check;
@@ -22,7 +22,9 @@ begin
   end if;
   -- 같은 사람의 청구가 겹쳐도 상한 계산이 한 줄로 서도록 지갑을 잠근다.
   perform 1 from public.wallets where uid = v_uid for update;
-  v_reward := case t.level when 'easy' then 5000 when 'normal' then 15000 else 40000 end;
+  -- 맞고 어려움은 보통보다 아주 조금만 세서(400판 51%) 2만 5천 원으로 둔다.
+  v_reward := case t.level when 'easy' then 5000 when 'normal' then 15000
+                else case t.game when 'matgo' then 25000 else 40000 end end;
   select coalesce(sum(e.amount), 0) into v_today from public.wallet_entries e
    where e.uid = v_uid and e.kind = 'bot' and (e.created_at at time zone 'Asia/Seoul')::date = public.kst_today();
   v_paid := greatest(0, least(v_reward, 500000 - v_today));

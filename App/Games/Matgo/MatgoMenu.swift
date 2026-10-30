@@ -55,6 +55,6 @@ struct MatgoMenu: View {
     }
 
     private func reward(_ difficulty: BotDifficulty) -> Int {
-        switch difficulty { case .easy: 5_000; case .normal: 15_000; case .hard: 40_000 }
+        switch difficulty { case .easy: 5_000; case .normal: 15_000; case .hard: 25_000 }
     }
 }
