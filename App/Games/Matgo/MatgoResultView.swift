@@ -62,16 +62,25 @@ struct MatgoResultView: View {
 struct MatgoLeaveView: View {
     let stay: () -> Void
     let leave: () -> Void
+    var leavePenalty: Int? = nil
     @AccessibilityFocusState private var focused: Bool
 
     var body: some View {
         MatgoModal {
             VStack(spacing: 16) {
-                // 컴퓨터 대전은 다른 게임처럼 판이 저장되어 메뉴의 이어하기로 돌아온다.
-                Label("나가기", systemImage: "pause.circle.fill").font(.title.bold())
-                    .foregroundStyle(MatgoStyle.theme.brass)
-                    .accessibilityLabel("나가도 메뉴에서 이어 할 수 있다").accessibilityIdentifier("matgo.leave.warning")
-                    .accessibilityFocused($focused)
+                if let leavePenalty {
+                    Text("−🪙 \(Won.text(leavePenalty))").font(.largeTitle.bold())
+                        .foregroundStyle(MatgoStyle.theme.error)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("잃을 돈 \(Won.text(leavePenalty))")
+                        .accessibilityIdentifier("matgo.leave.warning").accessibilityFocused($focused)
+                } else {
+                    // 컴퓨터 대전은 다른 게임처럼 판이 저장되어 메뉴의 이어하기로 돌아온다.
+                    Label("나가기", systemImage: "pause.circle.fill").font(.title.bold())
+                        .foregroundStyle(MatgoStyle.theme.brass)
+                        .accessibilityLabel("나가도 메뉴에서 이어 할 수 있다").accessibilityIdentifier("matgo.leave.warning")
+                        .accessibilityFocused($focused)
+                }
                 MatgoButton(title: "계속", id: "matgo.leave.stay", prominent: true, action: stay)
                 MatgoButton(title: "나가기", id: "matgo.leave.confirm", action: leave)
             }
