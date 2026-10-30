@@ -33,8 +33,8 @@ struct CreateRoomSheet: View {
                     .accessibilityIdentifier("create.title")
                     .accessibilityLabel("방 제목").accessibilityHint("스무 글자까지 입력한다")
             }
-            field("판돈") {
-                StakePicker(available: available, selection: $stake, idPrefix: "create.stake")
+            field(game == .matgo ? "점당" : "판돈") {
+                StakePicker(available: available, selection: $stake, idPrefix: "create.stake", game: game)
             }
             field("인원 수") {
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
