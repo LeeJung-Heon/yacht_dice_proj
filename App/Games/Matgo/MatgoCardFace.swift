@@ -39,6 +39,7 @@ struct MatgoButton: View {
     var title: String
     var id: String
     var prominent = false
+    var compact = false
     var action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
@@ -47,7 +48,7 @@ struct MatgoButton: View {
             Text(title).font(.headline).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.horizontal, 12).padding(.vertical, compact ? 0 : 8)
                 .foregroundStyle(enabled && prominent ? MatgoStyle.theme.brassInk : Theme.felt.ink)
                 .background(enabled && prominent ? MatgoStyle.theme.brass : Theme.felt.raised,
                             in: RoundedRectangle(cornerRadius: 16))

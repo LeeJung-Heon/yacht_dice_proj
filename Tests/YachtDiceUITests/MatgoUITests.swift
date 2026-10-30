@@ -30,6 +30,7 @@ final class MatgoUITests: XCTestCase {
     @MainActor private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
         let containing = app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
         let scroll = containing.exists ? containing : app.scrollViews.firstMatch
+        if !scroll.exists { XCTAssertTrue(element.isHittable); return }
         for _ in 0..<10 {
             if element.exists && element.isHittable && scroll.frame.insetBy(dx: 0, dy: 8).contains(element.frame) { return }
             let upward = !element.exists || element.frame.midY > scroll.frame.midY
@@ -45,6 +46,24 @@ final class MatgoUITests: XCTestCase {
         shot.name = "matgo-\(scene)" + (large ? "-ax5" : "-l") + (narrow ? "-375pt" : "")
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    @MainActor
+    func test_L에서_손패_열_장과_내기가_스크롤_없이_보인다() {
+        for narrow in [false, true] {
+            let app = launch("my-turn", narrow: narrow)
+            XCTAssertTrue(app.buttons["matgo.play"].waitForExistence(timeout: 8))
+            XCTAssertEqual(app.scrollViews.count, 0, "기본 글자 판이 스크롤된다")
+            let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.hand.'")).allElementsBoundByIndex
+            XCTAssertEqual(cards.count, 10)
+            for card in cards {
+                XCTAssertTrue(card.isHittable, card.identifier)
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(card.frame), card.identifier)
+            }
+            XCTAssertTrue(app.buttons["matgo.play"].isHittable)
+            capture(app, "my-turn", narrow: narrow)
+            app.terminate()
+        }
     }
 
     @MainActor

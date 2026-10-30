@@ -61,18 +61,14 @@ struct MatgoTableView: View {
         ZStack {
             FeltBackground().accessibilityHidden(true)
             VStack(spacing: 0) {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        player(model.opponent, mine: false)
-                        opponentHand
-                        MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
-                        MatgoFloorRing(slots: highlightedFloor, deckCount: model.deckCount, motion: cardMotion, reduceMotion: reduceMotion)
-                        MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me", motion: cardMotion)
-                        hand
+                if typeSize.isAccessibilitySize {
+                    ScrollView { tableContent(floorHeight: 350) }
+                        .scrollBounceBehavior(.basedOnSize)
+                } else {
+                    GeometryReader { geometry in
+                        tableContent(floorHeight: max(200, geometry.size.height - 390))
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
                 }
-                .scrollBounceBehavior(.basedOnSize)
                 controls
             }
             .allowsHitTesting(!blocked)
@@ -99,6 +95,26 @@ struct MatgoTableView: View {
         }
         .onChange(of: model.isMyTurn) { _, _ in selected = nil; localChoice = nil }
         .onChange(of: model.prompt) { _, _ in selected = nil; localChoice = nil; waitingForPrompt = false }
+    }
+
+    private func tableContent(floorHeight: CGFloat) -> some View {
+        VStack(spacing: 6) {
+            if typeSize.isAccessibilitySize {
+                player(model.opponent, mine: false)
+                opponentHand
+            } else {
+                HStack(spacing: 8) {
+                    player(model.opponent, mine: false)
+                    opponentHand.frame(width: 100)
+                }
+            }
+            MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
+            MatgoFloorRing(slots: highlightedFloor, deckCount: model.deckCount, motion: cardMotion,
+                           reduceMotion: reduceMotion, height: floorHeight)
+            MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me", motion: cardMotion)
+            hand
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
     }
 
     private var opponentHand: some View {
@@ -130,7 +146,7 @@ struct MatgoTableView: View {
             if player.shakes > 0 { Text("×\(Int(pow(2.0, Double(min(player.shakes, 10)))))").font(.caption.bold()) }
             Text("\(player.score)점").font(.title3.bold()).fixedSize()
         }
-        .padding(10)
+        .padding(typeSize.isAccessibilitySize ? 10 : 6)
         .foregroundStyle(player.isTurn ? MatgoStyle.theme.brassInk : Theme.felt.ink)
         .background(player.isTurn ? MatgoStyle.theme.brass : Theme.felt.plate, in: RoundedRectangle(cornerRadius: 22))
         .accessibilityElement(children: .combine)
@@ -204,7 +220,7 @@ struct MatgoTableView: View {
                         .rotationEffect(.degrees(raised ? 0 : fraction * 7))
                         .offset(y: raised ? -14 : abs(fraction) * 5)
                 }
-                .buttonStyle(.plain).frame(maxWidth: 55).frame(minWidth: 44)
+                .buttonStyle(.plain).frame(width: 44)
                 .disabled(!canPlay)
                 .accessibilityLabel(handCard.card.spokenName)
                 .accessibilityValue(raised ? "들어 올림" : (handCard.matchesFloor ? "짝 있음" : "들어 올리지 않음"))
@@ -212,24 +228,24 @@ struct MatgoTableView: View {
                 .accessibilityIdentifier("matgo.hand.\(handCard.id)")
             }
         }
-        .padding(.top, 18).padding(.bottom, 8).frame(maxWidth: .infinity)
+        .padding(.top, 10).padding(.bottom, 4).frame(maxWidth: .infinity)
     }
 
     private var controls: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             if typeSize.isAccessibilitySize {
                 identity
                 statistics
             } else {
                 HStack(spacing: 8) { identity; statistics }
             }
-            MatgoButton(title: "내기", id: "matgo.play", prominent: true) {
+            MatgoButton(title: "내기", id: "matgo.play", prominent: true, compact: !typeSize.isAccessibilitySize) {
                 if let handCard = model.hand.first(where: { $0.card == selected }) { submit(handCard) }
             }
             .disabled(!canPlay || selected == nil || model.drawOnlyTurns > 0)
             .accessibilityHidden(blocked)
         }
-        .foregroundStyle(Theme.felt.ink).padding(.horizontal, 16).padding(.vertical, 8)
+        .foregroundStyle(Theme.felt.ink).padding(.horizontal, 12).padding(.vertical, typeSize.isAccessibilitySize ? 8 : 4)
         .background(Theme.felt.table)
     }
 
@@ -286,6 +302,7 @@ struct MatgoFloorRing: View {
     let deckCount: Int
     let motion: Namespace.ID
     let reduceMotion: Bool
+    var height: CGFloat = 290
     @State private var turning = false
 
     var body: some View {
@@ -325,7 +342,7 @@ struct MatgoFloorRing: View {
                 .accessibilityIdentifier("matgo.deck")
             }
         }
-        .frame(height: slots.count > 10 ? 350 : 290)
+        .frame(height: height)
         .onChange(of: deckCount) { old, new in
             guard new < old, !reduceMotion else { return }
             withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 0.24)) { turning.toggle() }
@@ -334,6 +351,7 @@ struct MatgoFloorRing: View {
 }
 
 struct MatgoCapturedRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let captured: MatgoTableModel.Captured
     let owner: String
     let prefix: String
@@ -363,12 +381,12 @@ struct MatgoCapturedRow: View {
                     }
                 }
             }
-            .frame(height: 40)
+            .frame(height: 38)
             Text("\(count)").font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 5).padding(.vertical, 3)
                 .foregroundStyle(Theme.felt.ink).background(Theme.felt.raised, in: RoundedRectangle(cornerRadius: 8))
         }
-        .padding(7).frame(maxWidth: .infinity)
+        .padding(typeSize.isAccessibilitySize ? 7 : 3).frame(maxWidth: .infinity)
         .background(Theme.felt.paper, in: RoundedRectangle(cornerRadius: 14))
         .overlay(alignment: .topTrailing) {
             if hasSet(index) { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(MatgoStyle.theme.brass).padding(4) }
