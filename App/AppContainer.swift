@@ -291,7 +291,12 @@ final class AppContainer {
     private func attachTournament(_ id: UUID, game: GameID, localUid: UUID, initial: TournamentState?, showDraw: Bool) {
         if tournament?.id != id {
             tournament?.stop()
-            tournament = TournamentSession(id: id, game: game, localUid: localUid, backend: tournaments, initial: initial, showDraw: showDraw)
+            let session = TournamentSession(id: id, game: game, localUid: localUid, backend: tournaments, initial: initial, showDraw: showDraw)
+            tournament = session
+            session.onCompleted = { [weak self, weak session] in
+                guard let self, let session, self.tournament === session else { return }
+                self.showTournamentResultIfSpectating()
+            }
             leftTournamentMatches = []
             tournamentMatchUnavailable = nil
         }
@@ -327,6 +332,15 @@ final class AppContainer {
         }
         if fixtureRooms { return openFakeOnlineClock(row: row, localUid: FixtureRoomBackend.me, spectating: spectating) != nil }
         return openSupabaseMatch(row, spectating: spectating)
+    }
+
+    /// 관전 중이던 판은 서버의 확정된 우승·무효 화면으로 옮긴다. 대기실 복귀는 사용자가 고른다.
+    private func showTournamentResultIfSpectating() {
+        guard let tournament, tournament.step == .finished || tournament.step == .void,
+              tournamentBoard()?.spectating == true else { return }
+        stopCurrentGame()
+        tournamentMatchID = nil
+        status = .tournament(tournament.game)
     }
 
     /// 토너먼트 세션을 멈추고 같은 대기실로 간다.
@@ -519,7 +533,15 @@ final class AppContainer {
         }
         // 토너먼트 대진 판: 관전이면 대기실로, 내 판이면 (끝나지 않았으면 기권하고) 토너먼트 화면으로 간다.
         if let tournament, let board = tournamentBoard() {
-            if board.spectating { leaveTournament(); return }
+            if board.spectating {
+                if board.finished {
+                    Task { [weak self] in
+                        await tournament.refresh()
+                        self?.showTournamentResultIfSpectating()
+                    }
+                } else { leaveTournament() }
+                return
+            }
             if !board.finished { Task { await board.leave() } }
             if let id = tournamentMatchID { leftTournamentMatches.insert(id) }
             stopCurrentGame()

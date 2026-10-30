@@ -65,6 +65,25 @@ final class TournamentFlowUITests: XCTestCase {
         }
     }
 
+    @MainActor func test_관전하던_결승이_끝나면_우승_화면을_보고_나간다() {
+        for large in [false, true] {
+            let app = launch("spectatorChampion", large: large)
+            start(app)
+            let watch = app.buttons["tournament.watch"]
+            XCTAssertTrue(watch.waitForExistence(timeout: 15))
+            watch.tap()
+            XCTAssertTrue(element(app, "spectator.banner").waitForExistence(timeout: 8))
+            let champion = element(app, "tournament.champion")
+            XCTAssertTrue(champion.waitForExistence(timeout: 15))
+            XCTAssertEqual(champion.label, "우승, 컴퓨터 (보통)")
+            XCTAssertTrue(element(app, "tournament.money.note").label.contains("상대#0007"))
+            capture(app, "tournament-spectator-champion-\(large ? "ax5" : "l")")
+            app.buttons["tournament.continue"].tap()
+            XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+            app.terminate()
+        }
+    }
+
     /// 빈 좌석 3을 컴퓨터(보통)로 채우고 방장이 시작 확인 팝업까지 거쳐 시작한다.
     @MainActor private func start(_ app: XCUIApplication) {
         let bot = app.buttons["room.seat.3.bot"]

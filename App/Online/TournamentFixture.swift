@@ -9,12 +9,13 @@ import GameCore
 /// `-fakeTournamentMatchFailures N`이면 대진 판 행 읽기가 처음 N번 실패한다.
 @MainActor
 final class FixtureTournamentBackend: TournamentBackend {
-    enum Flow: String { case semifinal, eliminated, final, champion, waiting, bothOut, solo, soloVoid, voidRefunded, paidToMe, paidToOther }
+    enum Flow: String { case semifinal, eliminated, final, champion, waiting, bothOut, solo, soloVoid, voidRefunded, paidToMe, paidToOther, spectatorChampion }
     static let tournamentID = UUID(uuidString: "40000000-0000-4000-8000-000000000018")!
     static let semiB = UUID(uuidString: "40000000-0000-4000-8000-00000000000b")!
     static let finalID = UUID(uuidString: "40000000-0000-4000-8000-0000000000ff")!
     static let semiA = UUID(uuidString: "40000000-0000-4000-8000-00000000000a")!
-    let flow: Flow
+    var flow: Flow
+    private var finalOpenedAt: ContinuousClock.Instant?
     private let game: String
     private var matchFailures: Int
 
@@ -53,7 +54,7 @@ final class FixtureTournamentBackend: TournamentBackend {
         case .semifinal:
             games = [semiA, open, TournamentGame(players: [nil, nil], match: nil, winner: nil, how: nil)]
             stage = .semifinals
-        case .eliminated:
+        case .eliminated, .spectatorChampion:
             games = [semiA, TournamentGame(players: [0, 1], match: semiB, winner: 1, how: .played),
                      TournamentGame(players: [1, 2], match: finalID, winner: nil, how: nil)]
             stage = .final
@@ -124,11 +125,17 @@ final class FixtureTournamentBackend: TournamentBackend {
         }
     }
 
-    func tournamentState(_ id: UUID) async throws -> TournamentState { Self.state(flow, game: game) }
+    func tournamentState(_ id: UUID) async throws -> TournamentState {
+        if flow == .spectatorChampion, let finalOpenedAt, ContinuousClock.now - finalOpenedAt >= .seconds(4) {
+            return Self.state(.paidToOther, game: game)
+        }
+        return Self.state(flow, game: game)
+    }
 
     func match(_ id: UUID) async throws -> MatchRow {
         if matchFailures > 0 { matchFailures -= 1; throw URLError(.notConnectedToInternet) }
         guard let row = Self.row(id, flow: flow, game: game) else { throw SupabaseService.ServiceError.roomNotFound }
+        if flow == .spectatorChampion, id == Self.finalID, finalOpenedAt == nil { finalOpenedAt = .now }
         return row
     }
 

@@ -30,6 +30,8 @@ final class TournamentSession {
     private(set) var step: Step
     private(set) var presentation: TournamentPresentation? = nil
     private(set) var spectators: TournamentSpectators? = nil
+    /// 서버가 종료를 확정한 뒤 화면 모형까지 갱신했을 때 알린다.
+    @ObservationIgnored var onCompleted: (@MainActor () -> Void)?
 
     @ObservationIgnored private let localUid: UUID
     @ObservationIgnored private let backend: any TournamentBackend
@@ -127,10 +129,12 @@ final class TournamentSession {
     private func update() {
         guard let state else { return }
         let next = Self.step(for: state, me: mySeat, showDraw: showDraw, advanceShown: advanceShown, watchChosen: watchChosen)
+        let completed = next != step && (next == .finished || next == .void)
         if next != step { step = next }
         let model = makePresentation(state)
         if model != presentation { presentation = model }
         updateSpectators(state)
+        if completed { onCompleted?() }
     }
 
     /// 위에서부터 처음 맞는 단계다.
