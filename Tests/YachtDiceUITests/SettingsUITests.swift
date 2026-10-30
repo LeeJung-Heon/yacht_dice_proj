@@ -54,7 +54,13 @@ final class SettingsUITests: XCTestCase {
         let sharing = app.staticTexts["hwatu.credits.shareAlike"]
         reveal(sharing, in: app)
         XCTAssertEqual(sharing.label, "다듬은 그림도 같은 라이선스로 공개한다.")
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "hwatu.credits.modifiedSource").firstMatch.exists)
+        // 라이선스가 요구하는 다듬은 그림의 공개 묶음과 뒷면 표기를 보인다.
+        let modified = app.descendants(matching: .any).matching(identifier: "hwatu.credits.modifiedSource").firstMatch
+        reveal(modified, in: app)
+        XCTAssertTrue(modified.isHittable)
+        let back = app.staticTexts["hwatu.credits.back"]
+        reveal(back, in: app)
+        XCTAssertEqual(back.label, "뒷면: Yacht Dice project · CC BY-SA 4.0.")
         capture(app, "hwatu-credits-notice" + suffix)
         app.navigationBars["화투 그림 출처"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(credit.waitForExistence(timeout: 5))
