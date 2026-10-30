@@ -62,6 +62,7 @@ enum MatgoTurn {
             s.events.append(.shake(seat: seat, cards: cards))
         }
         s.hands[seat].removeAll { $0 == card }
+        s.events.append(.played(seat: seat, cards: [card]))
         var p = Pending(stage: .played, played: card)
         let matches = ordered(s.floor.filter { $0.month == card.month })
         switch matches.count {
@@ -95,12 +96,13 @@ enum MatgoTurn {
         let seat = s.turn
         let mine = s.hands[seat].filter { $0.month == month }
         s.hands[seat].removeAll { $0.month == month }
+        s.events.append(.played(seat: seat, cards: mine))
+        s.events.append(.bomb(seat: seat, month: month))
         var p = Pending(stage: .played)
         capture(mine + s.floor.filter { $0.month == month }, &s, &p)
         p.steals += 1
         s.bombs[seat] += 1
         s.drawOnly[seat] += 2
-        s.events.append(.bomb(seat: seat, month: month))
         s.pending = p
         flip(&s)
     }
@@ -110,6 +112,7 @@ enum MatgoTurn {
         guard var p = s.pending, !s.deck.isEmpty else { return }
         let seat = s.turn
         let drawn = s.deck.removeFirst()
+        s.events.append(.flipped(seat: seat, card: drawn))
         if let played = p.played, let k = p.floorMatches, drawn.month == played.month {
             p.played = nil
             p.floorMatches = nil
@@ -229,6 +232,7 @@ enum MatgoTurn {
     private static func capture(_ cards: [HwatuCard], _ s: inout State, _ p: inout Pending) {
         s.floor.removeAll { cards.contains($0) }
         s.captured[s.turn] += cards
+        s.events.append(.captured(seat: s.turn, cards: cards))
         if cards.contains(where: \.isGukjin) { p.tookGukjin = true }
     }
 

@@ -25,6 +25,12 @@ public enum Matgo: Game {
     }
 
     public enum Event: Codable, Equatable, Sendable {
+        /// 손에서 낸 패(폭탄이면 석 장). 화면이 손 → 바닥 움직임을 그린다.
+        case played(seat: Int, cards: [HwatuCard])
+        /// 더미에서 뒤집은 패.
+        case flipped(seat: Int, card: HwatuCard)
+        /// 바닥(과 방금 낸·뒤집은 패)에서 먹은 패로 옮긴 패.
+        case captured(seat: Int, cards: [HwatuCard])
         case ppeok(seat: Int, month: Int)
         case jjok(seat: Int)
         case ttadak(seat: Int)

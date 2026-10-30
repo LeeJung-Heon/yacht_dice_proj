@@ -86,6 +86,9 @@ enum MatgoSession {
 
     private static func event(_ e: Matgo.Event) -> MatgoTableModel.Event {
         switch e {
+        case .played(let seat, let cards): .played(seat: seat, cards: cards)
+        case .flipped(let seat, let card): .flipped(seat: seat, card: card)
+        case .captured(let seat, let cards): .captured(seat: seat, cards: cards)
         case .ppeok(let seat, _): .ppeok(seat: seat)
         case .jjok(let seat): .jjok(seat: seat)
         case .ttadak(let seat): .ttadak(seat: seat)
@@ -105,6 +108,6 @@ enum MatgoSession {
         let money = pointValue.map { r.points * $0 * (r.winner == mySeat ? 1 : -1) }
         return MatgoTableModel.Result(winner: r.winner, points: r.points, multipliers: badges,
                                       totalMultiplier: r.goMultiplier * (1 << r.multipliers.count) * r.nagari,
-                                      money: money, isChongtong: r.chongtong)
+                                      money: money, isChongtong: r.chongtong, goFactor: r.goMultiplier, nagariFactor: r.nagari)
     }
 }

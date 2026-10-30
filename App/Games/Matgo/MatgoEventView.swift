@@ -11,6 +11,8 @@ struct MatgoEventPresentation: Equatable {
         var result: [Self] = []
         for event in events {
             switch event {
+            // 낸·뒤집은·가져온 패는 배지가 아니라 판 위 움직임으로 보인다.
+            case .played, .flipped, .captured: continue
             case .ppeok: result.append(.init(title: "뻑", spoken: "뻑"))
             case .jjok: result.append(.init(title: "쪽", spoken: "쪽"))
             case .ttadak: result.append(.init(title: "따닥", spoken: "따닥"))

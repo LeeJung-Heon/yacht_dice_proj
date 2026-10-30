@@ -73,10 +73,12 @@ struct MatgoSessionTests {
     @Test("엔진 사건을 화면 사건으로 옮긴다")
     func 사건() {
         var s = state(h0: [.m05Pi1], h1: [.m06Pi1], floor: [])
-        s.events = [.ppeok(seat: 0, month: 1), .jjok(seat: 1), .ttadak(seat: 0), .sseul(seat: 0),
+        s.events = [.played(seat: 0, cards: [.m01Pi1]), .flipped(seat: 0, card: .m02Pi1), .captured(seat: 0, cards: [.m01Pi1, .m01Gwang]),
+                    .ppeok(seat: 0, month: 1), .jjok(seat: 1), .ttadak(seat: 0), .sseul(seat: 0),
                     .stolePi(from: 1, card: .m04Pi1), .shake(seat: 1, cards: [.m07Pi1]), .bomb(seat: 0, month: 3),
                     .go(seat: 0, count: 2), .nagari(multiplier: 4)]
         #expect(MatgoSession.model(s, mySeat: 0, players: players).events == [
+            .played(seat: 0, cards: [.m01Pi1]), .flipped(seat: 0, card: .m02Pi1), .captured(seat: 0, cards: [.m01Pi1, .m01Gwang]),
             .ppeok(seat: 0), .jjok(seat: 1), .ttadak(seat: 0), .sseul(seat: 0), .stolePi(from: 1, card: .m04Pi1),
             .shake(seat: 1, cards: [.m07Pi1]), .bomb(seat: 0), .go(seat: 0, count: 2), .nagari(multiplier: 4)])
     }
@@ -93,6 +95,7 @@ struct MatgoSessionTests {
         // (7 + 2) × 3고 2배 × 광박·흔들기 4배 × 나가리 2배 = 144
         #expect(result.winner == 0 && result.points == 144 && result.totalMultiplier == 16)
         #expect(result.multipliers == [.gwangBak, .shake, .go, .nagari])
+        #expect(result.goFactor == 2 && result.nagariFactor == 2)
         #expect(result.money == 144_000)
         #expect(MatgoSession.model(s, mySeat: 1, players: players.reversed(), pointValue: 1000).result!.money == -144_000)
         #expect(MatgoSession.model(s, mySeat: 0, players: players).result!.money == nil)

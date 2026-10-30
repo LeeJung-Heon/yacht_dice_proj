@@ -67,6 +67,8 @@ struct MatgoTableModel: Equatable, Sendable {
 
     /// 방금 일어난 사건. 짧은 배지와 움직임, VoiceOver 알림으로만 보인다.
     enum Event: Equatable, Sendable {
+        /// 움직임: 손에서 낸 패(폭탄이면 석 장), 더미에서 뒤집은 패, 먹은 패로 옮긴 패. 일어난 순서대로 온다.
+        case played(seat: Int, cards: [HwatuCard]), flipped(seat: Int, card: HwatuCard), captured(seat: Int, cards: [HwatuCard])
         case ppeok(seat: Int), jjok(seat: Int), ttadak(seat: Int), sseul(seat: Int)
         case stolePi(from: Int, card: HwatuCard)
         case shake(seat: Int, cards: [HwatuCard]), bomb(seat: Int)
@@ -88,6 +90,9 @@ struct MatgoTableModel: Equatable, Sendable {
         /// 사람끼리 판에서 오간 돈(내 기준 +/-). 컴퓨터 대전은 보상 금액이나 nil.
         var money: Int?
         var isChongtong = false
+        /// `.go` 배지의 배수(3고 2, 4고 4 …)와 `.nagari` 배지의 배수(2·4·8). 나머지 배지는 모두 2배다.
+        var goFactor = 1
+        var nagariFactor = 1
     }
 
     var mySeat: Int

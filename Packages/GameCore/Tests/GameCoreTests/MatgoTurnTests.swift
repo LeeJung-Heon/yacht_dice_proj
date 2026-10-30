@@ -183,3 +183,34 @@ struct MatgoTurnTests {
         }
     }
 }
+
+@Suite("맞고 움직임 사건")
+struct MatgoMotionEventTests {
+    typealias F = MatgoFixture
+
+    @Test("낸 패·뒤집은 패·가져온 패를 일어난 순서대로 사건에 남긴다")
+    func 순서() {
+        let s = F.play(F.state(h0: [.m01Pi1], h1: [.m06Pi1], floor: [.m01Gwang, .m03Gwang], draws: [.m03Pi1]),
+                       .play(.m01Pi1, shake: false))
+        #expect(s.events == [.played(seat: 0, cards: [.m01Pi1]), .flipped(seat: 0, card: .m03Pi1),
+                             .captured(seat: 0, cards: [.m01Pi1, .m01Gwang]), .captured(seat: 0, cards: [.m03Pi1, .m03Gwang]),
+                             .sseul(seat: 0)])
+    }
+
+    @Test("고르기에서 멈추면 낸 패까지만 남기고, 고른 뒤 나머지를 남긴다")
+    func 고르기() {
+        let asked = F.play(F.state(h0: [.m01Pi1], h1: [.m06Pi1], floor: [.m01Gwang, .m01Pi2, .m02Pi1], draws: [.m03Pi1]),
+                           .play(.m01Pi1, shake: false))
+        #expect(asked.events == [.played(seat: 0, cards: [.m01Pi1])])
+        let s = F.play(asked, .choose(.m01Gwang))
+        #expect(s.events == [.flipped(seat: 0, card: .m03Pi1), .captured(seat: 0, cards: [.m01Pi1, .m01Gwang])])
+    }
+
+    @Test("폭탄은 석 장을 낸 사건으로 남는다")
+    func 폭탄() {
+        let s = F.play(F.state(h0: [.m01Gwang, .m01Pi1, .m01Pi2, .m02Pi1], h1: [.m07Pi1], floor: [.m01Hongdan, .m03Pi1],
+                               draws: [.m04Pi1]), .bomb(month: 1))
+        #expect(s.events.prefix(3) == [.played(seat: 0, cards: [.m01Gwang, .m01Pi1, .m01Pi2]), .bomb(seat: 0, month: 1),
+                                       .captured(seat: 0, cards: [.m01Gwang, .m01Pi1, .m01Pi2, .m01Hongdan])])
+    }
+}
