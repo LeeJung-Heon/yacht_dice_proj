@@ -434,6 +434,8 @@ $$;
 revoke execute on function public.matgo_write(uuid, jsonb, jsonb, integer, timestamptz) from public, anon, authenticated;
 
 -- 선이 정해지면 서버가 섞어 나눈다. 총통 물음이 후에게 있으면 시계도 그 좌석의 차례로 다시 건다.
+-- 맞고는 첫 수 전에 손패를 이미 받으므로 나누는 순간 판이 시작된다(시계 started). 그 뒤의 나가기·자리 비움은 무효가 아니라
+-- 남은 사람의 승리라서, 패를 보고 공짜로 판을 깨지 못한다(사용자 결정 2026-10-31).
 create or replace function public.matgo_begin(p_match uuid, p_dealer integer, p_now timestamptz)
 returns void language plpgsql security definer set search_path = '' as $$
 declare s jsonb := public.matgo_new_deal(p_dealer, 1); m public.matches; v_seat integer; c jsonb;
@@ -447,6 +449,7 @@ begin
     c := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play', 'actors', jsonb_build_array(v_seat),
       'limitMs', public.turn_limit_ms('matgo'), 'started', false), p_now) -> 'clock';
   end if;
+  if c is not null then c := c || '{"started":true}'::jsonb; end if;
   perform set_config('yacht.clock', 'on', true);
   update public.matches set log = log || jsonb_build_object('matgo', public.matgo_view(s)), event_count = 1, turn_seat = v_seat, clock = c
    where id = p_match;
@@ -622,7 +625,7 @@ end;
 $$;
 revoke execute on function public.clock_tick_as(uuid, timestamptz) from public, anon, authenticated;
 
--- 2좌석 맞고 판도 나갈 수 있다. 첫 수 전이면 무효로 모두 돌려받고, 그 뒤면 남은 사람이 이긴다.
+-- 2좌석 맞고 판도 나갈 수 있다. 패를 나누기 전(가위바위보 중)이면 무효로 모두 돌려받고, 그 뒤면 남은 사람이 이긴다.
 create or replace function public.leave_match(p_match uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare m public.matches; v_uid uuid := (select auth.uid()); s smallint; c jsonb;
