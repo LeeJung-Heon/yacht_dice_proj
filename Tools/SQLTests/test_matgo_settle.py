@@ -159,12 +159,24 @@ def test_나가리_다음_판은_2배이고_시간_초과로_지면_7_곱하기_
     assert online.match(mid)['end_reason'] == 'timeout' and wallet(loser) == (1000000 - 14000, 0)
 
 
-def test_첫_수_전에_나가면_무효로_돌려받는다():
-    rid, mid, host, guest = play_until(V['games'][0], 0)
+def test_가위바위보_중에_나가면_무효로_돌려받는다():
+    rid, host, guest = rooms.pair(1000)
+    assert rooms.ready(guest, rid) == 'OK'
+    mid = json.loads(rooms.start(host, rid))['match']['id']
     as_user(host, f"select public.leave_match('{mid}');")
     m = online.match(mid)
     assert m['status'] == 'abandoned' and m['end_reason'] == 'void'
     assert wallet(host) == (1000000, 0) and wallet(guest) == (1000000, 0) and settlement(mid) == 'refunded'
+
+
+def test_패를_받은_뒤_첫_수_전에_나가도_7_곱하기_점당을_낸다():
+    # 맞고는 첫 수 전에 손패를 이미 받으므로, 패를 보고 공짜로 판을 깨지 못하게 나눈 순간부터 판이 시작된다(사용자 결정 10-31).
+    rid, mid, host, guest = play_until(V['games'][0], 0)
+    assert online.match(mid)['clock']['started'] is True
+    as_user(host, f"select public.leave_match('{mid}');")
+    m = online.match(mid)
+    assert m['status'] == 'finished' and m['end_reason'] == 'away' and m['winner_seat'] == 1
+    assert wallet(host) == (1000000 - 7000, 0) and wallet(guest) == (1000000 + 7000, 0) and settlement(mid) == 'settled'
 
 
 def test_첫_수_뒤에_나가면_7_곱하기_점당을_낸다():
