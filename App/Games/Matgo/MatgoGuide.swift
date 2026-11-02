@@ -53,9 +53,9 @@ enum MatgoGuide {
         Section(id: "pi", title: "피", items: [
             Item(id: "pi10", title: "피 10장", value: "1점", detail: "10장에 1점이고 한 장 더할 때마다 1점씩 오른다.",
                  cards: tenPi, points: 1),
-            Item(id: "ssangpi", title: "쌍피", value: "1점", detail: "11월·12월 쌍피는 한 장을 피 두 장으로 센다.",
+            Item(id: "ssangpi", title: "쌍피", value: "피 2장", detail: "11월·12월 쌍피는 한 장을 피 두 장으로 센다.",
                  cards: Array(tenPi.prefix(8)) + [.m11Ssangpi], points: 1),
-            Item(id: "gukjin", title: "국진(9월 열끗)", value: "1점", detail: "9월 열끗은 먹을 때 열끗이나 쌍피 가운데 하나로 쓴다.",
+            Item(id: "gukjin", title: "국진(9월 열끗)", value: "피 2장", detail: "9월 열끗은 먹을 때 열끗이나 쌍피 가운데 하나로 쓴다.",
                  cards: Array(tenPi.prefix(8)) + [.m09Yeol], points: 1, gukjinAsPi: true),
         ]),
         Section(id: "sets", title: "고도리와 단", items: [
@@ -107,7 +107,7 @@ enum MatgoGuide {
                 Item(id: "goAdd", title: "고 가산", value: "1고 +1 · 2고 +2 · 3고부터 ×2·×4·×8",
                      detail: "3고부터는 2점을 더한 뒤 고마다 두 배씩 곱한다."),
                 Item(id: "autoStop", title: "마지막 차례", value: "자동 스톱",
-                     detail: "더미가 다 떨어진 마지막 차례에 \(Matgo.goThreshold)점 이상이면 저절로 스톱한다."),
+                     detail: "더미가 다 떨어진 마지막 차례에 \(Matgo.goThreshold)점 이상이면 저절로 스톱하고, 고를 부른 뒤 점수가 더 오르지 않았으면 나가리다."),
             ]),
             Section(id: "multipliers", title: "배수", items: [
                 Item(id: "piBak", title: "피박", value: "×2", detail: "내가 피로 점수를 냈고 상대 피가 7장 이하면 두 배다."),
@@ -121,21 +121,23 @@ enum MatgoGuide {
             ]),
             Section(id: "nagariRule", title: "나가리", items: [
                 Item(id: "nagariHow", title: "나가리", value: "다시 나누기",
-                     detail: "아무도 스톱하지 못하고 패가 다 떨어지면 같은 선이 다시 나누고, 다음 판 금액이 두 배가 된다."),
+                     detail: "아무도 스톱하지 못하고 패가 다 떨어지면(고를 부르고 점수를 더 내지 못한 경우 포함) 같은 선이 다시 나누고, 다음 판 금액이 두 배가 된다."),
             ]),
         ]
         if online {
             let points = StakeRules.matgoPointValues
             let smallest = points[0]
+            let seatRatio = StakeRules.minimumBalance(for: .matgo, stake: 1)
+            let holdRatio = StakeRules.maxHold(for: .matgo, stake: 1) ?? 0
             sections.append(Section(id: "online", title: "온라인", items: [
                 Item(id: "point", title: "점당", value: points.map(Won.text).joined(separator: " · "),
-                     detail: "방장이 방을 만들 때 고르고, 이긴 사람이 받는 돈은 점수 × 점당이다."),
-                Item(id: "seat", title: "앉기", value: "점당 × 20",
-                     detail: "쓸 수 있는 돈이 점당의 20배 이상이어야 앉고 준비할 수 있다."),
-                Item(id: "hold", title: "한 판 최대", value: "점당 × 100",
-                     detail: "시작할 때 각자 쓸 수 있는 돈과 점당의 100배 가운데 작은 쪽을 묶고, 진 사람은 묶은 만큼까지만 내며, \(Won.text(smallest)) 방이면 최대 \(Won.text(StakeRules.maxHold(for: .matgo, stake: smallest) ?? 0))이다."),
+                     detail: "방장이 고르고, 이긴 사람이 받는 돈은 (먹은 패 점수 + 고 가산) × 모든 배수 × 점당이다."),
+                Item(id: "seat", title: "앉기", value: "점당 × \(seatRatio)",
+                     detail: "쓸 수 있는 돈이 점당의 \(seatRatio)배 이상이어야 앉고 준비할 수 있다."),
+                Item(id: "hold", title: "한 판 최대", value: "점당 × \(holdRatio)",
+                     detail: "시작할 때 각자 쓸 수 있는 돈과 점당의 \(holdRatio)배 가운데 작은 쪽을 묶고, 진 사람은 묶은 만큼까지만 내며, \(Won.text(smallest)) 방이면 최대 \(Won.text(StakeRules.maxHold(for: .matgo, stake: smallest) ?? 0))이다."),
                 Item(id: "clock", title: "한 차례", value: "90초",
-                     detail: "시간이 넘으면 서버가 가장 낮은 월의 패를 내는 식으로 대신 두고 고·스톱은 스톱하며, 세 번 이어 넘기면 진다."),
+                     detail: "시간이 넘으면 서버가 가장 낮은 월의 패를 내는 식으로 대신 두고 고·스톱은 스톱하며, 세 번 이어 넘기면 점수와 상관없이 지고 나가기와 같은 돈을 낸다."),
                 Item(id: "leave", title: "나가기", value: "점당 × 7 × 나가리",
                      detail: "패를 받은 뒤 나가거나 자리를 오래 비우면 지고 점당의 7배에 쌓인 나가리 배수를 곱해 내며, 가위바위보 중에 나가면 무효로 모두 돌려받는다."),
             ]))
