@@ -101,27 +101,38 @@ struct MatgoTableView: View {
                 }, waiting: waitingForPrompt)
             }
         }
-        // 기본 글자는 상대 명패와 같은 줄을 써 바닥패의 높이를 유지한다. 물음 창 밖에서도 안내는 누를 수 있다.
+        // 보인 패가 있으면 손패를 둘째 줄에 두어 명패와 족보를 가리지 않는다. 물음 창 밖에서도 안내는 누를 수 있다.
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 8) {
-                if !typeSize.isAccessibilitySize {
-                    player(model.opponent, mine: false)
-                        .opacity(blocked ? 0.38 : 1).accessibilityHidden(blocked)
-                    opponentHand.frame(width: 64)
-                        .opacity(blocked ? 0.38 : 1).accessibilityHidden(blocked)
-                } else {
-                    Spacer(minLength: 0)
+            VStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    if !typeSize.isAccessibilitySize {
+                        player(model.opponent, mine: false)
+                            .opacity(blocked ? 0.38 : 1).accessibilityHidden(blocked)
+                        if model.opponentShown.isEmpty {
+                            opponentHand.frame(width: 64)
+                                .opacity(blocked ? 0.38 : 1).accessibilityHidden(blocked)
+                        }
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                    Button { showingGuide = true } label: {
+                        Text("족보").font(.subheadline.weight(.heavy))
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .foregroundStyle(Theme.felt.ink)
+                            .background(Theme.felt.plate, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("족보와 규칙").accessibilityIdentifier("matgo.guide")
                 }
-                Button { showingGuide = true } label: {
-                    Text("족보").font(.subheadline.weight(.heavy))
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                        .foregroundStyle(Theme.felt.ink)
-                        .background(Theme.felt.plate, in: RoundedRectangle(cornerRadius: 14))
+                if !typeSize.isAccessibilitySize && !model.opponentShown.isEmpty {
+                    opponentHand.fixedSize()
+                        .opacity(blocked ? 0.38 : 1).accessibilityHidden(blocked)
                 }
-                .buttonStyle(.plain).accessibilityLabel("족보와 규칙").accessibilityIdentifier("matgo.guide")
             }
             .padding(.horizontal, 12).padding(.top, 6).background(Theme.felt.table)
         }
+        // 물음 창과 족보를 같은 접근성 모달에 두고, 판 입력은 기존 차단을 따른다.
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(decision != nil && !showingLeave && !finished ? .isModal : [])
         .sheet(isPresented: $showingGuide) {
             MatgoGuideView(online: model.online != nil, secondsLeft: { clock?.turn(model.mySeat) })
         }
@@ -190,7 +201,10 @@ struct MatgoTableView: View {
             .matgoAnchor("opponentHand")
             if !model.opponentShown.isEmpty {
                 HStack(spacing: 2) {
-                    ForEach(model.opponentShown) { card in MatgoCardFace(card: card).frame(width: 16) }
+                    ForEach(model.opponentShown) { card in
+                        MatgoCardFace(card: card).frame(width: 16)
+                            .accessibilityIdentifier("matgo.opponent.shown.\(card.id)")
+                    }
                 }
             }
         }
@@ -200,6 +214,7 @@ struct MatgoTableView: View {
         let seat = mine ? model.mySeat : 1 - model.mySeat
         let ink = player.isTurn ? MatgoStyle.theme.brassInk : Theme.felt.ink
         let stackedMoney = model.online != nil && typeSize.isAccessibilitySize
+        let stackedTotals = typeSize.isAccessibilitySize && !model.opponentShown.isEmpty
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 10) {
                 AvatarView(style: player.avatarStyle, photo: nil, size: 32)
@@ -213,20 +228,25 @@ struct MatgoTableView: View {
                 if player.isTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(player.name).font(.headline).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: stackedTotals)
                     if let money = player.money, !stackedMoney {
                         Text("🪙 \(Won.text(money))").font(.caption)
                             .accessibilityLabel("보유금 \(Won.text(money))")
                     }
                 }
-                Spacer(minLength: 4)
-                if player.goCount > 0 { Text("\(player.goCount)고").font(.caption.bold()) }
-                if player.shakes > 0 { Text("×\(Int(pow(2.0, Double(min(player.shakes, 10)))))").font(.caption.bold()) }
-                Text("\(player.score)점").font(.title3.bold()).fixedSize()
+                if !stackedTotals {
+                    Spacer(minLength: 4)
+                    playerTotals(player)
+                }
             }
             if let money = player.money, stackedMoney {
                 Text("🪙 \(Won.text(money))").font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("보유금 \(Won.text(money))")
+            }
+            if stackedTotals {
+                // 큰 글자의 이름이 점수와 배수에 밀리지 않도록 줄을 나눈다.
+                HStack { Spacer(minLength: 0); playerTotals(player) }
             }
         }
         .padding(typeSize.isAccessibilitySize ? 10 : 6)
@@ -237,6 +257,14 @@ struct MatgoTableView: View {
         .accessibilityValue((player.isTurn ? "차례" : "기다림") + (model.online.map { ", " + ($0.opponentPresent ? "접속 중" : "자리 비움") } ?? ""))
         .accessibilityIdentifier(mine ? "matgo.me" : "matgo.opponent")
         .clockRing(clock?.turn(seat), seat: seat, ink: ink)
+    }
+
+    private func playerTotals(_ player: MatgoTableModel.Player) -> some View {
+        HStack(spacing: 10) {
+            if player.goCount > 0 { Text("\(player.goCount)고").font(.caption.bold()) }
+            if player.shakes > 0 { Text("×\(Int(pow(2.0, Double(min(player.shakes, 10)))))").font(.caption.bold()) }
+            Text("\(player.score)점").font(.title3.bold()).fixedSize()
+        }
     }
 
     private var hand: some View {

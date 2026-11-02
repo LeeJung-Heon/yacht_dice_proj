@@ -24,6 +24,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     case eventShake = "event-shake", eventBomb = "event-bomb", eventGo = "event-go", eventPi = "event-pi"
     case win, winFactors = "win-factors", lose, nagari, menu, motionOpponent = "motion-opponent"
     case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeave = "online-leave"
+    case opponentShakeTwice = "opponent-shake-twice"
 
     private var isOnline: Bool { [.onlineMyTurn, .onlineAway, .onlineLeave].contains(self) }
 
@@ -104,14 +105,18 @@ enum MatgoFixtureScene: String, CaseIterable {
         let opponentCapturedCards = opponentCaptured.gwang + opponentCaptured.yeol + opponentCaptured.tti + opponentCaptured.pi
         let used = Set(hand + floorCards + capturedCards + opponentCapturedCards)
         let rest = HwatuCard.allCases.filter { !used.contains($0) }
-        let shown: [HwatuCard] = self == .opponentTurn ? [.m11Gwang, .m11Ssangpi, .m11Pi1] : []
+        let shown: [HwatuCard] = switch self {
+        case .opponentTurn: [.m11Gwang, .m11Ssangpi, .m11Pi1]
+        case .opponentShakeTwice, .motionOpponent: [.m11Gwang, .m11Ssangpi, .m11Pi1, .m12Gwang, .m12Yeol, .m12Tti]
+        default: []
+        }
         let opponent = shown + Array(rest.filter { !shown.contains($0) }.prefix(10 - shown.count))
         let deck = rest.filter { !opponent.contains($0) }
-        let myTurn = self != .opponentTurn && self != .motionOpponent
+        let myTurn = ![.opponentTurn, .opponentShakeTwice, .motionOpponent].contains(self)
         let model = MatgoTableModel(
             mySeat: self == .onlineAway ? 1 : 0,
-            opponent: .init(name: isOnline ? "상대" : "컴퓨터", avatarStyle: 2, money: isOnline ? 320_000 : nil, score: self == .lose ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
-                            isTurn: !myTurn, captured: self == .lose ? captured : opponentCaptured, shakes: shown.isEmpty ? 0 : 1),
+            opponent: .init(name: isOnline ? "상대" : self == .opponentShakeTwice ? "상대컴퓨터" : "컴퓨터", avatarStyle: 2, money: isOnline ? 320_000 : nil, score: self == .lose ? 7 : self == .nagari ? 9 : 0, goCount: self == .nagari ? 1 : 0,
+                            isTurn: !myTurn, captured: self == .lose ? captured : opponentCaptured, shakes: shown.count / 3),
             me: .init(name: "나", avatarStyle: 0, money: 960_000, score: self == .goStop || self == .win || self == .winFactors ? 7 : self == .nagari ? 9 : 0, goCount: self == .winFactors ? 3 : self == .nagari ? 1 : 0,
                       isTurn: myTurn, captured: self == .lose ? .init() : captured,
                       shakes: [.win, .eventShake, .eventBomb].contains(self) ? 1 : 0),

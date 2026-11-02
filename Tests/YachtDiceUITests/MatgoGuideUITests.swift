@@ -104,7 +104,15 @@ final class MatgoGuideUITests: XCTestCase {
             let id = question.identifier
             let label = question.label
             let guide = app.buttons["matgo.guide"]
-            XCTAssertTrue(guide.isHittable)
+            if !guide.isHittable {
+                let tree = XCTAttachment(string: app.debugDescription)
+                tree.name = "물음 창의 접근성 구조"
+                tree.lifetime = .keepAlways
+                add(tree)
+            }
+            XCTAssertTrue(guide.isHittable, "\(scene)의 족보 단추를 누를 수 없다: \(guide.frame)")
+            XCTAssertTrue(app.alerts.firstMatch.buttons["matgo.guide"].isHittable, "물음의 접근성 범위에 족보 단추가 없다")
+            XCTAssertFalse(app.buttons["matgo.play"].isHittable, "물음 뒤의 판 입력이 열린다")
             guide.tap()
             XCTAssertTrue(app.buttons["matgo.guide.close"].waitForExistence(timeout: 5))
             capture(app, scene + "-sheet-l")
