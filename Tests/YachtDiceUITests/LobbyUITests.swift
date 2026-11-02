@@ -69,6 +69,40 @@ final class LobbyUITests: XCTestCase {
     }
 
     @MainActor
+    func test_맞고_로비의_열림_비밀번호_꽉참_상태와_두_금액을_담는다() {
+        for narrow in [false, true] {
+            for large in [false, true] {
+                let suffix = (large ? "-ax5" : "-l") + (narrow ? "-375pt" : "")
+                let app = launch(["-fakeLobby"] + (narrow ? ["-matgoOnlineNarrow"] : []), large: large)
+                openLobby(app, game: "matgo")
+                app.buttons["lobby.filter.openSeat"].tap()
+                for (index, state, amount) in [(0, "open", "점당 5,000원, 최대 50만 원"),
+                                               (1, "locked", "점당 1만 원, 최대 100만 원"),
+                                               (5, "full", "점당 1만 원, 최대 100만 원")] {
+                    let card = app.buttons["lobby.room.\(Self.roomIDs[index])"]
+                    // 방은 위에서 아래 순서로 찾는다. 지연 생성되는 상자가 사라져도 스크롤 대상은 유지한다.
+                    let scroll = app.scrollViews.firstMatch
+                    let visible = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 100)
+                    for _ in 0..<12 {
+                        if card.exists && !card.frame.isEmpty && visible.contains(card.frame) { break }
+                        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+                            .press(forDuration: 0.1, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
+                                   withVelocity: .slow, thenHoldForDuration: 0.1)
+                    }
+                    XCTAssertTrue(card.exists)
+                    XCTAssertTrue(onScreen(app, card), "\(state): \(card.frame)")
+                    XCTAssertTrue(card.label.contains(amount), card.label)
+                    XCTAssertEqual(card.isEnabled, state != "full")
+                    if state == "locked" { XCTAssertTrue(card.label.contains("비밀번호 방")) }
+                    if state == "full" { XCTAssertTrue(card.label.contains("꽉 찬 방")) }
+                    capture(app, "matgo-polish-room-\(state)" + suffix)
+                }
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
     func test_맞고_로비_만들기_대기실의_점당_표시가_큰_글자와_375pt에서도_보인다() {
         for size in ["default", "375pt", "17e"] {
             let sizeArguments = size == "17e" ? ["-matgo17e"] : size == "375pt" ? ["-matgoOnlineNarrow"] : []

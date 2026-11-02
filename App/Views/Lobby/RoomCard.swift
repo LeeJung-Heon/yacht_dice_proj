@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 로비의 방 상자. 테두리 색이 방 상태를 가른다: 금색은 바로 들어갈 수 있는 방, 보라는 비밀번호 방, 회색은 꽉 찬 방.
+/// 로비의 방 상자다. 금색은 바로 들어갈 수 있는 방, 보라는 비밀번호 방, 회색은 꽉 찬 방을 나타낸다.
 struct RoomCard: View {
     let room: LobbyRoom
     let game: GameID
@@ -36,9 +36,7 @@ struct RoomCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
         .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            if game != .matgo { RoundedRectangle(cornerRadius: 14).strokeBorder(border, lineWidth: 2) }
-        }
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(border, lineWidth: 2))
         .opacity(room.tone == .full ? 0.55 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([room.title, "\(room.seated)/\(room.capacity)명", game == .matgo ? MatgoStakeLabel.reading(room.stake) : "판돈 \(Won.text(room.stake))",
