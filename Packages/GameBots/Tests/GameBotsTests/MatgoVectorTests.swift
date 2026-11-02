@@ -49,12 +49,15 @@ struct MatgoVectorTests {
         "chongtong.win", "chongtong.continue", "choose.played", "choose.flipped", "gukjin.pi", "gukjin.yeol",
         "mult.piBak", "mult.gwangBak", "mult.meongTta", "mult.shake", "mult.bomb", "mult.goBak",
         "go3", "autostop", "flip",
+        // 19b 최종 검토가 짚은, 처음 고른 판들이 덮지 못한 갈래. 마지막 차례의 뻑은 넣지 않는다: 같은 월 패는 둘이나 넷씩만
+        // 먹은 패로 빠져 남은 장수가 늘 짝수인데, 그 뻑은 바닥·손·더미에 석 장이 남아야 하므로 일어날 수 없다.
+        "steal.ssangpi", "steal.gukjin", "shake4", "chongtong.win.second", "last.jjok", "last.ttadak",
     ]
 
-    static let maxSeeds: UInt32 = 20_000
-    static let maxGames = 24
+    static let maxSeeds: UInt32 = 50_000
+    static let maxGames = 32
     /// `search()`가 고른 씨앗. 엔진이 바뀌어 파일을 다시 쓸 때(`MATGO_WRITE_VECTORS=1`) 새로 찾고 출력된 목록으로 고친다.
-    static let seeds: [UInt32] = [1, 2, 3, 4, 6, 11, 15, 25, 26, 40, 43, 47, 48, 90, 195, 236, 1098, 17019]
+    static let seeds: [UInt32] = [1, 2, 3, 4, 6, 11, 15, 25, 26, 37, 40, 43, 47, 48, 90, 187, 195, 236, 397, 421, 476, 1098, 17019, 18081]
 
     /// 씨앗 하나로 한 경기(나가리면 이어서)를 끝까지 둔다. 총통·국진은 씨앗 동전으로 고른다.
     static func play(seed: UInt32) -> (Game, Set<String>) {
@@ -78,7 +81,9 @@ struct MatgoVectorTests {
                 features.insert(stage == .flipped ? "choose.flipped" : "choose.played")
             }
             switch move {
-            case .chongtong(let win): features.insert(win ? "chongtong.win" : "chongtong.continue")
+            case .chongtong(let win):
+                features.insert(win ? "chongtong.win" : "chongtong.continue")
+                if win, seat != state.dealer { features.insert("chongtong.win.second") }
             case .gukjin(let asPi): features.insert(asPi ? "gukjin.pi" : "gukjin.yeol")
             case .flip: features.insert("flip")
             default: break
@@ -86,8 +91,18 @@ struct MatgoVectorTests {
             let legalCount = Matgo.legalMoves(state).count
             let next = Matgo.apply(move, to: state)
             var redeal: [HwatuCard]?
+            // 마지막 패를 뒤집은 수다. 아무도 스톱하지 못했으면 같은 수에 나가리로 새로 나누므로 그 경우도 넣는다.
+            let lastFlip = state.deck.count == 1 && (next.deck.isEmpty || next.events.contains { if case .nagari = $0 { true } else { false } })
             for event in next.events {
                 features.insert("event." + MatgoWire.Event(event).type)
+                switch event {
+                case .stolePi(_, let card) where card.kind == .ssangpi: features.insert("steal.ssangpi")
+                case .stolePi(_, let card) where card.isGukjin: features.insert("steal.gukjin")
+                case .shake(_, let cards) where cards.count == 4: features.insert("shake4")
+                case .jjok where lastFlip: features.insert("last.jjok")
+                case .ttadak where lastFlip: features.insert("last.ttadak")
+                default: break
+                }
                 if case .nagari(let multiplier) = event {
                     features.insert("nagari.\(multiplier)")
                     redeal = Matgo.dealtOrder(next)
