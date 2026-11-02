@@ -144,6 +144,41 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_상대가_한번과_두번_흔든_패는_명패와_족보를_가리지_않는다() {
+        for (scene, count) in [("opponent-turn", 3), ("opponent-shake-twice", 6)] {
+            for size in ["375pt", "17e", "default"] {
+                for large in [false, true] {
+                    let narrow = size == "375pt", phone17e = size == "17e"
+                    let app = launch(scene, large: large, narrow: narrow, reduced: true, phone17e: phone17e)
+                    let hand = item(app, "matgo.opponent.hand")
+                    XCTAssertTrue(hand.waitForExistence(timeout: 8))
+                    let shown = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.opponent.shown.'")).allElementsBoundByIndex
+                    XCTAssertEqual(shown.count, count)
+                    let guide = app.buttons["matgo.guide"]
+                    let name = item(app, "matgo.opponent")
+                    let window = app.windows.firstMatch.frame
+                    let bounds = CGRect(x: window.midX - (narrow ? 375 : phone17e ? 390 : window.width) / 2,
+                                        y: window.minY, width: narrow ? 375 : phone17e ? 390 : window.width, height: window.height)
+                    capture(app, scene + "-header", large: large, narrow: narrow, phone17e: phone17e)
+                    for card in [hand] + shown {
+                        XCTAssertTrue(bounds.contains(card.frame), "패가 화면 밖으로 나간다: \(card.identifier)")
+                        XCTAssertFalse(card.frame.intersects(guide.frame), "패와 족보가 겹친다: \(card.identifier)")
+                        XCTAssertFalse(card.frame.intersects(name.frame), "패와 명패가 겹친다: \(card.identifier)")
+                    }
+                    XCTAssertFalse(name.frame.intersects(guide.frame), "명패와 족보가 겹친다")
+                    for (index, card) in shown.enumerated() {
+                        XCTAssertFalse(hand.frame.intersects(card.frame), "뒷면과 보인 패가 겹친다")
+                        for other in shown.dropFirst(index + 1) {
+                            XCTAssertFalse(card.frame.intersects(other.frame), "보인 패끼리 겹친다")
+                        }
+                    }
+                    app.terminate()
+                }
+            }
+        }
+    }
+
+    @MainActor
     func test_상대가_내고_뒤집고_먹는_동안_손패를_막는다() {
         for reduced in [false, true] {
             let app = launch("motion-opponent", reduced: reduced)
@@ -152,6 +187,7 @@ final class MatgoUITests: XCTestCase {
             replay.tap()
             let card = app.buttons["matgo.hand.01-pi-1"]
             if !reduced {
+                XCTAssertTrue(item(app, "matgo.flight.01-hongdan").exists, "상대 손패 앵커에서 낸 패의 움직임이 사라졌다")
                 XCTAssertFalse(card.isEnabled, "상대 패가 움직이는 동안 내 패가 열린다")
                 XCTAssertFalse(app.buttons["matgo.sort.kind"].isEnabled)
                 XCTAssertFalse(app.buttons["matgo.sort.month"].isEnabled)
