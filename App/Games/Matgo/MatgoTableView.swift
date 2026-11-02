@@ -20,6 +20,7 @@ struct MatgoTableView: View {
     @State private var localChoice: MatgoLocalChoice?
     @State private var waitingForPrompt = false
     @State private var showingLeave = false
+    @State private var showingGuide = false
     @Namespace private var cardMotion
 
     private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
@@ -76,7 +77,8 @@ struct MatgoTableView: View {
                         .scrollBounceBehavior(.basedOnSize)
                 } else {
                     GeometryReader { geometry in
-                        tableContent(floorHeight: min(386, max(300, geometry.size.height - 292)))
+                        // 상대 명패와 손패가 위쪽 줄로 옮겨 간 50pt를 판 안의 여백에서 뺀다.
+                        tableContent(floorHeight: min(386, max(300, geometry.size.height - 242)))
                     }
                 }
                 controls
@@ -98,6 +100,30 @@ struct MatgoTableView: View {
                     else { waitingForPrompt = true }
                 }, waiting: waitingForPrompt)
             }
+        }
+        // 기본 글자는 상대 명패와 같은 줄을 써 바닥패의 높이를 유지한다. 물음 창 밖에서도 안내는 누를 수 있다.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 8) {
+                if !typeSize.isAccessibilitySize {
+                    player(model.opponent, mine: false)
+                        .opacity(blocked ? 0.38 : 1).accessibilityHidden(blocked)
+                    opponentHand.frame(width: 64)
+                        .opacity(blocked ? 0.38 : 1).accessibilityHidden(blocked)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                Button { showingGuide = true } label: {
+                    Text("족보").font(.subheadline.weight(.heavy))
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .foregroundStyle(Theme.felt.ink)
+                        .background(Theme.felt.plate, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain).accessibilityLabel("족보와 규칙").accessibilityIdentifier("matgo.guide")
+            }
+            .padding(.horizontal, 12).padding(.top, 6).background(Theme.felt.table)
+        }
+        .sheet(isPresented: $showingGuide) {
+            MatgoGuideView(online: model.online != nil, secondsLeft: { clock?.turn(model.mySeat) })
         }
         .environment(\.theme, MatgoStyle.theme)
         .overlayPreferenceValue(MatgoAnchors.self) { anchors in
@@ -141,11 +167,6 @@ struct MatgoTableView: View {
             if typeSize.isAccessibilitySize {
                 player(model.opponent, mine: false)
                 opponentHand
-            } else {
-                HStack(spacing: 8) {
-                    player(model.opponent, mine: false)
-                    opponentHand.frame(width: 100)
-                }
             }
             MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
             MatgoFloorRing(slots: highlightedFloor, deckCount: model.deckCount, motion: cardMotion,
@@ -160,7 +181,7 @@ struct MatgoTableView: View {
         HStack(spacing: 4) {
             HStack(spacing: model.opponentShown.isEmpty ? -7 : -4) {
                 ForEach(0..<max(0, model.opponentHandCount), id: \.self) { _ in
-                    MatgoCardFace().frame(width: model.opponentShown.isEmpty ? 16 : 8)
+                    MatgoCardFace().frame(width: model.opponentShown.isEmpty ? (typeSize.isAccessibilitySize ? 16 : 12) : 8)
                 }
             }
             .accessibilityElement(children: .ignore)
