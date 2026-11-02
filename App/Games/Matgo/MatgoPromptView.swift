@@ -22,7 +22,8 @@ struct MatgoPromptView: View {
     @AccessibilityFocusState private var focused: Bool
 
     var body: some View {
-        MatgoModal(bottom: decision.isSheet) {
+        // 판의 족보 단추까지 포함한 바깥 묶음이 물음의 접근성 범위를 정한다.
+        MatgoModal(bottom: decision.isSheet, isolatesAccessibility: false) {
             VStack(spacing: 18) {
                 switch decision {
                 case .shake(let card, let cards):
@@ -106,6 +107,7 @@ struct MatgoPromptView: View {
 /// 닫을 수 없는 규칙 물음은 빈 곳을 눌러도 유지한다. 식별자는 안의 잎 요소에만 둔다.
 struct MatgoModal<Content: View>: View {
     var bottom = false
+    var isolatesAccessibility = true
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -123,6 +125,7 @@ struct MatgoModal<Content: View>: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isolatesAccessibility ? .isModal : [])
     }
 }
