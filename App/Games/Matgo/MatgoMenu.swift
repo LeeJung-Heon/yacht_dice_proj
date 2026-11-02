@@ -7,6 +7,7 @@ struct MatgoMenu: View {
     let onBack: () -> Void
     let onAttribution: () -> Void
     let onOnline: () -> Void
+    let onGuide: () -> Void
     /// 저장된 맞고 판이 있으면 이어하기 카드를 보인다(제목은 판의 모드 이름).
     var resume: (subtitle: String, action: () -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -33,6 +34,8 @@ struct MatgoMenu: View {
                         }
                         ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다",
                                  identifier: "menu.matgo.online", action: onOnline)
+                        ModeCard(icon: "book.closed", title: "족보와 규칙", subtitle: "",
+                                 identifier: "menu.matgo.guide", action: onGuide)
                         ModeCard(icon: "photo.on.rectangle", title: "화투 그림 출처", subtitle: "",
                                  identifier: "menu.matgo.attribution", action: onAttribution)
                     }

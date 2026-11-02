@@ -42,6 +42,7 @@ struct MatgoScreen: View {
 struct MatgoMenuScreen: View {
     let container: AppContainer
     @State private var showingCredits = false
+    @State private var showingGuide = false
 
     private var resume: (subtitle: String, action: () -> Void)? {
         guard let saved = container.savedRecord, saved.game == Matgo.id else { return nil }
@@ -50,9 +51,11 @@ struct MatgoMenuScreen: View {
 
     var body: some View {
         MatgoMenu(onStart: { container.startMatgoBot($0) }, onBack: { container.returnToHub() },
-                  onAttribution: { showingCredits = true }, onOnline: { container.showLobby(.matgo) }, resume: resume)
+                  onAttribution: { showingCredits = true }, onOnline: { container.showLobby(.matgo) },
+                  onGuide: { showingGuide = true }, resume: resume)
             .sheet(isPresented: $showingCredits) {
                 NavigationStack { HwatuCreditsView() }.environment(\.theme, Theme.felt).preferredColorScheme(.dark)
             }
+            .sheet(isPresented: $showingGuide) { MatgoGuideView(online: true) }
     }
 }

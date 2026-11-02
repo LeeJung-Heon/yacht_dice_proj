@@ -154,6 +154,7 @@ struct MatgoFixtureScreen: View {
     @State private var lastChoice = "없음"
     @State private var model: MatgoTableModel
     @State private var showingAttribution = false
+    @State private var showingGuide = false
     @State private var clock: MatgoClockReading?
 
     init(scene: MatgoFixtureScene) {
@@ -219,7 +220,8 @@ struct MatgoFixtureScreen: View {
             MatgoMenu(onStart: { lastChoice = "bot:\($0.rawValue)" }, onBack: { lastChoice = "back" }, onAttribution: {
                 lastChoice = "attribution"
                 showingAttribution = true
-            }, onOnline: { lastChoice = "online" })
+            }, onOnline: { lastChoice = "online" }, onGuide: { showingGuide = true })
+            .sheet(isPresented: $showingGuide) { MatgoGuideView(online: true) }
             .overlay {
                 if showingAttribution {
                     MatgoModal {
