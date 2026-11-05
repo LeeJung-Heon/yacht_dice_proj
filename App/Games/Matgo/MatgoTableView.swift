@@ -185,7 +185,8 @@ struct MatgoTableView: View {
                 opponentHand
             }
             capturedRow(.opponent)
-            MatgoFloorRing(slots: highlightedFloor, deckCount: model.deckCount, motion: cardMotion,
+            MatgoFloorRing(slots: highlightedFloor,
+                           deckCount: max(0, model.deckCount - playback.flights.filter { $0.source == "deck" }.count), motion: cardMotion,
                            reduceMotion: reduceMotion, height: floorHeight)
             capturedRow(.me)
             hand
@@ -493,16 +494,20 @@ struct MatgoFloorRing: View {
                     .accessibilityHidden(slot.cards.isEmpty)
                 }
                 ZStack {
-                    ForEach(0..<3) { layer in
+                    ForEach(0..<min(3, max(0, deckCount)), id: \.self) { layer in
                         HwatuCardView(card: nil).frame(width: 56, height: 56 * 144 / 92)
                             .offset(x: CGFloat(layer - 1) * 3, y: CGFloat(1 - layer) * 3)
+                            .accessibilityIdentifier("matgo.deck.back.\(layer)")
                     }
                     Text("\(deckCount)").font(.body.bold()).padding(6)
                         .foregroundStyle(Theme.felt.table).background(Theme.felt.ivory, in: RoundedRectangle(cornerRadius: 10))
                 }
+                // 마지막 패가 떠난 뒤에도 출발 자리를 보존해 뒤집기 동작을 마친다.
+                .frame(width: 62, height: 94)
                 .matgoAnchor("deck")
                 .position(center)
-                .accessibilityElement(children: .ignore).accessibilityLabel("더미 \(deckCount)장")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(deckCount == 0 ? "빈 더미, 0장" : "더미 \(deckCount)장")
                 .accessibilityIdentifier("matgo.deck")
             }
         }

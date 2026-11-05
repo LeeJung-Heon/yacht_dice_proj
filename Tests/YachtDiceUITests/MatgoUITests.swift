@@ -50,6 +50,50 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_빈_더미에는_뒷면이_남지_않는다() {
+        for large in [false, true] {
+            let app = launch("deck-empty", large: large)
+            let deck = item(app, "matgo.deck")
+            XCTAssertTrue(deck.waitForExistence(timeout: 8))
+            reveal(app, deck)
+            XCTAssertEqual(deck.label, "빈 더미, 0장")
+            XCTAssertFalse(item(app, "matgo.deck.back.0").exists)
+            capture(app, "deck-empty", large: large)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_마지막_더미_패가_뒤집히고_다시_나누면_채워진다() {
+        for reduced in [false, true] {
+            let app = launch("deck-one", reduced: reduced)
+            let deck = item(app, "matgo.deck")
+            XCTAssertTrue(deck.waitForExistence(timeout: 8))
+            XCTAssertEqual(deck.label, "더미 1장")
+            XCTAssertTrue(item(app, "matgo.deck.back.0").exists)
+            XCTAssertFalse(item(app, "matgo.deck.back.1").exists)
+            app.buttons["matgo.fixture.replay"].tap()
+            let flight = item(app, "matgo.flight.06-pi-1")
+            if reduced {
+                XCTAssertFalse(flight.exists)
+            } else {
+                XCTAssertTrue(flight.waitForExistence(timeout: 2))
+                XCTAssertFalse(item(app, "matgo.deck.back.0").exists)
+                capture(app, "last-deck-flip")
+                XCTAssertTrue(flight.waitForNonExistence(timeout: 6))
+            }
+            XCTAssertEqual(deck.label, "빈 더미, 0장")
+            XCTAssertFalse(item(app, "matgo.deck.back.0").exists)
+            XCTAssertTrue(item(app, "matgo.floor.6").label.contains("6월"))
+            capture(app, reduced ? "last-deck-empty-reduced" : "last-deck-empty")
+            app.buttons["matgo.fixture.replay"].tap()
+            XCTAssertEqual(deck.label, "더미 20장")
+            XCTAssertTrue(item(app, "matgo.deck.back.0").exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_손패를_미끄러뜨리면_끝의_패를_들고_한번_더_눌러_낸다() {
         for reduced in [false, true] {
             let app = launch("my-turn", narrow: true, reduced: reduced)

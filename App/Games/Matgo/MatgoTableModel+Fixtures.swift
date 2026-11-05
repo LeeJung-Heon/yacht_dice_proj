@@ -26,6 +26,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeave = "online-leave"
     case opponentShakeTwice = "opponent-shake-twice"
     case capturedMany = "captured-many"
+    case deckOne = "deck-one", deckEmpty = "deck-empty"
 
     private var isOnline: Bool { [.onlineMyTurn, .onlineAway, .onlineLeave].contains(self) }
 
@@ -46,6 +47,7 @@ enum MatgoFixtureScene: String, CaseIterable {
 
     var deal: MatgoFixtureDeal {
         if self == .capturedMany { return Self.capturedDeal() }
+        if self == .deckOne || self == .deckEmpty { return Self.lastDeckDeal(empty: self == .deckEmpty) }
         let baseHand: [HwatuCard] = [.m01Pi1, .m02Hongdan, .m03Pi1, .m04Yeol, .m05Pi1,
                                      .m06Cheongdan, .m07Pi1, .m08Gwang, .m09Pi1, .m10Yeol]
         var floorCards: [HwatuCard] = self == .floor12
@@ -149,6 +151,34 @@ enum MatgoFixtureScene: String, CaseIterable {
         return next
     }
 
+    var lastDeckTarget: MatgoTableModel {
+        var target = MatgoFixtureScene.deckEmpty.deal.model
+        target.events = [.flipped(seat: 0, card: .m06Pi1)]
+        return target
+    }
+
+    private static func lastDeckDeal(empty: Bool) -> MatgoFixtureDeal {
+        var deal = MatgoFixtureScene.myTurn.deal
+        let hand: [HwatuCard] = [.m01Pi1]
+        let opponent: [HwatuCard] = [.m02Pi1]
+        let floor: [HwatuCard] = [.m03Pi1, .m04Pi1, .m05Pi1] + (empty ? [.m06Pi1] : [])
+        deal.deck = empty ? [] : [.m06Pi1]
+        let used = Set(hand + opponent + floor + deal.deck)
+        let captured = HwatuCard.allCases.filter { !used.contains($0) }
+        let mine = Array(captured.prefix(21))
+        let theirs = Array(captured.dropFirst(21))
+        deal.model.me.captured = capture(mine)
+        deal.model.opponent.captured = capture(theirs)
+        deal.model.me.score = MatgoScore.score(mine, gukjinAsPi: false).total
+        deal.model.opponent.score = MatgoScore.score(theirs, gukjinAsPi: false).total
+        deal.model.hand = hand.map { .init(card: $0, matchesFloor: false) }
+        deal.opponentCards = opponent
+        deal.model.opponentHandCount = opponent.count
+        deal.model.floor = floor.map { .init(month: $0.month, cards: [$0]) }
+        deal.model.deckCount = deal.deck.count
+        return deal
+    }
+
     private static func capture(_ cards: [HwatuCard]) -> MatgoTableModel.Captured {
         .init(gwang: cards.filter { $0.kind == .gwang }, yeol: cards.filter { $0.kind == .yeol },
               tti: cards.filter { $0.kind == .tti }, pi: cards.filter { $0.kind == .pi || $0.kind == .ssangpi },
@@ -228,9 +258,11 @@ struct MatgoFixtureScreen: View {
                     .accessibilityIdentifier("matgo.fixture.choice")
             }
             .overlay(alignment: .topTrailing) {
-                if scene == .events || scene == .motionOpponent {
+                if scene == .events || scene == .motionOpponent || scene == .deckOne {
                     Button {
-                        if scene == .motionOpponent {
+                        if scene == .deckOne {
+                            model = model.deckCount == 0 ? MatgoFixtureScene.myTurn.deal.model : scene.lastDeckTarget
+                        } else if scene == .motionOpponent {
                             model = scene.motionTarget
                         } else {
                             model.events = []
@@ -272,7 +304,7 @@ struct MatgoFixtureScreen: View {
             }
         } else {
             MatgoTableView(model: model, actions: actions, onAgain: { lastChoice = "again" },
-                           motionSpeed: scene == .motionOpponent ? 4 : 1,
+                           motionSpeed: scene == .motionOpponent || scene == .deckOne ? 4 : 1,
                            clock: clock, initialLeaveConfirmation: scene == .onlineLeave)
         }
     }
