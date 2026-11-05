@@ -59,9 +59,24 @@ final class SeotdaUITests: XCTestCase {
             for move in ["die", "check", "call", "ttadang", "half"] {
                 let button = app.buttons["seotda.button.\(move)"]
                 XCTAssertTrue(window.contains(button.frame))
+                if button.isEnabled { XCTAssertTrue(button.isHittable) }
                 for seat in 0..<count {
                     XCTAssertFalse(button.frame.intersects(item(app, "seotda.seat.\(seat)").frame))
                 }
+            }
+            for seat in 0..<count {
+                for suffix in ["chips", "bet"] {
+                    let field = item(app, "seotda.seat.\(seat).\(suffix)")
+                    XCTAssertTrue(window.contains(field.frame))
+                    let visible = seat == 0 ? window : app.scrollViews.firstMatch.frame
+                    XCTAssertTrue(visible.contains(field.frame))
+                    for move in ["die", "check", "call", "ttadang", "half"] {
+                        XCTAssertFalse(field.frame.intersects(app.buttons["seotda.button.\(move)"].frame))
+                    }
+                }
+            }
+            if count == 4 {
+                XCTAssertTrue(app.scrollViews.firstMatch.frame.contains(item(app, "seotda.seat.3.folded").frame))
             }
             capture(app, "\(count)-L")
             app.terminate()
@@ -194,11 +209,15 @@ final class SeotdaUITests: XCTestCase {
         let table = launch("two-my-turn")
         XCTAssertTrue(item(table, "seotda.fixture.ready").waitForExistence(timeout: 8))
         table.buttons["seotda.leave"].tap()
-        let confirmation = table.buttons.matching(NSPredicate(format: "label == '나가기'")).allElementsBoundByIndex.last!
+        let confirmation = table.buttons["seotda.leave.confirm"].firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
         XCTAssertEqual(item(table, "seotda.fixture.choice").value as? String, "")
+        XCTAssertTrue(confirmation.isHittable)
+        capture(table, "leave-confirm")
         confirmation.tap()
-        XCTAssertEqual(item(table, "seotda.fixture.choice").value as? String, "leave")
+        let left = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "leave"),
+                                             object: item(table, "seotda.fixture.choice"))
+        XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 3), .completed)
     }
 
     @MainActor func test_AX5에서도_자리와_다섯_단추가_겹치지_않고_모두_닿는다() {

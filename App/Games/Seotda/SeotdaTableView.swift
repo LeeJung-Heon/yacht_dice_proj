@@ -106,26 +106,28 @@ struct SeotdaTableView: View {
             HStack(alignment: .top, spacing: 30) { seat(opponents[0]); seat(opponents[2]) }
         } else if opponents.count == 2 {
             HStack(alignment: .top, spacing: 16) { ForEach(opponents) { seat($0) } }
-            pot.padding(.vertical, 22)
+            pot.padding(.vertical, playback.showdown == nil ? 22 : 0)
         } else {
             ForEach(opponents) { seat($0).frame(maxWidth: 200) }
-            pot.padding(.vertical, 36)
+            pot.padding(.vertical, playback.showdown == nil ? 36 : 0)
         }
     }
 
     private func seat(_ seat: SeotdaTableModel.Seat) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: large ? 6 : 4) {
             name(seat)
             chips(seat)
-            publicCards(seat, width: large ? 52 : 28)
+            publicCards(seat, width: large ? 52 : playback.showdown != nil ? (opponents.count == 3 ? 34 : 44) : 22)
             if playback.revealedSeats.contains(seat.seat), let hand = seat.hand {
                 Text(hand.name).font(.caption.bold()).foregroundStyle(theme.brass)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if playback.showdown == nil { bet(seat) }
-            if !seat.isAlive && playback.showdown == nil { Text("다이").font(.caption.bold()) }
+            if !seat.isAlive && playback.showdown == nil {
+                Text("다이").font(.caption.bold()).accessibilityIdentifier("seotda.seat.\(seat.seat).folded")
+            }
         }
-        .frame(maxWidth: .infinity).padding(12)
+        .frame(maxWidth: .infinity).padding(large ? 12 : 8)
         .background(theme.plate, in: RoundedRectangle(cornerRadius: 26))
         .overlay { turnRing(seat) }
         .opacity(seat.isSeated ? 1 : 0.45)
@@ -136,7 +138,7 @@ struct SeotdaTableView: View {
         HStack(spacing: 6) {
             Image(systemName: seat.isSeated ? (seat.isComputer ? "desktopcomputer" : "person.fill") : "xmark.circle")
                 .font(.system(size: 16, weight: .semibold)).foregroundStyle(seat.isTurn ? theme.brassInk : theme.inkSecondary)
-                .frame(width: 28, height: 28)
+                .frame(width: large ? 28 : 24, height: large ? 28 : 24)
                 .background(seat.isTurn ? theme.brass : theme.raised, in: Circle())
                 .accessibilityHidden(true)
             Text(seat.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
@@ -158,14 +160,14 @@ struct SeotdaTableView: View {
 
     private func bet(_ seat: SeotdaTableModel.Seat) -> some View {
         Text(SeotdaStyle.money(seat.bet)).font(.caption.weight(.heavy).monospacedDigit())
-            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 5)
+            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, large ? 5 : 3)
             .background(theme.raised, in: Capsule())
             .accessibilityLabel("이번 판 베팅 \(SeotdaStyle.money(seat.bet))").accessibilityIdentifier("seotda.seat.\(seat.seat).bet")
     }
 
     private func turnRing(_ seat: SeotdaTableModel.Seat) -> some View {
         RoundedRectangle(cornerRadius: 26).strokeBorder(seat.isTurn ? theme.brass : .clear, lineWidth: 2)
-            .accessibilityHidden(true)
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private func publicCards(_ seat: SeotdaTableModel.Seat, width: CGFloat) -> some View {
@@ -195,7 +197,7 @@ struct SeotdaTableView: View {
 
     private var pot: some View {
         VStack(spacing: 5) {
-            SeotdaChips().frame(width: 54, height: 35).accessibilityHidden(true)
+            SeotdaChips().frame(width: 54, height: large ? 35 : 30).accessibilityHidden(true)
             Text(SeotdaStyle.money(shown.pot)).font(.title2.bold().monospacedDigit())
                 .accessibilityLabel("판돈 \(SeotdaStyle.money(shown.pot))").accessibilityIdentifier("seotda.pot")
             if case .rematch = playback.cue {
@@ -216,6 +218,10 @@ struct SeotdaTableView: View {
             layout { name(seat); if !large { Spacer(minLength: 0) }; chips(seat) }
             if playback.showdown != nil {
                 publicCards(seat, width: 62)
+                if playback.revealedSeats.contains(seat.seat), let hand = seat.hand {
+                    Text(hand.name).font(.caption.bold()).foregroundStyle(theme.brass)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 let handLayout = large ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 20))
                 handLayout {
