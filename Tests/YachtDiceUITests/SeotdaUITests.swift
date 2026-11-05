@@ -55,6 +55,14 @@ final class SeotdaUITests: XCTestCase {
             XCTAssertEqual(app.buttons["seotda.button.check"].isEnabled, count != 4)
             XCTAssertTrue(app.buttons["seotda.button.call"].label.contains(count == 4 ? "2만 원" : "0원"))
             XCTAssertTrue(app.buttons["seotda.button.ttadang"].label.contains(count == 4 ? "4만 원" : "2만 원"))
+            let window = app.windows.firstMatch.frame
+            for move in ["die", "check", "call", "ttadang", "half"] {
+                let button = app.buttons["seotda.button.\(move)"]
+                XCTAssertTrue(window.contains(button.frame))
+                for seat in 0..<count {
+                    XCTAssertFalse(button.frame.intersects(item(app, "seotda.seat.\(seat)").frame))
+                }
+            }
             capture(app, "\(count)-L")
             app.terminate()
         }
@@ -110,6 +118,10 @@ final class SeotdaUITests: XCTestCase {
                 }
             }
             capture(app, scene)
+            if scene != "uncontested" {
+                reveal(app, item(app, "seotda.showdown.hand.0"))
+                capture(app, scene + "-ladder")
+            }
             app.terminate()
         }
     }
@@ -158,6 +170,35 @@ final class SeotdaUITests: XCTestCase {
         reveal(app, app.buttons["seotda.menu.attribution"])
         app.buttons["seotda.menu.attribution"].tap()
         XCTAssertTrue(item(app, "hwatu.credits.author").waitForExistence(timeout: 4))
+    }
+
+    @MainActor func test_AX5의_메뉴_족보_결과와_나가기_확인을_읽는다() {
+        let menu = launch("menu", large: true)
+        XCTAssertTrue(menu.buttons["seotda.menu.computers.1"].waitForExistence(timeout: 8))
+        capture(menu, "menu-AX5")
+        reveal(menu, menu.buttons["seotda.menu.start"])
+        XCTAssertTrue(menu.windows.firstMatch.frame.contains(menu.buttons["seotda.menu.start"].frame))
+        capture(menu, "menu-AX5-start")
+        reveal(menu, menu.buttons["seotda.menu.guide"])
+        menu.buttons["seotda.menu.guide"].tap()
+        XCTAssertTrue(item(menu, "seotda.guideSheet").waitForExistence(timeout: 4))
+        capture(menu, "guide-AX5")
+        reveal(menu, item(menu, "seotda.guide.step.28"))
+        capture(menu, "guide-AX5-bottom")
+        menu.terminate()
+        let result = launch("match-won", large: true)
+        XCTAssertTrue(item(result, "seotda.result").waitForExistence(timeout: 12))
+        reveal(result, result.buttons["seotda.result.again"])
+        capture(result, "result-AX5")
+        result.terminate()
+        let table = launch("two-my-turn")
+        XCTAssertTrue(item(table, "seotda.fixture.ready").waitForExistence(timeout: 8))
+        table.buttons["seotda.leave"].tap()
+        let confirmation = table.buttons.matching(NSPredicate(format: "label == '나가기'")).allElementsBoundByIndex.last!
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 3))
+        XCTAssertEqual(item(table, "seotda.fixture.choice").value as? String, "")
+        confirmation.tap()
+        XCTAssertEqual(item(table, "seotda.fixture.choice").value as? String, "leave")
     }
 
     @MainActor func test_AX5에서도_자리와_다섯_단추가_겹치지_않고_모두_닿는다() {

@@ -33,19 +33,27 @@ struct SeotdaTableView: View {
             if shown.result == nil {
             VStack(spacing: 0) {
                 header
-                ScrollView {
-                    VStack(spacing: large ? 18 : 10) {
-                        if large {
+                if large {
+                    ScrollView {
+                        VStack(spacing: 18) {
                             if let mine { mySeat(mine) }
                             pot
                             ForEach(opponents) { seat($0) }
-                        } else {
-                            ring
-                            if let mine { mySeat(mine) }
+                            if let showdown = playback.showdown { comparison(showdown) }
+                            bets
+                        }.padding(12)
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        ScrollView {
+                            VStack(spacing: 10) {
+                                ring
+                                if let showdown = playback.showdown { comparison(showdown) }
+                            }.padding(.top, 6).padding(.bottom, 8)
                         }
-                        if let showdown = playback.showdown { comparison(showdown) }
+                        if let mine { mySeat(mine) }
                         bets
-                    }.padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 14)
+                    }.padding(.horizontal, 12).padding(.bottom, 10)
                 }
             }
             .overlayPreferenceValue(SeotdaAnchors.self) { anchors in
@@ -80,7 +88,7 @@ struct SeotdaTableView: View {
     private var header: some View {
         HStack {
             Button { confirmingLeave = true } label: {
-                Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                Image(systemName: "chevron.left").font(.system(size: 20, weight: .bold)).frame(width: 44, height: 44)
             }.accessibilityLabel("나가기").accessibilityIdentifier("seotda.leave")
             Spacer(minLength: 0)
             Text("섯다").font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier("seotda.table")
@@ -127,7 +135,7 @@ struct SeotdaTableView: View {
     private func name(_ seat: SeotdaTableModel.Seat) -> some View {
         HStack(spacing: 6) {
             Image(systemName: seat.isSeated ? (seat.isComputer ? "desktopcomputer" : "person.fill") : "xmark.circle")
-                .font(.caption).foregroundStyle(seat.isTurn ? theme.brassInk : theme.inkSecondary)
+                .font(.system(size: 16, weight: .semibold)).foregroundStyle(seat.isTurn ? theme.brassInk : theme.inkSecondary)
                 .frame(width: 28, height: 28)
                 .background(seat.isTurn ? theme.brass : theme.raised, in: Circle())
                 .accessibilityHidden(true)
@@ -171,9 +179,17 @@ struct SeotdaTableView: View {
                     .accessibilityIdentifier("seotda.seat.\(seat.seat).card.\(index)")
             }
         }
-        .padding(.top, playback.winner == seat.seat ? 8 : 0)
+        .padding(.top, 8)
         .offset(y: playback.winner == seat.seat && !reduced ? -8 : 0)
         .shadow(color: revealed && (seat.hand?.step ?? 28) <= 2 ? theme.brass.opacity(0.6) : .clear, radius: 10)
+        .overlay {
+            if let showdown = playback.showdown, case .win(let winner, let caught) = showdown.outcome,
+               caught != nil, playback.winner == seat.seat, winner == seat.seat {
+                Image(systemName: "scope").font(.system(size: 82, weight: .ultraLight)).foregroundStyle(theme.brass)
+                    .scaleEffect(reduced ? 1 : playback.moving ? 1.15 : 0.75)
+                    .opacity(playback.moving ? 0.3 : 0.8).accessibilityHidden(true)
+            }
+        }
         .opacity(seat.isAlive || revealed ? 1 : 0.45)
     }
 
@@ -184,6 +200,7 @@ struct SeotdaTableView: View {
                 .accessibilityLabel("판돈 \(SeotdaStyle.money(shown.pot))").accessibilityIdentifier("seotda.pot")
             if case .rematch = playback.cue {
                 Image(systemName: "arrow.trianglehead.2.clockwise.rotate.90").font(.title2)
+                    .rotationEffect(.degrees(reduced ? 0 : playback.moving ? 180 : 0))
                     .accessibilityLabel("재경기").accessibilityIdentifier("seotda.rematch")
             }
             if case .sweep = playback.cue {
@@ -229,8 +246,8 @@ struct SeotdaTableView: View {
                 .opacity(card == nil ? 0.18 : 1)
         }
         .buttonStyle(.plain).disabled(card == nil)
-        .highPriorityGesture(DragGesture(minimumDistance: 16).onChanged { value in
-            if max(abs(value.translation.width), abs(value.translation.height)) >= 28, let card { reveal(card) }
+        .gesture(SeotdaRevealGesture(enabled: card != nil && !opened) {
+            if let card { reveal(card) }
         })
         .accessibilityLabel(opened ? card?.spokenName ?? "덮인 패" : "덮인 패")
         .accessibilityHint(opened ? "" : "누르거나 끌어 펼친다")
@@ -278,7 +295,8 @@ struct SeotdaTableView: View {
     private func comparison(_ showdown: SeotdaTableModel.Showdown) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: "rectangle.stack.fill").foregroundStyle(theme.brass)
-                .accessibilityLabel(showdownAnnouncement(showdown)).accessibilityIdentifier("seotda.showdown")
+                .accessibilityLabel(playback.revealedSeats.count == showdown.hands.count ? showdownAnnouncement(showdown) : "패 공개")
+                .accessibilityIdentifier("seotda.showdown")
             ForEach(shown.seats.filter { playback.revealedSeats.contains($0.seat) }) { seat in
                 if let hand = showdown.hands[seat.seat] {
                     let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
@@ -336,13 +354,16 @@ struct SeotdaTableView: View {
 
     @ViewBuilder private func flight(_ anchors: [String: Anchor<CGRect>], geometry: GeometryProxy) -> some View {
         if !reduced {
-            let path: (String, String, Bool)? = switch playback.cue {
-            case .deal(let seat): ("pot", "seat.\(seat)", true)
-            case .bet(let seat): ("seat.\(seat)", "pot", false)
-            case .sweep(let seat): ("pot", "seat.\(seat)", false)
-            default: nil
+            let paths: [(String, String, Bool)] = switch playback.cue {
+            case .ante: shown.seats.filter(\.isSeated).map { ("seat.\($0.seat)", "pot", false) }
+            case .deal(let seat): [("pot", "seat.\(seat)", true)]
+            case .bet(let seat) where playback.betAmount > 0: [("seat.\(seat)", "pot", false)]
+            case .sweep(let seat): [("pot", "seat.\(seat)", false)]
+            default: []
             }
-            if let path, let source = anchors[path.0], let destination = anchors[path.1] {
+            ForEach(paths.indices, id: \.self) { index in
+                let path = paths[index]
+                if let source = anchors[path.0], let destination = anchors[path.1] {
                 let start = geometry[source], end = geometry[destination]
                 Group {
                     if path.2 { HwatuCardView().frame(width: 28) }
@@ -350,6 +371,7 @@ struct SeotdaTableView: View {
                 }
                 .position(x: playback.moving ? end.midX : start.midX, y: playback.moving ? end.midY : start.midY)
                 .opacity(playback.moving ? 0 : 1)
+                }
             }
         }
     }

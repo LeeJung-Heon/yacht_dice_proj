@@ -19,6 +19,7 @@ struct SeotdaGuideView: View {
                     ForEach(SeotdaGuide.specials) { row in
                         VStack(alignment: .leading, spacing: 12) {
                             Text(row.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                                .accessibilityLabel("\(row.name), \(row.cards.map(\.spokenName).joined(separator: ", "))")
                             cards(row.cards, width: 44)
                             Text(row.detail).font(.body).fixedSize(horizontal: false, vertical: true)
                         }

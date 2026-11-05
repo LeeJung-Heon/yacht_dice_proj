@@ -18,6 +18,7 @@ final class SeotdaPlayback {
     private(set) var isPlaying = false
     private(set) var moving = false
     private(set) var reduceMotion = false
+    private(set) var betAmount = 0
     private(set) var dealOrder: [Int] = []
     private var lastReceived: SeotdaTableModel?
     private var queue: [Job] = []
@@ -74,18 +75,22 @@ final class SeotdaPlayback {
 
     private static func identity(_ model: SeotdaTableModel) -> SeotdaTableModel {
         var value = model
-        value.result?.reward = nil
+        value.result = nil
         return value
     }
 
     private func drain(run: Int) async {
+        guard run == generation, !Task.isCancelled else { return }
         do {
             while !queue.isEmpty {
+                guard run == generation else { return }
+                try Task.checkCancellation()
                 let job = queue.removeFirst()
                 model.result = nil
                 model.buttons = model.buttons.map { var b = $0; b.isEnabled = false; return b }
                 for event in job.target.events {
                     try Task.checkCancellation()
+                    betAmount = 0
                     switch event {
                     case .ante(let seats, let amount):
                         clearShowdown()
@@ -109,6 +114,7 @@ final class SeotdaPlayback {
                         model.myHand = model.myCards.count == 2 ? job.target.myHand : nil
                         cue = .deal(seat)
                     case .bet(let seat, let move, let amount):
+                        betAmount = amount
                         changeSeat(seat) { s in
                             s.chips -= amount; s.bet += amount; s.isTurn = false
                             if move == .die { s.isAlive = false }
@@ -148,6 +154,10 @@ final class SeotdaPlayback {
                         }
                     case .uncontested(let seat):
                         clearShowdown()
+                        for index in model.seats.indices {
+                            model.seats[index].isAlive = model.seats[index].seat == seat
+                            model.seats[index].isTurn = false
+                        }
                         winner = seat
                         cue = .winner(seat)
                     case .won(let seat, let pot):
@@ -179,6 +189,7 @@ final class SeotdaPlayback {
                         model.myCards = []; model.myHand = nil
                         for index in model.seats.indices { model.seats[index].cardCount = 0 }
                     case .showdown: try await pause(0.38 * job.speed)
+                    case .ante, .dealt, .bet: try await pause(0.32 * job.speed)
                     default: try await pause(0.13 * job.speed)
                     }
                 }
@@ -233,6 +244,8 @@ final class SeotdaPlayback {
                     model.seats[index].bet = max(0, model.seats[index].bet - amount)
                 }
                 model.pot = max(0, model.pot - seats.count * amount)
+            case .stoodUp(let seat):
+                if let i = model.seats.firstIndex(where: { $0.seat == seat }) { model.seats[i].isSeated = true }
             case .dealt(let seat):
                 if let i = model.seats.firstIndex(where: { $0.seat == seat }) { model.seats[i].cardCount = max(0, model.seats[i].cardCount - 1) }
             case .won(let seat, let pot):

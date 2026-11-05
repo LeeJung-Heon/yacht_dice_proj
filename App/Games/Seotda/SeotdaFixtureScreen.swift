@@ -5,6 +5,7 @@ import GameCore
 struct SeotdaFixtureScreen: View {
     let scene: String
     @State private var model: SeotdaTableModel
+    @State private var pendingModel: SeotdaTableModel?
     @State private var choice = ""
     @State private var ready = false
     @State private var showingGuide = false
@@ -12,24 +13,29 @@ struct SeotdaFixtureScreen: View {
 
     init(scene: String) {
         self.scene = scene
-        _model = State(initialValue: Self.makeModel(scene))
+        let pair = Self.makeModels(scene)
+        _model = State(initialValue: pair.initial)
+        _pendingModel = State(initialValue: pair.target)
     }
 
     static func requested(_ arguments: [String]) -> String? {
         guard let index = arguments.firstIndex(of: "-seotdaFixture"), arguments.indices.contains(index + 1) else { return nil }
         let value = arguments[index + 1]
-        return ["menu", "showdown-folded", "showdown-gwang"].contains(value) || SeotdaFixtureScene(rawValue: value) != nil ? value : nil
+        return ["menu", "showdown-folded"].contains(value) || SeotdaFixtureScene(rawValue: value) != nil ? value : nil
     }
 
-    private static func makeModel(_ scene: String) -> SeotdaTableModel {
-        guard scene == "showdown-folded" || scene == "showdown-gwang" else {
-            return (SeotdaFixtureScene(rawValue: scene) ?? .twoMyTurn).model
+    private static func makeModels(_ scene: String) -> (initial: SeotdaTableModel, target: SeotdaTableModel?) {
+        guard scene == "showdown-folded" else {
+            return ((SeotdaFixtureScene(rawValue: scene) ?? .twoMyTurn).model, nil)
         }
         let prefix: [HwatuCard] = [.m03Gwang, .m02Yeol, .m05Yeol, .m08Gwang, .m06Yeol]
         var state = Seotda.start(chips: [200_000, 200_000, 200_000], ante: 10_000, dealer: 0, clockwise: true,
                                  deck: prefix + Seotda.deck.filter { !prefix.contains($0) }, rng: 7)
-        for move in [Seotda.Move.check, .die, .check, .check, .check] { state = Seotda.apply(move, to: state) }
-        return SeotdaSession.model(state, mySeat: 0, players: SeotdaFixtureScene.players(3))
+        for move in [Seotda.Move.check, .die, .check, .check] { state = Seotda.apply(move, to: state) }
+        var initial = SeotdaSession.model(state, mySeat: 0, players: SeotdaFixtureScene.players(3))
+        initial.events = []
+        let final = SeotdaSession.model(Seotda.apply(.check, to: state), mySeat: 0, players: SeotdaFixtureScene.players(3))
+        return (initial, final)
     }
 
     var body: some View {
@@ -43,7 +49,12 @@ struct SeotdaFixtureScreen: View {
             } else {
                 SeotdaTableView(model: model, onAction: { action in
                     switch action { case .bet(let move): choice = "bet:\(move.rawValue)"; case .leave: choice = "leave" }
-                }, onPresented: { ready = true }, onAgain: { choice = "again" })
+                }, onPresented: {
+                    if let pendingModel {
+                        self.pendingModel = nil
+                        model = pendingModel
+                    } else { ready = true }
+                }, onAgain: { choice = "again" })
                 .safeAreaInset(edge: .bottom) {
                     if scene == "second-round" {
                         Button("다음 판") {

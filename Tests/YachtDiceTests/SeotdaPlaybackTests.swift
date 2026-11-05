@@ -68,6 +68,36 @@ struct SeotdaPlaybackTests {
         }
     }
 
+    @Test func 취소_직후_새_재생을_받아도_완료를_잃지_않는다() async {
+        let first = SeotdaFixtureScene.twoMyTurn.model
+        let next = SeotdaFixtureScene.threeMyTurn.model
+        var completions = 0
+        let playback = SeotdaPlayback(model: first, onSound: { _ in }, onPresented: { completions += 1 })
+        playback.receive(first, reduced: true, speed: 0)
+        playback.cancel()
+        playback.receive(next, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(completions == 1)
+        #expect(playback.model == next)
+    }
+
+    @Test func 결과가_나중에_붙어도_옛_공개를_반복하지_않는다() async {
+        var target = SeotdaFixtureScene.matchWon.model
+        let result = target.result
+        target.result = nil
+        var completions = 0
+        var flips = 0
+        let playback = SeotdaPlayback(model: target, onSound: { if $0 == .flip { flips += 1 } }, onPresented: { completions += 1 })
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        target.result = result
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(completions == 1)
+        #expect(flips == 2)
+        #expect(playback.model.result == result)
+    }
+
     @Test func 보상_갱신은_재생하지_않고_취소하면_완료를_알리지_않는다() async {
         var target = SeotdaFixtureScene.matchWon.model
         var count = 0
