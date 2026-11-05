@@ -50,6 +50,22 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_들린_패의_윗부분을_눌러도_그_패를_낸다() {
+        let app = launch("my-turn", reduced: true)
+        let card = app.buttons["matgo.hand.01-pi-1"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        let visibleTop = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: card.frame.midX, dy: card.frame.minY - 13))
+        card.tap()
+        XCTAssertEqual(card.value as? String, "들어 올림")
+        XCTAssertFalse(card.frame.intersects(app.buttons["matgo.captured.me"].frame))
+        capture(app, "raised-card-top")
+        visibleTop.tap()
+        choice(app, "play:01-pi-1:false")
+        XCTAssertFalse(item(app, "matgo.capturedSheet.me").exists)
+    }
+
+    @MainActor
     func test_재생_중에도_현재_먹은_패를_펼쳐_본다() {
         let app = launch("motion-opponent")
         let replay = app.buttons["matgo.fixture.replay"]
@@ -323,8 +339,17 @@ final class MatgoUITests: XCTestCase {
         let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.hand.'")).allElementsBoundByIndex
         XCTAssertEqual(cards.count, 10)
         XCTAssertLessThan((cards.map { $0.frame.midY }.max() ?? 0) - (cards.map { $0.frame.midY }.min() ?? 0), 20)
-        for card in cards {
-            card.tap()
+        for identifier in cards.map(\.identifier) {
+            let card = app.buttons[identifier]
+            // 앞서 들린 패에 가리지 않은 아래쪽을 눌러 다음 패를 고른다.
+            let frame = card.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.maxY - 2)).tap()
+            if card.value as? String != "들어 올림" {
+                capture(app, "hand-selection-failure", narrow: true)
+                let tree = XCTAttachment(string: "누른 패: \(identifier), 영역: \(frame)\n" + app.debugDescription)
+                tree.lifetime = .keepAlways
+                add(tree)
+            }
             XCTAssertEqual(card.value as? String, "들어 올림", card.identifier)
             choice(app, "없음")
         }

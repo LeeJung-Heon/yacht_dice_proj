@@ -79,8 +79,8 @@ struct MatgoTableView: View {
                         .scrollBounceBehavior(.basedOnSize)
                 } else {
                     GeometryReader { geometry in
-                        // 상대 명패와 손패가 위쪽 줄로 옮겨 간 50pt를 판 안의 여백에서 뺀다.
-                        tableContent(floorHeight: min(386, max(300, geometry.size.height - 242)))
+                        // 들린 손패의 위쪽 여백까지 확보해 먹은 패 줄과 닿지 않게 한다.
+                        tableContent(floorHeight: min(386, max(300, geometry.size.height - 258)))
                     }
                 }
                 controls
@@ -303,7 +303,7 @@ struct MatgoTableView: View {
                 }
             }
         }
-        .frame(height: 132)
+        .frame(height: 148)
         .compositingGroup()
         .opacity(model.isMyTurn ? 1 : 0.45)
     }
@@ -345,15 +345,17 @@ struct MatgoTableView: View {
                         }
                         .rotationEffect(.degrees(raised ? 0 : fraction * 15), anchor: UnitPoint(x: 0.5, y: 0.82))
                         .position(x: cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step,
-                                  y: raised ? 54 : 62 + abs(fraction) * 4.8)
+                                  y: raised ? 64 : 78 + abs(fraction) * 4.8)
                         .zIndex(raised ? 100 : Double(index))
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                // 그림은 겹치고 누르는 영역은 겹치지 않는다. 양끝도 한 번에 고를 수 있다.
+                // 들리지 않은 패는 각자의 칸으로 고르고, 들린 패는 보이는 그림 전체로 누른다.
                 // 결과·나가기 창이 덮으면 투명한 누름 영역이 창 단추의 접근성 적중을 가로채므로 만들지 않는다.
                 if !covered { ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
+                    let raised = selected == handCard.card
                     let left = index == 0 ? 0 : edge + (CGFloat(index) - 0.5) * step
                     let right = index == cards.count - 1 ? geometry.size.width : edge + (CGFloat(index) + 0.5) * step
+                    let center = cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step
                     Button {
                         guard canPlay else { return }
                         if selected == handCard.card { submit(handCard) }
@@ -362,16 +364,17 @@ struct MatgoTableView: View {
                         Color.clear.contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .frame(width: max(1, right - left), height: 120)
-                    .position(x: (left + right) / 2, y: 66)
+                    .frame(width: raised ? 82 : max(1, right - left), height: raised ? 76 * 144 / 92 + 6 : 120)
+                    .position(x: raised ? center : (left + right) / 2, y: raised ? 64 : 82)
                     .disabled(!canPlay)
                     .accessibilityLabel(handCard.card.spokenName)
                     .accessibilityValue(selected == handCard.card ? "들어 올림" : (handCard.matchesFloor ? "짝 있음" : "들어 올리지 않음"))
                     .accessibilityHint(selected == handCard.card ? "한 번 더 누르면 낸다" : "누르면 들어 올린다")
                     .accessibilityIdentifier("matgo.hand.\(handCard.id)")
-                    .zIndex(200)
+                    .zIndex(raised ? 201 : 200)
                 } }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
             .gesture(
                 MatgoHandSlideGesture(enabled: canPlay && !blocked && !voiceOver) { location in
