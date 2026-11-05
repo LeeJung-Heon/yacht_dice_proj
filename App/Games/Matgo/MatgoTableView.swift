@@ -200,8 +200,9 @@ struct MatgoTableView: View {
         return Button { capturedOwner = owner } label: {
             MatgoCapturedRow(captured: player.captured, owner: player.name, prefix: owner.rawValue, motion: cardMotion)
         }
-        .buttonStyle(.plain).disabled(playback.isPlaying)
+        .buttonStyle(.plain)
         .accessibilityLabel("\(player.name) 먹은 패 자세히 보기")
+        .accessibilityValue(player.captured.spokenSummary)
         .accessibilityIdentifier("matgo.captured.\(owner.rawValue)")
     }
 

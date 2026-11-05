@@ -120,3 +120,16 @@ extension MatgoSet {
         switch self { case .hongdan: "홍단"; case .cheongdan: "청단"; case .chodan: "초단"; case .godori: "고도리" }
     }
 }
+
+extension MatgoTableModel.Captured {
+    /// 줄 하나를 읽어도 장수와 피 수, 이룬 족보를 모두 알 수 있게 한다.
+    var spokenSummary: String {
+        MatgoCapturedGroup.allCases.map { group in
+            let cards = group.cards(in: self)
+            let count = "\(group.title) \(cards.count)장" + (group == .pi ? ", \(piCount)피" : "")
+            let names = sets.filter { group == .yeol ? $0 == .godori : group == .tti && $0 != .godori }
+                .map(\.title)
+            return ([count] + names).joined(separator: ", ")
+        }.joined(separator: ", ")
+    }
+}

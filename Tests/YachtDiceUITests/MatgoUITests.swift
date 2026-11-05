@@ -50,6 +50,31 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_재생_중에도_현재_먹은_패를_펼쳐_본다() {
+        let app = launch("motion-opponent")
+        let replay = app.buttons["matgo.fixture.replay"]
+        XCTAssertTrue(replay.waitForExistence(timeout: 8))
+        replay.tap()
+        XCTAssertTrue(item(app, "matgo.flight.01-hongdan").exists)
+        let entry = app.buttons["matgo.captured.opponent"]
+        XCTAssertTrue(entry.isEnabled)
+        entry.tap()
+        XCTAssertTrue(item(app, "matgo.capturedSheet.opponent").waitForExistence(timeout: 3))
+        XCTAssertEqual(item(app, "matgo.capturedSheet.opponent.0.count").label, "0장 · 0점")
+    }
+
+    @MainActor
+    func test_먹은_패_줄_하나에서_네_묶음과_족보를_읽는다() {
+        let app = launch("captured-many", reduced: true)
+        let entry = app.buttons["matgo.captured.opponent"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        let summary = entry.value as? String ?? ""
+        for text in ["광 3장", "열끗 4장", "띠 7장", "피 3장", "4피", "고도리", "청단", "초단"] {
+            XCTAssertTrue(summary.contains(text), "먹은 패 줄에서 \(text)를 읽을 수 없다: \(summary)")
+        }
+    }
+
+    @MainActor
     func test_먹은_패_팝업을_보는_동안에도_내_차례_시계가_흐른다() {
         for large in [false, true] {
             let app = launch("online-my-turn", large: large, reduced: true)
