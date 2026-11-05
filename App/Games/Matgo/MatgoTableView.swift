@@ -15,12 +15,15 @@ struct MatgoTableView: View {
     @Environment(\.matgoReduceMotion) private var fixtureReduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.matgoHoldEvents) private var holdEvents
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var selected: HwatuCard?
+    @State private var slideStartCard: HwatuCard?
     @State private var sortByKind = false
     @State private var localChoice: MatgoLocalChoice?
     @State private var waitingForPrompt = false
     @State private var showingLeave = false
     @State private var showingGuide = false
+    @State private var capturedOwner: MatgoCapturedOwner?
     @Namespace private var cardMotion
 
     private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
@@ -35,7 +38,7 @@ struct MatgoTableView: View {
         self.motionSpeed = motionSpeed
         self.clock = clock
         _showingLeave = State(initialValue: initialLeaveConfirmation)
-        _playback = State(initialValue: MatgoPlayback(model: model))
+        _playback = State(initialValue: MatgoPlayback(model: model, onImpact: MatgoSounds.play, onResult: { MatgoSounds.play($0, mySeat: model.mySeat) }))
     }
 
     private var canPlay: Bool { !playback.isPlaying && model.isMyTurn && model.prompt == .none && model.result == nil && localChoice == nil }
@@ -77,8 +80,8 @@ struct MatgoTableView: View {
                         .scrollBounceBehavior(.basedOnSize)
                 } else {
                     GeometryReader { geometry in
-                        // 상대 명패와 손패가 위쪽 줄로 옮겨 간 50pt를 판 안의 여백에서 뺀다.
-                        tableContent(floorHeight: min(386, max(300, geometry.size.height - 242)))
+                        // 들린 손패의 위쪽 여백까지 확보해 먹은 패 줄과 닿지 않게 한다.
+                        tableContent(floorHeight: min(386, max(300, geometry.size.height - 258)))
                     }
                 }
                 controls
@@ -136,6 +139,11 @@ struct MatgoTableView: View {
         .sheet(isPresented: $showingGuide) {
             MatgoGuideView(online: model.online != nil, secondsLeft: { clock?.turn(model.mySeat) })
         }
+        .sheet(item: $capturedOwner) { owner in
+            MatgoCapturedSheet(player: owner == .me ? model.me : model.opponent,
+                               opponentCaptured: owner == .me ? model.opponent.captured : model.me.captured, owner: owner,
+                               online: model.online != nil, secondsLeft: { clock?.turn(model.mySeat) })
+        }
         .environment(\.theme, MatgoStyle.theme)
         .overlayPreferenceValue(MatgoAnchors.self) { anchors in
             GeometryReader { geometry in
@@ -179,13 +187,25 @@ struct MatgoTableView: View {
                 player(model.opponent, mine: false)
                 opponentHand
             }
-            MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
-            MatgoFloorRing(slots: highlightedFloor, deckCount: model.deckCount, motion: cardMotion,
+            capturedRow(.opponent)
+            MatgoFloorRing(slots: highlightedFloor,
+                           deckCount: max(0, model.deckCount - playback.flights.filter { $0.source == "deck" }.count), motion: cardMotion,
                            reduceMotion: reduceMotion, height: floorHeight)
-            MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me", motion: cardMotion)
+            capturedRow(.me)
             hand
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    private func capturedRow(_ owner: MatgoCapturedOwner) -> some View {
+        let player = owner == .me ? model.me : model.opponent
+        return Button { capturedOwner = owner } label: {
+            MatgoCapturedRow(captured: player.captured, owner: player.name, prefix: owner.rawValue, motion: cardMotion)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(player.name) 먹은 패 자세히 보기")
+        .accessibilityValue(player.captured.spokenSummary)
+        .accessibilityIdentifier("matgo.captured.\(owner.rawValue)")
     }
 
     private var opponentHand: some View {
@@ -285,7 +305,7 @@ struct MatgoTableView: View {
                 }
             }
         }
-        .frame(height: 132)
+        .frame(height: 148)
         .compositingGroup()
         .opacity(model.isMyTurn ? 1 : 0.45)
     }
@@ -310,12 +330,19 @@ struct MatgoTableView: View {
         GeometryReader { geometry in
             let edge: CGFloat = 56
             let step = max(0, geometry.size.width - edge * 2) / CGFloat(max(1, cards.count - 1))
+            let raisedSize = CGSize(width: 82, height: 76 * 144 / 92 + 6)
+            let raisedY: CGFloat = 64
+            let raisedBounds = cards.firstIndex { $0.card == selected }.map { index in
+                let center = cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step
+                return CGRect(x: center - raisedSize.width / 2, y: raisedY - raisedSize.height / 2,
+                              width: raisedSize.width, height: raisedSize.height)
+            }
             ZStack(alignment: .topLeading) {
                 ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
                     let fraction = cards.count < 2 ? 0 : Double(index) / Double(cards.count - 1) * 2 - 1
                     let raised = selected == handCard.card
                     MatgoCardFace(card: handCard.card)
-                        .frame(width: 68)
+                        .frame(width: raised ? 76 : 68)
                         .padding(3)
                         .background(raised ? MatgoStyle.theme.brass : (handCard.matchesFloor && canPlay ? Theme.felt.inkSecondary : .clear),
                                     in: RoundedRectangle(cornerRadius: 8))
@@ -327,15 +354,17 @@ struct MatgoTableView: View {
                         }
                         .rotationEffect(.degrees(raised ? 0 : fraction * 15), anchor: UnitPoint(x: 0.5, y: 0.82))
                         .position(x: cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step,
-                                  y: raised ? 54 : 62 + abs(fraction) * 4.8)
+                                  y: raised ? raisedY : 78 + abs(fraction) * 4.8)
                         .zIndex(raised ? 100 : Double(index))
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                // 그림은 겹치고 누르는 영역은 겹치지 않는다. 양끝도 한 번에 고를 수 있다.
+                // 들리지 않은 패는 각자의 칸으로 고르고, 들린 패는 보이는 그림 전체로 누른다.
                 // 결과·나가기 창이 덮으면 투명한 누름 영역이 창 단추의 접근성 적중을 가로채므로 만들지 않는다.
                 if !covered { ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
+                    let raised = selected == handCard.card
                     let left = index == 0 ? 0 : edge + (CGFloat(index) - 0.5) * step
                     let right = index == cards.count - 1 ? geometry.size.width : edge + (CGFloat(index) + 0.5) * step
+                    let center = cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step
                     Button {
                         guard canPlay else { return }
                         if selected == handCard.card { submit(handCard) }
@@ -344,16 +373,34 @@ struct MatgoTableView: View {
                         Color.clear.contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .frame(width: max(1, right - left), height: 120)
-                    .position(x: (left + right) / 2, y: 66)
+                    .frame(width: raised ? raisedSize.width : max(1, right - left), height: raised ? raisedSize.height : 120)
+                    .position(x: raised ? center : (left + right) / 2, y: raised ? raisedY : 82)
                     .disabled(!canPlay)
                     .accessibilityLabel(handCard.card.spokenName)
                     .accessibilityValue(selected == handCard.card ? "들어 올림" : (handCard.matchesFloor ? "짝 있음" : "들어 올리지 않음"))
                     .accessibilityHint(selected == handCard.card ? "한 번 더 누르면 낸다" : "누르면 들어 올린다")
                     .accessibilityIdentifier("matgo.hand.\(handCard.id)")
-                    .zIndex(200)
+                    .accessibilitySortPriority(Double(cards.count - index))
+                    .zIndex(raised ? 201 : 200)
                 } }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .gesture(
+                MatgoHandSlideGesture(enabled: canPlay && !blocked && !voiceOver, began: { location in
+                    slideStartCard = raisedBounds?.contains(location) == true ? selected : nil
+                }) { location in
+                    guard !cards.isEmpty else { return }
+                    // 이미 들린 패 안에서 시작해 같은 그림 안에서 떼면 그 패를 유지한다.
+                    if let origin = slideStartCard, origin == selected, raisedBounds?.contains(location) == true { return }
+                    slideStartCard = nil
+                    let index = step > 0 ? Int(((location.x - edge) / step).rounded()) : 0
+                    let card = cards[min(cards.count - 1, max(0, index))].card
+                    guard selected != card else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { selected = card }
+                    Haptics.shared.play(.selection)
+                }
+            )
         }
     }
 
@@ -443,7 +490,9 @@ struct MatgoFloorRing: View {
             let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
             let cardWidth: CGFloat = slots.count > 8 ? (geometry.size.width < 360 ? 42 : 45) : (geometry.size.width < 360 ? 60 : 64)
             let radiusX = (geometry.size.width - 80) / 2
-            let radiusY = (geometry.size.height - 100) / 2
+            // 열두 자리에서도 손패 여백 때문에 옆자리 패가 겹치지 않도록 실제 패 높이로 여백을 잡는다.
+            let verticalInset = slots.count > 8 ? cardWidth * 144 / 92 + 12 : 100
+            let radiusY = (geometry.size.height - verticalInset) / 2
             ZStack {
                 ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
                     let angle = -Double.pi / 2 + Double(index) * 2 * .pi / Double(max(1, slots.count))
@@ -467,16 +516,20 @@ struct MatgoFloorRing: View {
                     .accessibilityHidden(slot.cards.isEmpty)
                 }
                 ZStack {
-                    ForEach(0..<3) { layer in
+                    ForEach(0..<min(3, max(0, deckCount)), id: \.self) { layer in
                         HwatuCardView(card: nil).frame(width: 56, height: 56 * 144 / 92)
                             .offset(x: CGFloat(layer - 1) * 3, y: CGFloat(1 - layer) * 3)
+                            .accessibilityIdentifier("matgo.deck.back.\(layer)")
                     }
                     Text("\(deckCount)").font(.body.bold()).padding(6)
                         .foregroundStyle(Theme.felt.table).background(Theme.felt.ivory, in: RoundedRectangle(cornerRadius: 10))
                 }
+                // 마지막 패가 떠난 뒤에도 출발 자리를 보존해 뒤집기 동작을 마친다.
+                .frame(width: 62, height: 94)
                 .matgoAnchor("deck")
                 .position(center)
-                .accessibilityElement(children: .ignore).accessibilityLabel("더미 \(deckCount)장")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(deckCount == 0 ? "빈 더미, 0장" : "더미 \(deckCount)장")
                 .accessibilityIdentifier("matgo.deck")
             }
         }
@@ -494,10 +547,10 @@ struct MatgoCapturedRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            pile(captured.gwang, name: "광", count: captured.gwang.count, index: 0)
-            pile(captured.yeol, name: "열끗", count: captured.yeol.count, index: 1)
-            pile(captured.tti, name: "띠", count: captured.tti.count, index: 2)
-            pile(captured.pi, name: "피", count: captured.piCount, index: 3)
+            ForEach(MatgoCapturedGroup.allCases) { group in
+                let cards = group.cards(in: captured)
+                pile(cards, name: group.title, count: group == .pi ? captured.piCount : cards.count, index: group.id)
+            }
         }
     }
 
@@ -508,6 +561,7 @@ struct MatgoCapturedRow: View {
                     ForEach(Array(cards.enumerated()), id: \.element.id) { offset, card in
                         MatgoCardFace(card: card, asPi: card.isGukjin && captured.gukjinAsPi)
                             .frame(width: 25)
+                            .accessibilityIdentifier("matgo.capturedCard.\(prefix).\(index).\(card.id)")
                             .offset(x: CGFloat(offset) * min(5, max(0, geometry.size.width - 25) / CGFloat(max(1, cards.count - 1))))
                     }
                     if cards.isEmpty {
