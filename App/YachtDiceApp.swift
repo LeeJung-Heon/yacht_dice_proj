@@ -24,6 +24,8 @@ struct AppRootContent: View {
         ThemedRoot {
             if ProcessInfo.processInfo.arguments.contains("-fakeHwatuGallery") {
                 HwatuGalleryScreen()
+            } else if let scene = SeotdaFixtureScreen.requested(ProcessInfo.processInfo.arguments) {
+                SeotdaFixtureScreen(scene: scene)
             } else if let scene = MatgoFixtureScreen.requested(ProcessInfo.processInfo.arguments) {
                 MatgoFixtureScreen(scene: scene)
             } else if !tournamentPreviewDismissed, let configuration = TournamentMatchPreviewScreen.configuration(from: ProcessInfo.processInfo.arguments) {
