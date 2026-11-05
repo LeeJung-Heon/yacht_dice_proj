@@ -52,11 +52,11 @@ struct MatgoPlaybackTests {
         second.prompt = .gukjin
         var seen: [MatgoTableModel.Event] = []
         var playback: MatgoPlayback!
-        playback = MatgoPlayback(model: initial) { event in
+        playback = MatgoPlayback(model: initial, onEvent: { event in
             seen.append(event)
             #expect(playback.flights.isEmpty, "동작 줄이기에서 날아가는 패를 만들었다")
             #expect(playback.model.prompt == .none, "사건이 끝나기 전에 선택을 열었다")
-        }
+        })
         playback.receive(initial, reduced: true)
         playback.receive(first, reduced: true)
         playback.receive(second, reduced: true)
@@ -76,7 +76,7 @@ struct MatgoPlaybackTests {
         target.events.insert(.jjok(seat: 1), at: 3)
         target.events.insert(.stolePi(from: 0, card: .m11Pi1), at: 4)
         var seen: [MatgoTableModel.Event] = []
-        let playback = MatgoPlayback(model: initial) { seen.append($0) }
+        let playback = MatgoPlayback(model: initial, onEvent: { seen.append($0) })
         playback.receive(initial, reduced: true)
         playback.receive(target, reduced: true)
         await playback.waitUntilIdle()
