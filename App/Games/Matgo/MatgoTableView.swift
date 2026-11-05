@@ -494,10 +494,10 @@ struct MatgoCapturedRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            pile(captured.gwang, name: "광", count: captured.gwang.count, index: 0)
-            pile(captured.yeol, name: "열끗", count: captured.yeol.count, index: 1)
-            pile(captured.tti, name: "띠", count: captured.tti.count, index: 2)
-            pile(captured.pi, name: "피", count: captured.piCount, index: 3)
+            ForEach(MatgoCapturedGroup.allCases) { group in
+                let cards = group.cards(in: captured)
+                pile(cards, name: group.title, count: group == .pi ? captured.piCount : cards.count, index: group.id)
+            }
         }
     }
 
@@ -508,6 +508,7 @@ struct MatgoCapturedRow: View {
                     ForEach(Array(cards.enumerated()), id: \.element.id) { offset, card in
                         MatgoCardFace(card: card, asPi: card.isGukjin && captured.gukjinAsPi)
                             .frame(width: 25)
+                            .accessibilityIdentifier("matgo.capturedCard.\(prefix).\(index).\(card.id)")
                             .offset(x: CGFloat(offset) * min(5, max(0, geometry.size.width - 25) / CGFloat(max(1, cards.count - 1))))
                     }
                     if cards.isEmpty {
