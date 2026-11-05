@@ -139,7 +139,8 @@ struct MatgoTableView: View {
             MatgoGuideView(online: model.online != nil, secondsLeft: { clock?.turn(model.mySeat) })
         }
         .sheet(item: $capturedOwner) { owner in
-            MatgoCapturedSheet(player: owner == .me ? model.me : model.opponent, owner: owner)
+            MatgoCapturedSheet(player: owner == .me ? model.me : model.opponent, owner: owner,
+                               online: model.online != nil, secondsLeft: { clock?.turn(model.mySeat) })
         }
         .environment(\.theme, MatgoStyle.theme)
         .overlayPreferenceValue(MatgoAnchors.self) { anchors in

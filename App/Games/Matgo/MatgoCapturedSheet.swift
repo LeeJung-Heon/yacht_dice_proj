@@ -10,6 +10,8 @@ enum MatgoCapturedOwner: String, Identifiable {
 struct MatgoCapturedSheet: View {
     let player: MatgoTableModel.Player
     let owner: MatgoCapturedOwner
+    let online: Bool
+    let secondsLeft: (() -> OpeningSession.Countdown?)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     private let theme = Theme.felt
@@ -24,6 +26,16 @@ struct MatgoCapturedSheet: View {
                         .accessibilityIdentifier("matgo.capturedSheet.\(owner.rawValue)")
                     Text("\(player.score)점").font(.headline).foregroundStyle(theme.brass)
                         .accessibilityIdentifier("matgo.capturedSheet.score")
+                    if online, let secondsLeft {
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            if let countdown = secondsLeft() {
+                                let seconds = ClockBadgeState(countdown: countdown).remainingSeconds
+                                Text("\(seconds)초").font(.headline.monospacedDigit()).foregroundStyle(theme.brass)
+                                    .accessibilityLabel("내 차례 \(seconds)초 남음")
+                                    .accessibilityIdentifier("matgo.capturedSheet.seconds")
+                            }
+                        }
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -46,8 +58,10 @@ struct MatgoCapturedSheet: View {
         }
         .padding(.top, 24).foregroundStyle(theme.ink).background(theme.table)
         .environment(\.theme, theme).preferredColorScheme(.dark)
-        .presentationDetents([.large]).presentationDragIndicator(.visible)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
         .presentationBackground(theme.table)
+        .presentationContentInteraction(.scrolls)
     }
 
     private func sectionView(_ section: MatgoCapturedSummary.Section) -> some View {

@@ -50,6 +50,28 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_먹은_패_팝업을_보는_동안에도_내_차례_시계가_흐른다() {
+        for large in [false, true] {
+            let app = launch("online-my-turn", large: large, reduced: true)
+            let entry = app.buttons["matgo.captured.opponent"]
+            XCTAssertTrue(entry.waitForExistence(timeout: 8))
+            reveal(app, entry)
+            entry.tap()
+            let clock = item(app, "matgo.capturedSheet.seconds")
+            XCTAssertTrue(clock.waitForExistence(timeout: 5))
+            XCTAssertTrue(clock.isHittable)
+            let initial = clock.label
+            XCTAssertTrue(initial.contains("내 차례") && initial.contains("초"))
+            let ticking = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", initial), object: clock)
+            XCTAssertEqual(XCTWaiter.wait(for: [ticking], timeout: 4), .completed, "먹은 패를 보는 동안에도 시계가 흐른다")
+            capture(app, "captured-clock", large: large)
+            app.buttons["matgo.capturedSheet.close"].tap()
+            XCTAssertTrue(app.buttons["matgo.guide"].isHittable)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_빈_더미에는_뒷면이_남지_않는다() {
         for large in [false, true] {
             let app = launch("deck-empty", large: large)
