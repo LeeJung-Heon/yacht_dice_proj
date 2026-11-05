@@ -2,7 +2,7 @@ import Foundation
 import GameCore
 
 /// 판 화면을 짓고 시험하는 고정 장면. 모두 엔진으로 정한 더미와 수를 두어 만든 실제 상태이고, 내 좌석은 0이다.
-/// UI 시험은 실행 인자 `-seotda-scene <rawValue>`로 연다.
+/// UI 시험은 실행 인자 `-seotdaFixture <rawValue>`로 연다(맞고의 `-matgoFixture`와 같은 꼴, 화면 연결은 Codex).
 enum SeotdaFixtureScene: String, CaseIterable {
     case twoMyTurn = "two-my-turn", threeMyTurn = "three-my-turn", fourMyTurn = "four-my-turn"
     case secondRound = "second-round", opponentTurn = "opponent-turn"
