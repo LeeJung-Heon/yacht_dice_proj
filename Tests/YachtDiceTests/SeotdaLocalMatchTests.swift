@@ -139,6 +139,13 @@ struct SeotdaLocalMatchTests {
         #expect(m.result == .init(won: false, reward: nil))
     }
 
+    @Test("이어 하기 카드의 설명은 컴퓨터 수와 단계다")
+    func 이어하기_설명() {
+        let s = Seotda.start(chips: [20 * man, 20 * man, 20 * man], ante: man, dealer: 0, clockwise: true, deck: deck([]))
+        #expect(SeotdaSave(state: s, levels: [nil, .hard, .hard]).subtitle == "컴퓨터 2명 · 어려움")
+        #expect(SeotdaSave(state: s, levels: [nil, .easy]).subtitle == "컴퓨터 1명 · 쉬움")
+    }
+
     @Test("내 차례가 아니면 내 수를 받지 않는다")
     func 차례() async {
         let s = Seotda.start(chips: [20 * man, 20 * man], ante: man, dealer: 1, clockwise: true, deck: deck([]))

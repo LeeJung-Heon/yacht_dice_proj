@@ -211,8 +211,10 @@ final class SeotdaPlayback {
     private func revealOrder(_ seats: [Int]) -> [Int] {
         let known = dealOrder.filter { seats.contains($0) }
         if !known.isEmpty { return known + seats.sorted().filter { !known.contains($0) } }
-        // 고정 공개 장면만 받은 경우에는 과거 선·방향이 없다. 좌석 번호 순서로 펼친다.
-        return seats.sorted()
+        // 나누기를 보지 못한 화면(이어 하기·고정 장면)은 지금 판의 선부터 좌석 번호가 느는 쪽(컴퓨터 판의 시계 방향)으로 편다.
+        let sorted = seats.sorted()
+        guard let dealer = model.seats.first(where: \.isDealer)?.seat else { return sorted }
+        return sorted.filter { $0 >= dealer } + sorted.filter { $0 < dealer }
     }
 
     private func clearShowdown() {

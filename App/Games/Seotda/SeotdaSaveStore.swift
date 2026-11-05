@@ -6,6 +6,12 @@ import YachtBot
 struct SeotdaSave: Codable, Equatable, Sendable {
     var state: Seotda.State
     var levels: [BotDifficulty?]
+
+    /// 메뉴 이어 하기 카드의 설명. 컴퓨터는 모두 같은 단계로 앉는다.
+    var subtitle: String {
+        let computers = levels.compactMap { $0 }
+        return "컴퓨터 \(computers.count)명 · \((computers.first ?? .normal).displayName)"
+    }
 }
 
 /// 다른 게임의 저장 칸(`MatchStore`)과 따로 둔다. 섯다는 좌석 수가 바뀌고 수 기록 대신 상태를 저장하기 때문이다.

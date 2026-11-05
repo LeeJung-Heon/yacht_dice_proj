@@ -111,6 +111,7 @@ final class AppContainer {
         // UI 테스트가 깨끗한 상태에서 시작할 수 있게 한다
         if arguments.contains("-resetMatch") {
             try? store.clear()
+            seotdaStore.clear()
         }
         if arguments.contains("-resetSafetyHint") { UserDefaults.standard.removeObject(forKey: "hasSeenOnlineSafetyHint") }
         do {
@@ -620,7 +621,7 @@ final class AppContainer {
     private let seotdaStore = SeotdaSaveStore()
 
     /// 저장된 섯다 경기가 있으면 메뉴의 이어 하기 카드에 쓴다.
-    var hasSavedSeotda: Bool { seotdaStore.load() != nil }
+    var savedSeotda: SeotdaSave? { seotdaStore.load() }
 
     /// 컴퓨터 `computers`명(1–3, 모두 같은 단계)과 새 섯다 경기를 연다.
     func startSeotdaBot(computers: Int, level: BotDifficulty) {

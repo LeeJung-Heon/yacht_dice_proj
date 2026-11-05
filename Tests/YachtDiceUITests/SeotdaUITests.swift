@@ -44,6 +44,64 @@ final class SeotdaUITests: XCTestCase {
         capture(app, "hub")
     }
 
+    @MainActor private func openSeotdaMenu(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 8))
+        reveal(app, app.buttons["hub.seotda"])
+        app.buttons["hub.seotda"].tap()
+        XCTAssertTrue(app.buttons["seotda.menu.start"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor private func waitEnabled(_ element: XCUIElement, timeout: TimeInterval = 30) -> Bool {
+        let done = expectation(for: NSPredicate(format: "exists == true AND isEnabled == true"), evaluatedWith: element)
+        return XCTWaiter().wait(for: [done], timeout: timeout) == .completed
+    }
+
+    @MainActor func test_허브에서_컴퓨터_판을_열어_두고_나가면_저장_없이_메뉴로_간다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-seotdaReduceMotion"]
+        app.launch()
+        openSeotdaMenu(app)
+        XCTAssertFalse(item(app, "seotda.menu.resume").exists)
+        app.buttons["seotda.menu.computers.2"].tap()
+        app.buttons["seotda.menu.level.easy"].tap()
+        app.buttons["seotda.menu.start"].tap()
+        XCTAssertTrue(item(app, "seotda.table").waitForExistence(timeout: 8))
+        for seat in 0..<3 { XCTAssertTrue(item(app, "seotda.seat.\(seat)").exists) }
+        XCTAssertFalse(item(app, "seotda.seat.3").exists)
+        // 컴퓨터가 화면 재생을 기다려 두고 내 차례가 오면 단추가 켜진다. 다이하면 다음 판에서 다시 내 차례가 온다.
+        XCTAssertTrue(waitEnabled(app.buttons["seotda.button.die"]))
+        app.buttons["seotda.button.die"].tap()
+        XCTAssertTrue(waitEnabled(app.buttons["seotda.button.die"]))
+        app.buttons["seotda.leave"].tap()
+        let confirmation = app.buttons["seotda.leave.confirm"].firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 4))
+        confirmation.tap()
+        XCTAssertTrue(app.buttons["seotda.menu.start"].waitForExistence(timeout: 8))
+        XCTAssertFalse(item(app, "seotda.menu.resume").exists)
+    }
+
+    @MainActor func test_앱을_다시_열면_섯다_판을_이어_한다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-seotdaReduceMotion"]
+        app.launch()
+        openSeotdaMenu(app)
+        app.buttons["seotda.menu.computers.1"].tap()
+        app.buttons["seotda.menu.start"].tap()
+        XCTAssertTrue(waitEnabled(app.buttons["seotda.button.die"]))
+        app.terminate()
+        app.launchArguments = ["-noPush", "-noGameCenter", "-instantComputer", "-seotdaReduceMotion"]
+        app.launch()
+        openSeotdaMenu(app)
+        let resume = item(app, "seotda.menu.resume")
+        XCTAssertTrue(resume.waitForExistence(timeout: 4))
+        XCTAssertTrue(resume.label.contains("컴퓨터 1명 · 보통"))
+        resume.tap()
+        XCTAssertTrue(item(app, "seotda.table").waitForExistence(timeout: 8))
+        XCTAssertTrue(item(app, "seotda.seat.1").exists)
+        XCTAssertFalse(item(app, "seotda.seat.2").exists)
+        XCTAssertTrue(waitEnabled(app.buttons["seotda.button.die"]))
+    }
+
     @MainActor func test_두세네_자리와_베팅_금액_활성을_모형대로_그린다() {
         for (scene, count) in [("two-my-turn", 2), ("three-my-turn", 3), ("four-my-turn", 4)] {
             let app = launch(scene)

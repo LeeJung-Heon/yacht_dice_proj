@@ -48,6 +48,27 @@ struct SeotdaPlaybackTests {
         #expect(!shown.contains(3))
     }
 
+    @Test func 나누기_이력_없이_이어_받은_공개는_선부터_시계_방향으로_편다() async {
+        // 이어 하기로 판 중간부터 받은 화면은 나누기 사건을 보지 못한다. 4인 장면의 선은 1번이다.
+        var initial = SeotdaFixtureScene.fourMyTurn.model
+        initial.events = []
+        #expect(initial.seats.first(where: \.isDealer)?.seat == 1)
+        var target = initial
+        let hands: [Int: [HwatuCard]] = [0: [.m10Yeol, .m10Cheongdan], 2: [.m05Yeol, .m06Yeol], 3: [.m01Gwang, .m02Yeol]]
+        target.events = [.showdown(hands: hands, result: .win(seat: 0, caught: nil)), .won(seat: 0, pot: 100_000)]
+        target.showdown = .init(hands: hands.mapValues { .evaluate($0[0], $0[1]) }, outcome: .win(seat: 0, caught: nil), pot: 100_000)
+        var shown: [Int] = []
+        var playback: SeotdaPlayback!
+        playback = SeotdaPlayback(model: initial, onSound: { sound in
+            if [.kkeut, .named, .ttaeng, .gwang].contains(sound), case .reveal(let seat) = playback.cue { shown.append(seat) }
+        })
+        playback.receive(initial, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(shown == [2, 3, 0])
+    }
+
     @Test func 잡기와_재경기는_공개_뒤에_나고_혼자_남으면_패를_안_보인다() async {
         for scene in [SeotdaFixtureScene.catchAmhaeng, .catchTtaeng, .rematchGusa, .rematchTie, .uncontested] {
             var sounds: [SeotdaSound] = []
