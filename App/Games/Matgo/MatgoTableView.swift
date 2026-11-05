@@ -380,6 +380,7 @@ struct MatgoTableView: View {
                     .accessibilityValue(selected == handCard.card ? "들어 올림" : (handCard.matchesFloor ? "짝 있음" : "들어 올리지 않음"))
                     .accessibilityHint(selected == handCard.card ? "한 번 더 누르면 낸다" : "누르면 들어 올린다")
                     .accessibilityIdentifier("matgo.hand.\(handCard.id)")
+                    .accessibilitySortPriority(Double(cards.count - index))
                     .zIndex(raised ? 201 : 200)
                 } }
             }
@@ -489,7 +490,9 @@ struct MatgoFloorRing: View {
             let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
             let cardWidth: CGFloat = slots.count > 8 ? (geometry.size.width < 360 ? 42 : 45) : (geometry.size.width < 360 ? 60 : 64)
             let radiusX = (geometry.size.width - 80) / 2
-            let radiusY = (geometry.size.height - 100) / 2
+            // 열두 자리에서도 손패 여백 때문에 옆자리 패가 겹치지 않도록 실제 패 높이로 여백을 잡는다.
+            let verticalInset = slots.count > 8 ? cardWidth * 144 / 92 + 12 : 100
+            let radiusY = (geometry.size.height - verticalInset) / 2
             ZStack {
                 ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
                     let angle = -Double.pi / 2 + Double(index) * 2 * .pi / Double(max(1, slots.count))

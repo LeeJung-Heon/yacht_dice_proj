@@ -743,7 +743,7 @@ final class MatgoUITests: XCTestCase {
                 XCTAssertTrue(app.windows.firstMatch.frame.contains(slot.frame), "\(slot.identifier): \(slot.frame)")
                 XCTAssertFalse(slot.frame.intersects(deck.frame), "바닥이 더미를 가린다")
                 for other in slots.dropFirst(index + 1) {
-                    XCTAssertFalse(slot.frame.intersects(other.frame), "\(slot.identifier)와 \(other.identifier)가 겹친다")
+                    XCTAssertFalse(slot.frame.intersects(other.frame), "\(slot.identifier) \(slot.frame)와 \(other.identifier) \(other.frame)가 겹친다")
                 }
             }
             capture(app, "floor-12", large: large, narrow: true)

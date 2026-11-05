@@ -130,8 +130,10 @@ final class MatgoGuideUITests: XCTestCase {
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.hand.'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         let id = card.identifier
-        card.tap()
-        XCTAssertEqual(card.value as? String, "들어 올림")
+        // 동적인 첫 항목 대신 처음 고른 패의 식별자로 같은 패를 검증한다.
+        let selectedCard = app.buttons[id]
+        selectedCard.tap()
+        XCTAssertEqual(selectedCard.value as? String, "들어 올림")
         app.buttons["matgo.guide"].tap()
         let clock = item(app, "matgo.guide.seconds")
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
