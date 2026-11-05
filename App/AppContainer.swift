@@ -404,6 +404,8 @@ final class AppContainer {
         case .alkkagi: startAlkkagiBot(level)
         case .archery: startArcheryBot(level)
         case .matgo: startMatgoBot(level)
+        // 섯다 방은 20b에서 열고, 그때 사람 하나와 컴퓨터의 방도 기기 안 판으로 연다.
+        case .seotda: break
         }
     }
 

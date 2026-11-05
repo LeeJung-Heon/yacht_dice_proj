@@ -70,6 +70,9 @@ struct GameAccent: Sendable {
             GameAccent(fill: RGB(hex: 0xBD91DF), ink: RGB(hex: 0x34203F), deep: RGB(hex: 0x805FA3))
         case .matgo:
             GameAccent(fill: RGB(hex: 0xF38DA8), ink: RGB(hex: 0x46192B), deep: RGB(hex: 0xA74867))
+        // 섯다 색은 Codex가 판 화면과 함께 정한다(시안의 연두 조작색에서 출발한 자리 값).
+        case .seotda:
+            GameAccent(fill: RGB(hex: 0xB5D97A), ink: RGB(hex: 0x24361A), deep: RGB(hex: 0x6F9740))
         }
     }
 }
