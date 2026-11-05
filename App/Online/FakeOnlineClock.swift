@@ -20,6 +20,8 @@ extension AppContainer {
             case .archery: log = try (pending ? MoveLog<Archery>.awaitingOpening() : .init(opening: .init(firstSeat: actor, seed: 1))).encoded()
             // 맞고의 온라인 판은 19b에서 서버가 연다.
             case .matgo: return
+            // 섯다의 온라인 판은 20b에서 서버가 연다.
+            case .seotda: return
             }
         } catch { return }
         let host = UUID()

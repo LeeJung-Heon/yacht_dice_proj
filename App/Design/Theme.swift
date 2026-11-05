@@ -70,6 +70,9 @@ struct GameAccent: Sendable {
             GameAccent(fill: RGB(hex: 0xBD91DF), ink: RGB(hex: 0x34203F), deep: RGB(hex: 0x805FA3))
         case .matgo:
             GameAccent(fill: RGB(hex: 0xF38DA8), ink: RGB(hex: 0x46192B), deep: RGB(hex: 0xA74867))
+        // 섯다는 시안 A의 연두 면을 쓰며 체크 표시·차례 고리를 함께 쓴다.
+        case .seotda:
+            GameAccent(fill: RGB(hex: 0xB5D97A), ink: RGB(hex: 0x24361A), deep: RGB(hex: 0x6F9740))
         }
     }
 }

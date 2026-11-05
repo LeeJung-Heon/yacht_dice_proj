@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 시작 화면. 게임 타일 여섯과 진행 중인 판·전적 카드.
+/// 시작 화면. 게임 타일 일곱과 진행 중인 판·전적 카드.
 struct HubScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
@@ -61,31 +61,13 @@ struct HubScreen: View {
 
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
                                                  count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-                            ForEach(GameID.allCases, id: \.self) { game in
-                                Button { container.showMenu(game) } label: {
-                                    VStack(alignment: .leading, spacing: 10) {
-                                        HStack(alignment: .top) {
-                                            gameBadge(game)
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: 16, weight: .heavy))
-                                                .foregroundStyle(theme.inkSecondary)
-                                                .padding(.top, 10)
-                                                .accessibilityHidden(true)
-                                        }
-                                        Text(game.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
-                                        Text(game.isAvailable ? game.subtitle : "준비 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
-                                    .paperCard(ConcentricCards.hub)
-                                    .opacity(game.isAvailable ? 1 : 0.55)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(!game.isAvailable)
-                                .accessibilityIdentifier("hub.\(game.rawValue)")
-                                .accessibilityLabel("\(game.title)\(game.isAvailable ? "" : ", 준비 중")")
+                            ForEach(GameID.allCases.filter { $0 != .seotda }, id: \.self) { game in
+                                gameTile(game)
                             }
                         }
+                        // 일곱째 칸은 한 줄을 채워 홀로 남는 반쪽 타일을 만들지 않는다.
+                        gameTile(.seotda)
+
 
                         RecordsCard(container: container)
                     }
@@ -124,6 +106,32 @@ struct HubScreen: View {
         .environment(\.theme, theme)
         .tint(theme.brass)
     }
+
+    private func gameTile(_ game: GameID) -> some View {
+        Button { container.showMenu(game) } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    gameBadge(game)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .heavy))
+                        .foregroundStyle(theme.inkSecondary)
+                        .padding(.top, 10)
+                        .accessibilityHidden(true)
+                }
+                Text(game.title).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
+                Text(game.isAvailable ? game.subtitle : "준비 중").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 146, alignment: .topLeading)
+            .paperCard(ConcentricCards.hub)
+            .opacity(game.isAvailable ? 1 : 0.55)
+        }
+        .buttonStyle(.plain)
+        .disabled(!game.isAvailable)
+        .accessibilityIdentifier("hub.\(game.rawValue)")
+        .accessibilityLabel("\(game.title)\(game.isAvailable ? "" : ", 준비 중")")
+    }
+
 
     /// 타일 왼쪽 위 모서리를 차지하므로 밑층·면·빛줄 모두 타일과 동심인 반지름을 쓴다.
     private func gameBadge(_ game: GameID) -> some View {

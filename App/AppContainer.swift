@@ -25,6 +25,8 @@ final class AppContainer {
         case playingMatgo(OnlineMatch<Matgo>)
         /// 서버가 패를 쥐는 온라인 맞고.
         case playingMatgoOnline(MatgoOnlineMatch)
+        /// 기기 안에서 도는 섯다 컴퓨터 대전(2–4인).
+        case playingSeotda(SeotdaLocalMatch)
         /// 4인 토너먼트의 추첨·대진표·탈락·우승 화면. 대진 판은 위의 판 상태로 열리고 끝나면 여기로 돌아온다.
         case tournament(GameID)
         case failed(String)
@@ -74,10 +76,11 @@ final class AppContainer {
     var currentStage: DiceStage? { stage }
 
     /// `roomBackend`는 시험이 대기실 서버를 바꿔 끼우는 자리다. 없으면 인자에 따라 고정 대기실이나 Supabase를 쓴다.
-    init(store: MatchStore = .default,
+    init(store: MatchStore = .default, seotdaStore: SeotdaSaveStore = SeotdaSaveStore(),
          arguments: [String] = ProcessInfo.processInfo.arguments,
          roomBackend: (any RoomBackend)? = nil) {
         self.store = store
+        self.seotdaStore = seotdaStore
         let gameCenter = GameCenterService()
         let supabase = SupabaseService()
         self.gameCenter = gameCenter
@@ -109,6 +112,7 @@ final class AppContainer {
         // UI 테스트가 깨끗한 상태에서 시작할 수 있게 한다
         if arguments.contains("-resetMatch") {
             try? store.clear()
+            seotdaStore.clear()
         }
         if arguments.contains("-resetSafetyHint") { UserDefaults.standard.removeObject(forKey: "hasSeenOnlineSafetyHint") }
         do {
@@ -234,6 +238,7 @@ final class AppContainer {
         case .playingAlkkagi: .alkkagi
         case .playingArchery: .archery
         case .playingMatgo, .playingMatgoOnline: .matgo
+        case .playingSeotda: .seotda
         default: nil
         }
     }
@@ -404,6 +409,8 @@ final class AppContainer {
         case .alkkagi: startAlkkagiBot(level)
         case .archery: startArcheryBot(level)
         case .matgo: startMatgoBot(level)
+        // 섯다 방은 20b에서 열고, 그때 사람 하나와 컴퓨터의 방도 기기 안 판으로 연다.
+        case .seotda: break
         }
     }
 
@@ -508,7 +515,7 @@ final class AppContainer {
     func startGame(mode: GameMode) {
         try? store.clear()
         savedRecord = nil
-        if case .versusBot(let difficulty) = mode, roomGame == nil { Task { await wallet.beginComputerGame(game: "yacht", level: difficulty) } }
+        if case .versusBot(let difficulty) = mode, roomGame == nil { beginComputerTicket(game: "yacht", level: difficulty) }
         launch(MatchRecord(mode: mode))
     }
 
@@ -604,8 +611,49 @@ final class AppContainer {
         for x in 0..<4 { _ = log.append(.init(x: x, y: 0)); _ = log.append(.init(x: x, y: 18)) }
         let record = MatchRecord(game: Omok.id, mode: .versusBot(.normal), participants: [.human(name: "나"), .bot(.normal)],
                                  moveLog: (try? log.encoded()) ?? Data())
-        Task { await wallet.beginComputerGame(game: Omok.id, level: .normal) }
+        beginComputerTicket(game: Omok.id, level: .normal)
         if !launchOmok(record, transport: nil) { discardSavedGame() }
+    }
+
+    // MARK: 섯다 컴퓨터 대전
+
+    /// 섯다는 좌석 수가 바뀌고 상태를 저장하므로 다른 게임의 저장 칸과 따로 둔다.
+    private let seotdaStore: SeotdaSaveStore
+
+    /// 섯다가 아닌 컴퓨터 판의 보상 표를 받는다. 표는 한 장뿐이므로 섯다의 이어 할 경기를 함께 지운다.
+    private func beginComputerTicket(game: String, level: BotDifficulty) {
+        seotdaStore.clear()
+        Task { await wallet.beginComputerGame(game: game, level: level) }
+    }
+
+    /// 저장된 섯다 경기가 있으면 메뉴의 이어 하기 카드에 쓴다.
+    var savedSeotda: SeotdaSave? { seotdaStore.load() }
+
+    /// 컴퓨터 `computers`명(1–3, 모두 같은 단계)과 새 섯다 경기를 연다.
+    func startSeotdaBot(computers: Int, level: BotDifficulty) {
+        // 지갑의 컴퓨터 보상 표는 한 장뿐이므로 새 섯다 경기는 다른 게임의 이어 할 판도 지운다.
+        seotdaStore.clear()
+        try? store.clear()
+        savedRecord = nil
+        let match = SeotdaLocalMatch(computers: Array(repeating: level, count: max(1, min(3, computers))),
+                                     seed: UInt64.random(in: 1...UInt64.max), store: seotdaStore,
+                                     rewards: WalletSeotdaRewards(wallet: wallet))
+        launchSeotda(match)
+    }
+
+    func resumeSeotda() {
+        guard let match = SeotdaLocalMatch(resume: seotdaStore, rewards: WalletSeotdaRewards(wallet: wallet)) else {
+            seotdaStore.clear()
+            return
+        }
+        launchSeotda(match)
+    }
+
+    private func launchSeotda(_ match: SeotdaLocalMatch) {
+        stopCurrentGame()
+        if instantComputer { match.thinking = 0...0 }
+        status = .playingSeotda(match)
+        match.start()
     }
 
     /// 맞고 컴퓨터 대전 새 판. 같은 기기에서 두 사람이 하는 모드는 없다(손패를 숨겨야 한다).
@@ -653,7 +701,7 @@ final class AppContainer {
         let record = MatchRecord(game: G.id, mode: .versusBot(difficulty), participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? MoveLog<G>.awaitingOpening().encoded()) ?? Data())
         // 대기실의 컴퓨터 판은 보상이 없으므로 앞선 컴퓨터 대전의 보상을 결과에 남기지 않는다.
-        if roomGame == nil { Task { await wallet.beginComputerGame(game: G.id, level: difficulty) } } else { wallet.forgetLastReward() }
+        if roomGame == nil { beginComputerTicket(game: G.id, level: difficulty) } else { wallet.forgetLastReward() }
         if !launch(record) { discardSavedGame() }
     }
 
@@ -778,7 +826,7 @@ final class AppContainer {
         let record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
                                  participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
-        if roomGame == nil { Task { await wallet.beginComputerGame(game: Archery.id, level: difficulty) } }
+        if roomGame == nil { beginComputerTicket(game: Archery.id, level: difficulty) }
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 
@@ -1102,6 +1150,7 @@ final class AppContainer {
         case .playingArchery(let match): match.stop()
         case .playingMatgo(let match): match.stop()
         case .playingMatgoOnline(let match): match.stop()
+        case .playingSeotda(let match): match.stop()
         default: break
         }
     }

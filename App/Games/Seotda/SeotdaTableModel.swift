@@ -1,0 +1,71 @@
+import Foundation
+import GameCore
+
+/// 섯다 판 화면이 그리는 값. 컴퓨터 대전은 엔진 상태에서, 온라인(20b)은 서버 공개 상태와 내 패에서 만들고,
+/// 화면은 이 값만 보고 그리며 사람의 고르기는 `SeotdaTableAction`으로 돌려준다.
+struct SeotdaTableModel: Equatable, Sendable {
+    struct Seat: Equatable, Sendable, Identifiable {
+        var seat: Int
+        var name: String
+        var avatarStyle: Int
+        var isComputer: Bool
+        /// 판 칩(이번 판에 낸 돈을 뺀 것).
+        var chips: Int
+        /// 이번 판에 낸 돈(앤티 포함).
+        var bet: Int
+        /// 받은 장수. 남의 패는 공개 전까지 장수만 안다.
+        var cardCount: Int
+        var isSeated: Bool
+        var isAlive: Bool
+        var isDealer: Bool
+        var isTurn: Bool
+        /// 마지막 공개에서 편 두 장. 공개하지 않은 사람(다이·혼자 남음)은 nil이다.
+        var revealed: [HwatuCard]?
+        var hand: SeotdaHand?
+        var id: Int { seat }
+    }
+
+    /// 다섯 베팅 단추. `amount`는 그 단추로 지금 더 낼 돈이다.
+    struct Button: Equatable, Sendable, Identifiable {
+        var move: Seotda.Move
+        var amount: Int
+        var isEnabled: Bool
+        var id: String { move.rawValue }
+    }
+
+    /// 마지막 수에서 일어난 공개. 엔진은 공개 뒤 바로 다음 판을 시작하므로, 화면은 사건 재생 동안 이 값으로 공개를 보인다.
+    struct Showdown: Equatable, Sendable {
+        var hands: [Int: SeotdaHand]
+        var outcome: SeotdaShowdown
+        /// 이긴 사람이 가져간 판돈. 재경기면 가운데 남은 판돈이다.
+        var pot: Int
+    }
+
+    /// 경기의 끝(컴퓨터 대전: 혼자 남으면 이김). 보상은 받은 금액이고 로그인하지 않았거나 지면 nil이다.
+    struct Result: Equatable, Sendable {
+        var won: Bool
+        var reward: Int?
+    }
+
+    var seats: [Seat]
+    var mySeat: Int
+    var myCards: [HwatuCard]
+    var myHand: SeotdaHand?
+    var pot: Int
+    var ante: Int
+    var round: Int
+    var handNumber: Int
+    var rematch: SeotdaRematchReason?
+    var buttons: [Button]
+    /// 마지막 수(또는 판 시작)가 낳은 엔진 사건. 화면은 이 순서대로 움직임과 소리를 낸다.
+    var events: [Seotda.Event]
+    var showdown: Showdown?
+    var result: Result?
+
+    var isMyTurn: Bool { seats.indices.contains(mySeat) && seats[mySeat].isTurn }
+}
+
+enum SeotdaTableAction: Equatable, Sendable {
+    case bet(Seotda.Move)
+    case leave
+}
