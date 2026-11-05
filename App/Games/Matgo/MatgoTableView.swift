@@ -17,6 +17,7 @@ struct MatgoTableView: View {
     @Environment(\.matgoHoldEvents) private var holdEvents
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var selected: HwatuCard?
+    @State private var slideStartCard: HwatuCard?
     @State private var sortByKind = false
     @State private var localChoice: MatgoLocalChoice?
     @State private var waitingForPrompt = false
@@ -329,6 +330,13 @@ struct MatgoTableView: View {
         GeometryReader { geometry in
             let edge: CGFloat = 56
             let step = max(0, geometry.size.width - edge * 2) / CGFloat(max(1, cards.count - 1))
+            let raisedSize = CGSize(width: 82, height: 76 * 144 / 92 + 6)
+            let raisedY: CGFloat = 64
+            let raisedBounds = cards.firstIndex { $0.card == selected }.map { index in
+                let center = cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step
+                return CGRect(x: center - raisedSize.width / 2, y: raisedY - raisedSize.height / 2,
+                              width: raisedSize.width, height: raisedSize.height)
+            }
             ZStack(alignment: .topLeading) {
                 ForEach(Array(cards.enumerated()), id: \.element.id) { index, handCard in
                     let fraction = cards.count < 2 ? 0 : Double(index) / Double(cards.count - 1) * 2 - 1
@@ -346,7 +354,7 @@ struct MatgoTableView: View {
                         }
                         .rotationEffect(.degrees(raised ? 0 : fraction * 15), anchor: UnitPoint(x: 0.5, y: 0.82))
                         .position(x: cards.count == 1 ? geometry.size.width / 2 : edge + CGFloat(index) * step,
-                                  y: raised ? 64 : 78 + abs(fraction) * 4.8)
+                                  y: raised ? raisedY : 78 + abs(fraction) * 4.8)
                         .zIndex(raised ? 100 : Double(index))
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
@@ -365,8 +373,8 @@ struct MatgoTableView: View {
                         Color.clear.contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .frame(width: raised ? 82 : max(1, right - left), height: raised ? 76 * 144 / 92 + 6 : 120)
-                    .position(x: raised ? center : (left + right) / 2, y: raised ? 64 : 82)
+                    .frame(width: raised ? raisedSize.width : max(1, right - left), height: raised ? raisedSize.height : 120)
+                    .position(x: raised ? center : (left + right) / 2, y: raised ? raisedY : 82)
                     .disabled(!canPlay)
                     .accessibilityLabel(handCard.card.spokenName)
                     .accessibilityValue(selected == handCard.card ? "들어 올림" : (handCard.matchesFloor ? "짝 있음" : "들어 올리지 않음"))
@@ -378,8 +386,13 @@ struct MatgoTableView: View {
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
             .gesture(
-                MatgoHandSlideGesture(enabled: canPlay && !blocked && !voiceOver) { location in
+                MatgoHandSlideGesture(enabled: canPlay && !blocked && !voiceOver, began: { location in
+                    slideStartCard = raisedBounds?.contains(location) == true ? selected : nil
+                }) { location in
                     guard !cards.isEmpty else { return }
+                    // 이미 들린 패 안에서 시작해 같은 그림 안에서 떼면 그 패를 유지한다.
+                    if let origin = slideStartCard, origin == selected, raisedBounds?.contains(location) == true { return }
+                    slideStartCard = nil
                     let index = step > 0 ? Int(((location.x - edge) / step).rounded()) : 0
                     let card = cards[min(cards.count - 1, max(0, index))].card
                     guard selected != card else { return }

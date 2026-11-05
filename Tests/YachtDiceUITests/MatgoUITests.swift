@@ -50,6 +50,38 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_AX5에서도_손패를_미끄러뜨려_들어_올린다() {
+        let app = launch("my-turn", large: true)
+        let first = app.buttons["matgo.hand.01-pi-1"]
+        let last = app.buttons["matgo.hand.10-yeol"]
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        reveal(app, first)
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.2, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        choice(app, "없음")
+        XCTAssertEqual(last.value as? String, "들어 올림")
+        capture(app, "slide-selected", large: true)
+    }
+
+    @MainActor
+    func test_이미_들린_패_안에서_미끄러져도_내지_않는다() {
+        for reduced in [false, true] {
+            let app = launch("my-turn", reduced: reduced)
+            let card = app.buttons["matgo.hand.01-pi-1"]
+            XCTAssertTrue(card.waitForExistence(timeout: 8))
+            card.tap()
+            XCTAssertEqual(card.value as? String, "들어 올림")
+            card.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+                .press(forDuration: 0.2, thenDragTo: card.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+            choice(app, "없음")
+            XCTAssertEqual(card.value as? String, "들어 올림")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_팝업에는_패_이름_캡션과_빈_묶음_설명이_없다() {
         let app = launch("my-turn", reduced: true)
         let entry = app.buttons["matgo.captured.me"]
