@@ -23,8 +23,9 @@ enum SeotdaSounds {
         case .uncontested: nil
         case .rematch: .rematch
         case .won: .sweep
-        case .stoodUp: .fold
-        case .matchOver(let winner): winner == mySeat ? .win : .lose
+        // 일어난 사람은 다시 앉지 못하므로 내가 일어나는 순간이 내 경기의 끝이다. 진 소리는 거기서 한 번 낸다.
+        case .stoodUp(let seat): seat == mySeat ? .lose : .fold
+        case .matchOver(let winner): winner == mySeat ? .win : nil
         }
     }
 

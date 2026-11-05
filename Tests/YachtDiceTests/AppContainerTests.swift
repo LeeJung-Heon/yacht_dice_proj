@@ -445,6 +445,25 @@ struct AppContainerTests {
         #expect(container.roomGame == .yacht)
     }
 
+    @Test("컴퓨터 보상 표가 한 장이라 섯다와 다른 컴퓨터 판은 새로 열 때 서로의 이어 할 판을 지운다")
+    func 섯다와_다른_컴퓨터_판은_서로의_저장을_지운다() throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seotda = SeotdaSaveStore(defaults: UserDefaults(suiteName: "seotda.container.\(UUID().uuidString)")!)
+        let container = AppContainer(store: store, seotdaStore: seotda, arguments: ["-openingNoTimeout", "-noGameCenter"])
+        defer { container.returnToHub() }
+        container.startMatgoBot(.hard)
+        container.returnToMenu()
+        #expect(store.load()?.game == Matgo.id)
+        container.startSeotdaBot(computers: 1, level: .easy)
+        #expect(store.load() == nil)
+        #expect(container.savedRecord == nil)
+        container.returnToMenu()
+        #expect(container.savedSeotda != nil)
+        container.startMatgoBot(.easy)
+        #expect(container.savedSeotda == nil)
+    }
+
     private func makeContainer() throws -> (AppContainer, URL) {
         let (store, directory) = try makeStore()
         return (AppContainer(store: store, arguments: ["-openingNoTimeout", "-noGameCenter"]), directory)

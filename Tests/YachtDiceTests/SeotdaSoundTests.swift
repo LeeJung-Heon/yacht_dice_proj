@@ -19,7 +19,8 @@ struct SeotdaSoundTests {
             (.won(seat: 1, pot: 30_000), .sweep),
             (.rematch(seats: [0, 1], reason: .gusa), .rematch),
             (.stoodUp(seat: 1), .fold), (.matchOver(winner: 0), .win),
-            (.matchOver(winner: 1), .lose)
+            // 내가 일어나는 순간이 내 경기의 끝이므로 진 소리는 거기서 한 번 나고, 남이 이긴 경기 끝은 소리가 없다.
+            (.stoodUp(seat: 0), .lose), (.matchOver(winner: 1), nil)
         ]
         for (event, expected) in cases { #expect(SeotdaSounds.sound(for: event, mySeat: 0) == expected) }
     }

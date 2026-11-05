@@ -6,6 +6,8 @@ import YachtBot
 struct SeotdaSave: Codable, Equatable, Sendable {
     var state: Seotda.State
     var levels: [BotDifficulty?]
+    /// 새 경기를 연(보상 표를 받은) 시각. 서버 최소 진행 시간을 이어 하기에서도 셈한다.
+    var began: Date? = nil
 
     /// 메뉴 이어 하기 카드의 설명. 컴퓨터는 모두 같은 단계로 앉는다.
     var subtitle: String {

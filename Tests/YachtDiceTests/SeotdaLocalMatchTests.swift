@@ -9,10 +9,17 @@ final class FakeSeotdaRewards: SeotdaRewards {
     var begun: [BotDifficulty] = []
     var finished: [Bool] = []
     var paid = 25_000
+    var retried = 0
+    /// 이때까지는 서버가 이른 청구로 거절한다고 본다.
+    var tooEarlyUntil = Date.distantPast
     func begin(level: BotDifficulty) async { begun.append(level) }
     func finish(won: Bool) async -> Int? {
         finished.append(won)
-        return won ? paid : nil
+        return won && Date() >= tooEarlyUntil ? paid : nil
+    }
+    func retry() async -> Int? {
+        retried += 1
+        return Date() >= tooEarlyUntil ? paid : nil
     }
 }
 
@@ -32,6 +39,7 @@ struct SeotdaLocalMatchTests {
         let match = SeotdaLocalMatch(state: state, levels: levels, store: store, rewards: rewards)
         match.thinking = 0...0
         match.presentationTimeout = .milliseconds(5)
+        match.minimumClaimAge = 0
         return match
     }
 
@@ -73,6 +81,7 @@ struct SeotdaLocalMatchTests {
         let resumed = SeotdaLocalMatch(resume: saves, rewards: rewards)
         #expect(resumed?.state == m.state)
         #expect(resumed?.levels == [nil, .easy])
+        #expect(resumed?.began == m.began)
         // 컴퓨터는 한도 0이라 체크나 다이뿐이고, 어느 쪽이든 장땡을 든 내가 혼자 남는다.
         while m.result == nil, Seotda.currentSeat(m.state) == 0 {
             m.perform(.bet(.check))
@@ -102,6 +111,8 @@ struct SeotdaLocalMatchTests {
         await m.waitForComputers()
         #expect(m.result == .init(won: false, reward: nil))
         #expect(!m.state.seated[0])
+        // 남은 컴퓨터 둘의 다음 판(앤티·나누기)은 화면에 넘기지 않고 내가 일어나는 데서 끝난다.
+        #expect(m.model.events.last == .stoodUp(seat: 0))
         #expect(rewards.finished == [false])
         #expect(finished == [false])
         #expect(saves.load() == nil)
@@ -122,6 +133,25 @@ struct SeotdaLocalMatchTests {
         #expect(m.result == .init(won: true, reward: 25_000))
         #expect(m.model.result == m.result)
         #expect(rewards.finished == [true])
+    }
+
+    @Test("서버 최소 시간 전에 이기면 그 시간이 지난 뒤 다시 청구해 보상을 보인다")
+    func 이른_청구는_최소_시간_뒤에_다시_한다() async {
+        let rewards = FakeSeotdaRewards()
+        rewards.tooEarlyUntil = Date().addingTimeInterval(0.3)
+        let s = Seotda.start(chips: [20 * man, man, man], ante: man, dealer: 0, clockwise: true,
+                             deck: deck([.m10Yeol, .m02Hongdan, .m03Hongdan, .m10Cheongdan, .m08Pi1, .m07Chodan]))
+        let m = match(s, levels: [nil, .hard, .hard], store: store(), rewards: rewards)
+        m.minimumClaimAge = 0.3
+        m.start()
+        while m.result == nil, Seotda.currentSeat(m.state) == 0 {
+            m.perform(.bet(.check))
+            await m.waitForComputers()
+        }
+        await m.waitForComputers()
+        #expect(rewards.finished == [true])
+        #expect(rewards.retried == 1)
+        #expect(m.result == .init(won: true, reward: 25_000))
     }
 
     @Test("나가기는 보상 없이 지고 저장을 지운다")
