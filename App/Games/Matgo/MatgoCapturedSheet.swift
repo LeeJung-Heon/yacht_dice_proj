@@ -9,6 +9,7 @@ enum MatgoCapturedOwner: String, Identifiable {
 /// 두 좌석 모두 공개된 먹은 패만 같은 팝업으로 보여 준다.
 struct MatgoCapturedSheet: View {
     let player: MatgoTableModel.Player
+    let opponentCaptured: MatgoTableModel.Captured
     let owner: MatgoCapturedOwner
     let online: Bool
     let secondsLeft: (() -> OpeningSession.Countdown?)?
@@ -49,7 +50,7 @@ struct MatgoCapturedSheet: View {
             .padding(.horizontal, 16)
             ScrollView {
                 VStack(spacing: 12) {
-                    ForEach(MatgoCapturedSummary(player.captured).sections) { section in
+                    ForEach(MatgoCapturedSummary(player.captured, opponent: opponentCaptured).sections) { section in
                         sectionView(section)
                     }
                 }

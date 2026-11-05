@@ -51,14 +51,16 @@ struct MatgoCapturedSummary {
 
     let sections: [Section]
 
-    init(_ captured: MatgoTableModel.Captured) {
+    init(_ captured: MatgoTableModel.Captured, opponent: MatgoTableModel.Captured = .init()) {
         let all = captured.gwang + captured.yeol + captured.tti + captured.pi
+        let unavailable = Set(all + opponent.gwang + opponent.yeol + opponent.tti + opponent.pi)
         let score = MatgoScore.score(all, gukjinAsPi: captured.gukjinAsPi)
         sections = MatgoCapturedGroup.allCases.map { group in
             let sets = score.sets.compactMap { MatgoSet(rawValue: $0.rawValue) }
                 .filter { group == .yeol ? $0 == .godori : group == .tti && $0 != .godori }
             return Section(group: group, cards: group.cards(in: captured), points: group.points(score),
-                           piCount: score.piCount, remaining: group.remaining(all, gukjinAsPi: captured.gukjinAsPi), sets: sets)
+                           piCount: score.piCount,
+                           remaining: group.remaining(all, excluding: unavailable, gukjinAsPi: captured.gukjinAsPi), sets: sets)
         }
     }
 }
@@ -82,34 +84,33 @@ private extension MatgoCapturedGroup {
         }
     }
 
-    func remaining(_ cards: [HwatuCard], gukjinAsPi: Bool) -> Int? {
+    /// 족보 보너스는 족보 표시로 읽고, 남은 장수는 엔진의 장수 점수만 비교한다.
+    func countPoints(_ score: MatgoScore) -> Int {
+        switch self {
+        case .gwang: score.gwang
+        case .yeol: score.yeol
+        case .tti: score.tti
+        case .pi: score.pi
+        }
+    }
+
+    func remaining(_ cards: [HwatuCard], excluding unavailable: Set<HwatuCard>, gukjinAsPi: Bool) -> Int? {
         let current = MatgoScore.score(cards, gukjinAsPi: gukjinAsPi)
-        var candidates = HwatuCard.allCases.filter { !cards.contains($0) && includes($0, gukjinAsPi: gukjinAsPi) }
+        // 두 사람이 이미 먹은 공개 패만 제외한다. 손패와 더미는 읽지 않는다.
+        var candidates = HwatuCard.allCases.filter { !unavailable.contains($0) && includes($0, gukjinAsPi: gukjinAsPi) }
         if self == .pi {
             // 피 진행은 실제 그림 장수가 아니라 쌍피를 두 장으로 센 피 수로 알린다.
             candidates.sort {
                 MatgoScore.score([$0], gukjinAsPi: gukjinAsPi).piCount < MatgoScore.score([$1], gukjinAsPi: gukjinAsPi).piCount
             }
-            var trial = cards
-            for card in candidates {
-                trial.append(card)
-                let next = MatgoScore.score(trial, gukjinAsPi: gukjinAsPi)
-                if points(next) > points(current) { return next.piCount - current.piCount }
-            }
-            return nil
         }
-        func canIncrease(_ added: [HwatuCard], from start: Int, count: Int) -> Bool {
-            if added.count == count {
-                return points(MatgoScore.score(cards + added, gukjinAsPi: gukjinAsPi)) > points(current)
+        var trial = cards
+        for (index, card) in candidates.enumerated() {
+            trial.append(card)
+            let next = MatgoScore.score(trial, gukjinAsPi: gukjinAsPi)
+            if countPoints(next) > countPoints(current) {
+                return self == .pi ? next.piCount - current.piCount : index + 1
             }
-            guard start < candidates.count, candidates.count - start >= count - added.count else { return false }
-            for index in start..<candidates.count {
-                if canIncrease(added + [candidates[index]], from: index + 1, count: count) { return true }
-            }
-            return false
-        }
-        for count in 1..<(candidates.count + 1) {
-            if canIncrease([], from: 0, count: count) { return count }
         }
         return nil
     }

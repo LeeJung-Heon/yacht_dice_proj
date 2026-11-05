@@ -207,15 +207,16 @@ final class MatgoUITests: XCTestCase {
                 entry.tap()
                 XCTAssertTrue(item(app, "matgo.capturedSheet.\(owner)").waitForExistence(timeout: 5))
                 XCTAssertEqual(item(app, "matgo.capturedSheet.score").label, owner == "me" ? "3점" : "16점")
+                for group in 0...2 {
+                    XCTAssertFalse(item(app, "matgo.capturedSheet.\(owner).\(group).next").exists,
+                                   "두 사람이 먹은 패를 빼면 다음 장수 점수에 닿을 수 없다")
+                }
                 let counts = owner == "me" ? ["2장 · 0점", "4장 · 0점", "3장 · 3점", "6장 · 8피 · 0점"]
                     : ["3장 · 2점", "4장 · 5점", "7장 · 9점", "3장 · 4피 · 0점"]
                 let scroll = app.scrollViews.containing(.staticText, identifier: "matgo.capturedSheet.\(owner).0.count").firstMatch
                 for (group, expected) in counts.enumerated() {
                     let count = item(app, "matgo.capturedSheet.\(owner).\(group).count")
-                    for _ in 0..<30 {
-                        if count.isHittable && scroll.frame.insetBy(dx: 0, dy: 8).contains(count.frame) { break }
-                        scroll.swipeUp(velocity: .slow)
-                    }
+                    reveal(app, count)
                     XCTAssertTrue(count.isHittable)
                     XCTAssertEqual(count.label, expected)
                     capture(app, "captured-\(owner)-\(group)", large: large)
