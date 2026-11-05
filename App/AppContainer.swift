@@ -25,6 +25,8 @@ final class AppContainer {
         case playingMatgo(OnlineMatch<Matgo>)
         /// 서버가 패를 쥐는 온라인 맞고.
         case playingMatgoOnline(MatgoOnlineMatch)
+        /// 기기 안에서 도는 섯다 컴퓨터 대전(2–4인).
+        case playingSeotda(SeotdaLocalMatch)
         /// 4인 토너먼트의 추첨·대진표·탈락·우승 화면. 대진 판은 위의 판 상태로 열리고 끝나면 여기로 돌아온다.
         case tournament(GameID)
         case failed(String)
@@ -234,6 +236,7 @@ final class AppContainer {
         case .playingAlkkagi: .alkkagi
         case .playingArchery: .archery
         case .playingMatgo, .playingMatgoOnline: .matgo
+        case .playingSeotda: .seotda
         default: nil
         }
     }
@@ -611,6 +614,38 @@ final class AppContainer {
     }
 
     /// 맞고 컴퓨터 대전 새 판. 같은 기기에서 두 사람이 하는 모드는 없다(손패를 숨겨야 한다).
+    // MARK: 섯다 컴퓨터 대전
+
+    /// 섯다는 좌석 수가 바뀌고 상태를 저장하므로 다른 게임의 저장 칸과 따로 둔다.
+    private let seotdaStore = SeotdaSaveStore()
+
+    /// 저장된 섯다 경기가 있으면 메뉴의 이어 하기 카드에 쓴다.
+    var hasSavedSeotda: Bool { seotdaStore.load() != nil }
+
+    /// 컴퓨터 `computers`명(1–3, 모두 같은 단계)과 새 섯다 경기를 연다.
+    func startSeotdaBot(computers: Int, level: BotDifficulty) {
+        seotdaStore.clear()
+        let match = SeotdaLocalMatch(computers: Array(repeating: level, count: max(1, min(3, computers))),
+                                     seed: UInt64.random(in: 1...UInt64.max), store: seotdaStore,
+                                     rewards: WalletSeotdaRewards(wallet: wallet))
+        launchSeotda(match)
+    }
+
+    func resumeSeotda() {
+        guard let match = SeotdaLocalMatch(resume: seotdaStore, rewards: WalletSeotdaRewards(wallet: wallet)) else {
+            seotdaStore.clear()
+            return
+        }
+        launchSeotda(match)
+    }
+
+    private func launchSeotda(_ match: SeotdaLocalMatch) {
+        stopCurrentGame()
+        if instantComputer { match.thinking = 0...0 }
+        status = .playingSeotda(match)
+        match.start()
+    }
+
     func startMatgoBot(_ difficulty: BotDifficulty) {
         startComputerGame(Matgo.self, difficulty: difficulty) { launchMatgo($0) }
     }
@@ -1104,6 +1139,7 @@ final class AppContainer {
         case .playingArchery(let match): match.stop()
         case .playingMatgo(let match): match.stop()
         case .playingMatgoOnline(let match): match.stop()
+        case .playingSeotda(let match): match.stop()
         default: break
         }
     }
