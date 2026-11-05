@@ -25,6 +25,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     case win, winFactors = "win-factors", lose, nagari, menu, motionOpponent = "motion-opponent"
     case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeave = "online-leave"
     case opponentShakeTwice = "opponent-shake-twice"
+    case capturedMany = "captured-many"
 
     private var isOnline: Bool { [.onlineMyTurn, .onlineAway, .onlineLeave].contains(self) }
 
@@ -44,6 +45,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     }
 
     var deal: MatgoFixtureDeal {
+        if self == .capturedMany { return Self.capturedDeal() }
         let baseHand: [HwatuCard] = [.m01Pi1, .m02Hongdan, .m03Pi1, .m04Yeol, .m05Pi1,
                                      .m06Cheongdan, .m07Pi1, .m08Gwang, .m09Pi1, .m10Yeol]
         var floorCards: [HwatuCard] = self == .floor12
@@ -151,6 +153,37 @@ enum MatgoFixtureScene: String, CaseIterable {
         .init(gwang: cards.filter { $0.kind == .gwang }, yeol: cards.filter { $0.kind == .yeol },
               tti: cards.filter { $0.kind == .tti }, pi: cards.filter { $0.kind == .pi || $0.kind == .ssangpi },
               piCount: cards.reduce(0) { $0 + ($1.kind == .ssangpi ? 2 : $1.kind == .pi ? 1 : 0) })
+    }
+
+    private static func capturedDeal() -> MatgoFixtureDeal {
+        var deal = MatgoFixtureScene.myTurn.deal
+        let mine: [HwatuCard] = [.m11Gwang, .m08Gwang, .m12Yeol, .m07Yeol, .m06Yeol, .m05Yeol,
+                                .m03Hongdan, .m01Hongdan, .m02Hongdan,
+                                .m03Pi1, .m12Ssangpi, .m02Pi2, .m09Yeol, .m01Pi2, .m02Pi1]
+        let theirs: [HwatuCard] = [.m12Gwang, .m03Gwang, .m01Gwang, .m10Yeol, .m08Yeol, .m04Yeol, .m02Yeol,
+                                  .m12Tti, .m07Chodan, .m10Cheongdan, .m04Chodan, .m09Cheongdan, .m05Chodan, .m06Cheongdan,
+                                  .m03Pi2, .m11Ssangpi, .m01Pi1]
+        func captured(_ cards: [HwatuCard], gukjin: Bool) -> MatgoTableModel.Captured {
+            let score = MatgoScore.score(cards, gukjinAsPi: gukjin)
+            return .init(gwang: cards.filter { $0.kind == .gwang },
+                         yeol: cards.filter { $0.kind == .yeol && !($0.isGukjin && gukjin) },
+                         tti: cards.filter { $0.kind == .tti },
+                         pi: cards.filter { $0.kind == .pi || $0.kind == .ssangpi || $0.isGukjin && gukjin },
+                         piCount: score.piCount, gukjinAsPi: gukjin, sets: score.sets.compactMap { MatgoSet(rawValue: $0.rawValue) })
+        }
+        deal.model.me.captured = captured(mine, gukjin: true)
+        deal.model.opponent.captured = captured(theirs, gukjin: false)
+        deal.model.me.score = MatgoScore.score(mine, gukjinAsPi: true).total
+        deal.model.opponent.score = MatgoScore.score(theirs, gukjinAsPi: false).total
+        let rest = HwatuCard.allCases.filter { !mine.contains($0) && !theirs.contains($0) }
+        deal.model.hand = rest.prefix(4).map { .init(card: $0, matchesFloor: false) }
+        deal.opponentCards = Array(rest.dropFirst(4).prefix(4))
+        deal.model.opponentHandCount = deal.opponentCards.count
+        deal.model.floor = Dictionary(grouping: rest.dropFirst(8).prefix(4), by: \.month)
+            .sorted { $0.key < $1.key }.map { .init(month: $0.key, cards: $0.value) }
+        deal.deck = Array(rest.dropFirst(12))
+        deal.model.deckCount = deal.deck.count
+        return deal
     }
 }
 

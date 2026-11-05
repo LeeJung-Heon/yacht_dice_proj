@@ -21,6 +21,7 @@ struct MatgoTableView: View {
     @State private var waitingForPrompt = false
     @State private var showingLeave = false
     @State private var showingGuide = false
+    @State private var capturedOwner: MatgoCapturedOwner?
     @Namespace private var cardMotion
 
     private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
@@ -136,6 +137,9 @@ struct MatgoTableView: View {
         .sheet(isPresented: $showingGuide) {
             MatgoGuideView(online: model.online != nil, secondsLeft: { clock?.turn(model.mySeat) })
         }
+        .sheet(item: $capturedOwner) { owner in
+            MatgoCapturedSheet(player: owner == .me ? model.me : model.opponent, owner: owner)
+        }
         .environment(\.theme, MatgoStyle.theme)
         .overlayPreferenceValue(MatgoAnchors.self) { anchors in
             GeometryReader { geometry in
@@ -179,13 +183,23 @@ struct MatgoTableView: View {
                 player(model.opponent, mine: false)
                 opponentHand
             }
-            MatgoCapturedRow(captured: model.opponent.captured, owner: model.opponent.name, prefix: "opponent", motion: cardMotion)
+            capturedRow(.opponent)
             MatgoFloorRing(slots: highlightedFloor, deckCount: model.deckCount, motion: cardMotion,
                            reduceMotion: reduceMotion, height: floorHeight)
-            MatgoCapturedRow(captured: model.me.captured, owner: model.me.name, prefix: "me", motion: cardMotion)
+            capturedRow(.me)
             hand
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    private func capturedRow(_ owner: MatgoCapturedOwner) -> some View {
+        let player = owner == .me ? model.me : model.opponent
+        return Button { capturedOwner = owner } label: {
+            MatgoCapturedRow(captured: player.captured, owner: player.name, prefix: owner.rawValue, motion: cardMotion)
+        }
+        .buttonStyle(.plain).disabled(playback.isPlaying)
+        .accessibilityLabel("\(player.name) 먹은 패 자세히 보기")
+        .accessibilityIdentifier("matgo.captured.\(owner.rawValue)")
     }
 
     private var opponentHand: some View {

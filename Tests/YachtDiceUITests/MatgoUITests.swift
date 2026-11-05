@@ -50,6 +50,63 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_내것과_상대의_먹은_패를_묶음별로_펼쳐_본다() {
+        for large in [false, true] {
+            for owner in ["me", "opponent"] {
+                let app = launch("captured-many", large: large, reduced: true)
+                let entry = app.buttons["matgo.captured.\(owner)"]
+                XCTAssertTrue(entry.waitForExistence(timeout: 8))
+                reveal(app, entry)
+                entry.tap()
+                XCTAssertTrue(item(app, "matgo.capturedSheet.\(owner)").waitForExistence(timeout: 5))
+                XCTAssertEqual(item(app, "matgo.capturedSheet.score").label, owner == "me" ? "3점" : "16점")
+                let counts = owner == "me" ? ["2장 · 0점", "4장 · 0점", "3장 · 3점", "6장 · 8피 · 0점"]
+                    : ["3장 · 2점", "4장 · 5점", "7장 · 9점", "3장 · 4피 · 0점"]
+                let scroll = app.scrollViews.containing(.staticText, identifier: "matgo.capturedSheet.\(owner).0.count").firstMatch
+                for (group, expected) in counts.enumerated() {
+                    let count = item(app, "matgo.capturedSheet.\(owner).\(group).count")
+                    for _ in 0..<30 {
+                        if count.isHittable && scroll.frame.insetBy(dx: 0, dy: 8).contains(count.frame) { break }
+                        scroll.swipeUp(velocity: .slow)
+                    }
+                    XCTAssertTrue(count.isHittable)
+                    XCTAssertEqual(count.label, expected)
+                    capture(app, "captured-\(owner)-\(group)", large: large)
+                }
+                if owner == "me" {
+                    XCTAssertEqual(item(app, "matgo.capturedSheet.me.3.next").label, "다음 점수까지 2피 더")
+                    let gukjin = item(app, "matgo.capturedSheet.me.card.09-yeol")
+                    for _ in 0..<10 {
+                        if gukjin.exists && gukjin.isHittable { break }
+                        scroll.swipeUp(velocity: .slow)
+                    }
+                    XCTAssertTrue(gukjin.label.contains("쌍피로 씀"))
+                } else {
+                    XCTAssertFalse(item(app, "matgo.capturedSheet.opponent.card.09-yeol").exists)
+                }
+                app.buttons["matgo.capturedSheet.close"].tap()
+                XCTAssertFalse(item(app, "matgo.capturedSheet.\(owner)").exists)
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
+    func test_상대_먹은_패의_식별자_순서는_족보를_따른다() {
+        let app = launch("captured-many", reduced: true)
+        XCTAssertTrue(app.buttons["matgo.captured.opponent"].waitForExistence(timeout: 8))
+        let expected = [["01-gwang", "03-gwang", "12-gwang"], ["02-yeol", "04-yeol", "08-yeol", "10-yeol"],
+                        ["06-cheongdan", "09-cheongdan", "10-cheongdan", "04-chodan", "05-chodan", "07-chodan", "12-tti"],
+                        ["11-ssangpi", "01-pi-1", "03-pi-2"]]
+        for (group, cards) in expected.enumerated() {
+            let prefix = "matgo.capturedCard.opponent.\(group)."
+            let elements = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).allElementsBoundByIndex
+            XCTAssertEqual(elements.map(\.identifier), cards.map { prefix + $0 })
+        }
+        capture(app, "captured-opponent-sorted")
+    }
+
+    @MainActor
     func test_온라인_내_차례의_두_명패에_좌석별_시계를_보인다() {
         for size in ["default", "375pt", "17e"] {
             let narrow = size == "375pt", phone17e = size == "17e"
