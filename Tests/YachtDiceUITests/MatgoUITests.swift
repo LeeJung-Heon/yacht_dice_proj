@@ -50,6 +50,27 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_팝업에는_패_이름_캡션과_빈_묶음_설명이_없다() {
+        let app = launch("my-turn", reduced: true)
+        let entry = app.buttons["matgo.captured.me"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        XCTAssertTrue(item(app, "matgo.capturedSheet.me").waitForExistence(timeout: 5))
+        XCTAssertFalse(item(app, "matgo.capturedSheet.seconds").exists)
+        XCTAssertFalse(app.staticTexts["아직 먹은 패가 없다"].exists)
+        XCTAssertFalse(app.staticTexts["모두 모았다"].exists)
+        app.buttons["matgo.capturedSheet.close"].tap()
+        app.terminate()
+        let filled = launch("captured-many", reduced: true)
+        XCTAssertTrue(filled.buttons["matgo.captured.opponent"].waitForExistence(timeout: 8))
+        filled.buttons["matgo.captured.opponent"].tap()
+        let card = item(filled, "matgo.capturedSheet.opponent.card.01-gwang")
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("1월 광"))
+        XCTAssertEqual(card.staticTexts.count, 0, "패 이름은 접근성 라벨로만 남긴다")
+    }
+
+    @MainActor
     func test_들린_패의_윗부분을_눌러도_그_패를_낸다() {
         let app = launch("my-turn", reduced: true)
         let card = app.buttons["matgo.hand.01-pi-1"]

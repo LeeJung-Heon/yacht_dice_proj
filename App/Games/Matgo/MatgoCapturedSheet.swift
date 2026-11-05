@@ -72,11 +72,10 @@ struct MatgoCapturedSheet: View {
                 .font(.subheadline.bold()).foregroundStyle(theme.brass)
                 .accessibilityIdentifier("matgo.capturedSheet.\(owner.rawValue).\(section.id).count")
             if let remaining = section.remaining {
-                Text("다음 점수까지 \(remaining)\(section.group == .pi ? "피" : "장") 더")
+                Text("\(remaining)\(section.group == .pi ? "피" : "장") 더")
                     .font(.subheadline).foregroundStyle(theme.inkSecondary)
+                    .accessibilityLabel("다음 점수까지 \(remaining)\(section.group == .pi ? "피" : "장") 더")
                     .accessibilityIdentifier("matgo.capturedSheet.\(owner.rawValue).\(section.id).next")
-            } else {
-                Text("모두 모았다").font(.subheadline).foregroundStyle(theme.inkSecondary)
             }
             if !section.sets.isEmpty {
                 Text(section.sets.map(\.title).joined(separator: " · "))
@@ -85,17 +84,14 @@ struct MatgoCapturedSheet: View {
                     .accessibilityIdentifier("matgo.capturedSheet.\(owner.rawValue).\(section.id).sets")
             }
             if section.cards.isEmpty {
-                Text("아직 먹은 패가 없다").font(.body).foregroundStyle(theme.inkSecondary)
+                RoundedRectangle(cornerRadius: metrics.innerRadius).fill(theme.table)
+                    .frame(width: 64, height: 100).accessibilityHidden(true)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 104 : 64), spacing: 12)], spacing: 16) {
                     ForEach(section.cards) { card in
                         let asPi = card.isGukjin && player.captured.gukjinAsPi
-                        VStack(spacing: 6) {
-                            HwatuCardView(card: card, badge: asPi ? .ssangpi : nil)
-                                .aspectRatio(92.0 / 144, contentMode: .fit).frame(maxWidth: 80)
-                            Text(asPi ? "국진 · 쌍피" : card.spokenName).font(.caption)
-                                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                        }
+                        HwatuCardView(card: card, badge: asPi ? .ssangpi : nil)
+                            .aspectRatio(92.0 / 144, contentMode: .fit).frame(maxWidth: 80)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(card.spokenName + (asPi ? ", 쌍피로 씀" : ""))
                         .accessibilityIdentifier("matgo.capturedSheet.\(owner.rawValue).card.\(card.id)")
