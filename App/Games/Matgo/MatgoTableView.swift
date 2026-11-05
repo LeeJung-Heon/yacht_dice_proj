@@ -15,6 +15,7 @@ struct MatgoTableView: View {
     @Environment(\.matgoReduceMotion) private var fixtureReduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.matgoHoldEvents) private var holdEvents
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var selected: HwatuCard?
     @State private var sortByKind = false
     @State private var localChoice: MatgoLocalChoice?
@@ -329,7 +330,7 @@ struct MatgoTableView: View {
                     let fraction = cards.count < 2 ? 0 : Double(index) / Double(cards.count - 1) * 2 - 1
                     let raised = selected == handCard.card
                     MatgoCardFace(card: handCard.card)
-                        .frame(width: 68)
+                        .frame(width: raised ? 76 : 68)
                         .padding(3)
                         .background(raised ? MatgoStyle.theme.brass : (handCard.matchesFloor && canPlay ? Theme.felt.inkSecondary : .clear),
                                     in: RoundedRectangle(cornerRadius: 8))
@@ -368,6 +369,17 @@ struct MatgoTableView: View {
                     .zIndex(200)
                 } }
             }
+            .contentShape(Rectangle())
+            .gesture(
+                MatgoHandSlideGesture(enabled: canPlay && !blocked && !voiceOver) { location in
+                    guard !cards.isEmpty else { return }
+                    let index = step > 0 ? Int(((location.x - edge) / step).rounded()) : 0
+                    let card = cards[min(cards.count - 1, max(0, index))].card
+                    guard selected != card else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { selected = card }
+                    Haptics.shared.play(.selection)
+                }
+            )
         }
     }
 

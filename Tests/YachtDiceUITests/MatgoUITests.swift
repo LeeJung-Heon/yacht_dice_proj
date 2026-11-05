@@ -50,6 +50,46 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_손패를_미끄러뜨리면_끝의_패를_들고_한번_더_눌러_낸다() {
+        for reduced in [false, true] {
+            let app = launch("my-turn", narrow: true, reduced: reduced)
+            let first = app.buttons["matgo.hand.01-pi-1"]
+            let last = app.buttons["matgo.hand.10-yeol"]
+            XCTAssertTrue(first.waitForExistence(timeout: 8))
+            first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.2, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.3)
+            XCTAssertEqual(last.value as? String, "들어 올림")
+            choice(app, "없음")
+            capture(app, reduced ? "slide-reduced" : "slide-selected", narrow: true)
+            last.tap()
+            choice(app, "play:10-yeol:false")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_같은_패_안의_슬라이딩과_상대_차례는_패를_내지_않는다() {
+        for scene in ["my-turn", "opponent-turn", "go-stop"] {
+            let app = launch(scene, reduced: true)
+            XCTAssertTrue(app.buttons["matgo.guide"].waitForExistence(timeout: 8))
+            if scene == "go-stop" {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.6))
+                    .press(forDuration: 0.2, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.6)))
+                XCTAssertTrue(app.buttons["matgo.choice.go"].exists)
+            } else {
+                let first = app.buttons["matgo.hand.01-pi-1"]
+                first.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+                    .press(forDuration: 0.2, thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)),
+                           withVelocity: .slow, thenHoldForDuration: 0.3)
+                XCTAssertEqual(first.value as? String, scene == "my-turn" ? "들어 올림" : "들어 올리지 않음")
+            }
+            choice(app, "없음")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_내것과_상대의_먹은_패를_묶음별로_펼쳐_본다() {
         for large in [false, true] {
             for owner in ["me", "opponent"] {
