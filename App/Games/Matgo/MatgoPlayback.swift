@@ -124,6 +124,8 @@ final class MatgoPlayback {
     private var task: Task<Void, Never>?
     private var generation = 0
     private let onEvent: (MatgoTableModel.Event) -> Void
+    private let onResult: (MatgoTableModel.Result) -> Void
+    private var hasResult = false
 
     private struct Job {
         var target: MatgoTableModel
@@ -133,9 +135,11 @@ final class MatgoPlayback {
         var speed: Double
     }
 
-    init(model: MatgoTableModel, onEvent: @escaping (MatgoTableModel.Event) -> Void = { _ in }) {
+    init(model: MatgoTableModel, onEvent: @escaping (MatgoTableModel.Event) -> Void = { _ in },
+         onResult: @escaping (MatgoTableModel.Result) -> Void = { _ in }) {
         self.model = model
         self.onEvent = onEvent
+        self.onResult = onResult
     }
 
     func receive(_ target: MatgoTableModel, reduced: Bool, hold: Bool = false, speed: Double = 1) {
@@ -147,7 +151,7 @@ final class MatgoPlayback {
         let fresh = events == lastEvents ? [] : events
         if lastEvents == nil, !fresh.isEmpty { model = MatgoMotionFrame.rewind(target, events: fresh) }
         lastEvents = events
-        if fresh.isEmpty, !isPlaying { model = target; badge = nil; return }
+        if fresh.isEmpty, !isPlaying { model = target; badge = nil; publishResult(target.result); return }
         queue.append(.init(target: target, events: fresh, reduced: reduced, hold: hold, speed: speed))
         guard !isPlaying else { return }
         isPlaying = true
@@ -226,6 +230,7 @@ final class MatgoPlayback {
                     } else if !job.reduced { try await pause(0.14 * job.speed) }
                 }
                 model = job.target
+                publishResult(job.target.result)
                 if !job.hold { badge = nil }
             }
         } catch {
@@ -235,6 +240,13 @@ final class MatgoPlayback {
         guard run == generation else { return }
         isPlaying = false
         task = nil
+    }
+
+    /// 정산 금액만 갱신되어도 결과를 반복하지 않고, 새 판이 오면 다시 알릴 수 있게 한다.
+    private func publishResult(_ result: MatgoTableModel.Result?) {
+        let first = !hasResult
+        hasResult = result != nil
+        if first, let result { onResult(result) }
     }
 
     private func pause(_ seconds: Double) async throws {

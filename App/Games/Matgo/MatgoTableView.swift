@@ -37,7 +37,7 @@ struct MatgoTableView: View {
         self.motionSpeed = motionSpeed
         self.clock = clock
         _showingLeave = State(initialValue: initialLeaveConfirmation)
-        _playback = State(initialValue: MatgoPlayback(model: model))
+        _playback = State(initialValue: MatgoPlayback(model: model, onEvent: MatgoSounds.play, onResult: { MatgoSounds.play($0, mySeat: model.mySeat) }))
     }
 
     private var canPlay: Bool { !playback.isPlaying && model.isMyTurn && model.prompt == .none && model.result == nil && localChoice == nil }
