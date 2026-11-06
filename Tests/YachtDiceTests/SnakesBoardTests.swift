@@ -5,6 +5,20 @@ import simd
 
 @MainActor
 struct SnakesBoardTests {
+    @Test func 숫자_글리프의_투명_면은_서로_겹치지_않는다() {
+        let mesh = SnakesBoardBuilder.numberGlyphs(map: .gym)
+        var offset = 0
+        for cell in 1...100 {
+            let count = String(cell).count
+            for digit in 1..<count {
+                let previous = mesh.positions[(offset+(digit-1)*4)..<(offset+digit*4)]
+                let current = mesh.positions[(offset+digit*4)..<(offset+(digit+1)*4)]
+                #expect(previous.map(\.x).max()! <= current.map(\.x).min()! + 0.00001)
+            }
+            offset += count*4
+        }
+        #expect(mesh.positions.count == offset)
+    }
     @Test func 기본_회전의_상자는_세_축의_크기를_유지한다() {
         var mesh = SnakesMesh()
         mesh.box([0,0,0],[2,4,6])

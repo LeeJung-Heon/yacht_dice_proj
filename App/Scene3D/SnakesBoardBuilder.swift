@@ -184,22 +184,28 @@ final class SnakesBoardBuilder {
                           withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 40,weight: .bold),.foregroundColor: UIColor(snakesHex: palette.ink)])
             }
         }
-        var mesh = SnakesMesh()
-        for n in 1...100 {
-            for (i,character) in String(n).enumerated() {
-                let digit = character.wholeNumberValue ?? 0
-                let p = point(n) + [-0.46+Float(i)*0.225,0.015,-0.46]
-                let x = Float(digit%4)/4, y = Float(digit/4)/4
-                mesh.add([p,p+[0,0,0.58],p+[0.58,0,0.58],p+[0.58,0,0]],[0,1,2,0,2,3],
-                         uv: [[x,1-y],[x,0.75-y],[x+0.25,0.75-y],[x+0.25,1-y]])
-            }
-        }
+        let mesh = Self.numberGlyphs(map: map)
         guard let cg = image.cgImage, let texture = try? TextureResource(image: cg, options: .init(semantic: .color)), let resource = try? mesh.resource("numbers") else { return Entity() }
         var material = UnlitMaterial()
         material.color = .init(tint: .white, texture: .init(texture)); material.blending = .transparent(opacity: .init(floatLiteral: 1))
         material.faceCulling = .none
         let entity = ModelEntity(mesh: resource, materials: [material]); entity.name = "numbers"
         return entity
+    }
+
+    static func numberGlyphs(map: Snakes.MapID) -> SnakesMesh {
+        var mesh = SnakesMesh()
+        for n in 1...100 {
+            for (i,character) in String(n).enumerated() {
+                let digit = character.wholeNumberValue ?? 0
+                // 글리프의 왼쪽 32픽셀만 써서 같은 평면의 투명 사각형이 겹치지 않게 한다.
+                let p = SnakesGeometry.point(n,map: map) + [-0.46+Float(i)*0.29,0.015,-0.46]
+                let x = Float(digit%4)/4, y = Float(digit/4)/4
+                mesh.add([p,p+[0,0,0.58],p+[0.29,0,0.58],p+[0.29,0,0]],[0,1,2,0,2,3],
+                         uv: [[x,1-y],[x,0.75-y],[x+0.125,0.75-y],[x+0.125,1-y]])
+            }
+        }
+        return mesh
     }
 
     private func lighting() -> Entity {
