@@ -6,6 +6,7 @@ struct SnakesMenu: View {
     let onBack: () -> Void
     let onGuide: () -> Void
     var resume: (subtitle: String,action: () -> Void)? = nil
+    var onOnline: (() -> Void)? = nil
     @State private var computers = 1
     @State private var choice = SnakesMapChoice.map(.gym)
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -23,6 +24,11 @@ struct SnakesMenu: View {
             }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
             ScrollView {
                 VStack(alignment: .leading,spacing: 12) {
+                    if let onOnline {
+                        ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비",
+                                 identifier: "menu.snakes.online", action: onOnline)
+                            .environment(\.theme, Theme.felt)
+                    }
                     Text("컴퓨터").font(.headline.bold()).accessibilityAddTraits(.isHeader)
                     HStack(spacing: 8) {
                         ForEach(1...3,id: \.self) { count in
