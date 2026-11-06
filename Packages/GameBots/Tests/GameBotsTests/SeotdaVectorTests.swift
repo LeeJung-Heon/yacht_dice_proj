@@ -91,7 +91,9 @@ struct SeotdaVectorTests {
         var coin = SplitMix(seed: UInt64(seed) ^ 0x5E07_DA00)
         var random = SplitMix(seed: UInt64(seed))
         let players = 2 + Int(coin.next() % 3)
-        let clockwise = coin.next() % 2 == 0
+        // 2좌석 판은 서버도 늘 시계 방향이다(두 사람이면 나누는 순서가 같지만 상태의 방향 값을 맞춘다).
+        let turnsClockwise = coin.next() % 2 == 0
+        let clockwise = players == 2 ? true : turnsClockwise
         var house = Array(repeating: false, count: players)
         if players > 2 {
             let humans = 2 + Int(coin.next() % UInt64(players - 1))
