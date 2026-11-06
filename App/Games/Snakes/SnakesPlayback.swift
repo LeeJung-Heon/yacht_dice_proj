@@ -110,6 +110,13 @@ final class SnakesPlayback {
                 guard run == generation else { return }
                 model = lastReceived.map { Self.identity($0) == Self.identity(job.target) ? $0 : job.target } ?? job.target
                 motion = nil
+                // 동작 줄이기는 말을 곧바로 결과 칸에 놓지만, 소리는 한 줄로 이어 나므로 사건 길이만큼 기다린 뒤에 알린다.
+                // 그러지 않으면 컴퓨터가 곧바로 이어 굴려 소리가 판보다 점점 늦어진다.
+                if reduceMotion {
+                    let total = job.target.events.map { Self.duration($0, map: job.target.map) }.reduce(0, +) * job.speed
+                    if total > 0 { try await Task.sleep(for: .seconds(total)) }
+                    guard run == generation else { return }
+                }
                 onPresented()
             }
         } catch { }
