@@ -421,16 +421,17 @@ extension MenuUITests {
 extension XCUIApplication {
     @MainActor
     func revealMenuElement(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 5), element.identifier, file: file, line: line)
         let scroll = scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5), "메뉴 스크롤 영역이 없다", file: file, line: line)
         for _ in 0..<40 {
             let visible = scroll.frame.intersection(windows.firstMatch.frame).insetBy(dx: 0, dy: 6)
-            if element.isHittable && visible.contains(element.frame) { return }
-            let down = element.frame.minY < visible.minY
+            // 지연 생성되는 맵은 스크롤로 화면 가까이 가져온 뒤 찾는다.
+            if element.exists && element.isHittable && visible.contains(element.frame) { return }
+            let down = element.exists && element.frame.minY < visible.minY
             let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.4 : 0.6))
             let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.6 : 0.4))
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
         }
-        XCTFail("메뉴 요소가 화면 안에 들어오지 않았다: \(element.identifier)", file: file, line: line)
+        XCTFail("메뉴 요소가 스크롤 뒤에도 화면 안에 들어오지 않았다", file: file, line: line)
     }
 }
