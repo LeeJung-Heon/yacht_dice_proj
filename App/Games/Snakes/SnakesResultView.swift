@@ -49,7 +49,7 @@ struct SnakesResultView: View {
                 }
                 Text("\(place.cell)칸").font(.subheadline.bold().monospacedDigit()).foregroundStyle(SnakesStyle.secondary)
             }.frame(maxWidth: .infinity,alignment: .leading)
-        }.padding(16).frame(maxWidth: .infinity,minHeight: place.rank == 1 ? 116 : 88)
+        }.padding(16).frame(maxWidth: .infinity,minHeight: place.rank == 1 ? 100 : 76)
             .background(place.rank == 1 ? Color(red: 0.98,green: 0.93,blue: 0.78) : .white.opacity(0.75),in: RoundedRectangle(cornerRadius: 32))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(rank), \(seat?.name ?? ""), \(place.cell)칸")

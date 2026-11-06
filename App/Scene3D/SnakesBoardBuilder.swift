@@ -35,8 +35,8 @@ final class SnakesBoardBuilder {
     private(set) var staticDraws = 0
     private(set) var effectTriangles = 0
     private(set) var effectDraws = 0
-    /// 숫자 RGBA 1024²·재질 법선 256² 세 장·환경 512×256의 밉 포함 상한이다.
-    let textureBytes = (1024 * 1024 * 4 + 3 * 256 * 256 * 4 + 512 * 256 * 4) * 4 / 3
+    /// 숫자 글리프 256²·법선 세 장·환경·그림자와 공용 주사위 텍스처의 밉 포함 상한이다.
+    let textureBytes = (256 * 256 * 4 * 16 + 512 * 256 * 4 * 2 + 128 * 128 * 4) * 4 / 3
 
     init(map: Snakes.MapID) {
         self.map = map; board = SnakesMap.of(map); palette = .of(map)
@@ -46,10 +46,12 @@ final class SnakesBoardBuilder {
         for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) }
         for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) }
         switch map { case .gym: gymProps(); case .ice: iceProps(); case .pool: poolProps(); case .workshop: workshopProps(); case .moon: moonProps() }
-        staticTriangles = fixed.triangles + 200
-        staticDraws = fixed.draws + 1
+        staticTriangles = fixed.triangles + 386
+        staticDraws = fixed.draws + 2
         root.addChild(fixed.entity(name: "static"))
         root.addChild(numbers())
+        let shadow = ModelEntity(mesh: .generatePlane(width: 13.3,depth: 13.3),materials: [SceneMaterials.boardContactShadow])
+        shadow.position = [0.18,-1.3,0.18]; shadow.name = "boardContactShadow"; root.addChild(shadow)
         root.addChild(lighting())
     }
 
@@ -175,22 +177,26 @@ final class SnakesBoardBuilder {
 
     private func numbers() -> Entity {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 1024), format: format).image { _ in
-            for n in 1...100 {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: format).image { _ in
+            for n in 0...9 {
                 let text = "\(n)" as NSString
-                text.draw(at: CGPoint(x: CGFloat((n-1)%10)*102.4+4, y: CGFloat((n-1)/10)*102.4+3),
-                          withAttributes: [.font: UIFont.systemFont(ofSize: 36, weight: .bold), .foregroundColor: UIColor(snakesHex: palette.ink)])
+                text.draw(at: CGPoint(x: CGFloat(n%4)*64+4,y: CGFloat(n/4)*64+3),
+                          withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: 40,weight: .bold),.foregroundColor: UIColor(snakesHex: palette.ink)])
             }
         }
         var mesh = SnakesMesh()
         for n in 1...100 {
-            let p = point(n) + [0,0.015,0], x = Float((n-1)%10)/10, y = Float((n-1)/10)/10
-            mesh.add([p+[-0.46,0,-0.46],p+[-0.46,0,0.46],p+[0.46,0,0.46],p+[0.46,0,-0.46]], [0,1,2,0,2,3],
-                     uv: [[x,1-y],[x,0.9-y],[x+0.1,0.9-y],[x+0.1,1-y]])
+            for (i,character) in String(n).enumerated() {
+                let digit = character.wholeNumberValue ?? 0
+                let p = point(n) + [-0.46+Float(i)*0.225,0.015,-0.46]
+                let x = Float(digit%4)/4, y = Float(digit/4)/4
+                mesh.add([p,p+[0,0,0.58],p+[0.58,0,0.58],p+[0.58,0,0]],[0,1,2,0,2,3],
+                         uv: [[x,1-y],[x,0.75-y],[x+0.25,0.75-y],[x+0.25,1-y]])
+            }
         }
         guard let cg = image.cgImage, let texture = try? TextureResource(image: cg, options: .init(semantic: .color)), let resource = try? mesh.resource("numbers") else { return Entity() }
         var material = UnlitMaterial()
-        material.color = .init(tint: .white, texture: .init(texture)); material.blending = .transparent(opacity: 1)
+        material.color = .init(tint: .white, texture: .init(texture)); material.blending = .transparent(opacity: .init(floatLiteral: 1))
         material.faceCulling = .none
         let entity = ModelEntity(mesh: resource, materials: [material]); entity.name = "numbers"
         return entity

@@ -50,7 +50,7 @@ struct SnakesSoundTests {
         for (sound, ms, peak) in common + mapCases {
             let wave = SoundSynth.snakes(sound)
             #expect(wave.count == Int(ceil(Double(ms) / 1000 * 44_100)))
-            #expect(wave.allSatisfy(\.isFinite))
+            #expect(wave.allSatisfy { $0.isFinite })
             #expect(abs((wave.map(abs).max() ?? 0) - peak) < 0.001)
             #expect(!waves.contains(wave))
             #expect(SoundSynth.snakes(sound) == wave)

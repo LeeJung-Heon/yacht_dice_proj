@@ -20,7 +20,7 @@ struct SnakesMenu: View {
                 Spacer(minLength: 0)
                 Button(action: onGuide) { Image(systemName: "questionmark.circle").frame(width: 44,height: 44) }
                     .accessibilityLabel("규칙").accessibilityIdentifier("snakes.menu.guide")
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
             ScrollView {
                 VStack(alignment: .leading,spacing: 12) {
                     Text("컴퓨터").font(.headline.bold()).accessibilityAddTraits(.isHeader)
@@ -29,8 +29,8 @@ struct SnakesMenu: View {
                             Button { computers = count } label: {
                                 HStack(spacing: 4) {
                                     Text("\(count)명")
-                                    if computers == count { Image(systemName: "checkmark").font(.caption.bold()) }
-                                }.font(.headline.bold()).frame(maxWidth: .infinity,minHeight: 48).padding(.vertical,4)
+                                    if computers == count { Image(systemName: "checkmark").font(.system(size: 16,weight: .bold)) }
+                                }.font(typeSize.isAccessibilitySize ? .caption2.bold() : .headline.bold()).frame(maxWidth: .infinity,minHeight: 48).padding(.vertical,4)
                                     .background(computers == count ? SnakesStyle.gold : SnakesStyle.well,in: RoundedRectangle(cornerRadius: 18))
                             }.buttonStyle(.plain).accessibilityIdentifier("snakes.menu.computers.\(count)")
                                 .accessibilityLabel("컴퓨터 \(count)명").accessibilityValue(computers == count ? "선택됨" : "")
@@ -59,6 +59,7 @@ struct SnakesMenu: View {
             SnakesButton(title: "시작",id: "snakes.menu.start",prominent: true) { onStart(computers,choice) }
         }.padding(.horizontal,16).padding(.top,6).padding(.bottom,12)
             .foregroundStyle(SnakesStyle.ink).background(SnakesStyle.paper.ignoresSafeArea()).preferredColorScheme(.light)
+            .preference(key: LightGameSurfacePreference.self,value: true)
     }
 
     private func mapButton(_ item: SnakesMapChoice) -> some View {

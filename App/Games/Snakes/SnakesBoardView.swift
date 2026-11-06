@@ -6,20 +6,22 @@ struct SnakesBoardView: View {
     let playback: SnakesPlayback
     let top: Bool
     @State private var stage: SnakesBoardStage?
+    @Environment(\.snakesSceneMetrics) private var metrics
 
     var body: some View {
-        Group {
-        if let stage {
-          RealityView { content in
-            content.environment = .default
-            stage.attach(to: content)
-            stage.setCamera(top: top)
-        } update: { _ in
-            stage.setCamera(top: top)
-            stage.update(model: playback.model,motion: playback.motion)
-        }
-          .backgroundStyle(.clear)
-        } else { Color.clear }
+        GeometryReader { geometry in
+            let aspect = Float(geometry.size.height/max(1,geometry.size.width))
+            if let stage {
+                RealityView { content in
+                    content.environment = .default
+                    stage.attach(to: content)
+                    stage.observeFrames(in: content,metrics: metrics)
+                    stage.setCamera(top: top,aspect: aspect)
+                } update: { _ in
+                    stage.setCamera(top: top,aspect: aspect)
+                    stage.update(model: playback.model,motion: playback.motion)
+                }.backgroundStyle(.clear)
+            } else { Color.clear }
         }
         .task(id: playback.model.map) {
             if stage?.builder.map != playback.model.map { stage = SnakesBoardStage(map: playback.model.map,seats: playback.model.seats) }

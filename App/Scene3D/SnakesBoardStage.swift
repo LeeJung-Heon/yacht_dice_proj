@@ -1,4 +1,5 @@
 import RealityKit
+import SwiftUI
 import GameCore
 import simd
 
@@ -9,6 +10,7 @@ final class SnakesBoardStage {
     private(set) var tokens: [Int: Entity] = [:]
     private var motionID: Int?
     private var starts: [Int: SIMD3<Float>] = [:]
+    private var subscription: EventSubscription?
 
     init(map: Snakes.MapID, seats: [SnakesTableModel.Seat]) {
         builder = SnakesBoardBuilder(map: map)
@@ -23,9 +25,19 @@ final class SnakesBoardStage {
 
     func attach(to content: some RealityViewContentProtocol) { content.add(builder.root); content.add(camera) }
 
-    func setCamera(top: Bool) {
+    func observeFrames(in content: some RealityViewContentProtocol, metrics: SnakesSceneMetrics?) {
+        guard let metrics else { return }
+        subscription = content.subscribe(to: SceneEvents.Update.self) { [weak self,weak metrics] event in
+            guard let self,let metrics else { return }
+            metrics.record(event.deltaTime,builder: self.builder,moving: self.motionID != nil)
+        }
+    }
+
+    func setCamera(top: Bool,aspect: Float = 1) {
         var lens = OrthographicCameraComponent()
-        lens.scale = top ? 13.3 : 16.6; lens.scaleDirection = .horizontal; lens.near = 0.1; lens.far = 100
+        // RealityKit의 scale은 반폭이므로 시안의 가로 시야 16.6을 절반으로 넣는다.
+        lens.scale = max(top ? 6.65 : 8.3,(top ? 7.1 : 6.5)/max(0.1,aspect))
+        lens.scaleDirection = .horizontal; lens.near = 0.1; lens.far = 100
         camera.components.set(lens)
         camera.look(at: [0,0.4,0], from: top ? [0,28,0.01] : [9.5,18,22], relativeTo: nil)
     }
@@ -37,7 +49,7 @@ final class SnakesBoardStage {
         }
         for (seat, token) in tokens {
             token.scale = SIMD3(repeating: cells.values.filter { $0 == cells[seat] }.count > 1 ? 0.74 : 1)
-            token.orientation = simd_quatf()
+            token.orientation = simd_quatf(angle: 0,axis: [0,1,0])
             token.position = SnakesGeometry.tokenPoint(seat: seat, cells: cells, map: model.map)
         }
         for wave in builder.waves { wave.isEnabled = false }

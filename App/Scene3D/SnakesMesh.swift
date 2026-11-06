@@ -23,7 +23,7 @@ struct SnakesMesh {
         indices += triangles.map { $0 + offset }
     }
 
-    mutating func box(_ center: SIMD3<Float>, _ size: SIMD3<Float>, rotation: simd_quatf = simd_quatf()) {
+    mutating func box(_ center: SIMD3<Float>, _ size: SIMD3<Float>, rotation: simd_quatf = simd_quatf(angle: 0,axis: [0,1,0])) {
         let corners: [SIMD3<Float>] = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]
         for face in [[0,3,2,1],[4,5,6,7],[0,4,7,3],[1,2,6,5],[3,7,6,2],[0,1,5,4]] {
             add(face.map { center + rotation.act(corners[$0] * size / 2) }, [0,1,2,0,2,3], uv: [[0,0],[0,1],[1,1],[1,0]])
@@ -31,7 +31,7 @@ struct SnakesMesh {
     }
 
     mutating func cylinder(_ center: SIMD3<Float>, radius: Float, height: Float, top: Float? = nil, segments: Int = 12,
-                           rotation: simd_quatf = simd_quatf()) {
+                           rotation: simd_quatf = simd_quatf(angle: 0,axis: [0,1,0])) {
         let upper = top ?? radius
         for i in 0..<segments {
             let a = Float(i) / Float(segments) * 2 * .pi, b = Float(i + 1) / Float(segments) * 2 * .pi
@@ -112,9 +112,9 @@ final class SnakesMeshBatch {
     var draws: Int { meshes.count }
 
     func add(_ material: SnakesMaterial, _ build: (inout SnakesMesh) -> Void) { build(&meshes[material, default: SnakesMesh()]) }
-    func box(_ c: SIMD3<Float>, _ size: SIMD3<Float>, _ m: SnakesMaterial, rotation: simd_quatf = simd_quatf()) { add(m) { $0.box(c, size, rotation: rotation) } }
+    func box(_ c: SIMD3<Float>, _ size: SIMD3<Float>, _ m: SnakesMaterial, rotation: simd_quatf = simd_quatf(angle: 0,axis: [0,1,0])) { add(m) { $0.box(c, size, rotation: rotation) } }
     func rod(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ radius: Float, _ m: SnakesMaterial) { add(m) { $0.rod(a, b, radius: radius) } }
-    func cylinder(_ c: SIMD3<Float>, _ radius: Float, _ height: Float, _ m: SnakesMaterial, top: Float? = nil, segments: Int = 12, rotation: simd_quatf = simd_quatf()) {
+    func cylinder(_ c: SIMD3<Float>, _ radius: Float, _ height: Float, _ m: SnakesMaterial, top: Float? = nil, segments: Int = 12, rotation: simd_quatf = simd_quatf(angle: 0,axis: [0,1,0])) {
         add(m) { $0.cylinder(c, radius: radius, height: height, top: top, segments: segments, rotation: rotation) }
     }
     func ball(_ c: SIMD3<Float>, _ size: SIMD3<Float>, _ m: SnakesMaterial) { add(m) { $0.ball(c, size) } }

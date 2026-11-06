@@ -90,7 +90,7 @@ extension SnakesBoardBuilder {
         for (x,z): (Float,Float) in [(-5.45,-3.8),(5.55,-2.9)] {
             fixed.rod([x,0.3,z],[x-0.16,2.5,z],0.1,.init(color: 0xAD8652))
             for i in 0..<6 {
-                let a = Float(i)*.pi/3
+                let a = Float(i) * .pi / 3
                 fixed.ball([x+cos(a)*0.4,2.6,z+sin(a)*0.4],[0.48,0.086,0.22],.init(color: i.isMultiple(of: 2) ? 0x70B67B : 0x4E9B78))
             }
         }
@@ -107,7 +107,7 @@ extension SnakesBoardBuilder {
             batch.cylinder(.zero,r,0.14,.gold,segments: 24,rotation: simd_quatf(angle: .pi/2,axis: [1,0,0]))
             batch.cylinder([0,0,0.1],r*0.24,0.26,.gold,rotation: simd_quatf(angle: .pi/2,axis: [1,0,0]))
             for i in 0..<16 {
-                let a = Float(i)*.pi/8
+                let a = Float(i) * .pi / 8
                 batch.box([cos(a)*r,sin(a)*r,0],[r*0.24,r*0.19,0.19],.gold,rotation: simd_quatf(angle: a,axis: [0,0,1]))
             }
             let gear = addEffect(batch,name: "gear.\(gears.count)"); gear.position = [x,y,z]; gears.append(gear)

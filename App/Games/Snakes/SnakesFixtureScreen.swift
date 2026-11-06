@@ -8,6 +8,7 @@ struct SnakesFixtureScreen: View {
     @State private var choice = ""
     @State private var ready = false
     @State private var guide = false
+    @State private var metrics = SnakesSceneMetrics()
 
     init(scene: String) {
         self.scene = scene
@@ -40,6 +41,7 @@ struct SnakesFixtureScreen: View {
                 },onPresented: { ready = true },onAgain: { choice = "again" })
             }
         }
+        .environment(\.snakesSceneMetrics,ProcessInfo.processInfo.arguments.contains("-snakesMeasureFrames") ? metrics : nil)
         .overlay(alignment: .topLeading) {
             VStack {
                 Color.clear.frame(width: 1,height: 1).accessibilityElement(children: .ignore)
@@ -47,6 +49,10 @@ struct SnakesFixtureScreen: View {
                 if ready {
                     Color.clear.frame(width: 1,height: 1).accessibilityElement(children: .ignore)
                         .accessibilityLabel("재생 완료").accessibilityIdentifier("snakes.fixture.ready")
+                }
+                if !metrics.report.isEmpty {
+                    Color.clear.frame(width: 1,height: 1).accessibilityElement(children: .ignore)
+                        .accessibilityLabel("장면 계측").accessibilityValue(metrics.report).accessibilityIdentifier("snakes.fixture.metrics")
                 }
             }.allowsHitTesting(false)
         }

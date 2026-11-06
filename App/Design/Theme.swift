@@ -128,16 +128,24 @@ extension EnvironmentValues {
     }
 }
 
-/// 루트에 시스템 모드와 무관한 펠트 테마를 건다.
+/// 기본 펠트 테마를 두고 밝은 게임 화면의 상태 막대도 맞춘다.
 struct ThemedRoot<Content: View>: View {
     let content: Content
+    @State private var lightGameSurface = false
 
     init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
         content
             .environment(\.theme, Theme.felt)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(lightGameSurface ? .light : .dark)
+            .onPreferenceChange(LightGameSurfacePreference.self) { lightGameSurface = $0 }
             .fontDesign(.rounded)
     }
+}
+
+/// 밝은 디오라마 화면에서는 상태 막대도 어두운 글자로 읽히게 한다.
+struct LightGameSurfacePreference: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool,nextValue: () -> Bool) { value = value || nextValue() }
 }

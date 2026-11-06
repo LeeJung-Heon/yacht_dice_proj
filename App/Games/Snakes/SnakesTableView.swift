@@ -32,12 +32,16 @@ struct SnakesTableView: View {
                 VStack(spacing: large ? 8 : 12) {
                     header
                     seats
-                    SnakesBoardView(playback: playback, top: top)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .overlay(alignment: .bottom) { boardTools }
+                    VStack(spacing: 0) {
+                        Group {
+                            if expanded { Color.clear }
+                            else { SnakesBoardView(playback: playback, top: top) }
+                        }.frame(maxWidth: .infinity,maxHeight: .infinity)
+                        boardTools
+                    }.frame(maxWidth: .infinity,maxHeight: .infinity)
                     controls
                 }.padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
-                .background { SnakesStyle.paper.ignoresSafeArea().accessibilityIdentifier("snakes.table") }
+                .background { SnakesStyle.paper.ignoresSafeArea() }
                 .accessibilityHidden(model.showsIntro)
                 .overlay {
                     if model.showsIntro { SnakesIntroView(map: model.map) { onAction(.dismissIntro) } }
@@ -46,6 +50,7 @@ struct SnakesTableView: View {
         }
         .foregroundStyle(SnakesStyle.ink).background(SnakesStyle.paper.ignoresSafeArea())
         .preferredColorScheme(.light)
+        .preference(key: LightGameSurfacePreference.self,value: true)
         .sheet(isPresented: $guide) { SnakesGuideView(map: model.map) }
         .sheet(isPresented: $expanded) {
             VStack {
@@ -69,10 +74,11 @@ struct SnakesTableView: View {
             Spacer(minLength: 0)
             Text(SnakesGuide.title(model.map)).font(large ? .caption.bold() : .title3.bold())
                 .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.table")
             Spacer(minLength: 0)
             Button { guide = true } label: { Image(systemName: "questionmark.circle").frame(width: 44, height: 44) }
                 .accessibilityLabel("규칙").accessibilityIdentifier("snakes.rules")
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
     }
 
     private var seats: some View {
@@ -119,7 +125,7 @@ struct SnakesTableView: View {
 
     private var controls: some View {
         HStack(spacing: 12) {
-            SnakesDiceView(playback: playback).frame(maxWidth: .infinity).frame(height: large ? 94 : 112)
+            SnakesDiceView(playback: playback).frame(maxWidth: .infinity).frame(height: large ? 120 : 112)
             SnakesButton(title: "굴리기", id: "snakes.roll", prominent: true,
                          enabled: model.canRoll && !playback.isPlaying && !model.showsIntro) { onAction(.roll) }
                 .frame(width: large ? 126 : 104)

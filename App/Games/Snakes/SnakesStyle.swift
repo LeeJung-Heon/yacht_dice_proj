@@ -28,10 +28,11 @@ struct SnakesButton: View {
     var prominent = false
     var enabled = true
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.headline.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(typeSize.isAccessibilitySize ? .caption2.bold() : .headline.bold()).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 44).padding(10)
                 .foregroundStyle(prominent ? Color.white : SnakesStyle.ink)
                 .background(prominent ? SnakesStyle.green : SnakesStyle.well, in: RoundedRectangle(cornerRadius: 20))

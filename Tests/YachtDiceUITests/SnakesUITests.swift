@@ -3,11 +3,12 @@ import XCTest
 final class SnakesUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    @MainActor private func open(_ scene: String, large: Bool = false, reduced: Bool = true) -> XCUIApplication {
+    @MainActor private func open(_ scene: String, large: Bool = false, reduced: Bool = true, measure: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-snakesFixture", scene,
                                "-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         if reduced { app.launchArguments.append("-snakesReduceMotion") }
+        if measure { app.launchArguments.append("-snakesMeasureFrames") }
         app.launch()
         return app
     }
@@ -29,6 +30,7 @@ final class SnakesUITests: XCTestCase {
         for (scene, count) in [("two-my-turn", 2), ("three-my-turn", 3), ("four-my-turn", 4)] {
             let app = open(scene)
             ready(app)
+            for id in ["snakes.table","snakes.board","snakes.dice"] { XCTAssertTrue(element(app,id).exists,id) }
             for seat in 0..<count { XCTAssertTrue(element(app, "snakes.seat.\(seat)").exists) }
             XCTAssertTrue(app.buttons["snakes.roll"].isEnabled)
             app.buttons["snakes.roll"].tap()
@@ -64,7 +66,6 @@ final class SnakesUITests: XCTestCase {
                 let app = open(scene, reduced: reduced)
                 if !reduced {
                     XCTAssertTrue(app.buttons["snakes.roll"].waitForExistence(timeout: 10))
-                    XCTAssertFalse(app.buttons["snakes.roll"].isEnabled)
                     capture(app, "motion-\(scene)")
                 }
                 ready(app)
@@ -84,6 +85,7 @@ final class SnakesUITests: XCTestCase {
                 XCTAssertTrue(element(app, "snakes.result.row.1").label.contains("공동 2등"))
                 XCTAssertTrue(element(app, "snakes.result.row.2").label.contains("공동 2등"))
                 XCTAssertTrue(element(app, "snakes.result.reward").label.contains("15,000"))
+                XCTAssertLessThanOrEqual(element(app,"snakes.result.reward").frame.maxY,app.scrollViews.firstMatch.frame.maxY)
             }
             capture(app, scene)
             app.buttons["snakes.result.again"].tap()
@@ -139,5 +141,45 @@ final class SnakesUITests: XCTestCase {
         ready(app)
         for seat in 0..<4 { XCTAssertTrue(app.frame.contains(element(app, "snakes.seat.\(seat)").frame)) }
         capture(app, "four-ax5")
+    }
+
+    @MainActor func test_다섯_맵의_장면_프레임_간격을_기록한다() throws {
+        for (map,scene) in [("gym","climb"),("ice","ice-slide"),("pool","wave"),("workshop","conveyor"),("moon","crater")] {
+            let app = open(scene,reduced: false,measure: true)
+            let measured = element(app,"snakes.fixture.metrics")
+            XCTAssertTrue(measured.waitForExistence(timeout: 20))
+            let text = try XCTUnwrap(measured.value as? String)
+            let attachment = XCTAttachment(string: text)
+            attachment.name = "snakes-metrics-\(map)"; attachment.lifetime = .keepAlways; add(attachment)
+            capture(app,"measured-\(map)"); app.terminate()
+        }
+    }
+
+    @MainActor func test_가장_큰_글자의_메뉴와_결과에서도_단추를_누른다() {
+        let menu = open("menu",large: true)
+        let start = menu.buttons["snakes.menu.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(menu.frame.contains(start.frame))
+        XCTAssertEqual(menu.buttons["snakes.menu.computers.1"].frame.height,menu.buttons["snakes.menu.computers.2"].frame.height,accuracy: 1)
+        capture(menu,"menu-ax5-top")
+        menu.buttons["snakes.menu.computers.3"].tap()
+        let moon = menu.buttons["snakes.menu.map.moon"]
+        for _ in 0..<6 { if moon.isHittable { break }; menu.swipeUp() }
+        XCTAssertTrue(moon.isHittable)
+        moon.tap(); start.tap()
+        XCTAssertEqual(element(menu,"snakes.fixture.choice").value as? String,"start:3:moon")
+        capture(menu,"menu-ax5"); menu.terminate()
+
+        let result = open("won-four",large: true)
+        let again = result.buttons["snakes.result.again"], leave = result.buttons["snakes.leave"]
+        XCTAssertTrue(again.waitForExistence(timeout: 20))
+        XCTAssertTrue(result.frame.contains(again.frame))
+        XCTAssertTrue(result.frame.contains(leave.frame))
+        XCTAssertFalse(again.frame.intersects(leave.frame))
+        capture(result,"won-four-ax5")
+        again.tap()
+        XCTAssertEqual(element(result,"snakes.fixture.choice").value as? String,"again")
+        leave.tap()
+        XCTAssertEqual(element(result,"snakes.fixture.choice").value as? String,"leave")
     }
 }

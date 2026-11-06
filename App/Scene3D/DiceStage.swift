@@ -34,7 +34,7 @@ final class DiceStage {
         if compact {
             let camera = Entity()
             var lens = OrthographicCameraComponent()
-            lens.scale = 0.086; lens.scaleDirection = .horizontal
+            lens.scale = 0.043; lens.scaleDirection = .horizontal
             lens.near = 0.001; lens.far = 1
             camera.components.set(lens)
             camera.look(at: [0,0.006,0], from: [0,0.12,0.10], relativeTo: nil)

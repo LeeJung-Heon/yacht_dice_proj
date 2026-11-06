@@ -5,6 +5,13 @@ import simd
 
 @MainActor
 struct SnakesBoardTests {
+    @Test func 기본_회전의_상자는_세_축의_크기를_유지한다() {
+        var mesh = SnakesMesh()
+        mesh.box([0,0,0],[2,4,6])
+        #expect(mesh.positions.map(\.x).max() == 1)
+        #expect(mesh.positions.map(\.y).max() == 2)
+        #expect(mesh.positions.map(\.z).max() == 3)
+    }
     @Test(arguments: Snakes.MapID.allCases)
     func 맵은_엔진_위치와_렌더링_예산을_지킨다(map: Snakes.MapID) {
         let builder = SnakesBoardBuilder(map: map)
