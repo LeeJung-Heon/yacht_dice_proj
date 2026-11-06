@@ -15,6 +15,10 @@ struct SeotdaTableView: View {
     @State private var outcomePanelFrame: CGRect = .zero
     @State private var outcomeBadgeFrame: CGRect = .zero
     @State private var firstCardFrame: CGRect = .zero
+    @State private var arenaFrame: CGRect = .zero
+    private enum OutcomeFocus: Hashable { case card(Int), badge }
+    @State private var outcomeOpener: OutcomeFocus = .badge
+    @AccessibilityFocusState private var outcomeFocus: OutcomeFocus?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private let theme = SeotdaStyle.theme
@@ -59,10 +63,11 @@ struct SeotdaTableView: View {
                     } else {
                         VStack(spacing: 10) {
                             ScrollView {
-                                VStack(spacing: 10) {
+                                VStack(spacing: opponents.count == 3 && playback.showdown == nil ? 6 : 10) {
                                     ring
                                     if let showdown = playback.showdown { comparison(showdown) }
-                                }.padding(.top, 6).padding(.bottom, 8).seotdaAnchor("firstOutcome.arena")
+                                }.padding(.top, 6).padding(.bottom, 8)
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: { arenaFrame = $0 }
                             }
                             if let mine { mySeat(mine) }
                             bets
@@ -78,9 +83,7 @@ struct SeotdaTableView: View {
                     GeometryReader { geometry in
                         if !large, showingFirstOutcomes, firstOutcomeVisible,
                            let mine = anchors["seat.\(shown.mySeat)"] {
-                            let occupied = (opponents.map { "seat.\($0.seat)" } + ["pot"])
-                                .compactMap { anchors[$0] }.map { geometry[$0].maxY }
-                            let top = (occupied.max() ?? 0) + 8
+                            let top = arenaFrame.maxY - geometry.frame(in: .named("seotda.table")).minY
                             let height = min(144, max(0, geometry[mine].minY - top - 8))
                             firstOutcomeList.frame(width: geometry.size.width - 24, height: height)
                                 .position(x: geometry.size.width / 2, y: geometry[mine].minY - 8 - height / 2)
@@ -148,7 +151,10 @@ struct SeotdaTableView: View {
     }
 
     private var firstOutcomeList: some View {
-        SeotdaFirstOutcomeList(outcomes: shown.firstOutcomes) { setFirstOutcomes(false) }
+        SeotdaFirstOutcomeList(outcomes: shown.firstOutcomes) {
+            setFirstOutcomes(false)
+            outcomeFocus = outcomeOpener
+        }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: { outcomePanelFrame = $0 }
             .transition(.opacity)
     }
@@ -182,10 +188,10 @@ struct SeotdaTableView: View {
             }
         } else if opponents.count == 2 {
             HStack(alignment: .top, spacing: 16) { ForEach(opponents) { seat($0) } }
-            pot.padding(.vertical, playback.showdown == nil ? 22 : 0)
+            pot.padding(.vertical, playback.showdown == nil ? 12 : 0)
         } else {
             ForEach(opponents) { seat($0).frame(maxWidth: 200) }
-            pot.padding(.vertical, playback.showdown == nil ? 36 : 0)
+            pot.padding(.vertical, playback.showdown == nil ? 18 : 0)
         }
     }
 
@@ -203,7 +209,7 @@ struct SeotdaTableView: View {
                 Text("다이").font(.caption.bold()).accessibilityIdentifier("seotda.seat.\(seat.seat).folded")
             }
         }
-        .frame(maxWidth: .infinity).padding(large ? 12 : 8)
+        .frame(maxWidth: .infinity).padding(large ? 12 : opponents.count == 3 && playback.showdown == nil ? 6 : 8)
         .background(theme.plate, in: RoundedRectangle(cornerRadius: 26))
         .overlay { turnRing(seat) }
         .opacity(seat.isSeated ? 1 : 0.45)
@@ -323,8 +329,10 @@ struct SeotdaTableView: View {
                     VStack(spacing: 10) {
                         if firstOutcomeVisible, let first = shown.myCards.first {
                             SeotdaFirstOutcomeBadge(first: first, outcomes: shown.firstOutcomes) {
+                                outcomeOpener = .badge
                                 setFirstOutcomes(!showingFirstOutcomes)
                             }
+                            .accessibilityFocused($outcomeFocus, equals: .badge)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: { outcomeBadgeFrame = $0 }
                         }
                         if myHandVisible, let hand = shown.myHand {
@@ -355,7 +363,10 @@ struct SeotdaTableView: View {
         let card = shown.myCards.indices.contains(index) ? shown.myCards[index] : nil
         let opened = card.map { openedCards.contains($0) } ?? false
         return Button {
-            if opened && index == 0 && firstOutcomeVisible { setFirstOutcomes(!showingFirstOutcomes) }
+            if opened && index == 0 && firstOutcomeVisible {
+                outcomeOpener = .card(index)
+                setFirstOutcomes(!showingFirstOutcomes)
+            }
             else if let card { reveal(card) }
         } label: {
             SeotdaCardFace(card: card, reveal: opened ? 1 : 0).frame(width: 60)
@@ -368,6 +379,7 @@ struct SeotdaTableView: View {
         .accessibilityLabel(opened ? card?.spokenName ?? "덮인 패" : "덮인 패")
         .accessibilityHint(opened ? (index == 0 && firstOutcomeVisible ? "가능한 족보 목록을 연다" : "") : "누르거나 끌어 펼친다")
         .accessibilityIdentifier("seotda.myCard.\(index)")
+        .accessibilityFocused($outcomeFocus, equals: .card(index))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: {
             if index == 0 { firstCardFrame = $0 }
         }

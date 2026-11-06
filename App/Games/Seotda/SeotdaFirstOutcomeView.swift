@@ -63,16 +63,16 @@ struct SeotdaOutcomeLadder: View {
     var body: some View {
         let large = typeSize.isAccessibilitySize
         VStack(spacing: large ? 3 : 1) {
-            Text("\(SeotdaGuide.ladder.first?.step ?? 1)").font(.caption2)
+            Text("\(SeotdaGuide.ladder.first?.step ?? 1)").font(.caption2).fixedSize()
             ForEach(SeotdaGuide.ladder) { row in
                 Capsule().fill(steps.contains(row.step) ? theme.brass : theme.raised)
                     .frame(width: steps.contains(row.step) ? (large ? 28 : 20) : (large ? 18 : 12))
                     .frame(height: confirmed && steps.contains(row.step) ? (large ? 10 : 5) : nil)
             }
-            Text("\(SeotdaGuide.ladder.count)").font(.caption2)
+            Text("\(SeotdaGuide.ladder.count)").font(.caption2).fixedSize()
         }
         .foregroundStyle(theme.inkSecondary)
-        .frame(width: large ? 36 : 24, height: large ? 256 : 114)
+        .frame(width: large ? 48 : 24, height: large ? 256 : 114)
         .accessibilityHidden(true)
     }
 }
@@ -81,6 +81,7 @@ struct SeotdaFirstOutcomeList: View {
     let outcomes: [SeotdaOutcome]
     let onClose: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AccessibilityFocusState private var titleFocused: Bool
     private let theme = SeotdaStyle.theme
 
     var body: some View {
@@ -89,6 +90,8 @@ struct SeotdaFirstOutcomeList: View {
                 Text("\(outcomes.count) · \(outcomes.map(\.count).reduce(0, +))")
                     .font(.subheadline.bold())
                     .accessibilityLabel("가능한 족보 \(outcomes.count)가지, 남은 패 \(outcomes.map(\.count).reduce(0, +))장")
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($titleFocused)
                 Spacer(minLength: 0)
                 Button(action: onClose) {
                     Image(systemName: "chevron.down").font(.headline)
@@ -97,6 +100,7 @@ struct SeotdaFirstOutcomeList: View {
                 }
                 .buttonStyle(.plain).accessibilityLabel("닫기")
                 .accessibilityIdentifier("seotda.firstOutcome.close")
+                .keyboardShortcut(.cancelAction)
             }
             ScrollView {
                 VStack(spacing: typeSize.isAccessibilitySize ? 10 : 4) {
@@ -110,6 +114,7 @@ struct SeotdaFirstOutcomeList: View {
         .padding(8)
         .background(theme.raised, in: RoundedRectangle(cornerRadius: 22))
         .accessibilityAction(.escape, onClose)
+        .onAppear { titleFocused = true }
     }
 
     private func row(_ outcome: SeotdaOutcome, ordinal: Int) -> some View {

@@ -17,11 +17,16 @@ final class SeotdaUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    @MainActor private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
+    @MainActor private func reveal(_ app: XCUIApplication, _ element: XCUIElement, nested: Bool = false) {
         for _ in 0..<24 {
             let visible = app.scrollViews.firstMatch.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: 0, dy: 10)
             if element.exists && element.isHittable && visible.contains(element.frame) { return }
-            if element.exists && element.frame.minY < visible.minY { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
+            if nested {
+                let down = element.exists && element.frame.minY < visible.minY
+                let scroll = app.scrollViews.firstMatch
+                scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: down ? 0.2 : 0.8))
+                    .press(forDuration: 0.01, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: down ? 0.8 : 0.2)))
+            } else if element.exists && element.frame.minY < visible.minY { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
             else { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
         }
         XCTFail("요소를 화면 안에 펼치지 못했다: \(element.identifier)")
@@ -131,6 +136,86 @@ final class SeotdaUITests: XCTestCase {
             XCTAssertTrue(item(app, "seotda.firstOutcome.row.28-1").label.contains("1–9땡을 잡는다"))
             XCTAssertTrue(item(app, "seotda.firstOutcome.row.28-2").exists)
             capture(app, "first-\(scene)-special-L")
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_첫_패_목록과_배지는_L과_AX5에서_자리와_베팅을_가리지_않는다() {
+        for large in [false, true] {
+            for (scene, count) in [("two-my-turn", 2), ("four-my-turn", 4), ("online-my-turn", 4)] {
+                let app = launch(scene, large: large)
+                XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+                let first = app.buttons["seotda.myCard.0"]
+                if large { reveal(app, first) }
+                first.tap()
+                let badge = app.buttons["seotda.firstOutcome.badge"]
+                if large { reveal(app, badge) }
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(badge.frame))
+                XCTAssertFalse(badge.frame.intersects(first.frame))
+                let suffix = "\(scene)-\(large ? "AX5" : "L")"
+                capture(app, "first-badge-\(suffix)")
+                let controls = ["seotda.myCard.0", "seotda.myCard.1", "seotda.pot"]
+                    + (0..<count).flatMap { ["seotda.seat.\($0)", "seotda.seat.\($0).chips", "seotda.seat.\($0).bet"] }
+                    + ["die", "check", "call", "ttadang", "half"].map { "seotda.button.\($0)" }
+                let before = controls.map { item(app, $0).frame }
+                badge.tap()
+                let list = app.scrollViews["seotda.firstOutcome.list"]
+                XCTAssertTrue(list.waitForExistence(timeout: 3))
+                if large { reveal(app, list, nested: true) }
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(list.frame))
+                let rows = list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "seotda.firstOutcome.row."))
+                capture(app, "first-list-\(suffix)")
+                XCTAssertTrue(list.frame.contains(rows.element(boundBy: 0).frame), "첫 행 \(rows.element(boundBy: 0).frame)이 목록 \(list.frame) 안에 들어와야 한다")
+                if !large {
+                    let panel = list.frame.union(app.buttons["seotda.firstOutcome.close"].frame)
+                    for (index, id) in controls.enumerated() {
+                        XCTAssertEqual(item(app, id).frame, before[index], id)
+                        XCTAssertFalse(panel.intersects(item(app, id).frame), "\(id)의 영역 \(item(app, id).frame)이 목록 \(panel)과 겹친다")
+                    }
+                }
+                if large {
+                    for move in ["die", "check", "call", "ttadang", "half"] {
+                        let button = app.buttons["seotda.button.\(move)"]
+                        reveal(app, button, nested: true)
+                        XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame))
+                        XCTAssertFalse(button.frame.intersects(list.frame))
+                    }
+                    capture(app, "first-actions-\(suffix)")
+                }
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor func test_동작_줄이기와_AX5에서도_첫_패_목록을_닫고_끌어_확정한다() {
+        for (large, reduced) in [(false, false), (false, true), (true, true)] {
+            let app = launch("second-round", large: large, reduced: reduced)
+            XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+            let first = app.buttons["seotda.myCard.0"]
+            if large { reveal(app, first) }
+            first.tap()
+            let badge = app.buttons["seotda.firstOutcome.badge"]
+            if large { reveal(app, badge) }
+            badge.tap()
+            let list = app.scrollViews["seotda.firstOutcome.list"]
+            XCTAssertTrue(list.waitForExistence(timeout: 3))
+            let close = app.buttons["seotda.firstOutcome.close"]
+            if large { reveal(app, close, nested: true) }
+            close.tap()
+            XCTAssertFalse(list.exists)
+            if large { reveal(app, first) }
+            first.tap()
+            XCTAssertTrue(list.waitForExistence(timeout: 3))
+            let second = app.buttons["seotda.myCard.1"]
+            second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)))
+            XCTAssertFalse(list.exists)
+            XCTAssertFalse(badge.exists)
+            let hand = item(app, "seotda.myHand")
+            if large { reveal(app, hand) }
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(hand.frame))
+            XCTAssertTrue(hand.label.contains("18광땡"))
+            capture(app, "first-confirmed-\(large ? "AX5" : "L")-\(reduced ? "reduced" : "motion")")
             app.terminate()
         }
     }
