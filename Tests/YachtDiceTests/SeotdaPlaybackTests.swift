@@ -89,6 +89,93 @@ struct SeotdaPlaybackTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func 사건의_공개_순서가_나누기_이력보다_우선한다(reduced: Bool) async {
+        var target = SeotdaFixtureScene.showdownWin.model
+        target.events = target.events.map { event in
+            if case .reveal = event { return .reveal(order: [2, 0, 1]) }
+            return event
+        }
+        target.revealOrder = [2, 0, 1]
+        var order: [Int] = []
+        var playback: SeotdaPlayback!
+        playback = SeotdaPlayback(model: target, onSound: { sound in
+            if sound == .flip, case .reveal(let seat) = playback.cue { order.append(seat) }
+        })
+        playback.receive(target, reduced: reduced, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(order == [2, 0, 1])
+    }
+
+    @Test(arguments: [SeotdaFixtureScene.onlineHouseWin, .onlineHouseRefund])
+    func 컴퓨터_칩을_소멸하거나_반환한_뒤_판돈과_좌석을_맞춘다(scene: SeotdaFixtureScene) async {
+        let target = scene.model
+        var settlement: [String] = []
+        var pots: [Int] = []
+        var chips: [[Int]] = []
+        var completions = 0
+        var playback: SeotdaPlayback!
+        playback = SeotdaPlayback(model: target, onSound: { sound in
+            if ["vanished", "refunded", "sweep"].contains(sound.rawValue) {
+                settlement.append(sound.rawValue)
+                pots.append(playback.model.pot)
+                chips.append(playback.model.seats.map(\.chips))
+            }
+        }, onPresented: { completions += 1 })
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        if scene == .onlineHouseWin {
+            #expect(settlement == ["sweep", "vanished"])
+            #expect(pots == [90_000, 30_000])
+            #expect(chips.first == [470_000, 470_000, 470_000])
+        } else {
+            #expect(settlement == ["refunded", "refunded", "sweep"])
+            #expect(pots == [90_000, 60_000, 30_000])
+            #expect(chips == [[470_000, 470_000, 470_000], [500_000, 470_000, 470_000], [500_000, 470_000, 500_000]])
+        }
+        #expect(playback.model == target)
+        #expect(completions == 1)
+    }
+
+    @Test func 접속만_바뀌면_지난_사건과_완료_알림을_반복하지_않는다() async {
+        var target = SeotdaFixtureScene.onlineMyTurn.model
+        var completed = 0
+        var sounds: [SeotdaSound] = []
+        let playback = SeotdaPlayback(model: target, onSound: { sounds.append($0) }, onPresented: { completed += 1 })
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        let first = sounds
+        target.online?.present[2] = false
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(completed == 1)
+        #expect(sounds == first)
+        #expect(playback.model.online?.present[2] == false)
+    }
+
+    @Test func 여러_공개가_한_모형에_와도_각_사건의_패와_순서를_쓴다() async {
+        let first = SeotdaFixtureScene.onlineHouseWin.model
+        let second = SeotdaFixtureScene.onlineHouseRefund.model
+        var target = second
+        target.events = first.events + second.events
+        var order: [Int] = []
+        var hands: [String] = []
+        var completed = 0
+        var playback: SeotdaPlayback!
+        playback = SeotdaPlayback(model: target, onSound: { sound in
+            if sound == .flip, case .reveal(let seat) = playback.cue {
+                order.append(seat)
+                hands.append(playback.showdown?.hands[seat]?.name ?? "")
+            }
+        }, onPresented: { completed += 1 })
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(order == [0, 1, 2, 0, 1, 2])
+        #expect(hands == ["장땡", "갑오", "8끗", "8끗", "장땡", "갑오"])
+        #expect(completed == 1)
+        #expect(playback.model == target)
+    }
+
     @Test func 취소_직후_새_재생을_받아도_완료를_잃지_않는다() async {
         let first = SeotdaFixtureScene.twoMyTurn.model
         let next = SeotdaFixtureScene.threeMyTurn.model

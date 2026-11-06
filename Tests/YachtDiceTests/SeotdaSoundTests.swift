@@ -25,6 +25,17 @@ struct SeotdaSoundTests {
         for (event, expected) in cases { #expect(SeotdaSounds.sound(for: event, mySeat: 0) == expected) }
     }
 
+    @Test func 소멸과_반환은_서로_다른_전용_합성음을_낸다() throws {
+        let vanished = try #require(SeotdaSounds.sound(for: .vanished(amount: 30_000), mySeat: 0))
+        let refunded = try #require(SeotdaSounds.sound(for: .refunded(seat: 2, amount: 30_000), mySeat: 0))
+        #expect(vanished.rawValue == "vanished")
+        #expect(refunded.rawValue == "refunded")
+        #expect(vanished.shared == nil && refunded.shared == nil)
+        let first = SoundSynth.seotda(vanished), second = SoundSynth.seotda(refunded)
+        #expect(!first.isEmpty && !second.isEmpty)
+        #expect(first != second)
+    }
+
     @Test func 공개음은_족보의_위계와_잡기를_구분한다() {
         #expect(SeotdaSounds.reveal(.evaluate(.m03Gwang, .m08Gwang)) == .gwang)
         #expect(SeotdaSounds.reveal(.evaluate(.m09Yeol, .m09Cheongdan)) == .ttaeng)

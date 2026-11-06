@@ -364,8 +364,18 @@ struct SeotdaTableView: View {
             case .ante: shown.seats.filter(\.isSeated).map { ("seat.\($0.seat)", "pot", false) }
             case .deal(let seat): [("pot", "seat.\(seat)", true)]
             case .bet(let seat) where playback.betAmount > 0: [("seat.\(seat)", "pot", false)]
-            case .sweep(let seat): [("pot", "seat.\(seat)", false)]
+            case .sweep(let seat), .refunded(let seat, _): [("pot", "seat.\(seat)", false)]
             default: []
+            }
+            if case .vanished = playback.cue, let anchor = anchors["pot"] {
+                let center = geometry[anchor]
+                ForEach(0..<6) { index in
+                    let angle = Double(index) * .pi / 3
+                    SeotdaChips().frame(width: 16, height: 12)
+                        .position(x: center.midX + (playback.moving ? cos(angle) * 65 : 0),
+                                  y: center.midY + (playback.moving ? sin(angle) * 38 : 0))
+                        .opacity(playback.moving ? 0 : 0.9)
+                }
             }
             ForEach(paths.indices, id: \.self) { index in
                 let path = paths[index]
