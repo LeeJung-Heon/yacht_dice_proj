@@ -39,7 +39,7 @@ struct RoomScreen: View {
                                 ForEach(0..<room.capacity, id: \.self) { index in
                                     let seat = room.seats.first { $0.seat == index }
                                     SeatCard(seat: seat, index: index, isHost: seat?.uid == room.hostUid && seat?.uid != nil, iAmHost: iAmHost,
-                                             isMe: seat?.uid == me && me != nil, compact: room.capacity > 2,
+                                             isMe: seat?.uid == me && me != nil, compact: room.capacity > 2, game: game,
                                              onInvite: { showingInvite = true },
                                              onAddBot: { level in act { try await rooms.addBot(level: level.rawValue) } },
                                              onRemoveBot: { act { try await rooms.removeBot(seat: index) } })
@@ -178,22 +178,31 @@ struct RoomScreen: View {
 
     private func header(_ room: RoomState) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        return layout {
-            Text(room.title).font(.headline.weight(.heavy)).foregroundStyle(theme.brassInk).lineLimit(1).minimumScaleFactor(0.7)
-                .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.brass, in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityIdentifier("room.title")
-                .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 6) {
-                if room.locked {
-                    chip("🔒", LobbyPalette.lockedFill).accessibilityLabel("비밀번호 방").accessibilityIdentifier("room.lock")
+        return VStack(alignment: .leading, spacing: 8) {
+            layout {
+                Text(room.title).font(.headline.weight(.heavy)).foregroundStyle(theme.brassInk).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.brass, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityIdentifier("room.title")
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 6) {
+                    if room.locked {
+                        chip("🔒", LobbyPalette.lockedFill).accessibilityLabel("비밀번호 방").accessibilityIdentifier("room.lock")
+                    }
+                    chip("\(room.seats.count)/\(room.capacity)", LobbyPalette.count)
+                        .accessibilityLabel("\(room.seats.count)/\(room.capacity)명").accessibilityIdentifier("room.count")
+                    chip(Image(systemName: game.filledIcon), LobbyPalette.game).accessibilityLabel(game.title).accessibilityIdentifier("room.game")
+                    if RoomCapacity.isTournament(game: game, capacity: room.capacity) {
+                        chip("🏆", LobbyPalette.tournament).accessibilityLabel("토너먼트").accessibilityIdentifier("room.tournament")
+                    }
                 }
-                chip("\(room.seats.count)/\(room.capacity)", LobbyPalette.count)
-                    .accessibilityLabel("\(room.seats.count)/\(room.capacity)명").accessibilityIdentifier("room.count")
-                chip(Image(systemName: game.filledIcon), LobbyPalette.game).accessibilityLabel(game.title).accessibilityIdentifier("room.game")
-                if RoomCapacity.isTournament(game: game, capacity: room.capacity) {
-                    chip("🏆", LobbyPalette.tournament).accessibilityLabel("토너먼트").accessibilityIdentifier("room.tournament")
-                }
+            }
+            if game == .snakes {
+                Text(SnakesRoomMap.title(room.snakesMap)).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityIdentifier("room.snakesMap")
             }
         }
     }
