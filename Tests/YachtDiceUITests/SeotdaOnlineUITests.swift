@@ -44,6 +44,9 @@ final class SeotdaOnlineUITests: XCTestCase {
         let confirm = app.buttons["seotda.leave.confirm"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
-        XCTAssertFalse(item(app, "seotda.table").waitForExistence(timeout: 2) && app.buttons["seotda.button.die"].isEnabled)
+        // 스스로 나가도 판 화면에 남아 정산(결과 카드)을 기다리고, 내 단추는 꺼진다.
+        let disabled = expectation(for: NSPredicate(format: "isEnabled == false"), evaluatedWith: app.buttons["seotda.button.die"])
+        XCTAssertEqual(XCTWaiter().wait(for: [disabled], timeout: 10), .completed)
+        XCTAssertTrue(item(app, "seotda.table").exists)
     }
 }

@@ -5,10 +5,18 @@ import Supabase
 
 /// 서버가 돌려주는 온라인 섯다의 한 순간: 내 좌석, 상태 번호(event_count), 공개 view, 이번 판의 내 패. 나누기 전이면 view가 nil이다.
 struct SeotdaSnapshot: Decodable, Equatable, Sendable {
+    /// 최근 쓰기 하나의 사건(서버가 여덟 개까지 둔다).
+    struct Recent: Decodable, Equatable, Sendable {
+        var revision: Int
+        var events: [SeotdaWire.Event]
+    }
+
     var seat: Int
     var revision: Int
     var view: SeotdaWire.View?
     var hand: [HwatuCard]
+    /// 쓰기를 건너뛴 앱이 그 사이 사건을 이어 재생할 최근 쓰기들. 예전 서버는 보내지 않는다.
+    var recent: [Recent]? = nil
 }
 
 enum SeotdaBackendError: Error, Equatable {
@@ -91,8 +99,10 @@ actor InMemorySeotdaServer {
 
     func backend(seat: Int) -> InMemorySeotdaBackend { InMemorySeotdaBackend(server: self, seat: seat) }
 
+    private var recent: [SeotdaSnapshot.Recent] = []
+
     func snapshot(seat: Int) -> SeotdaSnapshot {
-        SeotdaSnapshot(seat: seat, revision: revision, view: state.map(SeotdaWire.view), hand: state?.hands[seat] ?? [])
+        SeotdaSnapshot(seat: seat, revision: revision, view: state.map(SeotdaWire.view), hand: state?.hands[seat] ?? [], recent: recent)
     }
 
     /// 선과 방향으로 첫 판을 나눈다. 더미를 정하면 그 순서로 나눈다.
@@ -150,6 +160,7 @@ actor InMemorySeotdaServer {
     private func write(_ next: Seotda.State) {
         state = next
         revision += 1
+        recent = Array((recent + [SeotdaSnapshot.Recent(revision: revision, events: next.events.map(SeotdaWire.Event.init))]).suffix(8))
         let log = (try? JSONEncoder().encode(["seotda": SeotdaWire.view(next)])) ?? Data()
         for transport in transports.values { transport.emitIncoming(RemoteUpdate(log: log, eventCount: revision, hints: [])) }
     }

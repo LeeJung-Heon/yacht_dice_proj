@@ -207,8 +207,12 @@ begin
       if sqlerrm not like '%code%' then raise; end if;
     end;
   end loop;
-  for v_human in select s.seat, s.uid, w.balance from public.room_seats s join public.wallets w on w.uid = s.uid
-                  where s.room_id = r.id and s.uid is not null order by s.seat loop
+  -- 판 좌석: 2좌석 행은 seat_in대로 방장이 0, 손님이 1이다(방장이 나가 남은 사람이 1번 방 자리에서 방장이 될 수 있어
+  -- 방 자리 번호를 쓰면 돈의 주인이 바뀐다). N좌석 행은 방 자리 번호가 곧 판 좌석이다.
+  for v_human in select case when r.capacity = 2 then (case when s.uid = r.host_uid then 0 else 1 end) else s.seat end::smallint as seat,
+                        s.uid, w.balance
+                   from public.room_seats s join public.wallets w on w.uid = s.uid
+                  where s.room_id = r.id and s.uid is not null order by 1 loop
     v_hold := floor(least(v_human.balance, r.stake::bigint * 50) / 10000.0)::bigint * 10000;
     perform public.stake_take(m.id, v_human.seat, v_human.uid, v_hold);
     insert into public.seotda_seats(match_id, seat, uid, held) values (m.id, v_human.seat, v_human.uid, v_hold);
@@ -352,6 +356,9 @@ grant execute on function public.start_room(uuid, jsonb) to authenticated;
 create table public.seotda_secrets (
   match_id uuid primary key references public.matches(id) on delete cascade,
   state jsonb not null,
+  -- 최근 쓰기 여덟 개의 {revision, events}. 방송을 놓치거나 화면이 잠겨 쓰기를 건너뛴 앱이 그 사이의 공개·정산을 차례대로 재생한다.
+  -- 사건은 view의 사건(공개 정보)뿐이다.
+  recent jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now()
 );
 alter table public.seotda_secrets enable row level security;
@@ -475,7 +482,13 @@ begin
   end if;
   reason := c -> 'end' ->> 'reason';
   perform public.seotda_money(p_match, p_state);
-  update public.seotda_secrets set state = p_state, updated_at = now() where match_id = p_match;
+  update public.seotda_secrets
+     set state = p_state, updated_at = now(),
+         recent = (select coalesce(jsonb_agg(e order by o), '[]'::jsonb)
+                     from (select e, o from jsonb_array_elements(recent || jsonb_build_array(jsonb_build_object(
+                             'revision', m.event_count + 1, 'events', coalesce(p_state -> 'events', '[]'::jsonb))))
+                             with ordinality x(e, o) order by o desc limit 8) t)
+   where match_id = p_match;
   if over then
     select (e ->> 'winner')::integer into v_winner from jsonb_array_elements(p_state -> 'events') e where e ->> 'type' = 'matchOver' limit 1;
   end if;
@@ -593,7 +606,7 @@ revoke execute on function public.group_rps_choose(uuid, boolean, smallint, time
 create or replace function public.seotda_snapshot(p_match uuid, p_seat integer)
 returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('seat', p_seat, 'revision', m.event_count, 'view', m.log -> 'seotda',
-                            'hand', coalesce(s.state -> 'hands' -> p_seat, '[]'::jsonb))
+                            'hand', coalesce(s.state -> 'hands' -> p_seat, '[]'::jsonb), 'recent', coalesce(s.recent, '[]'::jsonb))
     from public.matches m left join public.seotda_secrets s on s.match_id = m.id
    where m.id = p_match;
 $$;
@@ -697,7 +710,8 @@ revoke execute on function public.matches_stake_settle() from public, anon, auth
 create or replace function public.seotda_tick(p_match uuid, p_now timestamptz)
 returns void language plpgsql security definer set search_path = '' as $$
 declare m public.matches; r jsonb; c jsonb; drops jsonb; leavers integer[]; st jsonb; ns jsonb; ev jsonb := '[]'; chained jsonb;
-  seat integer; v_turn integer; missed boolean; changed boolean := false; v_end text;
+  seat integer; v_turn integer; missed boolean; changed boolean := false; v_end text; v_exhausted integer[];
+  dir integer;
 begin
   select * into m from public.matches where id = p_match for update;
   if m.status <> 'playing' or m.clock is null or not (m.log ? 'seotda') then return; end if;
@@ -705,6 +719,30 @@ begin
   c := r -> 'clock'; drops := coalesce(r -> 'drops', '[]'::jsonb);
   select coalesce(array_agg(value::integer), '{}') into leavers from jsonb_array_elements_text(drops);
   v_end := c -> 'end' ->> 'reason';
+  dir := coalesce((m.opening ->> 'direction')::integer, 1);
+  -- 패를 나눈 뒤에는 무효가 없다(설계): 아무도 접속해 있지 않아 시계가 무효로 끝냈으면, 자리 비움 몫이 다한 좌석을 일으키고
+  -- 끝은 엔진이 정한다. 2좌석은 남은 사람이 이기는 'away' 끝이고, N좌석은 그 좌석만 빠진다.
+  if v_end = 'void' and coalesce((m.clock ->> 'started')::boolean, false) then
+    select array_agg(x order by x) into v_exhausted from generate_series(0, m.seat_count - 1) x
+     where not coalesce((m.clock -> 'bots' ->> x)::boolean, false) and not coalesce((m.clock -> 'dropped' ->> x)::boolean, false)
+       and m.clock -> 'awaySince' ->> x is not null
+       and (m.clock -> 'awaySince' ->> x)::timestamptz
+           + interval '1 millisecond' * greatest(0, 300000 - coalesce((m.clock -> 'awayUsedMs' ->> x)::bigint, 0)) <= p_now;
+    if v_exhausted is not null then
+      c := c || '{"end": null}'::jsonb;
+      if m.seat_count = 2 then
+        c := c || jsonb_build_object('end', jsonb_build_object('reason', 'away', 'winner', 1 - v_exhausted[1]), 'deadline', null);
+      else
+        foreach seat in array v_exhausted loop
+          c := public.clock_drop(c, seat, 'away', dir, p_now, false);
+          if c -> 'end' ->> 'reason' = 'last' then c := c || '{"end": null}'::jsonb; end if;
+          drops := drops || jsonb_build_array(seat);
+        end loop;
+      end if;
+      leavers := leavers || v_exhausted;
+      v_end := c -> 'end' ->> 'reason';
+    end if;
+  end if;
   if m.seat_count = 2 and v_end in ('timeout', 'away') then leavers := array[1 - (c -> 'end' ->> 'winner')::integer]; end if;
   missed := c ->> 'phase' = 'play' and coalesce((c ->> 'turnMissed')::boolean, false)
             and not coalesce((m.clock ->> 'turnMissed')::boolean, false);

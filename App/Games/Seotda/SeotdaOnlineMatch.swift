@@ -87,7 +87,8 @@ final class SeotdaOnlineMatch {
     /// 화면 모형. 나누기 전이면 nil이다. 끝났거나 내가 일어났으면 결과(정산한 손익)를 싣는다.
     var model: SeotdaTableModel? {
         guard let view else { return nil }
-        let result: SeotdaTableModel.Result? = isFinished ? .init(won: (settledNet ?? 0) > 0, reward: nil, net: settledNet) : nil
+        // 결과는 서버가 정산한 손익을 받은 뒤에만 보인다(그 전에 "짐"·"한 판 더"를 보이지 않는다). 이김은 손익의 부호다.
+        let result: SeotdaTableModel.Result? = isFinished ? settledNet.map { .init(won: $0 > 0, reward: nil, net: $0) } : nil
         var online = SeotdaTableModel.Online(stake: stake, present: [:], held: held)
         for (seat, player) in players.enumerated() where !player.isComputer {
             online.present[seat] = seat == mySeat ? true : (matchClock?.present[safe: seat] ?? present[seat] ?? true)
@@ -179,8 +180,18 @@ final class SeotdaOnlineMatch {
 
     private func apply(_ snapshot: SeotdaSnapshot) {
         guard snapshot.revision >= revision else { return }
+        let old = revision
         revision = snapshot.revision
-        view = snapshot.view
+        var next = snapshot.view
+        // 방송을 놓치거나 화면이 잠겨 쓰기를 건너뛰었으면, 그 사이 쓰기들의 사건을 최근 목록에서 이어 붙여 차례대로 재생한다.
+        if old > 0, snapshot.revision > old + 1, var view = next, let recent = snapshot.recent {
+            let missed = recent.filter { $0.revision > old }.sorted { $0.revision < $1.revision }
+            if missed.last?.revision == snapshot.revision {
+                view.events = missed.flatMap(\.events)
+                next = view
+            }
+        }
+        view = next
         hand = snapshot.hand
         // 다시 연 판은 선이 이미 정해졌다.
         if view != nil {

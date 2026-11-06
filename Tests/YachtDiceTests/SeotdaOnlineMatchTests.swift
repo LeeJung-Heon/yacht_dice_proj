@@ -89,7 +89,8 @@ struct SeotdaOnlineMatchTests {
         match.onFinished = { finished = true }
         await server.leave(seat: 0)
         await until { finished }
-        #expect(match.isFinished && match.model?.result == .init(won: false, reward: nil, net: nil))
+        // 정산을 받기 전에는 "짐"·"한 판 더"가 아니라 결과를 아직 보이지 않는다.
+        #expect(match.isFinished && match.model != nil && match.model?.result == nil)
         match.settledNet = -man
         #expect(match.model?.result == .init(won: false, reward: nil, net: -man))
     }
@@ -106,7 +107,24 @@ struct SeotdaOnlineMatchTests {
         clock.end = .init(reason: .timeout, winner: 1)
         transport.emitClock(ClockUpdate(clock: clock, status: "finished", winnerSeat: 1, serverNow: Date(), endReason: .timeout))
         await until { finished }
-        #expect(match.serverEnd?.winnerSeat == 1 && match.model?.result != nil)
+        #expect(match.serverEnd?.winnerSeat == 1 && match.model?.result == nil)
+        match.settledNet = 30 * man
+        #expect(match.model?.result == .init(won: true, reward: nil, net: 30 * man))
+    }
+
+    @Test("화면이 쓰기를 건너뛰면 그 사이 사건을 최근 쓰기에서 이어 받아 차례대로 재생한다")
+    func 놓친_쓰기의_사건을_차례대로_재생한다() async throws {
+        let server = await dealt()
+        let (match, _) = await session(server, attach: false)
+        await until { match.model != nil }
+        await server.timeout()
+        await server.timeout()
+        match.refresh()
+        await until { match.revision == 3 }
+        let model = try #require(match.model)
+        let bets = model.events.compactMap { e -> Int? in if case .bet(let seat, _, _) = e { seat } else { nil } }
+        #expect(bets == [0, 1])
+        #expect(model.round == 2)
     }
 
     @Test("나가기는 leave_match로 보낸다")

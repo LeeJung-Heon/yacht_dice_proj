@@ -212,6 +212,33 @@ def test_자리_비움_몫이_다하면_그_사람이_일어나고_2좌석은_�
     assert rooms.wallet(users[1]) == (300000 - MAN, 0) and rooms.wallet(users[0]) == (300000 + MAN, 0)
 
 
+def away_all(mid, seat, seats):
+    """모두 접속이 끊겼고 그 좌석의 자리 비움 몫(300초)이 다했다."""
+    since = ', '.join("now() - interval '301 seconds'" if k == seat else 'null' for k in range(seats))
+    server(f"""update public.matches set clock = clock || jsonb_build_object(
+                 'present', (select jsonb_agg(false) from generate_series(1, {seats})), 'awaySince', jsonb_build_array({since}),
+                 'awayUsedMs', (select jsonb_agg(0) from generate_series(1, {seats}))) where id = '{mid}';""")
+    sql(f"select public.clock_tick_as('{mid}', now());")
+
+
+def test_패를_나눈_뒤에는_모두_자리를_비워도_무효가_아니고_몫이_다한_사람이_일어난다():
+    mid, users = two()
+    turn = online.match(mid)['turn_seat']
+    away_all(mid, turn, 2)
+    m = online.match(mid)
+    assert m['status'] == 'finished' and m['end_reason'] == 'away' and m['winner_seat'] == 1 - turn, (m['status'], m['end_reason'])
+    assert settlement(mid) == 'settled'
+    assert rooms.wallet(users[turn]) == (300000 - MAN, 0) and rooms.wallet(users[1 - turn]) == (300000 + MAN, 0)
+    # N좌석: 몫이 다한 사람만 일어나고 남은 사람이 이어 친다.
+    mid, users = three()
+    turn = online.match(mid)['turn_seat']
+    away_all(mid, turn, 3)
+    m = online.match(mid)
+    assert m['status'] == 'playing' and m['seats'][turn]['dropped'], (m['status'], m['seats'][turn])
+    assert not online.secret(mid)['seated'][turn]
+    assert rooms.wallet(users[turn]) == (300000 - MAN, MAN)
+
+
 def test_전적은_손익_부호로_센다():
     mid, users = two()
     turn = online.match(mid)['turn_seat']

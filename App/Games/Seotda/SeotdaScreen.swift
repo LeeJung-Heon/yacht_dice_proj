@@ -66,8 +66,8 @@ struct SeotdaOnlineScreen: View {
             if let model = match.model {
                 SeotdaTableView(model: model, onAction: { action in
                     if case .leave = action {
-                        if !match.isFinished { Task { await match.perform(.leave) } }
-                        onReturn()
+                        // 판 도중 스스로 나가면 그 판을 다이하고 일어나며, 판 화면에 남아 정산한 결과를 본 뒤 대기실로 간다.
+                        if match.isFinished { onReturn() } else { Task { await match.perform(.leave) } }
                     } else {
                         Task { await match.perform(action) }
                     }

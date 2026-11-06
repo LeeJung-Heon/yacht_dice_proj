@@ -141,6 +141,26 @@ def test_start_rechecks_balance():
     assert seats(m['id']) == [('0', host, '500000', '0'), ('1', guest, '230000', '0')]
 
 
+def test_방장이_1번_자리인_2좌석_방도_판_좌석은_방장_0_손님_1이다():
+    a, b, c = account_user('처음방장'), account_user('이은방장'), account_user('새손님')
+    rooms_balance = {b: 300000, c: 200000}
+    rid = make(a, 10000)
+    for u, amount in rooms_balance.items():
+        balance(u, amount)
+    assert join(b, rid) == 'OK'
+    as_user(a, f"select public.leave_room('{rid}');")
+    assert row('rooms', f"id = '{rid}'")['host_uid'] == b
+    assert join(c, rid) == 'OK'
+    assert sql(f"select seat from public.room_seats where room_id = '{rid}' and uid = '{c}'") == '0'
+    assert ready(c, rid) == 'OK'
+    m = json.loads(start(b, rid))['match']
+    assert m['host_uid'] == b and m['guest_uid'] == c
+    # 판 좌석은 방장 0·손님 1이다(seat_in). 방 좌석 번호(방장 1·손님 0)를 그대로 쓰면 돈의 주인이 바뀐다.
+    assert seats(m['id']) == [('0', b, '300000', '0'), ('1', c, '200000', '0')]
+    holds = sql(f"select seat, uid, amount from public.stake_holds where match_id = '{m['id']}' order by seat").splitlines()
+    assert holds == [f'0|{b}|300000', f'1|{c}|200000'], holds
+
+
 def test_사람_둘과_컴퓨터_둘은_N좌석_행이고_컴퓨터는_묶지_않는다():
     host, guest = account_user('방장'), account_user('손님')
     rid = make(host, 20000, capacity=4)

@@ -273,6 +273,25 @@ def test_앱은_섯다_판_행을_직접_쓰지_못한다():
     assert err(host, "select count(*) from public.seotda_secrets;").startswith('ERROR:  permission denied')
 
 
+def test_내_패_읽기는_최근_쓰기들의_사건을_함께_주어_놓친_공개를_이어_볼_수_있다():
+    g = next(g for g in V['games'] if g['players'] == 2)
+    mid, users = open_room(g['chips'], g['ante'])
+    open_play(mid, users, g['dealer'], g['clockwise'], g['deck'])
+    views = {1: match(mid)['log']['seotda']['events']}
+    for step in g['steps'][:4]:
+        got = move(users[step['seat']], mid, step['move'], decks=step.get('decks'))
+        assert isinstance(got, dict), got
+        views[got['revision']] = match(mid)['log']['seotda']['events']
+    recent = hand(users[0], mid)['recent']
+    assert [r['revision'] for r in recent] == sorted(views) and all(strip(r['events']) == strip(views[r['revision']]) for r in recent)
+    # 오래된 것은 여덟 쓰기까지만 둔다.
+    for step in g['steps'][4:12]:
+        if step.get('leave') or step.get('timeout'):
+            break
+        move(users[step['seat']], mid, step['move'], decks=step.get('decks'))
+    assert len(hand(users[1], mid)['recent']) <= 8
+
+
 def test_나누기_전에는_패가_비고_view가_없다():
     mid, users = open_room([300000, 300000], 10000)
     got = hand(users[0], mid)
