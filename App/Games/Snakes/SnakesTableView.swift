@@ -6,6 +6,7 @@ struct SnakesTableView: View {
     let onAction: (SnakesTableAction) -> Void
     let onPresented: () -> Void
     let onAgain: () -> Void
+    let clock: SnakesClockReading?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var playback: SnakesPlayback
@@ -15,8 +16,9 @@ struct SnakesTableView: View {
     @State private var expanded = false
 
     init(model: SnakesTableModel, onAction: @escaping (SnakesTableAction) -> Void,
-         onPresented: @escaping () -> Void = {}, onAgain: @escaping () -> Void = {}) {
+         onPresented: @escaping () -> Void = {}, onAgain: @escaping () -> Void = {}, clock: SnakesClockReading? = nil) {
         self.model = model; self.onAction = onAction; self.onPresented = onPresented; self.onAgain = onAgain
+        self.clock = clock
         _playback = State(initialValue: SnakesPlayback(model: model, onPresented: onPresented))
     }
 
@@ -42,11 +44,14 @@ struct SnakesTableView: View {
                     controls
                 }.padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
                 .background { SnakesStyle.paper.ignoresSafeArea() }
-                .accessibilityHidden(model.showsIntro)
+                .accessibilityHidden(model.showsIntro || (leaving && model.online != nil))
                 .overlay {
                     if model.showsIntro { SnakesIntroView(map: model.map) { onAction(.dismissIntro) } }
                 }
             }
+        }
+        .overlay {
+            if leaving, let online = model.online { onlineLeave(stake: online.stake) }
         }
         .foregroundStyle(SnakesStyle.ink).background(SnakesStyle.paper.ignoresSafeArea())
         .preferredColorScheme(.light)
@@ -58,7 +63,7 @@ struct SnakesTableView: View {
                 SnakesBoardView(playback: playback, top: true)
             }.background(SnakesStyle.paper).preferredColorScheme(.light)
         }
-        .alert("판에서 나가겠는가?", isPresented: $leaving) {
+        .alert("판에서 나가겠는가?", isPresented: Binding(get: { leaving && model.online == nil }, set: { leaving = $0 })) {
             Button("취소", role: .cancel) {}
             Button("나가기", role: .destructive) { onAction(.leave) }
         }
@@ -92,18 +97,52 @@ struct SnakesTableView: View {
                             .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
                         else { Spacer(minLength: 0) }
                         if seat.isTurn { Image(systemName: "smallcircle.filled.circle").font(.system(size: 12)).accessibilityHidden(true) }
+                        if seat.left {
+                            Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 13, weight: .bold))
+                                .accessibilityLabel("\(seat.name), 나감").accessibilityIdentifier("snakes.seat.\(seat.seat).left")
+                        } else if !seat.isComputer, let online = model.online {
+                            let present = online.present[seat.seat] == true
+                            Image(systemName: present ? "circle.fill" : "circle")
+                                .font(.system(size: 8, weight: .bold)).foregroundStyle(present ? SnakesStyle.green : SnakesStyle.secondary)
+                                .accessibilityLabel("\(seat.name), 접속 상태").accessibilityValue(present ? "접속 중" : "접속 끊김")
+                                .accessibilityIdentifier("snakes.seat.\(seat.seat).present")
+                        }
                     }
                     if !large { Text(seat.name).font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
                     Text("\(seat.cell)칸").font(.caption2.monospacedDigit()).foregroundStyle(SnakesStyle.secondary)
                         .accessibilityIdentifier("snakes.seat.\(seat.seat).cell")
+                    if !seat.left, let away = clock?.away(seat.seat) {
+                        Color.clear.awayBadge(away, seat: seat.seat, name: seat.name)
+                    }
                 }
                 .frame(maxWidth: .infinity).padding(large ? 8 : 10)
                 .background(seat.isTurn ? Color(red: 1, green: 0.95, blue: 0.82) : SnakesStyle.well.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
                 .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(seat.isTurn ? SnakesStyle.gold : .clear, lineWidth: 2) }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(SnakesStyle.tokenName(seat.token)), \(seat.isTurn ? "차례" : "")")
+                .clockRing(seat.left ? nil : clock?.turn(seat.seat), seat: seat.seat, ink: SnakesStyle.green)
+                .opacity(seat.left ? 0.45 : 1)
             }
+        }
+    }
+
+    private func onlineLeave(stake: Int) -> some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { leaving = false }.accessibilityHidden(true)
+            VStack(spacing: 16) {
+                Text("−\(SnakesStyle.money(stake))").font(.title2.bold().monospacedDigit())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("잃을 판돈 \(SnakesStyle.money(stake))").accessibilityIdentifier("snakes.leave.stake")
+                SnakesButton(title: "나가기", id: "snakes.leave.confirm", prominent: true) {
+                    leaving = false
+                    onAction(.leave)
+                }
+                SnakesButton(title: "계속", id: "snakes.leave.continue") { leaving = false }
+            }
+            .padding(20).frame(maxWidth: 430)
+            .background(SnakesStyle.paper, in: RoundedRectangle(cornerRadius: 40)).padding(20)
+            .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { leaving = false }
         }
     }
 
