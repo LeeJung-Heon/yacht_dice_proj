@@ -30,9 +30,16 @@ public enum Seotda {
         /// 혼자 남아 공개 없이 이겼다.
         case uncontested(seat: Int)
         case rematch(seats: [Int], reason: SeotdaRematchReason)
+        /// 이긴 사람이 실제로 받은 돈. 집 좌석이 낀 판에서는 사람 몫이나 집 몫만이다.
         case won(seat: Int, pot: Int)
         case stoodUp(seat: Int)
         case matchOver(winner: Int)
+        /// 공개 직전, 그 판의 선부터 방향대로 살아 있는 좌석. 화면은 이 순서로 편다.
+        case reveal(order: [Int])
+        /// 사람이 이겨 집(컴퓨터) 좌석이 낸 칩이 사라졌다.
+        case vanished(amount: Int)
+        /// 집 좌석이 이겨 그 사람이 이번 판에 낸 돈을 돌려받았다.
+        case refunded(seat: Int, amount: Int)
     }
 
     public struct State: Codable, Equatable, Sendable {
@@ -64,35 +71,48 @@ public enum Seotda {
         public var rematch: SeotdaRematchReason?
         public var rng: UInt64
         public var events: [Event]
+        /// 온라인 판의 집(서버 컴퓨터) 좌석. nil이면 20a처럼 모든 좌석의 칩이 같은 돈이다.
+        /// 집 좌석이 있으면 사람이 이길 때 집 칩은 사라지고 집이 이길 때 사람은 낸 돈을 돌려받으며,
+        /// 앉은 사람 좌석이 하나 이하가 되면 집 좌석이 남아도 경기가 끝난다.
+        public var house: [Bool]?
     }
 
     /// 씨앗으로 섞어 첫 판을 연다.
-    public static func start(chips: [Int], ante: Int, dealer: Int, clockwise: Bool, seed: UInt64) -> State {
+    public static func start(chips: [Int], ante: Int, dealer: Int, clockwise: Bool, seed: UInt64, house: [Bool]? = nil) -> State {
         var rng = seed
         let deck = shuffled(&rng)
-        return start(chips: chips, ante: ante, dealer: dealer, clockwise: clockwise, deck: deck, rng: rng)
+        return start(chips: chips, ante: ante, dealer: dealer, clockwise: clockwise, deck: deck, rng: rng, house: house)
     }
 
     /// 첫 판의 더미를 정해 연다(시험·서버 기준 수열). 재경기와 다음 판은 `rng`로 섞는다.
-    public static func start(chips: [Int], ante: Int, dealer: Int, clockwise: Bool, deck: [HwatuCard], rng: UInt64 = 0) -> State {
+    public static func start(chips: [Int], ante: Int, dealer: Int, clockwise: Bool, deck: [HwatuCard], rng: UInt64 = 0,
+                             house: [Bool]? = nil) -> State {
         let n = chips.count
-        precondition((2...4).contains(n) && deck.count == 20)
+        precondition((2...4).contains(n) && deck.count == 20 && (house == nil || house!.count == n))
         var s = State(players: n, ante: ante, chips: chips, seated: chips.map { $0 >= ante }, dealer: dealer, clockwise: clockwise,
                       alive: Array(repeating: false, count: n), hands: Array(repeating: [], count: n), deck: deck, pot: 0,
                       bets: Array(repeating: 0, count: n), roundBets: Array(repeating: 0, count: n),
                       raised: Array(repeating: false, count: n), acted: Array(repeating: false, count: n),
-                      cap: 0, round: 1, turn: nil, handNumber: 0, rematch: nil, rng: rng, events: [])
+                      cap: 0, round: 1, turn: nil, handNumber: 0, rematch: nil, rng: rng, events: [], house: house)
         beginHand(&s, deck: deck)
         return s
     }
 
     public static func currentSeat(_ s: State) -> Int? { s.turn }
 
-    /// 앉은 사람이 하나면 그 좌석이 경기를 이겼다.
+    /// 경기가 끝났으면 이긴 좌석. 앉은 사람이 하나면 그 좌석이고, 집 좌석이 있으면 끝났을 때 마지막 사건의 이긴 좌석이다.
     public static func winner(_ s: State) -> Int? {
+        if s.house != nil {
+            guard s.turn == nil else { return nil }
+            for event in s.events.reversed() { if case .matchOver(let winner) = event { return winner } }
+            return nil
+        }
         let seated = s.seated.indices.filter { s.seated[$0] }
         return seated.count == 1 ? seated[0] : nil
     }
+
+    /// 사람 좌석인가(집 좌석이 없으면 모두 사람이다).
+    static func isHuman(_ seat: Int, in s: State) -> Bool { !(s.house?[seat] ?? false) }
 
     // MARK: 판 시작·나누기
 
@@ -105,14 +125,16 @@ public enum Seotda {
             s.events.append(.stoodUp(seat: seat))
         }
         let seated = (0..<s.players).filter { s.seated[$0] }
+        let seatedHumans = seated.filter { isHuman($0, in: s) }
         s.alive = s.seated
         s.bets = Array(repeating: 0, count: s.players)
         s.hands = Array(repeating: [], count: s.players)
-        if seated.count <= 1 {
+        // 집 좌석이 있으면 앉은 사람이 하나 이하일 때 컴퓨터가 남아도 경기가 끝난다(설계 20b).
+        if seated.count <= 1 || (s.house != nil && seatedHumans.count <= 1) {
             s.turn = nil
             s.alive = Array(repeating: false, count: s.players)
             s.deck = Seotda.deck
-            if let winner = seated.first { s.events.append(.matchOver(winner: winner)) }
+            if let winner = seatedHumans.first ?? seated.first { s.events.append(.matchOver(winner: winner)) }
             return
         }
         if !s.seated[s.dealer] { s.dealer = next(after: s.dealer, in: s) { s.seated[$0] } ?? seated[0] }

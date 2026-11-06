@@ -171,6 +171,9 @@ final class SeotdaPlayback {
                         cue = .stoodUp(seat)
                     case .matchOver:
                         cue = .result
+                    case .reveal, .vanished, .refunded:
+                        // 20b 사건: 공개 순서·사라지는 컴퓨터 칩·돌려받는 돈의 연출은 Codex 화면 작업에서 더한다.
+                        break
                     }
                     if let sound = SeotdaSounds.sound(for: event, mySeat: job.target.mySeat) { onSound(sound) }
                     moving = false

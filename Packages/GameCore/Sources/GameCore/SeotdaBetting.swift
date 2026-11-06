@@ -48,7 +48,38 @@ public extension Seotda {
             for other in 0..<s.players where other != seat && s.alive[other] { s.acted[other] = false }
         }
         s.events.append(.bet(seat: seat, move: move, amount: paid))
+        advance(&s, after: seat)
+        return s
+    }
 
+    /// 그 좌석이 경기에서 나간다. 이번 판에 살아 있으면 다이하고(낸 돈은 판돈에 남는다) 일어나며, 판 칩은 그대로 둔다.
+    /// 차례였거나 나가서 지금 차례가 더 고를 일이 없어지면 다음 사람·다음 바퀴·공개로 가고, 혼자 남으면 공개 없이 끝난다.
+    static func leave(_ seat: Int, from state: State) -> State {
+        guard state.seated.indices.contains(seat), state.seated[seat], let turn = state.turn else { return state }
+        var s = state
+        s.events = []
+        if s.alive[seat] {
+            s.alive[seat] = false
+            s.acted[seat] = true
+            s.events.append(.bet(seat: seat, move: .die, amount: 0))
+        }
+        s.seated[seat] = false
+        s.events.append(.stoodUp(seat: seat))
+        if turn == seat || !needsToAct(turn, in: s) || (0..<s.players).filter({ s.alive[$0] }).count == 1 {
+            advance(&s, after: turn)
+        }
+        return s
+    }
+
+    /// 시간을 넘긴 차례에 서버가 대신 고르는 수: 체크할 수 있으면 체크, 아니면 다이.
+    static func defaultMove(_ s: State) -> Move {
+        legalMoves(s).contains(.check) ? .check : .die
+    }
+
+    // MARK: 내부
+
+    /// `seat`이 고른 뒤: 혼자 남으면 정산, 더 고를 사람이 있으면 그 사람, 첫 바퀴가 끝났으면 둘째 장, 아니면 공개.
+    internal static func advance(_ s: inout State, after seat: Int) {
         let living = (0..<s.players).filter { s.alive[$0] }
         if living.count == 1 {
             s.events.append(.uncontested(seat: living[0]))
@@ -63,10 +94,7 @@ public extension Seotda {
         } else {
             showdown(&s)
         }
-        return s
     }
-
-    // MARK: 내부
 
     internal static func highestRoundBet(in s: State) -> Int {
         (0..<s.players).filter { s.alive[$0] }.map { s.roundBets[$0] }.max() ?? 0
@@ -92,6 +120,7 @@ public extension Seotda {
         var hands: [Int: SeotdaHand] = [:]
         for seat in living { hands[seat] = SeotdaHand.evaluate(s.hands[seat][0], s.hands[seat][1]) }
         let result = SeotdaShowdown.resolve(hands)
+        s.events.append(.reveal(order: order(from: s.dealer, in: s).filter { s.alive[$0] }))
         s.events.append(.showdown(hands: Dictionary(uniqueKeysWithValues: living.map { ($0, s.hands[$0]) }), result: result))
         switch result {
         case .win(let seat, _):
@@ -107,8 +136,26 @@ public extension Seotda {
     }
 
     internal static func settle(_ s: inout State, winner: Int) {
-        s.events.append(.won(seat: winner, pot: s.pot))
-        s.chips[winner] += s.pot
+        if let house = s.house {
+            // 집 좌석이 낀 판: 사람이 이기면 사람 몫만 받고 집 몫은 사라진다. 집이 이기면 사람마다 낸 돈을 돌려받고 집 몫만 가져간다.
+            let humanPaid = (0..<s.players).filter { !house[$0] }.map { s.bets[$0] }.reduce(0, +)
+            let housePaid = s.pot - humanPaid
+            if house[winner] {
+                for seat in 0..<s.players where !house[seat] && s.bets[seat] > 0 {
+                    s.chips[seat] += s.bets[seat]
+                    s.events.append(.refunded(seat: seat, amount: s.bets[seat]))
+                }
+                s.events.append(.won(seat: winner, pot: housePaid))
+                s.chips[winner] += housePaid
+            } else {
+                s.events.append(.won(seat: winner, pot: humanPaid))
+                s.chips[winner] += humanPaid
+                if housePaid > 0 { s.events.append(.vanished(amount: housePaid)) }
+            }
+        } else {
+            s.events.append(.won(seat: winner, pot: s.pot))
+            s.chips[winner] += s.pot
+        }
         s.pot = 0
         s.dealer = winner
         beginHand(&s)

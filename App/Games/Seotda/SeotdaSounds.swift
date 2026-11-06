@@ -26,6 +26,8 @@ enum SeotdaSounds {
         // 일어난 사람은 다시 앉지 못하므로 내가 일어나는 순간이 내 경기의 끝이다. 진 소리는 거기서 한 번 낸다.
         case .stoodUp(let seat): seat == mySeat ? .lose : .fold
         case .matchOver(let winner): winner == mySeat ? .win : nil
+        // 20b 사건의 소리와 움직임은 Codex 화면 작업(CODEX-seotda-online.md)에서 정한다.
+        case .reveal, .vanished, .refunded: nil
         }
     }
 
