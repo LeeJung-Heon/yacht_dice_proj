@@ -180,8 +180,8 @@ final class SnakesPlayback {
             case .wave(let pushes): for push in pushes { place(push.seat,push.from) }
             case .walked(let seat,let path):
                 if let first = path.first {
-                    let bounced = target.events.contains { if case .bounced(let who) = $0 { return who == seat }; return false }
-                    place(seat,bounced && first == 99 ? 100 : first-1)
+                    // 끝나지 않은 판은 99칸 이하에서 출발하므로 첫걸음은 항상 앞으로 간다.
+                    place(seat,first-1)
                 }
             case .rolled(let seat,_):
                 copy.dice = nil

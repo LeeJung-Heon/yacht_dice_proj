@@ -44,6 +44,29 @@ struct SnakesPlaybackTests {
         #expect(count == 1)
     }
 
+    @Test func 구십팔칸에서_왕복한_장면도_출발칸을_복원한다() {
+        var state = Snakes.start(map: .gym,players: 2,first: 0,clockwise: true,seed: 11)
+        state.positions = [98,40]
+        state = Snakes.apply(.init(2,2),to: state)
+        let target = SnakesSession.model(state,mySeat: 0,players: SnakesFixtureScene.players(2),introSeen: true,result: nil)
+        let playback = SnakesPlayback(model: target,onSound: { _ in })
+        #expect(playback.model.seats[0].cell == 98)
+    }
+
+    @Test func 완료_콜백에서_들어온_다음_사건도_한번씩_재생한다() async {
+        let first = SnakesFixtureScene.climb.model, second = SnakesFixtureScene.descend.model
+        var count = 0
+        var playback: SnakesPlayback!
+        playback = SnakesPlayback(model: first,onSound: { _ in },onPresented: {
+            count += 1
+            if count == 1 { playback.receive(second,reduced: true,speed: 0) }
+        })
+        playback.receive(first,reduced: true,speed: 0)
+        await playback.waitUntilIdle()
+        #expect(count == 2)
+        #expect(playback.model == second)
+    }
+
     @Test func 취소한_재생은_완료를_알리지_않고_다시_받을_수_있다() async {
         let target = SnakesFixtureScene.climb.model
         var count = 0
