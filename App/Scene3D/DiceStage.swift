@@ -9,17 +9,20 @@ import DiceTrajectory
 @MainActor
 final class DiceStage {
     private let library: TrajectoryLibrary
+    private let compact: Bool
     private var root = Entity()
     private var dice: [ModelEntity] = []
     /// 각 주사위가 트레이 바닥에서 마지막으로 있던 자리.
     /// keep을 풀었을 때 어디로 돌려보낼지는 이것 말고는 알 방법이 없다.
     private var floorPositions: [SIMD3<Float>] = []
 
-    init(library: TrajectoryLibrary) {
+    init(library: TrajectoryLibrary, compact: Bool = false) {
         self.library = library
-        root = DiceSceneBuilder.makeRoot()
+        self.compact = compact
+        root = DiceSceneBuilder.makeRoot(compact: compact)
         dice = DiceSceneBuilder.dice(in: root)
         floorPositions = (0..<dice.count).map(DiceSceneBuilder.restingPosition(slot:))
+        if compact { showValues([2,4]) }
     }
 
     // 이 SDK(iOS 26)에서 `RealityView`는 `RealityViewCameraContent`만 제공하고
@@ -28,7 +31,42 @@ final class DiceStage {
     // 그 프로토콜로 받으면 어느 쪽이든 동작한다.
     func attach(to content: some RealityViewContentProtocol) {
         content.add(root)
-        content.add(DiceSceneBuilder.makeCamera())
+        if compact {
+            let camera = Entity()
+            var lens = OrthographicCameraComponent()
+            lens.scale = 0.086; lens.scaleDirection = .horizontal
+            lens.near = 0.001; lens.far = 1
+            camera.components.set(lens)
+            camera.look(at: [0,0.006,0], from: [0,0.12,0.10], relativeTo: nil)
+            content.add(camera)
+        } else { content.add(DiceSceneBuilder.makeCamera()) }
+    }
+
+    /// 뱀주사위의 860ms 시간축에서 두 개 궤적을 보간한다. 기존 요트 재생의 시간과 배치는 유지한다.
+    func show(_ plan: RollPlan, progress: Float) {
+        guard let trajectory = plan.trajectory else { showValues(plan.values); return }
+        let t = max(0,min(1,progress))*Float(trajectory.frameCount-1)
+        let frame = Int(t), next = min(trajectory.frameCount-1,frame+1), fraction = t-Float(frame)
+        for (lane,slot) in plan.slots.enumerated() where dice.indices.contains(slot) {
+            let a = trajectory.posed(die: lane,frame: frame,offset: plan.offsets[lane])
+            let b = trajectory.posed(die: lane,frame: next,offset: plan.offsets[lane])
+            var position = simd_mix(a.position,b.position,SIMD3(repeating: fraction))
+            if compact {
+                let end = trajectory.posed(die: lane,frame: trajectory.frameCount-1,offset: plan.offsets[lane]).position
+                position = (position-end)*0.22 + [slot == 0 ? -0.019 : 0.019,TrayGeometry.dieSize/2,0]
+            }
+            dice[slot].position = position
+            dice[slot].orientation = simd_slerp(a.orientation,b.orientation,fraction)
+        }
+    }
+
+    func showValues(_ values: [Int]) {
+        for (slot,value) in values.enumerated() where dice.indices.contains(slot) {
+            if let orientation = OctahedralGroup.elements.first(where: { DieFace.upValue(for: $0) == value }) {
+                dice[slot].orientation = orientation
+            }
+            if compact { dice[slot].position = [slot == 0 ? -0.019 : 0.019,TrayGeometry.dieSize/2,0] }
+        }
     }
 
     // MARK: - 조회 (테스트와 디버깅용)

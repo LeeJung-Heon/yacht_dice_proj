@@ -11,11 +11,13 @@ import DiceTrajectory
 @MainActor
 enum DiceSceneBuilder {
 
-    static func makeRoot() -> Entity {
+    static func makeRoot(compact: Bool = false) -> Entity {
         let root = Entity()
-        root.addChild(makeTrayShadow())
-        root.addChild(makeTray())
-        for die in makeDice() { root.addChild(die) }
+        if !compact {
+            root.addChild(makeTrayShadow())
+            root.addChild(makeTray())
+        }
+        for die in makeDice(count: compact ? 2 : 5) { root.addChild(die) }
 
         let lighting = SceneLighting.makeRig()
         root.addChild(lighting)
@@ -164,10 +166,10 @@ enum DiceSceneBuilder {
         SceneMaterials.dice()
     }
 
-    private static func makeDice() -> [ModelEntity] {
+    private static func makeDice(count: Int = 5) -> [ModelEntity] {
         let mesh = makeDieMesh()
         let materials = makeDieMaterials()
-        return (0..<5).map { index in
+        return (0..<count).map { index in
             let entity = ModelEntity(mesh: mesh, materials: materials)
             entity.name = "die\(index)"
             entity.position = restingPosition(slot: index)

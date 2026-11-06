@@ -164,7 +164,7 @@ final class SnakesMeshBatch {
                     if kind == "wood" { return sin(v * 240 + sin(u * 10) * 3) * 0.35 + sin(v * 690 + u * 8) * 0.15 }
                     if kind == "tile" { return (u * 8).truncatingRemainder(dividingBy: 1) < 0.06 || (v * 8).truncatingRemainder(dividingBy: 1) < 0.06 ? 0 : 0.6 }
                     return sin(u * 971 + sin(v * 813)) * cos(v * 1139 + u * 531) * 0.35
-                }, strength: kind == "tile" ? 0.3 : 0.18)
+                }, size: 256, strength: kind == "tile" ? 0.003 : 0.0018)
                 if let cg = canvas.makeImage(), let texture = try? TextureResource(image: cg, options: .init(semantic: .normal)) {
                     textures[kind] = .init(texture)
                 }
