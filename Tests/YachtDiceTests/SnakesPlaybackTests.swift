@@ -30,6 +30,19 @@ struct SnakesPlaybackTests {
         #expect(wave.model.seats.map(\.cell) == [24, 39, 68, 45])
     }
 
+    @Test func 동작_줄이기에서도_사건_길이만큼_기다린_뒤에_알려_소리가_밀리지_않는다() async throws {
+        let target = SnakesFixtureScene.climb.model
+        let total = target.events.map { SnakesPlayback.duration($0, map: target.map) }.reduce(0, +)
+        var presented: ContinuousClock.Instant?
+        let playback = SnakesPlayback(model: target, onSound: { _ in }, onPresented: { presented = .now })
+        let start = ContinuousClock.now
+        playback.receive(target, reduced: true, speed: 0.25)
+        await playback.waitUntilIdle()
+        let at = try #require(presented)
+        #expect(start.duration(to: at) >= .seconds(total * 0.25 * 0.9))
+        #expect(playback.model.seats[0].cell == 27)
+    }
+
     @Test func 같은_결과의_연속_굴림도_두_번_재생한다() async {
         let players = SnakesFixtureScene.players(2)
         var s = Snakes.start(map: .gym, players: 2, first: 0, clockwise: true, seed: 1)
