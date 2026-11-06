@@ -74,6 +74,8 @@ struct AppRootContent: View {
                     MatgoMenuScreen(container: container)
                 case .menu(.seotda):
                     SeotdaMenuScreen(container: container)
+                case .menu(.snakes):
+                    SnakesMenuScreen(container: container)
                 case .tournament:
                     TournamentScreen(container: container)
                 case .playingArchery(let match):

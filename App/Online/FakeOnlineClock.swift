@@ -22,6 +22,8 @@ extension AppContainer {
             case .matgo: return
             // 섯다의 온라인 판은 20b에서 서버가 연다.
             case .seotda: return
+            // 뱀주사위의 온라인 판은 21b에서 연다.
+            case .snakes: return
             }
         } catch { return }
         let host = UUID()

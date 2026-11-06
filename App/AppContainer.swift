@@ -418,6 +418,8 @@ final class AppContainer {
         case .matgo: startMatgoBot(level)
         // 섯다 방의 사람 하나와 컴퓨터는 기기 안 판으로 연다(보상 없음).
         case .seotda: startRoomSeotdaBot(levels: [level])
+        // 뱀주사위 방은 21b에서 연다.
+        case .snakes: break
         }
     }
 
