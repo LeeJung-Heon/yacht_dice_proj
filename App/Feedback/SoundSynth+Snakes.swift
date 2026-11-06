@@ -1,7 +1,7 @@
 import Foundation
 
 extension SoundSynth {
-    /// 승인된 sounds.js의 44.1kHz Float32 합성식·난수열·엔벨로프를 그대로 옮긴다.
+    /// 승인된 sounds.js의 44.1kHz Float32 합성식을 유지하고 온라인 나가기 소리를 더한다.
     static func snakes(_ sound: SnakesSound) -> [Float] {
         let duration = Double(sound.milliseconds)/1000
         var pcm = SnakesPCM(duration: duration)
@@ -29,6 +29,10 @@ extension SoundSynth {
                 pcm.tone(at,0.14,f,f); pcm.noise(at,0.09,1000,4,0.5)
             }
         case .gravity: pcm.tone(0,0.65,280,110,0.8,1.5)
+        case .leave:
+            // 말이 작아져 사라지는 320ms 동안 부드러운 하강음과 짧은 바람을 잇는다.
+            pcm.tone(0,0.32,620,190,0.55,2.7)
+            pcm.noise(0,0.24,1400,0.8,0.2,5)
         default:
             guard let (a,b) = sound.frequencies else { return [] }
             let map = sound.rawValue.split(separator: "-")[0]

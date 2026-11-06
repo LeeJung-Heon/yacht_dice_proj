@@ -9,6 +9,7 @@ struct SeatCard: View {
     let iAmHost: Bool
     let isMe: Bool
     var compact = false
+    var game: GameID? = nil
     var onInvite: () -> Void = {}
     var onAddBot: (BotDifficulty) -> Void = { _ in }
     var onRemoveBot: () -> Void = {}
@@ -43,7 +44,7 @@ struct SeatCard: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(seat.displayName + (isHost ? " 👑" : "")).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                Text(seat.displayName(for: game) + (isHost ? " 👑" : "")).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.8)
                 Text(seat.isBot ? "늘 준비 완료" : seat.winRateText).font(.caption.weight(.semibold)).foregroundStyle(theme.inkSecondary)
             }
@@ -70,7 +71,7 @@ struct SeatCard: View {
             RoundedRectangle(cornerRadius: cardMetrics.outerRadius)
                 .fill(isMe ? LobbyPalette.fieldDeep.opacity(0.55) : LobbyPalette.card)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(["\(index + 1)번 자리", seat.displayName, isMe ? "내 자리" : nil, seat.isBot ? nil : seat.winRateText, status(seat)]
+                .accessibilityLabel(["\(index + 1)번 자리", seat.displayName(for: game), isMe ? "내 자리" : nil, seat.isBot ? nil : seat.winRateText, status(seat)]
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityIdentifier("room.seat.\(index)")
                 .accessibilitySortPriority(1)
@@ -109,17 +110,19 @@ struct SeatCard: View {
                     .buttonStyle(.plain).accessibilityIdentifier("room.seat.\(index).invite")
                     .accessibilityLabel("\(index + 1)번 자리 초대").accessibilityHint("닉네임을 찾아 이 방으로 초대한다")
                 if iAmHost {
-                    Menu {
-                        ForEach(BotDifficulty.allCases, id: \.self) { level in
-                            Button(level.displayName) { onAddBot(level) }.accessibilityIdentifier("room.bot.\(level.rawValue)")
-                        }
-                    } label: {
-                        Text("컴퓨터").font(.caption.weight(.heavy)).foregroundStyle(theme.ink)
-                            .padding(.horizontal, 10).frame(minHeight: 44)
-                            .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: cardMetrics.innerRadius))
+                    if game == .snakes {
+                        Button { onAddBot(.normal) } label: { botLabel }
+                            .buttonStyle(.plain).accessibilityIdentifier("room.seat.\(index).bot")
+                            .accessibilityLabel("\(index + 1)번 자리에 컴퓨터 추가")
+                    } else {
+                        Menu {
+                            ForEach(BotDifficulty.allCases, id: \.self) { level in
+                                Button(level.displayName) { onAddBot(level) }.accessibilityIdentifier("room.bot.\(level.rawValue)")
+                            }
+                        } label: { botLabel }
+                        .accessibilityIdentifier("room.seat.\(index).bot")
+                        .accessibilityLabel("\(index + 1)번 자리에 컴퓨터 추가").accessibilityHint("컴퓨터의 단계를 고른다")
                     }
-                    .accessibilityIdentifier("room.seat.\(index).bot")
-                    .accessibilityLabel("\(index + 1)번 자리에 컴퓨터 추가").accessibilityHint("컴퓨터의 단계를 고른다")
                 }
             }
         }
@@ -131,5 +134,11 @@ struct SeatCard: View {
                 .accessibilityIdentifier("room.seat.\(index)")
                 .accessibilitySortPriority(1)
         }
+    }
+
+    private var botLabel: some View {
+        Text("컴퓨터").font(.caption.weight(.heavy)).foregroundStyle(theme.ink)
+            .padding(.horizontal, 10).frame(minHeight: 44)
+            .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: cardMetrics.innerRadius))
     }
 }

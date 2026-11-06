@@ -34,10 +34,11 @@ final class SnakesFlowUITests: XCTestCase {
         return XCTWaiter().wait(for: [done], timeout: timeout) == .completed
     }
 
-    @MainActor private func launch(reset: Bool = true) -> XCUIApplication {
+    @MainActor private func launch(reset: Bool = true, seed: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = (reset ? ["-resetMatch"] : []) + ["-noPush", "-noGameCenter", "-instantComputer", "-snakesReduceMotion",
                                                               "-openingComputerHand", "scissors"]
+        if let seed { app.launchArguments += ["-snakesSeed", seed] }
         app.launch()
         return app
     }
@@ -90,7 +91,8 @@ final class SnakesFlowUITests: XCTestCase {
     }
 
     @MainActor func test_컴퓨터_둘과_굴리면_컴퓨터가_이어_굴리고_다시_내_차례가_온다() {
-        let app = launch()
+        // 첫 세 굴림은 (6, 2), (1, 6), (4, 3)이다. 더블 없이 세 좌석의 차례가 한 바퀴 도는 흐름을 확인한다.
+        let app = launch(seed: "1")
         openMenu(app)
         start(app, computers: 2, map: "ice")
         XCTAssertTrue(item(app, "snakes.intro").waitForExistence(timeout: 10))

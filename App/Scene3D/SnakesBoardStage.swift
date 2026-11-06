@@ -43,11 +43,13 @@ final class SnakesBoardStage {
     }
 
     func update(model: SnakesTableModel, motion: SnakesPlayback.Motion?) {
-        let cells = Dictionary(uniqueKeysWithValues: model.seats.map { ($0.seat,$0.cell) })
+        let cells = Dictionary(uniqueKeysWithValues: model.seats.filter { !$0.left }.map { ($0.seat,$0.cell) })
         if let motion, motion.id != motionID {
             starts = tokens.mapValues(\.position); motionID = motion.id
         }
         for (seat, token) in tokens {
+            token.isEnabled = cells[seat] != nil
+            guard token.isEnabled else { continue }
             token.scale = SIMD3(repeating: cells.values.filter { $0 == cells[seat] }.count > 1 ? 0.74 : 1)
             token.orientation = simd_quatf(angle: 0,axis: [0,1,0])
             token.position = SnakesGeometry.tokenPoint(seat: seat, cells: cells, map: model.map)
@@ -82,6 +84,12 @@ final class SnakesBoardStage {
             for push in pushes { move(push.seat,path: [push.to],hop: 0.18) }
         case .stacked(_,let seats):
             for seat in seats { if let token = tokens[seat], let start = starts[seat] { token.position = simd_mix(start,token.position,SIMD3(repeating: u*u*(3-2*u))) } }
+        case .left(let seat):
+            tokens[seat]?.scale *= SIMD3(repeating: max(0,1-u))
+            tokens[seat]?.position.y += 0.65*u
+        case .won(let seat), .lastStanding(let seat):
+            tokens[seat]?.scale *= SIMD3(repeating: 1+0.25*sin(u * .pi))
+            tokens[seat]?.position.y += 0.5*sin(u * .pi)
         default: break
         }
     }
