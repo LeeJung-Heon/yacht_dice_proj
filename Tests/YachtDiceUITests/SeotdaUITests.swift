@@ -34,6 +34,107 @@ final class SeotdaUITests: XCTestCase {
         add(shot)
     }
 
+    @MainActor func test_온라인_여섯_장면의_시계_접속_반환_손익을_읽는다() {
+        for large in [false, true] {
+            for scene in ["online-my-turn", "online-away", "online-leave", "online-house-win", "online-house-refund", "online-result"] {
+                let app = launch(scene, large: large, reduced: !scene.contains("house"))
+                XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 15))
+                let suffix = large ? "-AX5" : "-L"
+                if scene != "online-leave" { capture(app, scene + suffix + "-top") }
+                if scene == "online-my-turn" { capture(app, scene + suffix) }
+                if scene == "online-away" {
+                    if large { reveal(app, item(app, "clock.away.2")) }
+                    capture(app, scene + suffix)
+                }
+                if scene == "online-result" {
+                    XCTAssertEqual(item(app, "seotda.result.net").label, "3만 원 잃음")
+                    XCTAssertFalse(app.buttons["seotda.result.again"].exists)
+                    let room = app.buttons["seotda.result.room"]
+                    reveal(app, room)
+                    capture(app, scene + suffix)
+                    room.tap()
+                    XCTAssertEqual(item(app, "seotda.fixture.choice").value as? String, "leave")
+                } else if scene == "online-leave" {
+                    app.buttons["seotda.leave"].tap()
+                    let returned = item(app, "seotda.leave.returned")
+                    XCTAssertTrue(returned.waitForExistence(timeout: 3))
+                    XCTAssertEqual(returned.label, "돌려받을 판 칩 49만 원")
+                    let confirm = app.buttons["seotda.leave.confirm"].firstMatch
+                    XCTAssertTrue(confirm.isHittable)
+                    XCTAssertTrue(app.buttons["계속"].exists)
+                    capture(app, scene + suffix)
+                    confirm.tap()
+                    let left = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "leave"), object: item(app, "seotda.fixture.choice"))
+                    XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 3), .completed)
+                } else {
+                    let count = scene.contains("house") ? 3 : 4
+                    for seat in 0..<count {
+                        let name = item(app, "seotda.seat.\(seat)")
+                        if large { reveal(app, name) }
+                        XCTAssertTrue(app.windows.firstMatch.frame.contains(name.frame))
+                        let presence = item(app, "seotda.seat.\(seat).present")
+                        XCTAssertEqual(presence.exists, seat == 0 || seat == 2)
+                        if presence.exists { XCTAssertFalse(name.frame.intersects(presence.frame)) }
+                        for field in ["chips", "bet"] {
+                            let value = item(app, "seotda.seat.\(seat).\(field)")
+                            if large { reveal(app, value) }
+                            XCTAssertTrue(app.windows.firstMatch.frame.contains(value.frame))
+                            if !large && seat != 0 { XCTAssertTrue(app.scrollViews.firstMatch.frame.contains(value.frame)) }
+                        }
+                        if scene.contains("house") {
+                            let amounts = scene == "online-house-win" ? ["52만 원", "46만 원", "46만 원"] : ["49만 원", "49만 원", "49만 원"]
+                            XCTAssertEqual(item(app, "seotda.seat.\(seat).chips").label, "판 칩 " + amounts[seat])
+                        }
+                    }
+                    if scene == "online-my-turn" || scene == "online-away" {
+                        let seat = scene == "online-my-turn" ? 0 : 2
+                        let turn = item(app, "clock.turn.\(seat)")
+                        if large { reveal(app, turn) }
+                        XCTAssertTrue(turn.exists)
+                        XCTAssertTrue(app.windows.firstMatch.frame.contains(turn.frame))
+                        XCTAssertFalse(turn.frame.intersects(item(app, "seotda.seat.\(seat).chips").frame))
+                        if scene == "online-away" {
+                            let away = item(app, "clock.away.2")
+                            XCTAssertTrue(away.exists)
+                            XCTAssertFalse(away.frame.intersects(item(app, "seotda.seat.2").frame))
+                        }
+                    } else { XCTAssertEqual(item(app, "seotda.pot").label, "판돈 3만 원") }
+                    if scene != "online-my-turn" && scene != "online-away" { capture(app, scene + suffix) }
+                    for move in ["die", "check", "call", "ttadang", "half"] {
+                        let button = app.buttons["seotda.button.\(move)"]
+                        if large { reveal(app, button) }
+                        XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame))
+                        for seat in 0..<count {
+                            XCTAssertFalse(button.frame.intersects(item(app, "seotda.seat.\(seat)").frame))
+                            let clock = item(app, "clock.turn.\(seat)")
+                            if clock.exists { XCTAssertFalse(button.frame.intersects(clock.frame)) }
+                        }
+                    }
+                    if large { capture(app, scene + suffix + "-actions") }
+                }
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor func test_내_패_라벨과_특수패_안내의_선택을_읽는다() {
+        for scene in ["my-ttaeng", "my-special"] {
+            let app = launch(scene)
+            XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+            app.buttons["seotda.myCard.0"].tap()
+            app.buttons["seotda.myCard.1"].tap()
+            XCTAssertEqual(item(app, "seotda.myHand").label, scene == "my-ttaeng" ? "내 패 9땡, 28단계 가운데 4단계" : "내 패 암행어사, 28단계 가운데 27단계")
+            if scene == "my-special" {
+                app.buttons["seotda.guide"].tap()
+                let selected = item(app, "seotda.guide.special.amhaengeosa")
+                reveal(app, selected)
+                XCTAssertTrue(selected.isSelected)
+                capture(app, "guide-special")
+            }
+            app.terminate()
+        }
+    }
+
     @MainActor func test_허브의_일곱째_게임을_누를_수_있다() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]

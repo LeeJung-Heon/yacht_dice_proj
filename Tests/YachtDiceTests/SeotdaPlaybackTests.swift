@@ -155,7 +155,12 @@ struct SeotdaPlaybackTests {
 
     @Test func 여러_공개가_한_모형에_와도_각_사건의_패와_순서를_쓴다() async {
         let first = SeotdaFixtureScene.onlineHouseWin.model
-        let second = SeotdaFixtureScene.onlineHouseRefund.model
+        var second = SeotdaFixtureScene.onlineHouseRefund.model
+        second.events = second.events.map { event in
+            if case .reveal = event { return .reveal(order: [2, 1, 0]) }
+            return event
+        }
+        second.revealOrder = [2, 1, 0]
         var target = second
         target.events = first.events + second.events
         var order: [Int] = []
@@ -170,8 +175,8 @@ struct SeotdaPlaybackTests {
         }, onPresented: { completed += 1 })
         playback.receive(target, reduced: true, speed: 0)
         await playback.waitUntilIdle()
-        #expect(order == [0, 1, 2, 0, 1, 2])
-        #expect(hands == ["장땡", "갑오", "8끗", "8끗", "장땡", "갑오"])
+        #expect(order == [0, 1, 2, 2, 1, 0])
+        #expect(hands == ["장땡", "갑오", "8끗", "갑오", "장땡", "8끗"])
         #expect(completed == 1)
         #expect(playback.model == target)
     }
