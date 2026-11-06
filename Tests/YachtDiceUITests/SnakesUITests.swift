@@ -184,6 +184,25 @@ final class SnakesUITests: XCTestCase {
         }
     }
 
+    @MainActor func test_판을_핀치로_확대하고_두_손가락으로_돌리며_원래대로_돌아온다() {
+        let app = open("two-my-turn")
+        ready(app)
+        let board = element(app, "snakes.board")
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        let reset = app.buttons["snakes.board.reset"]
+        XCTAssertFalse(reset.exists)
+        board.pinch(withScale: 2.4, velocity: 1.5)
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        capture(app, "board-zoomed")
+        reset.tap()
+        XCTAssertFalse(reset.waitForExistence(timeout: 2))
+        board.rotate(.pi / 3, withVelocity: 1.2)
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        capture(app, "board-rotated")
+        board.doubleTap()
+        XCTAssertFalse(reset.waitForExistence(timeout: 2))
+    }
+
     @MainActor func test_판에서_나가기는_한번_확인한다() {
         let app = open("two-my-turn")
         ready(app)
