@@ -109,6 +109,32 @@ final class SeotdaUITests: XCTestCase {
         XCTAssertEqual(item(app, "seotda.fixture.choice").value as? String, "bet:check")
     }
 
+    @MainActor func test_온라인과_상대_차례에서도_첫_패_후보와_특수패를_읽는다() {
+        for scene in ["online-my-turn", "opponent-turn"] {
+            let app = launch(scene)
+            XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+            app.buttons["seotda.myCard.0"].tap()
+            let badge = app.buttons["seotda.firstOutcome.badge"]
+            XCTAssertTrue(badge.label.contains("13가지"))
+            capture(app, "first-\(scene)-badge-L")
+            badge.tap()
+            let list = app.scrollViews["seotda.firstOutcome.list"]
+            XCTAssertTrue(list.waitForExistence(timeout: 3))
+            let first = item(app, "seotda.firstOutcome.row.1-1")
+            XCTAssertTrue(first.isHittable)
+            XCTAssertTrue(list.frame.contains(first.frame))
+            capture(app, "first-\(scene)-list-L")
+            let rows = list.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "seotda.firstOutcome.row."))
+            XCTAssertEqual(rows.count, 13)
+            for _ in 0..<8 where !item(app, "seotda.firstOutcome.row.28-1").isHittable { list.swipeUp() }
+            XCTAssertTrue(item(app, "seotda.firstOutcome.row.28-1").label.contains("땡잡이"))
+            XCTAssertTrue(item(app, "seotda.firstOutcome.row.28-1").label.contains("1–9땡을 잡는다"))
+            XCTAssertTrue(item(app, "seotda.firstOutcome.row.28-2").exists)
+            capture(app, "first-\(scene)-special-L")
+            app.terminate()
+        }
+    }
+
     @MainActor func test_온라인_여섯_장면의_시계_접속_반환_손익을_읽는다() {
         for large in [false, true] {
             for scene in ["online-my-turn", "online-away", "online-leave", "online-house-win", "online-house-refund", "online-result"] {

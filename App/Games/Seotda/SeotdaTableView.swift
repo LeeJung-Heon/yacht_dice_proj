@@ -77,11 +77,13 @@ struct SeotdaTableView: View {
                 .overlayPreferenceValue(SeotdaAnchors.self) { anchors in
                     GeometryReader { geometry in
                         if !large, showingFirstOutcomes, firstOutcomeVisible,
-                           let arena = anchors["firstOutcome.arena"], let mine = anchors["seat.\(shown.mySeat)"] {
-                            let top = geometry[arena].maxY
-                            let height = max(0, geometry[mine].minY - top - 8)
+                           let mine = anchors["seat.\(shown.mySeat)"] {
+                            let occupied = (opponents.map { "seat.\($0.seat)" } + ["pot"])
+                                .compactMap { anchors[$0] }.map { geometry[$0].maxY }
+                            let top = (occupied.max() ?? 0) + 8
+                            let height = min(144, max(0, geometry[mine].minY - top - 8))
                             firstOutcomeList.frame(width: geometry.size.width - 24, height: height)
-                                .position(x: geometry.size.width / 2, y: top + height / 2)
+                                .position(x: geometry.size.width / 2, y: geometry[mine].minY - 8 - height / 2)
                         }
                     }
                 }
@@ -168,8 +170,16 @@ struct SeotdaTableView: View {
     @ViewBuilder private var ring: some View {
         if opponents.count == 3 {
             seat(opponents[1]).frame(maxWidth: 170)
-            pot
-            HStack(alignment: .top, spacing: 30) { seat(opponents[0]); seat(opponents[2]) }
+            if playback.showdown == nil {
+                HStack(alignment: .center, spacing: 8) {
+                    seat(opponents[0])
+                    pot.frame(width: 92)
+                    seat(opponents[2])
+                }
+            } else {
+                pot
+                HStack(alignment: .top, spacing: 30) { seat(opponents[0]); seat(opponents[2]) }
+            }
         } else if opponents.count == 2 {
             HStack(alignment: .top, spacing: 16) { ForEach(opponents) { seat($0) } }
             pot.padding(.vertical, playback.showdown == nil ? 22 : 0)
