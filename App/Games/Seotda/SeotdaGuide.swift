@@ -49,4 +49,24 @@ enum SeotdaGuide {
     ]
 
     static func position(of hand: SeotdaHand) -> Int { hand.step }
+
+    /// 첫 패 한 장으로 될 수 있는 족보들. 남은 19장과의 쌍을 엔진으로 판정해 단계·이름·특수패가 같은 것끼리 장수로 묶고
+    /// 단계 순(1이 가장 높다), 같은 단계는 이름 순으로 둔다. 남의 패는 모르므로 덱의 나머지를 모두 센다.
+    static func outcomes(first: HwatuCard) -> [SeotdaOutcome] {
+        var counts: [SeotdaOutcome: Int] = [:]
+        for other in Seotda.deck where other != first {
+            let hand = SeotdaHand.evaluate(first, other)
+            counts[SeotdaOutcome(step: hand.step, name: hand.name, special: hand.special, count: 0), default: 0] += 1
+        }
+        return counts.map { key, count in var outcome = key; outcome.count = count; return outcome }
+            .sorted { ($0.step, $0.name) < ($1.step, $1.name) }
+    }
+}
+
+/// 첫 패 한 장으로 될 수 있는 족보 하나: 28단계의 자리, 이름, 특수패, 그 족보가 되는 남은 패 수.
+struct SeotdaOutcome: Hashable, Sendable {
+    var step: Int
+    var name: String
+    var special: SeotdaSpecial?
+    var count: Int
 }
