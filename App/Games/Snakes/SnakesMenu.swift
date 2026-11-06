@@ -94,7 +94,7 @@ struct SnakesMenu: View {
             HStack(spacing: 8) {
                 Group {
                     if let map { SnakesMapThumbnail(map: map) }
-                    else { Image(systemName: "shuffle").font(.title2.bold()) }
+                    else { Image(systemName: "shuffle").font(.system(size: 24, weight: .bold)) }
                 }.frame(width: 44, height: 40).accessibilityHidden(true)
                 Text(map.map(SnakesGuide.title) ?? "무작위")
                     .font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
