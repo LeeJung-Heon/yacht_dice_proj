@@ -155,6 +155,20 @@ def test_기준_수열을_사람들이_서버_판으로_두면_수마다_같고_
     assert checked >= 20, checked
 
 
+def diff_hint(a, b, path=''):
+    """처음 다른 곳의 경로."""
+    a, b = strip(a), strip(b)
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in sorted(set(a) | set(b)):
+            if a.get(k) != b.get(k):
+                return diff_hint(a.get(k), b.get(k), f'{path}.{k}')
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b)):
+            if x != y:
+                return diff_hint(x, y, f'{path}[{i}]')
+    return f'{path}: SQL {json.dumps(a, ensure_ascii=False)[:300]} / Swift {json.dumps(b, ensure_ascii=False)[:300]}'
+
+
 def viewish(state):
     """초기 상태의 공개 view(엔진 seotda_view와 같은 꼴)."""
     return json.loads(sql(f"select public.seotda_view($j${json.dumps(state)}$j$::jsonb)::text"))

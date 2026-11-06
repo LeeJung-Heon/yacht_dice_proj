@@ -442,13 +442,15 @@ revoke execute on function public.seotda_money(uuid, jsonb) from public, anon, a
 -- 판 행에 공개 view·차례·시계·끝을 쓰고 돈을 맞춘다. 차례가 있으면 그 좌석에 30초를 새로 채운다(수마다 새 차례다).
 -- N좌석은 엔진에서 일어난 사람 좌석을 시계에서 뺀다(까닭 'stood'). 판이 이어지는 동안의 '남은 사람 하나' 끝은 엔진이 정하므로
 -- 시계가 먼저 끝내지 않는다(둘째로 마지막인 사람이 판 도중 나가도 그 판은 끝까지 친다, 계획에서 정한 것 7).
-create or replace function public.seotda_write(p_match uuid, p_state jsonb, p_clock jsonb, p_mover integer, p_now timestamptz)
+create or replace function public.seotda_write(p_match uuid, p_state jsonb, p_clock jsonb, p_mover integer, p_now timestamptz,
+                                              p_drops jsonb default '[]')
 returns void language plpgsql security definer set search_path = '' as $$
 declare m public.matches; c jsonb := p_clock; nxt integer := public.seotda_current_seat(p_state); over boolean; r jsonb;
-  drops jsonb := '[]'; seat integer; reason text; dir integer; g public.matches; v_winner integer; n integer;
+  drops jsonb := coalesce(p_drops, '[]'::jsonb); seat integer; reason text; dir integer; g public.matches; v_winner integer; n integer;
 begin
   select * into m from public.matches where id = p_match for update;
   over := nxt is null;
+  if c -> 'end' ->> 'reason' = 'last' and not over then c := c || '{"end": null}'::jsonb; end if;
   n := m.seat_count;
   dir := coalesce((m.opening ->> 'direction')::integer, 1);
   if c is not null and c ->> 'end' is null and m.seat_count > 2 then
@@ -496,7 +498,7 @@ begin
   perform set_config('yacht.clock', 'off', true);
 end;
 $$;
-revoke execute on function public.seotda_write(uuid, jsonb, jsonb, integer, timestamptz) from public, anon, authenticated;
+revoke execute on function public.seotda_write(uuid, jsonb, jsonb, integer, timestamptz, jsonb) from public, anon, authenticated;
 
 -- 선이 정해지면 서버가 섞어 나눈다. 사람 좌석의 판 칩은 묶은 돈(seotda_seats.held), 컴퓨터 좌석은 판돈 × 50이고 지갑과 무관하다.
 -- 섯다는 첫 장을 받는 순간 판이 시작된다(시계 started). 그 뒤의 나가기는 무효가 아니라 그 사람만 다이하고 일어난다.
@@ -688,3 +690,218 @@ begin
 end;
 $$;
 revoke execute on function public.matches_stake_settle() from public, anon, authenticated;
+
+-- ── 3부: 시계·대신 고르기·나가기·무효·전적 ─────────────────────────────────────
+-- 섯다 판의 시계 확인. 마감을 새로 놓친 차례는 서버가 대신 고르고(체크할 수 있으면 체크, 아니면 다이), 세 번 이어 넘긴 사람과
+-- 자리 비움 몫이 다한 사람(2좌석은 시계가 끝낸 진 사람)은 그 판을 다이하고 일어난다. 그 뒤 컴퓨터 차례를 이어 두고 한 번에 쓴다.
+create or replace function public.seotda_tick(p_match uuid, p_now timestamptz)
+returns void language plpgsql security definer set search_path = '' as $$
+declare m public.matches; r jsonb; c jsonb; drops jsonb; leavers integer[]; st jsonb; ns jsonb; ev jsonb := '[]'; chained jsonb;
+  seat integer; v_turn integer; missed boolean; changed boolean := false; v_end text;
+begin
+  select * into m from public.matches where id = p_match for update;
+  if m.status <> 'playing' or m.clock is null or not (m.log ? 'seotda') then return; end if;
+  r := public.clock_step(m.clock, public.clock_tick_event(m), p_now);
+  c := r -> 'clock'; drops := coalesce(r -> 'drops', '[]'::jsonb);
+  select coalesce(array_agg(value::integer), '{}') into leavers from jsonb_array_elements_text(drops);
+  v_end := c -> 'end' ->> 'reason';
+  if m.seat_count = 2 and v_end in ('timeout', 'away') then leavers := array[1 - (c -> 'end' ->> 'winner')::integer]; end if;
+  missed := c ->> 'phase' = 'play' and coalesce((c ->> 'turnMissed')::boolean, false)
+            and not coalesce((m.clock ->> 'turnMissed')::boolean, false);
+  select state into st from public.seotda_secrets where match_id = p_match for update;
+  v_turn := public.seotda_current_seat(st);
+  foreach seat in array leavers loop
+    ns := public.seotda_leave(st, seat);
+    if ns is distinct from st then ev := ev || (ns -> 'events'); st := ns; changed := true; end if;
+  end loop;
+  if missed and v_turn is not null and not (v_turn = any(leavers)) and public.seotda_current_seat(st) = v_turn then
+    st := public.seotda_apply(st, v_turn, public.seotda_default_move(st));
+    ev := ev || (st -> 'events'); changed := true;
+  end if;
+  if changed then
+    chained := public.seotda_bot_chain(st || '{"events": []}'::jsonb, public.seotda_levels(m));
+    st := chained || jsonb_build_object('events', ev || (chained -> 'events'));
+    perform public.seotda_write(p_match, st, c, null, p_now, drops);
+  else
+    if v_end = 'last' and public.seotda_current_seat(st) is not null then c := c || '{"end": null}'::jsonb; end if;
+    perform public.clock_store_drops(p_match, c, drops);
+  end if;
+end;
+$$;
+revoke execute on function public.seotda_tick(uuid, timestamptz) from public, anon, authenticated;
+
+create or replace function public.clock_tick_as(p_match uuid, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; result jsonb; c jsonb; expired jsonb; s integer; r integer; winner integer;
+begin
+  select * into m from public.matches where id = p_match for update;
+  -- 섯다 판(패를 나눈 뒤)은 섯다 시계 확인이 대신 고르기·일어나기까지 맡는다.
+  if m.game = 'seotda' and m.status = 'playing' and m.clock is not null and m.log ? 'seotda' then
+    perform public.seotda_tick(p_match, p_now);
+    select * into m from public.matches where id = p_match;
+    return jsonb_build_object('clock', m.clock, 'now', p_now, 'status', m.status,
+      'winnerSeat', m.winner_seat, 'eventCount', m.event_count, 'revision', m.updated_at);
+  end if;
+  c := m.clock;
+  if m.status = 'playing' and c is not null then
+    result := public.clock_step(c, public.clock_tick_event(m), p_now);
+    c := result -> 'clock'; expired := result -> 'expired';
+    perform public.clock_store_drops(p_match, c, coalesce(result -> 'drops', '[]'::jsonb));
+    -- 맞고는 차례 주인 기기가 대신 두지 않고 서버가 둔다. 세 번째 초과는 tick이 이미 끝냈다.
+    if m.game = 'matgo' and m.log ? 'matgo' and c ->> 'end' is null and c ->> 'phase' = 'play'
+       and (c ->> 'turnMissed')::boolean and not coalesce((m.clock ->> 'turnMissed')::boolean, false) then
+      perform public.matgo_substitute(p_match, p_now);
+    end if;
+    if c ->> 'end' is null and jsonb_array_length(expired) > 0 then
+      r := (m.opening ->> 'round')::integer;
+      winner := coalesce((m.opening ->> 'winner')::integer, (m.opening ->> 'chooser')::integer);
+      if winner is not null and m.seat_count > 2 then
+        perform public.group_rps_choose(p_match, true, winner::smallint, p_now);
+      elsif winner is not null then
+        perform public.rps_choose_as(p_match, true, winner::smallint, p_now);
+      else
+        for s in select value::integer from jsonb_array_elements_text(expired) loop
+          select * into m from public.matches where id = p_match;
+          if m.seat_count > 2 then
+            if m.status = 'playing' and (m.opening ->> 'round')::integer = r and not m.opening ? 'chooser'
+               and m.opening -> 'active' @> to_jsonb(s) and not (m.opening -> 'thrown' ->> s)::boolean then
+              perform public.group_rps_throw(p_match, floor(random() * 3)::smallint, s::smallint, p_now);
+            end if;
+          elsif m.status = 'playing' and (m.opening ->> 'round')::integer = r
+             and m.opening ->> 'winner' is null and not (m.opening -> 'thrown' ->> s)::boolean then
+            perform public.rps_throw_as(p_match, floor(random() * 3)::smallint, s::smallint, p_now);
+          end if;
+        end loop;
+      end if;
+      select * into m from public.matches where id = p_match;
+      c := m.clock;
+    end if;
+  end if;
+  select * into m from public.matches where id = p_match;
+  return jsonb_build_object('clock', m.clock, 'now', p_now, 'status', m.status,
+    'winnerSeat', m.winner_seat, 'eventCount', m.event_count, 'revision', m.updated_at);
+end;
+$$;
+revoke execute on function public.clock_tick_as(uuid, timestamptz) from public, anon, authenticated;
+
+create or replace function public.leave_match(p_match uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_uid uuid := (select auth.uid()); s smallint; c jsonb; st jsonb; ns jsonb; chained jsonb;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  s := public.seat_in(m, v_uid);
+  if s is null then raise exception 'not a participant'; end if;
+  if m.seat_count = 2 and m.tournament_id is null and m.game not in ('matgo', 'seotda') then raise exception 'not a group match'; end if;
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match;
+  -- 섯다는 패를 나눈 뒤면 그 사람만 그 판을 다이하고 일어나 판 칩을 곧바로 돌려받는다(낸 돈은 그 판이 끝나 정해진다).
+  -- 2좌석은 경기가 끝나고, N좌석은 남은 사람들이 이어 친다(둘째로 마지막인 사람이면 그 판 뒤 끝난다).
+  if m.game = 'seotda' and m.log ? 'seotda' then
+    if m.status = 'playing' then
+      select state into st from public.seotda_secrets where match_id = p_match for update;
+      ns := public.seotda_leave(st, s);
+      if ns is distinct from st then
+        c := m.clock;
+        if c is not null and c ->> 'end' is null then
+          if m.seat_count = 2 then
+            c := jsonb_set(c, array['present', s::text], 'false'::jsonb)
+                 || jsonb_build_object('deadline', null, 'end', jsonb_build_object('reason', 'away', 'winner', 1 - s));
+          elsif not coalesce((c -> 'dropped' ->> s::integer)::boolean, false) then
+            c := public.clock_drop(c, s, 'left', coalesce((m.opening ->> 'direction')::integer, 1), now(), false);
+          end if;
+        end if;
+        chained := public.seotda_bot_chain(ns || '{"events": []}'::jsonb, public.seotda_levels(m));
+        ns := chained || jsonb_build_object('events', (ns -> 'events') || (chained -> 'events'));
+        perform public.seotda_write(p_match, ns, c, null, now(),
+                                    case when m.seat_count > 2 then jsonb_build_array(s) else '[]'::jsonb end);
+      end if;
+    end if;
+    return public.clock_tick_as(p_match, now());
+  end if;
+  if m.seat_count = 2 then
+    if m.status = 'playing' and m.clock is not null and m.clock ->> 'end' is null then
+      c := jsonb_set(m.clock, array['present', s::text], 'false'::jsonb);
+      c := c || jsonb_build_object('deadline', null, 'end',
+        case when m.game in ('matgo', 'seotda') and not coalesce((m.clock ->> 'started')::boolean, false)
+             then jsonb_build_object('reason', 'void', 'winner', null)
+             else jsonb_build_object('reason', 'away', 'winner', 1 - s) end);
+      perform public.clock_store(p_match, c);
+    end if;
+    return public.clock_tick_as(p_match, now());
+  end if;
+  if m.status = 'playing' and m.clock is not null and m.clock ->> 'end' is null
+     and not (m.seats -> s::integer ->> 'dropped')::boolean then
+    c := public.clock_drop(m.clock, s, 'left', coalesce((m.opening ->> 'direction')::integer, 1), now(), true);
+    perform public.clock_store_drops(p_match, c,
+      case when (c -> 'dropped' ->> s::integer)::boolean then jsonb_build_array(s) else '[]'::jsonb end);
+  end if;
+  return public.clock_tick_as(p_match, now());
+end;
+$$;
+revoke execute on function public.leave_match(uuid) from public, anon;
+grant execute on function public.leave_match(uuid) to authenticated;
+
+create or replace function public.match_money(p_match uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); m public.matches; st text; e public.wallet_entries; x public.seotda_seats; v_hold bigint;
+begin
+  select * into m from public.matches where id = p_match;
+  if v_uid is null or (case when m.seat_count > 2 then public.seat_in(m, v_uid) is null
+                            else v_uid not in (m.host_uid, m.guest_uid) end) then
+    raise exception 'not a player';
+  end if;
+  if m.stake is null then return null; end if;
+  -- 섯다는 판마다 손익이 옮겨지므로, 경기가 끝났거나 일어난 뒤 그 판까지 끝나 묶음이 없으면 묶은 돈 대비 손익으로 정해진다.
+  if m.game = 'seotda' then
+    select * into x from public.seotda_seats where match_id = p_match and uid = v_uid;
+    select coalesce(sum(amount), 0) into v_hold from public.stake_holds where match_id = p_match and uid = v_uid;
+    if x.match_id is null then return null; end if;
+    if m.status in ('finished', 'abandoned') or (v_hold = 0 and not coalesce((
+         select (state -> 'seated' ->> x.seat)::boolean from public.seotda_secrets where match_id = p_match), true)) then
+      return jsonb_build_object('state', case when m.status = 'abandoned' then 'refunded' else 'settled' end, 'stake', m.stake,
+        'amount', x.released - x.held, 'held', x.held, 'released', x.released,
+        'balanceAfter', (select balance + held from public.wallets where uid = v_uid));
+    end if;
+    return jsonb_build_object('state', 'pending', 'stake', m.stake, 'amount', 0, 'held', x.held, 'released', x.released,
+                              'balanceAfter', null);
+  end if;
+  select state into st from public.match_settlements where match_id = p_match;
+  st := coalesce(st, 'pending');
+  if st = 'settled' then
+    select * into e from public.wallet_entries where match_id = p_match and uid = v_uid and kind in ('win', 'loss');
+    return jsonb_build_object('state', st, 'stake', m.stake, 'amount', e.amount, 'balanceAfter', e.balance_after);
+  end if;
+  return jsonb_build_object('state', st, 'stake', m.stake, 'amount', 0,
+    'balanceAfter', case when st = 'pending' then null else (select balance + held from public.wallets where uid = v_uid) end);
+end;
+$$;
+revoke execute on function public.match_money(uuid) from public, anon;
+grant execute on function public.match_money(uuid) to authenticated;
+
+create or replace function public.account_game_record(p_uid uuid, p_game text)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  with games as (
+    select (m.host_uid = p_uid and m.winner_seat = 0) or (m.guest_uid = p_uid and m.winner_seat = 1) as won
+      from public.matches m
+     where m.status = 'finished' and m.game = p_game and m.seat_count = 2 and m.tournament_id is null
+       and p_uid in (m.host_uid, m.guest_uid) and p_game <> 'seotda'
+    union all
+    select public.group_outcome(m.seats, array_position(m.seat_uids, p_uid) - 1) = 'win'
+      from public.matches m
+     where m.status = 'finished' and m.game = p_game and m.seat_count > 2 and p_uid = any(m.seat_uids) and p_game <> 'seotda'
+    union all
+    -- 섯다는 묶은 돈 대비 손익의 부호로 센다(이김 > 0, 비김 = 0, 짐 < 0).
+    select x.released - x.held > 0
+      from public.seotda_seats x join public.matches m on m.id = x.match_id
+     where p_game = 'seotda' and m.game = 'seotda' and m.status = 'finished' and x.uid = p_uid
+    union all
+    select public.tournament_outcome(t, (e ->> 'seat')::integer) = 'win'
+      from public.tournaments t, jsonb_array_elements(t.entrants) e
+     where t.stage = 'finished' and t.game = p_game and e ->> 'bot' is null and (e ->> 'uid')::uuid = p_uid)
+  select jsonb_build_object('wins', count(*) filter (where won), 'games', count(*)) from games;
+$$;
+revoke execute on function public.account_game_record(uuid, text) from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
