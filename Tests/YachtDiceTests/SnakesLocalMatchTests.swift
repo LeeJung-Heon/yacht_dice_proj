@@ -174,6 +174,19 @@ struct SnakesLocalMatchTests {
         #expect(rewards.finished == [true] && rewards.retried == 1 && m.result?.reward == 5_000)
     }
 
+    @Test("보상 없는 판(방의 컴퓨터 판)은 이겨도 최소 시간을 기다리지 않고 곧바로 끝난다")
+    func 보상_없는_판은_이겨도_기다리지_않고_끝난다() async {
+        var finished: [Bool] = []
+        let s = table(positions: [98, 1], turn: 0, dice: [(1, 1)])
+        let m = SnakesLocalMatch(state: s, computers: 1, map: .gym, introSeen: true, store: store(), rewards: NoSnakesRewards())
+        m.minimumClaimAge = 30
+        m.onFinished = { finished.append($0) }
+        let start = ContinuousClock.now
+        m.perform(.roll)
+        await m.waitForComputers()
+        #expect(finished == [true] && start.duration(to: .now) < .seconds(5) && m.result?.reward == nil && m.result?.won == true)
+    }
+
     @Test("나가기는 보상 없이 지고 저장을 지운다")
     func 나가기는_보상_없이_짐() async {
         let rewards = FakeSnakesRewards(), saves = store()

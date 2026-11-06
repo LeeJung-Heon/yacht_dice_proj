@@ -1,7 +1,7 @@
 import GameCore
 
 enum SnakesSound: String, CaseIterable, Sendable {
-    case rollA, land, stack, win, lose, double, bounce, iceSlide, wave, conveyor, gravity
+    case rollA, land, stack, win, lose, double, bounce, iceSlide, wave, conveyor, gravity, leave
     case gymStep = "gym-step", gymUp = "gym-up", gymDown = "gym-down"
     case iceStep = "ice-step", iceUp = "ice-up", iceDown = "ice-down"
     case poolStep = "pool-step", poolUp = "pool-up", poolDown = "pool-down"
@@ -12,6 +12,7 @@ enum SnakesSound: String, CaseIterable, Sendable {
         switch self {
         case .rollA: 860; case .land: 110; case .stack: 180; case .win: 650; case .lose: 340
         case .double: 370; case .bounce: 270; case .iceSlide: 750; case .wave: 1200; case .conveyor: 560; case .gravity: 650
+        case .leave: 320
         case .gymStep: 95; case .gymUp: 1080; case .gymDown: 1250
         case .iceStep: 105; case .iceUp: 1120; case .iceDown: 1320
         case .poolStep: 130; case .poolUp: 1050; case .poolDown: 1380
@@ -23,6 +24,7 @@ enum SnakesSound: String, CaseIterable, Sendable {
         switch self {
         case .rollA: 0.535; case .land: 0.44; case .stack: 0.36; case .win: 0.52; case .lose: 0.39
         case .double, .wave: 0.48; case .bounce, .iceSlide: 0.43; case .conveyor: 0.40; case .gravity: 0.42
+        case .leave: 0.34
         default: rawValue.hasSuffix("step") ? 0.32 : 0.46
         }
     }
@@ -54,7 +56,8 @@ enum SnakesSounds {
         case .stacked: return [.stack]
         case .double: return [.double]
         case .bounced: return [.bounce]
-        case .won(let seat): return [seat == mySeat ? .win : .lose]
+        case .won(let seat), .lastStanding(let seat): return [seat == mySeat ? .win : .lose]
+        case .left: return [.leave]
         case .roundEnded, .turn: return []
         }
     }

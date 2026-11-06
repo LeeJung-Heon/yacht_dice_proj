@@ -64,6 +64,10 @@ struct RoomInviteCard: View {
                 Text(invite.title).font(.headline.weight(.heavy)).foregroundStyle(theme.brassInk).lineLimit(2)
                     .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(theme.brass, in: RoundedRectangle(cornerRadius: 10))
+                if game == .snakes {
+                    Text(SnakesRoomMap.title(invite.snakesMap)).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 chips {
                     if let game {
                         chip(Text(Image(systemName: game.filledIcon)) + Text(" \(game.title)"), LobbyPalette.game)
@@ -82,7 +86,7 @@ struct RoomInviteCard: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(invite.fromName) 님의 초대, \(invite.title), \(game?.title ?? invite.game), \(invite.seated)/\(invite.capacity)명, " + (game == .seotda ? SeotdaStakeLabel.reading(invite.stake) : game == .matgo ? MatgoStakeLabel.reading(invite.stake) : "판돈 \(Won.text(invite.stake))"))
+            .accessibilityLabel("\(invite.fromName) 님의 초대, \(invite.title), \(game?.title ?? invite.game), \(invite.seated)/\(invite.capacity)명, " + (game == .seotda ? SeotdaStakeLabel.reading(invite.stake) : game == .matgo ? MatgoStakeLabel.reading(invite.stake) : "판돈 \(Won.text(invite.stake))") + (game == .snakes ? ", \(SnakesRoomMap.title(invite.snakesMap))" : ""))
             .accessibilityIdentifier("invite.popup")
             .accessibilityAddTraits(.isHeader)
             if short {

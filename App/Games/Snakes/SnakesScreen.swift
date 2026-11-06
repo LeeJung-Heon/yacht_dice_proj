@@ -13,7 +13,7 @@ struct SnakesMenuScreen: View {
 
     var body: some View {
         SnakesMenu(onStart: { container.startSnakesBot(computers: $0, map: $1) }, onBack: { container.returnToHub() },
-                   onGuide: { showingGuide = true }, resume: resume)
+                   onGuide: { showingGuide = true }, resume: resume, onOnline: { container.showLobby(.snakes) })
             .sheet(isPresented: $showingGuide) { SnakesGuideView(map: nil) }
     }
 }
@@ -44,5 +44,37 @@ struct SnakesPlayScreen: View {
                                  onChoose: { clockwise in Task { await match.chooseDirection(clockwise: clockwise) } })
             }
         }
+    }
+}
+
+/// 온라인 뱀주사위 판의 앱 연결. 가위바위보(2좌석은 두 사람, 3–4좌석은 여럿)로 선이 정해지면 서버가 연 판을 그리고, 굴림은 서버로 보낸다.
+/// 판 도중 나가면 서버 `leave_match`로 나가며(판돈을 잃는다) 판 화면에 남아 정산한 결과를 본 뒤 대기실로 간다.
+struct SnakesOnlineScreen: View {
+    let match: SnakesOnlineMatch
+    let onReturn: () -> Void
+
+    var body: some View {
+        ZStack {
+            if let model = match.model {
+                SnakesTableView(model: model, onAction: { action in
+                    if case .leave = action {
+                        if match.isFinished { onReturn() } else { Task { await match.perform(.leave) } }
+                    } else {
+                        Task { await match.perform(action) }
+                    }
+                }, onPresented: { match.didFinishPresenting() }, onAgain: onReturn, clock: match.clock)
+            } else {
+                FeltBackground().accessibilityHidden(true)
+            }
+        }
+        .openingLayer(match.opening, seatNames: match.players.map(\.name), firstLabels: ("선", "후"))
+        .overlay {
+            if let multi = match.multiOpening {
+                MultiOpeningView(presentation: multi.presentation,
+                                 onThrow: { hand in Task { await multi.throwHand(hand) } },
+                                 onChoose: { clockwise in Task { await multi.choose(clockwise: clockwise) } })
+            }
+        }
+        .clockScreenPresence(match.setOnScreen)
     }
 }

@@ -52,7 +52,10 @@ final class SnakesPlayback {
     func waitUntilIdle() async { await task?.value }
 
     private static func identity(_ value: SnakesTableModel) -> SnakesTableModel {
-        var copy = value; copy.result = nil; return copy
+        var copy = value
+        // 접속·정산·입력 잠금은 같은 사건의 새 굴림이 아니다. 최신 값은 완료할 때도 반영한다.
+        copy.result = nil; copy.online = nil; copy.canRoll = false; copy.showsIntro = false
+        return copy
     }
 
     private func drain(_ run: Int) async {
@@ -100,6 +103,12 @@ final class SnakesPlayback {
                     case .roundEnded(let round): model.round = round+1
                     case .turn(let seat):
                         for i in model.seats.indices { model.seats[i].isTurn = model.seats[i].seat == seat }
+                    case .left(let seat):
+                        emit(event,job.target)
+                        try await animate(event,seconds: Self.duration(event,map: job.target.map)*job.speed)
+                        if let i = model.seats.firstIndex(where: { $0.seat == seat }) {
+                            model.seats[i].left = true; model.seats[i].isTurn = false
+                        }
                     default:
                         emit(event,job.target)
                         try await animate(event,seconds: Self.duration(event,map: job.target.map)*job.speed)
@@ -168,7 +177,8 @@ final class SnakesPlayback {
         case .stacked: 0.18
         case .double: 0.37
         case .bounced: 0.27
-        case .won: 0.65
+        case .won, .lastStanding: 0.65
+        case .left: 0.32
         case .roundEnded, .turn: 0
         }
     }
@@ -193,6 +203,8 @@ final class SnakesPlayback {
             case .rolled(let seat,_):
                 copy.dice = nil
                 for i in copy.seats.indices { copy.seats[i].isTurn = copy.seats[i].seat == seat }
+            case .left(let seat):
+                if let i = copy.seats.firstIndex(where: { $0.seat == seat }) { copy.seats[i].left = false }
             default: break
             }
         }

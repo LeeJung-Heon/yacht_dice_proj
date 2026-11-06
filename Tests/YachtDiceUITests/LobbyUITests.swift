@@ -53,6 +53,72 @@ final class LobbyUITests: XCTestCase {
     }
 
     @MainActor
+    func test_뱀주사위_온라인_메뉴에서_여섯_맵을_고르고_단계_없이_컴퓨터를_앉힌다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby", "-snakesFixture", "menu"], large: large)
+            let online = app.buttons["menu.snakes.online"]
+            XCTAssertTrue(online.waitForExistence(timeout: 5))
+            reveal(app, online); online.tap()
+            XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 8))
+            let card = app.buttons["lobby.room.\(Self.roomIDs[0])"]
+            XCTAssertTrue(card.label.contains("구름 정글짐"), card.label)
+            capture(app, "snakes-online-lobby-\(large ? "ax5" : "l")")
+            let create = app.buttons["lobby.create"]
+            reveal(app, create); create.tap()
+            let gym = app.buttons["create.snakesMap.gym"]
+            XCTAssertTrue(gym.waitForExistence(timeout: 5))
+            XCTAssertTrue(gym.isSelected)
+            capture(app, "snakes-online-create-top-\(large ? "ax5" : "l")")
+            for map in ["gym", "ice", "pool", "workshop", "moon", "random"] {
+                let chip = app.buttons["create.snakesMap.\(map)"]
+                reveal(app, chip)
+                XCTAssertTrue(onScreen(app, chip), map)
+                chip.tap(); XCTAssertTrue(chip.isSelected)
+                if map == "pool" { capture(app, "snakes-online-create-maps-\(large ? "ax5" : "l")") }
+            }
+            capture(app, "snakes-online-create-\(large ? "ax5" : "l")")
+            let submit = app.buttons["create.submit"]
+            reveal(app, submit); submit.tap()
+            let map = element(app, "room.snakesMap")
+            XCTAssertTrue(map.waitForExistence(timeout: 8))
+            XCTAssertEqual(map.label, "무작위")
+            XCTAssertTrue(onScreen(app, map))
+            XCTAssertFalse(map.frame.intersects(app.buttons["room.start"].frame))
+            capture(app, "snakes-online-room-\(large ? "ax5" : "l")")
+            let bot = app.buttons["room.seat.1.bot"]
+            reveal(app, bot); bot.tap()
+            let remove = app.buttons["room.seat.1.removeBot"]
+            XCTAssertTrue(remove.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["room.bot.normal"].exists)
+            let seat = element(app, "room.seat.1")
+            XCTAssertTrue(seat.label.contains("컴퓨터"))
+            XCTAssertFalse(seat.label.contains("보통"))
+            capture(app, "snakes-online-room-bot-\(large ? "ax5" : "l")")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_뱀주사위_초대는_맵_이름과_무작위를_읽는다() {
+        for large in [false, true] {
+            for (scene, title) in [("invite", "얼음 골짜기"), ("invite-random", "무작위")] {
+                let app = launch(["-snakesFixture", scene], large: large)
+                let popup = element(app, "invite.popup")
+                XCTAssertTrue(popup.waitForExistence(timeout: 8))
+                XCTAssertTrue(popup.label.contains(title), popup.label)
+                let accept = app.buttons["invite.accept"]
+                reveal(app, accept)
+                XCTAssertTrue(onScreen(app, accept))
+                XCTAssertFalse(accept.frame.intersects(app.buttons["invite.decline"].frame))
+                capture(app, "snakes-online-\(scene)-\(large ? "ax5" : "l")")
+                accept.tap()
+                XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "accept")
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor
     func test_섯다_메뉴에서_로비_만들기_대기실의_판돈과_최대를_읽는다() {
         for large in [false, true] {
             let app = launch(["-fakeLobby", "-seotdaFixture", "menu"], large: large)

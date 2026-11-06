@@ -34,6 +34,11 @@ struct StakePicker: View {
                                 if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
                             }
                             .padding(8)
+                        } else if game == .snakes {
+                            HStack(spacing: 4) {
+                                Text(Won.text(amount)).font(.subheadline.weight(.heavy)).monospacedDigit()
+                                if selected { Image(systemName: "checkmark").font(.caption.bold()).accessibilityHidden(true) }
+                            }
                         } else {
                             Text(Won.text(amount)).font(.subheadline.weight(.heavy)).monospacedDigit()
                         }
@@ -43,7 +48,7 @@ struct StakePicker: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(selected ? theme.brass : theme.plate, in: RoundedRectangle(cornerRadius: 12))
                     .overlay {
-                        if game != .matgo && game != .seotda {
+                        if game != .matgo && game != .seotda && game != .snakes {
                             RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? theme.brass : theme.paperLine.opacity(0.6), lineWidth: 1.5)
                         }
                     }

@@ -13,6 +13,8 @@ struct SnakesTableModel: Equatable, Sendable {
         var isComputer: Bool
         var cell: Int
         var isTurn: Bool
+        /// 판에서 나간 좌석(말이 빠지고 차례를 받지 않는다).
+        var left: Bool = false
         var id: Int { seat }
     }
 
@@ -28,6 +30,16 @@ struct SnakesTableModel: Equatable, Sendable {
         /// 받은 컴퓨터 보상(받지 못했으면 nil).
         var reward: Int?
         var ranking: [Place]
+        /// 온라인만: 받은 돈 − 판돈.
+        var net: Int? = nil
+    }
+
+    /// 온라인 판의 값. 컴퓨터 대전은 nil이다.
+    struct Online: Equatable, Sendable {
+        /// 판돈.
+        var stake: Int
+        /// 사람 좌석의 접속(컴퓨터 좌석은 없다).
+        var present: [Int: Bool]
     }
 
     var map: Snakes.MapID
@@ -46,10 +58,31 @@ struct SnakesTableModel: Equatable, Sendable {
     var round: Int
     var events: [Snakes.Event]
     var result: Result?
+    var online: Online? = nil
     /// 재생 번호(엔진의 굴림 수). 같은 결과가 연달아 나와도(97칸에서 (3,3)을 두 번) 모형이 달라 화면이 새 굴림으로 재생한다.
     var presentationID: Int = 0
 }
 
+/// 온라인 판의 시계: 좌석마다 차례 마감과 자리 비움 몫.
+struct SnakesClockReading {
+    let turn: (Int) -> OpeningSession.Countdown?
+    let away: (Int) -> OpeningSession.Countdown?
+}
+
 enum SnakesTableAction: Equatable, Sendable { case roll, dismissIntro, leave }
 
-enum SnakesMapChoice: Hashable, Sendable { case map(Snakes.MapID), random }
+enum SnakesMapChoice: Hashable, Sendable {
+    case map(Snakes.MapID), random
+
+    /// 서버(`rooms.snakes_map`)의 이름: 맵 rawValue나 `random`.
+    init?(wire: String) {
+        if wire == "random" { self = .random } else if let id = Snakes.MapID(rawValue: wire) { self = .map(id) } else { return nil }
+    }
+
+    var wire: String {
+        switch self {
+        case .map(let id): id.rawValue
+        case .random: "random"
+        }
+    }
+}

@@ -180,6 +180,13 @@ final class SeotdaOnlineMatch {
 
     private func apply(_ snapshot: SeotdaSnapshot) {
         guard snapshot.revision >= revision else { return }
+        // 같은 상태 번호를 다시 읽으면(주기 읽기·시계·수 응답) 판은 그대로 두어, 이어 붙여 재생한 사건을 마지막 쓰기의 사건으로
+        // 덮어 한 번 더 재생하지 않게 한다.
+        if view != nil, snapshot.revision == revision {
+            clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+            if isFinished { noteFinished() }
+            return
+        }
         let old = revision
         revision = snapshot.revision
         var next = snapshot.view

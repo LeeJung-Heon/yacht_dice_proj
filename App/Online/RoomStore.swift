@@ -5,7 +5,8 @@ import Supabase
 @MainActor
 protocol RoomBackend: AnyObject {
     func lobby(game: String, openSeat: Bool, noPassword: Bool, maxStake: Int?) async throws -> [LobbyRoom]
-    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID
+    /// `snakesMap`은 뱀주사위 방의 맵(`gym`…·`random`)이고 다른 게임은 nil이다.
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState
     func leaveRoom(_ id: UUID) async throws
     func roomState(_ id: UUID) async throws -> RoomState
@@ -90,12 +91,13 @@ final class RoomStore {
         }
     }
 
-    func create(game: GameID, title: String, stake: Int, capacity: Int = 2, password: String?) async throws {
+    func create(game: GameID, title: String, stake: Int, capacity: Int = 2, password: String?, snakesMap: SnakesMapChoice? = nil) async throws {
         // 서버는 코드 포인트로 센다. 겹친 이모지처럼 한 글자로 보여도 길 수 있어 같은 방식으로 미리 막는다.
         guard (1...20).contains(title.trimmingCharacters(in: .whitespaces).unicodeScalars.count) else {
             throw SupabaseService.ServiceError.invalidTitle
         }
-        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: capacity, password: password)
+        let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: capacity, password: password,
+                                              snakesMap: snakesMap?.wire)
         room = try await backend.roomState(id)
     }
 
@@ -192,10 +194,19 @@ extension SupabaseService: RoomBackend {
     /// 앉는 RPC마다 싣는 게임별 규칙 버전. 서버가 좌석에 그 방 게임의 것을 적는다.
     private var rulesVersionsParameter: AnyJSON { .object(Self.rulesVersions.mapValues { .integer($0) }) }
 
-    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID {
-        try await call("create_room", ["p_game": .string(game), "p_title": .string(title), "p_stake": .integer(stake),
-                                       "p_capacity": .integer(capacity), "p_password": password.map { .string($0) } ?? .null,
-                                       "p_rules_versions": rulesVersionsParameter])
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID {
+        try await call("create_room", Self.createRoomParameters(game: game, title: title, stake: stake, capacity: capacity,
+                                                                password: password, snakesMap: snakesMap))
+    }
+
+    /// `create_room` 인자. 맵은 값이 있을 때만 싣는다(예전 서버와 다른 게임의 호출 모양을 그대로 둔다).
+    static func createRoomParameters(game: String, title: String, stake: Int, capacity: Int, password: String?,
+                                     snakesMap: String?) -> [String: AnyJSON] {
+        var params: [String: AnyJSON] = ["p_game": .string(game), "p_title": .string(title), "p_stake": .integer(stake),
+                                         "p_capacity": .integer(capacity), "p_password": password.map { .string($0) } ?? .null,
+                                         "p_rules_versions": .object(rulesVersions.mapValues { .integer($0) })]
+        if let snakesMap { params["p_snakes_map"] = .string(snakesMap) }
+        return params
     }
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState {
         // 토너먼트를 아는 앱이라고 알린다. 모르는 예전 앱은 4인 활쏘기·오목·알까기 방에서 업데이트 안내를 받는다.
@@ -230,7 +241,9 @@ extension SupabaseService: RoomBackend {
         try await perform("invite_to_room", ["p_room": .string(id.uuidString), "p_to": .string(to.uuidString)])
     }
     /// 인자 없는 호출(예전 앱)에는 맞고 초대가 없다. 이 앱은 맞고를 알므로 함께 받는다.
-    func myInvites() async throws -> [RoomInvite] { try await call("my_invites", ["p_matgo": .bool(true), "p_seotda": .bool(true)]) }
+    /// 이 앱이 아는 게임의 초대를 모두 받는다고 알린다(예전 앱은 뱀주사위·섯다·맞고 초대를 받지 않는다).
+    static let myInvitesParameters: [String: AnyJSON] = ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true)]
+    func myInvites() async throws -> [RoomInvite] { try await call("my_invites", Self.myInvitesParameters) }
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
         try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept), "p_tournaments": .bool(true),
                                           "p_rules_versions": rulesVersionsParameter])

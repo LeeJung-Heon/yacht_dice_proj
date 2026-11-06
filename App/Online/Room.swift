@@ -1,4 +1,5 @@
 import Foundation
+import GameCore
 import YachtBot
 
 /// 게임마다 고를 수 있는 방 인원과 4인 토너먼트 여부다.
@@ -35,6 +36,8 @@ struct LobbyRoom: Decodable, Identifiable, Equatable, Sendable {
     let stake: Int
     let locked: Bool
     let status: String
+    /// 뱀주사위 방의 맵(`gym`…·`random`). 다른 게임과 21b 전 서버는 싣지 않는다.
+    var snakesMap: String? = nil
 
     var isFull: Bool { seated >= capacity || status == "playing" }
     /// 테두리 색: 꽉 찼거나 시작된 방, 비밀번호 방, 바로 들어갈 수 있는 방.
@@ -55,8 +58,12 @@ struct RoomSeat: Decodable, Equatable, Sendable {
     let games: Int
 
     var isBot: Bool { uid == nil }
-    var displayName: String {
-        if let level = botLevel { return "컴퓨터 (\(BotDifficulty(rawValue: level)?.displayName ?? level))" }
+    var displayName: String { displayName(for: nil) }
+    /// 뱀주사위의 컴퓨터는 단계가 없어 "컴퓨터"로만 보인다.
+    func displayName(for game: GameID?) -> String {
+        if let level = botLevel {
+            return game == .snakes ? "컴퓨터" : "컴퓨터 (\(BotDifficulty(rawValue: level)?.displayName ?? level))"
+        }
         return "\(nickname ?? "플레이어")#\(String(format: "%04d", tag ?? 0))"
     }
     var winRateText: String { YachtDice.winRateText(wins: wins, games: games) }
@@ -76,6 +83,8 @@ struct RoomState: Decodable, Equatable, Sendable {
     let seats: [RoomSeat]
     /// 진행 중인 4인 토너먼트. 18c 전 서버는 이 키를 싣지 않는다.
     var currentTournament: UUID? = nil
+    /// 뱀주사위 방의 맵(`gym`…·`random`).
+    var snakesMap: String? = nil
 
     var isPlaying: Bool { status == "playing" }
     func seat(of uid: UUID?) -> RoomSeat? { seats.first { $0.uid == uid && uid != nil } }
@@ -95,6 +104,8 @@ struct RoomInvite: Decodable, Identifiable, Equatable, Sendable {
     let seated: Int
     let capacity: Int
     let stake: Int
+    /// 뱀주사위 방의 맵.
+    var snakesMap: String? = nil
 }
 
 /// 초대 검색 결과(`search_accounts`).
@@ -117,15 +128,19 @@ enum RoomStartResponse: Decodable, Equatable, Sendable {
     case bot(level: String)
     /// 3–4인 방에 사람이 하나뿐이면 컴퓨터 여럿과의 로컬 판이다(좌석 순서의 컴퓨터 단계).
     case bots(levels: [String])
+    /// 뱀주사위 방에 사람이 하나뿐이면 서버가 정한 맵(무작위면 서버가 뽑았다)과 컴퓨터 수로 여는 기기 판이다.
+    case snakesBots(computers: Int, map: Snakes.MapID)
 
-    private enum Keys: String, CodingKey { case kind, match, level, bots, tournament }
+    private enum Keys: String, CodingKey { case kind, match, level, bots, tournament, map }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         let kind = try c.decode(String.self, forKey: .kind)
         if kind == "tournament" {
             self = .tournament(try c.decode(TournamentState.self, forKey: .tournament))
         } else if kind == "bot" {
-            if let levels = try c.decodeIfPresent([String].self, forKey: .bots) {
+            if let map = try c.decodeIfPresent(String.self, forKey: .map).flatMap(Snakes.MapID.init(rawValue:)) {
+                self = .snakesBots(computers: try c.decodeIfPresent([String].self, forKey: .bots)?.count ?? 1, map: map)
+            } else if let levels = try c.decodeIfPresent([String].self, forKey: .bots) {
                 self = .bots(levels: levels)
             } else {
                 self = .bot(level: try c.decode(String.self, forKey: .level))

@@ -26,6 +26,94 @@ final class SnakesUITests: XCTestCase {
         shot.name = "snakes-\(name)"; shot.lifetime = .keepAlways; add(shot)
     }
 
+    @MainActor func test_온라인_차례와_자리비움의_시계와_접속점을_보인다() {
+        for large in [false, true] {
+            for scene in ["online-my-turn", "online-away"] {
+                let app = open(scene, large: large)
+                ready(app)
+                capture(app, "\(scene)-\(large ? "ax5" : "l")")
+                XCTAssertTrue(element(app, "clock.turn.0").exists)
+                XCTAssertTrue(element(app, "snakes.seat.0.present").exists)
+                XCTAssertFalse(element(app, "snakes.seat.1.present").exists)
+                XCTAssertEqual(element(app, "snakes.seat.2.present").value as? String, scene == "online-away" ? "접속 끊김" : "접속 중")
+                if scene == "online-away" {
+                    let away = element(app, "clock.away.2")
+                    XCTAssertTrue(away.exists)
+                    XCTAssertTrue(app.frame.contains(away.frame))
+                    XCTAssertFalse(away.frame.intersects(element(app, "snakes.seat.2").frame))
+                    XCTAssertFalse(away.frame.intersects(element(app, "snakes.seat.2.cell").frame))
+                }
+                let dice = element(app, "snakes.dice"), roll = app.buttons["snakes.roll"]
+                for seat in 0..<4 {
+                    let name = element(app, "snakes.seat.\(seat)")
+                    XCTAssertTrue(app.frame.contains(name.frame))
+                    XCTAssertFalse(name.frame.intersects(dice.frame))
+                    XCTAssertFalse(name.frame.intersects(roll.frame))
+                }
+                XCTAssertTrue(app.frame.contains(roll.frame))
+                XCTAssertFalse(roll.frame.intersects(dice.frame))
+                app.terminate()
+            }
+        }
+    }
+
+    @MainActor func test_나간_좌석은_명패에_남고_판과_시계에서_빠진다() {
+        for large in [false, true] {
+            let app = open("online-left", large: large, reduced: false)
+            ready(app)
+            XCTAssertTrue(element(app, "snakes.seat.1.left").exists)
+            XCTAssertFalse(element(app, "clock.turn.1").exists)
+            XCTAssertFalse(element(app, "clock.away.1").exists)
+            XCTAssertTrue(element(app, "snakes.seat.1").exists)
+            XCTAssertFalse(element(app, "snakes.result").exists)
+            capture(app, "online-left-\(large ? "ax5" : "l")"); app.terminate()
+        }
+    }
+
+    @MainActor func test_온라인_나가기에서_잃을_판돈과_계속을_확인한다() {
+        for large in [false, true] {
+            let app = open("online-leave", large: large)
+            ready(app)
+            app.buttons["snakes.leave"].tap()
+            let stake = element(app, "snakes.leave.stake")
+            XCTAssertTrue(stake.waitForExistence(timeout: 5))
+            XCTAssertTrue(stake.label.contains("10,000"))
+            for id in ["snakes.leave.confirm", "snakes.leave.continue"] {
+                XCTAssertTrue(app.frame.contains(app.buttons[id].frame))
+                XCTAssertFalse(app.buttons[id].frame.intersects(stake.frame))
+            }
+            capture(app, "online-leave-\(large ? "ax5" : "l")")
+            app.buttons["snakes.leave.continue"].tap()
+            XCTAssertFalse(stake.exists)
+            XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "")
+            app.buttons["snakes.leave"].tap(); app.buttons["snakes.leave.confirm"].tap()
+            XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "leave")
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_온라인_이김과_나감과_혼자_남은_결과는_손익과_대기실만_보인다() {
+        for large in [false, true] {
+            for (scene, money) in [("online-result-win", "+20,000"), ("online-result-lost", "−10,000"), ("online-last", "+10,000")] {
+                let app = open(scene, large: large)
+                let room = app.buttons["snakes.result.room"]
+                XCTAssertTrue(room.waitForExistence(timeout: 20))
+                XCTAssertEqual(room.label, "대기실로")
+                XCTAssertFalse(app.buttons["snakes.result.again"].exists)
+                XCTAssertFalse(element(app, "snakes.result.reward").exists)
+                let net = element(app, "snakes.result.net")
+                for _ in 0..<5 { if net.isHittable { break }; app.scrollViews.firstMatch.swipeUp() }
+                XCTAssertTrue(net.label.contains(money), net.label)
+                XCTAssertTrue(app.frame.contains(room.frame))
+                XCTAssertFalse(room.frame.intersects(net.frame))
+                capture(app, "\(scene)-\(large ? "ax5" : "l")")
+                room.tap()
+                XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "leave")
+                app.terminate()
+            }
+        }
+    }
+
     @MainActor func test_두명_세명_네명_명패와_굴리기_상태다() {
         for (scene, count) in [("two-my-turn", 2), ("three-my-turn", 3), ("four-my-turn", 4)] {
             let app = open(scene)
@@ -109,6 +197,8 @@ final class SnakesUITests: XCTestCase {
         let app = open("menu")
         XCTAssertTrue(app.buttons["menu.snakes.bot"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["snakes.menu.start"].exists)
+        // 온라인 대전 카드가 컴퓨터 대전 카드 아래에 있다(21b).
+        XCTAssertTrue(app.buttons["menu.snakes.online"].exists)
         app.buttons["menu.snakes.bot"].tap()
         XCTAssertTrue(app.buttons["snakes.menu.map.gym"].isSelected)
         app.revealMenuElement(app.buttons["snakes.menu.start"])

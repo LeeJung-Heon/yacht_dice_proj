@@ -8,14 +8,36 @@ enum SnakesFixtureScene: String, CaseIterable {
     case twoMyTurn = "two-my-turn", threeMyTurn = "three-my-turn", fourMyTurn = "four-my-turn", opponentTurn = "opponent-turn"
     case climb, descend, double, bounce, stackFour = "stack-four", iceSlide = "ice-slide", wave, conveyor, crater
     case won, lost, wonFour = "won-four"
+    /// 온라인(21b): 판돈 1만 원 4인 판. 내 차례(두 시계), 상대 자리 비움, 상대 나감, 나가기 확인, 이긴 결과, 내가 나간 결과, 혼자 남아 이김.
+    case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeft = "online-left", onlineLeave = "online-leave"
+    case onlineResultWin = "online-result-win", onlineResultLost = "online-result-lost", onlineLast = "online-last"
+
+    private static let man = 10_000
+
+    var isOnline: Bool { rawValue.hasPrefix("online-") }
+
+    /// 온라인 장면의 좌석: 사람은 나·하늘·바다, 컴퓨터는 하나면 "컴퓨터", 여럿이면 좌석 순 "컴퓨터 1"…이다.
+    static func onlinePlayers(_ bots: [Bool]) -> [SnakesSession.Seat] {
+        var humans = ["나", "하늘", "바다", "들"].makeIterator()
+        let computers = bots.filter { $0 }.count
+        var number = 0
+        return bots.map { isBot in
+            if isBot { number += 1; return .init(name: computers == 1 ? "컴퓨터" : "컴퓨터 \(number)", isComputer: true) }
+            return .init(name: humans.next() ?? "손님", isComputer: false)
+        }
+    }
+
+    /// 사람 둘·컴퓨터 둘(나·컴퓨터 1·하늘·컴퓨터 2)과 사람 셋·컴퓨터 하나(나·하늘·바다·컴퓨터).
+    private static let pairBots = [false, true, false, true], trioBots = [false, false, false, true]
 
     static func players(_ count: Int) -> [SnakesSession.Seat] {
         [SnakesSession.Seat(name: "나", isComputer: false)]
             + (1..<count).map { SnakesSession.Seat(name: count == 2 ? "컴퓨터" : "컴퓨터 \($0)", isComputer: true) }
     }
 
-    private static func table(_ map: Snakes.MapID, players: Int = 2, positions: [Int]? = nil, turn: Int = 0, rounds: Int = 0) -> Snakes.State {
-        var s = Snakes.start(map: map, players: players, first: 0, clockwise: true, seed: 11)
+    private static func table(_ map: Snakes.MapID, players: Int = 2, positions: [Int]? = nil, turn: Int = 0, rounds: Int = 0,
+                              bots: [Bool]? = nil) -> Snakes.State {
+        var s = Snakes.start(map: map, players: players, first: 0, clockwise: true, seed: 11, bots: bots)
         if let positions { s.positions = positions }
         s.turn = turn
         s.rounds = rounds
@@ -49,6 +71,15 @@ enum SnakesFixtureScene: String, CaseIterable {
         case .won: return T.rolled(T.table(.gym, positions: [98, 40]), 1, 1)
         case .lost: return T.rolled(T.table(.gym, positions: [40, 98], turn: 1), 1, 1)
         case .wonFour: return T.rolled(T.table(.gym, players: 4, positions: [98, 40, 40, 12]), 1, 1)
+        case .onlineMyTurn, .onlineAway, .onlineLeave:
+            return T.rolled(T.table(.gym, players: 4, positions: [12, 20, 33, 45], turn: 3, bots: T.pairBots), 2, 3)
+        case .onlineLeft:
+            return Snakes.leave(1, from: T.table(.ice, players: 4, positions: [12, 20, 33, 45], turn: 2, bots: T.trioBots))
+        case .onlineResultWin: return T.rolled(T.table(.gym, players: 4, positions: [98, 40, 40, 12], bots: T.trioBots), 1, 1)
+        case .onlineResultLost:
+            return Snakes.leave(0, from: T.table(.pool, players: 4, positions: [12, 20, 33, 45], turn: 1, bots: T.trioBots))
+        case .onlineLast:
+            return Snakes.leave(2, from: T.table(.moon, players: 4, positions: [30, 80, 20, 90], turn: 1, bots: T.pairBots))
         }
     }
 
@@ -60,12 +91,32 @@ enum SnakesFixtureScene: String, CaseIterable {
         case .won: return .init(won: true, reward: 5_000, ranking: SnakesSession.ranking(s))
         case .lost: return .init(won: false, reward: nil, ranking: SnakesSession.ranking(s))
         case .wonFour: return .init(won: true, reward: 15_000, ranking: SnakesSession.ranking(s))
+        case .onlineResultWin: return .init(won: true, reward: nil, ranking: SnakesSession.ranking(s), net: 2 * Self.man)
+        case .onlineResultLost: return .init(won: false, reward: nil, ranking: SnakesSession.ranking(s), net: -Self.man)
+        case .onlineLast: return .init(won: true, reward: nil, ranking: SnakesSession.ranking(s), net: Self.man)
         default: return nil
         }
     }
 
     var model: SnakesTableModel {
         let s = state
-        return SnakesSession.model(s, mySeat: 0, players: Self.players(s.players), introSeen: !isIntro, result: result)
+        guard isOnline, let bots = s.bots else {
+            return SnakesSession.model(s, mySeat: 0, players: Self.players(s.players), introSeen: !isIntro, result: result)
+        }
+        var present: [Int: Bool] = [:]
+        for seat in bots.indices where !bots[seat] { present[seat] = !(self == .onlineAway && seat == 2) }
+        return SnakesSession.model(view: SnakesWire.State(s), mySeat: 0, players: Self.onlinePlayers(bots), introSeen: true, result: result,
+                                   online: .init(stake: Self.man, present: present))
+            ?? SnakesSession.model(s, mySeat: 0, players: Self.onlinePlayers(bots), introSeen: true, result: result)
+    }
+
+    /// 온라인 장면의 시계: 차례 좌석은 30초 가운데 18초가 남았고, 자리 비움 장면의 하늘은 300초 가운데 45초가 남았다.
+    var clock: SnakesClockReading? {
+        guard isOnline else { return nil }
+        let turnSeat = state.turn
+        let turn = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(18)), total: .seconds(30))
+        let away = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(45)), total: .seconds(300))
+        let scene = self
+        return SnakesClockReading(turn: { $0 == turnSeat ? turn : nil }, away: { scene == .onlineAway && $0 == 2 ? away : nil })
     }
 }

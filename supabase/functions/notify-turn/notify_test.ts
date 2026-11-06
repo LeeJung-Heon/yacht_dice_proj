@@ -152,3 +152,19 @@ Deno.test("섯다 차례 알림과 초대는 섯다 이름을 쓰고 패 정보�
   const invite = { type: "INSERT", table: "room_invites", record: { id: "invite", to_uid: "to" }, old_record: null } as unknown as Webhook;
   assertEquals(planInviteNotification(invite, "A", "seotda")?.body, "A 님이 섯다 방에 초대했어요");
 });
+
+Deno.test("뱀주사위 차례 알림과 초대는 뱀주사위 이름을 쓰고 판 상태를 싣지 않는다", () => {
+  const turn = hook("snakes");
+  (turn.record as unknown as Record<string, unknown>).log = {
+    snakes: { map: "gym", positions: [12, 35], events: [{ type: "rolled", seat: 0, dice: { a: 3, b: 4 } }] },
+  };
+  const plan = planNotification(turn);
+  assertEquals(plan, { uid: "guest", title: "[뱀주사위] 차례가 돌아왔어요!" });
+  const payload = JSON.stringify(notificationPayload(plan!, "match"));
+  assertEquals(payload.includes("log") || payload.includes("positions") || payload.includes("rolled"), false);
+  // 더블은 같은 사람이 다시 굴려 차례 좌석이 그대로이므로 알리지 않는다.
+  const double = hook("snakes"); double.record.turn_seat = 0;
+  assertEquals(planNotification(double), null);
+  const invite = { type: "INSERT", table: "room_invites", record: { id: "invite", to_uid: "to" }, old_record: null } as unknown as Webhook;
+  assertEquals(planInviteNotification(invite, "A", "snakes")?.body, "A 님이 뱀주사위 방에 초대했어요");
+});

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import Supabase
+import GameCore
 @testable import YachtDice
 
 @MainActor
@@ -20,7 +21,10 @@ final class RecordingRoomBackend: RoomBackend {
         if let lobbyError { throw lobbyError }
         return lobbyResult
     }
-    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID { current.id }
+    var createdMaps: [String?] = []
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID {
+        createdMaps.append(snakesMap); return current.id
+    }
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState { current }
     func leaveRoom(_ id: UUID) async throws {}
     func roomState(_ id: UUID) async throws -> RoomState { stateCalls += 1; return current }
@@ -61,6 +65,68 @@ struct RoomStoreTests {
     """#
 
     private func state() throws -> RoomState { try JSONDecoder().decode(RoomState.self, from: Data(Self.json.utf8)) }
+
+    @Test func 뱀주사위_기기_판_응답은_컴퓨터_수와_맵을_준다() throws {
+        let one = try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"normal","map":"ice"}"#.utf8))
+        #expect(one == .snakesBots(computers: 1, map: .ice))
+        let three = try JSONDecoder().decode(RoomStartResponse.self,
+                                             from: Data(#"{"kind":"bot","level":"normal","bots":["normal","normal","normal"],"map":"moon"}"#.utf8))
+        #expect(three == .snakesBots(computers: 3, map: .moon))
+        #expect(try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"hard"}"#.utf8)) == .bot(level: "hard"))
+    }
+
+    @Test func 초대는_뱀주사위까지_받는다() {
+        #expect(SupabaseService.myInvitesParameters == ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true)])
+    }
+
+    @Test func 규칙_버전에_뱀주사위가_있다() throws {
+        #expect(SupabaseService.rulesVersions[Snakes.id] == Snakes.rulesVersion && Snakes.rulesVersion == 1)
+        #expect(try SupabaseService.initialLog(for: Snakes.id) == JSONDecoder().decode(JSONValue.self, from: Data(#"{"rulesVersion":1}"#.utf8)))
+    }
+
+    @Test func 고정_대기실은_컴퓨터를_앉히거나_로비_방에_들어가도_뱀주사위_맵을_지킨다() async throws {
+        let fixture = FixtureRoomBackend(arguments: ["-fakeRooms", "-fakeLobby"])
+        let id = try await fixture.createRoom(game: "snakes", title: "뱀", stake: 10_000, capacity: 4, password: nil, snakesMap: "random")
+        #expect(try await fixture.addBot(id, level: "normal").snakesMap == "random")
+        #expect(try await fixture.setStake(id, stake: 50_000).snakesMap == "random")
+        let rooms = try await fixture.lobby(game: "snakes", openSeat: false, noPassword: false, maxStake: nil)
+        #expect(!rooms.isEmpty && rooms.allSatisfy { $0.snakesMap != nil })
+        if let open = rooms.first(where: { !$0.isFull && !$0.locked }) {
+            #expect(try await fixture.joinRoom(open.id, password: nil).snakesMap == open.snakesMap)
+        }
+    }
+
+    @Test func 방_상태와_로비·초대의_맵을_읽는다() throws {
+        #expect(try state().snakesMap == nil)
+        let snakes = Self.json.replacingOccurrences(of: #""game":"yacht""#, with: #""game":"snakes","snakesMap":"ice""#)
+        #expect(try JSONDecoder().decode(RoomState.self, from: Data(snakes.utf8)).snakesMap == "ice")
+        let lobby = #"{"id":"10000000-0000-4000-8000-000000000001","title":"뱀","capacity":4,"seated":2,"stake":10000,"locked":false,"status":"waiting""#
+        #expect(try JSONDecoder().decode(LobbyRoom.self, from: Data((lobby + "}").utf8)).snakesMap == nil)
+        #expect(try JSONDecoder().decode(LobbyRoom.self, from: Data((lobby + #","snakesMap":"random"}"#).utf8)).snakesMap == "random")
+        let invite = #"{"id":"10000000-0000-4000-8000-000000000002","roomId":"10000000-0000-4000-8000-000000000001","fromName":"하늘","title":"뱀","game":"snakes","seated":1,"capacity":2,"stake":10000"#
+        #expect(try JSONDecoder().decode(RoomInvite.self, from: Data((invite + "}").utf8)).snakesMap == nil)
+        #expect(try JSONDecoder().decode(RoomInvite.self, from: Data((invite + #","snakesMap":"pool"}"#).utf8)).snakesMap == "pool")
+    }
+
+    @Test func 뱀주사위_컴퓨터_자리는_단계_없이_컴퓨터다() throws {
+        let bot = try #require(try state().seats.first { $0.isBot })
+        #expect(bot.displayName(for: .snakes) == "컴퓨터")
+        #expect(bot.displayName(for: .yacht) == bot.displayName && bot.displayName == "컴퓨터 (어려움)")
+        let human = try #require(try state().seats.first { !$0.isBot })
+        #expect(human.displayName(for: .snakes) == human.displayName)
+    }
+
+    @Test func 뱀주사위_방을_만들면_맵을_보낸다() async throws {
+        let snakes = SupabaseService.createRoomParameters(game: "snakes", title: "뱀", stake: 10_000, capacity: 4, password: nil, snakesMap: "ice")
+        #expect(snakes["p_snakes_map"] == .string("ice"))
+        let yacht = SupabaseService.createRoomParameters(game: "yacht", title: "요트", stake: 10_000, capacity: 2, password: nil, snakesMap: nil)
+        #expect(yacht["p_snakes_map"] == nil && yacht["p_game"] == .string("yacht"))
+        let backend = RecordingRoomBackend(state: try state())
+        let store = RoomStore(backend: backend)
+        try await store.create(game: .snakes, title: "뱀", stake: 10_000, capacity: 4, password: nil, snakesMap: .random)
+        try await store.create(game: .yacht, title: "요트", stake: 10_000, password: nil)
+        #expect(backend.createdMaps == ["random", nil])
+    }
 
     @Test func 서버의_방_상태를_읽는다() throws {
         let s = try state()

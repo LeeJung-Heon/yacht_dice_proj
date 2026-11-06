@@ -11,11 +11,19 @@ struct SnakesResultView: View {
         VStack(spacing: 12) {
             ScrollView {
                 VStack(spacing: 16) {
-                    Text("이번 판의 순위다").font(.title2.bold()).multilineTextAlignment(.center)
+                    Text(model.online == nil ? "이번 판의 순위다" : "\(result.ranking.first { $0.seat == model.mySeat }?.rank ?? model.seats.count)등")
+                        .font(.title2.bold()).multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.result")
                         .padding(.top,24)
                     ForEach(result.ranking,id: \.seat) { place in row(place) }
-                    if result.won,let reward = result.reward {
+                    if model.online != nil, let net = result.net {
+                        Text("\(net > 0 ? "+" : net < 0 ? "−" : "")\(SnakesStyle.money(abs(net)))")
+                            .font(.title.bold().monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("손익 \(net > 0 ? "+" : net < 0 ? "−" : "")\(SnakesStyle.money(abs(net)))")
+                            .accessibilityIdentifier("snakes.result.net")
+                            .frame(maxWidth: .infinity).padding(20)
+                            .background(SnakesStyle.well, in: RoundedRectangle(cornerRadius: 28))
+                    } else if model.online == nil, result.won,let reward = result.reward {
                         VStack(spacing: 6) {
                             Text("받은 보상").font(.caption.bold()).foregroundStyle(SnakesStyle.secondary)
                             Text(SnakesStyle.money(reward)).font(.title.bold().monospacedDigit())
@@ -26,8 +34,12 @@ struct SnakesResultView: View {
                 }.padding(16)
             }.scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 8) {
-                SnakesButton(title: "한 판 더",id: "snakes.result.again",prominent: true,action: onAgain)
-                SnakesButton(title: "나가기",id: "snakes.leave",action: onLeave)
+                if model.online != nil {
+                    SnakesButton(title: "대기실로", id: "snakes.result.room", prominent: true, action: onLeave)
+                } else {
+                    SnakesButton(title: "한 판 더",id: "snakes.result.again",prominent: true,action: onAgain)
+                    SnakesButton(title: "나가기",id: "snakes.leave",action: onLeave)
+                }
             }.padding(12).background(.white.opacity(0.65),in: RoundedRectangle(cornerRadius: 32))
                 .padding(.horizontal,16).padding(.bottom,12)
         }.background(SnakesStyle.paper.ignoresSafeArea()).foregroundStyle(SnakesStyle.ink)

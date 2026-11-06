@@ -4,6 +4,78 @@ import GameCore
 
 @MainActor
 struct SnakesPlaybackTests {
+    @Test func 나가기_장면은_말을_복원해_재생하고_끝나면_판에서_뺀다() async {
+        let target = SnakesFixtureScene.onlineLeft.model
+        let playback = SnakesPlayback(model: target, onSound: { _ in })
+        #expect(playback.model.seats[1].left == false)
+        let stage = SnakesBoardStage(map: target.map, seats: playback.model.seats)
+        stage.update(model: playback.model, motion: .init(id: 1, event: .left(seat: 1), progress: 0.5))
+        #expect((stage.tokens[1]?.scale.x ?? 1) < 1)
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        stage.update(model: playback.model, motion: nil)
+        #expect(stage.tokens[1]?.isEnabled == false)
+        #expect(stage.tokens[0]?.isEnabled == true)
+    }
+
+    @Test func 혼자_남은_이김과_백칸의_이김은_같은_말_연출이다() {
+        let model = SnakesFixtureScene.onlineLast.model
+        let stage = SnakesBoardStage(map: model.map, seats: model.seats)
+        stage.update(model: model, motion: .init(id: 1, event: .won(seat: 0), progress: 0.5))
+        let won = stage.tokens[0]!.transform
+        #expect(won.scale.x > 1)
+        stage.update(model: model, motion: .init(id: 2, event: .lastStanding(seat: 0), progress: 0.5))
+        #expect(stage.tokens[0]!.transform == won)
+    }
+
+    @Test(arguments: [false, true])
+    func 한_쓰기의_여러_굴림은_순서대로_재생하고_한번만_알린다(reduced: Bool) async {
+        var target = SnakesFixtureScene.onlineMyTurn.model
+        target.seats[0].cell = 7; target.seats[1].cell = 9
+        target.events = [.rolled(seat: 0, dice: .init(1, 2)), .walked(seat: 0, path: [5, 6, 7]),
+                         .turn(seat: 1), .rolled(seat: 1, dice: .init(2, 3)), .walked(seat: 1, path: [5, 6, 7, 8, 9]), .turn(seat: 2)]
+        var sounds: [SnakesSound] = [], count = 0
+        let playback = SnakesPlayback(model: target, onSound: { sounds.append($0) }, onPresented: { count += 1 })
+        let start = ContinuousClock.now
+        playback.receive(target, reduced: reduced, speed: 0.05)
+        await playback.waitUntilIdle()
+        #expect(sounds == [.rollA, .land, .gymStep, .gymStep, .gymStep, .rollA, .land,
+                           .gymStep, .gymStep, .gymStep, .gymStep, .gymStep])
+        #expect(count == 1)
+        #expect(playback.model.seats.map(\.cell) == [7, 9, 33, 50])
+        #expect(start.duration(to: .now) >= .seconds(2.72 * 0.05 * 0.9))
+    }
+
+    @Test func 접속과_정산만_바뀌면_같은_굴림을_다시_재생하지_않는다() async {
+        var target = SnakesFixtureScene.onlineMyTurn.model
+        var count = 0
+        let playback = SnakesPlayback(model: target, onSound: { _ in }, onPresented: { count += 1 })
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        target.online?.present[2] = false
+        target.canRoll = false
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(count == 1)
+        #expect(playback.model.online?.present[2] == false)
+        #expect(playback.model.result == nil)
+    }
+
+    @Test func 끝난_사건만_오면_정산_결과가_올_때까지_결과를_만들지_않는다() async {
+        let settled = SnakesFixtureScene.onlineResultWin.model
+        var pending = settled
+        pending.result = nil
+        var count = 0
+        let playback = SnakesPlayback(model: pending, onSound: { _ in }, onPresented: { count += 1 })
+        playback.receive(pending, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(playback.model.result == nil)
+        playback.receive(settled, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(playback.model.result?.net == 20_000)
+        #expect(count == 1)
+    }
+
     @Test(arguments: SnakesFixtureScene.allCases, [false, true])
     func 모든_장면은_사건_소리_순서를_지키고_최종_칸에서_한번_알린다(scene: SnakesFixtureScene, reduced: Bool) async {
         let target = scene.model

@@ -57,6 +57,10 @@ public enum Snakes {
         /// 물놀이장의 파도(밀린 말이 없어도 친다).
         case wave(pushes: [Push])
         case won(seat: Int)
+        /// 그 좌석이 판에서 나갔다(말이 빠지고 차례를 받지 않는다).
+        case left(seat: Int)
+        /// 사람이 하나만 남아(컴퓨터 좌석을 모르면 좌석이 하나만 남아) 그 좌석이 이기고 끝났다.
+        case lastStanding(seat: Int)
     }
 
     public struct State: Codable, Equatable, Sendable {
@@ -77,13 +81,38 @@ public enum Snakes {
         public var rng: UInt64
         /// 마지막 굴림(또는 시작)이 낳은 사건만.
         public var events: [Event]
+        /// 온라인 판의 컴퓨터 좌석. 기기 안 판(21a)은 nil이다.
+        public var bots: [Bool]? = nil
+        /// 나간 좌석을 나간 차례대로. 21a 저장에는 없다.
+        public var left: [Int]? = nil
     }
 
     /// 첫 판. 모든 말이 1칸에서 함께 출발하고 선부터 굴린다.
-    public static func start(map: MapID, players: Int, first: Int, clockwise: Bool, seed: UInt64) -> State {
-        precondition((2...4).contains(players) && (0..<players).contains(first))
+    public static func start(map: MapID, players: Int, first: Int, clockwise: Bool, seed: UInt64, bots: [Bool]? = nil) -> State {
+        precondition((2...4).contains(players) && (0..<players).contains(first) && (bots == nil || bots?.count == players))
         return State(map: map, players: players, first: first, clockwise: clockwise, positions: Array(repeating: 1, count: players),
-                     turn: first, rounds: 0, rolls: 0, dice: nil, winner: nil, rng: seed, events: [.turn(seat: first)])
+                     turn: first, rounds: 0, rolls: 0, dice: nil, winner: nil, rng: seed, events: [.turn(seat: first)], bots: bots)
+    }
+
+    /// 선부터 방향대로, 나간 좌석을 뺀 좌석.
+    public static func active(_ s: State) -> [Int] {
+        let left = s.left ?? []
+        return order(s).filter { !left.contains($0) }
+    }
+
+    /// 순위: 이긴 좌석이 1등, 남은 다른 좌석은 1 + (이긴 좌석이 있으면 1) + (이긴 좌석 밖에서 칸이 더 높은 남은 좌석 수)이고,
+    /// i번째(0부터)로 나간 좌석은 `players − i`등이다.
+    public static func ranks(_ s: State) -> [Int] {
+        let left = s.left ?? []
+        var ranks = Array(repeating: 0, count: s.players)
+        for (index, seat) in left.enumerated() { ranks[seat] = s.players - index }
+        let remaining = (0..<s.players).filter { !left.contains($0) }
+        for seat in remaining {
+            if seat == s.winner { ranks[seat] = 1; continue }
+            let ahead = remaining.filter { $0 != s.winner && s.positions[$0] > s.positions[seat] }.count
+            ranks[seat] = 1 + (s.winner == nil ? 0 : 1) + ahead
+        }
+        return ranks
     }
 
     /// 선부터 방향대로 모든 좌석.

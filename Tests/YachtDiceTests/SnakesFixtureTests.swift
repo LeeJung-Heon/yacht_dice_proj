@@ -8,13 +8,15 @@ struct SnakesFixtureTests {
 
     @Test("장면마다 좌석 수와 차례, 팝업이 맞다")
     func 좌석_수와_차례와_팝업() {
-        let four: Set<SnakesFixtureScene> = [.fourMyTurn, .stackFour, .wave, .wonFour]
+        let four: Set<SnakesFixtureScene> = [.fourMyTurn, .stackFour, .wave, .wonFour, .onlineMyTurn, .onlineAway, .onlineLeft, .onlineLeave,
+                                             .onlineResultWin, .onlineResultLost, .onlineLast]
         for scene in SnakesFixtureScene.allCases {
             let m = scene.model
             let want = four.contains(scene) ? 4 : scene == .threeMyTurn ? 3 : 2
             #expect(m.seats.count == want, "\(scene)")
             #expect(m.mySeat == 0 && m.showsIntro == scene.rawValue.hasPrefix("intro-"), "\(scene)")
-            if !m.showsIntro, case .rolled? = m.events.first {} else if !m.showsIntro { Issue.record("\(scene)의 사건이 굴림으로 시작하지 않는다") }
+            if !m.showsIntro, case .rolled? = m.events.first {} else if case .left? = m.events.first {}
+            else if !m.showsIntro { Issue.record("\(scene)의 사건이 굴림으로 시작하지 않는다") }
         }
         for scene in [SnakesFixtureScene.twoMyTurn, .threeMyTurn, .fourMyTurn, .double] { #expect(scene.model.canRoll, "\(scene)") }
         #expect(!SnakesFixtureScene.opponentTurn.model.canRoll)
@@ -51,6 +53,25 @@ struct SnakesFixtureTests {
         #expect(!lost.won && lost.reward == nil && lost.ranking.first?.seat == 1)
         let four = try #require(SnakesFixtureScene.wonFour.model.result)
         #expect(four.won && four.reward == 15_000 && four.ranking.map(\.rank) == [1, 2, 2, 4])
-        for scene in SnakesFixtureScene.allCases where ![.won, .lost, .wonFour].contains(scene) { #expect(scene.model.result == nil, "\(scene)") }
+        let results: Set<SnakesFixtureScene> = [.won, .lost, .wonFour, .onlineResultWin, .onlineResultLost, .onlineLast]
+        for scene in SnakesFixtureScene.allCases where !results.contains(scene) { #expect(scene.model.result == nil, "\(scene)") }
+    }
+
+    @Test("온라인 장면 일곱은 이름·접속·나감·결과의 손익을 담는다")
+    func 온라인_장면() throws {
+        let turn = SnakesFixtureScene.onlineMyTurn.model
+        #expect(turn.seats.map(\.name) == ["나", "컴퓨터 1", "하늘", "컴퓨터 2"] && turn.canRoll)
+        #expect(turn.online == .init(stake: 10_000, present: [0: true, 2: true]))
+        #expect(SnakesFixtureScene.onlineAway.model.online?.present[2] == false)
+        let left = SnakesFixtureScene.onlineLeft.model
+        #expect(left.seats[1].left && left.events == [.left(seat: 1)] && left.online != nil)
+        let leave = SnakesFixtureScene.onlineLeave.model
+        #expect(leave.canRoll && leave.online?.stake == 10_000 && leave.result == nil)
+        let win = try #require(SnakesFixtureScene.onlineResultWin.model.result)
+        #expect(win.won && win.net == 20_000 && win.reward == nil && win.ranking.first?.seat == 0)
+        let lost = SnakesFixtureScene.onlineResultLost.model
+        #expect(lost.seats[0].left && lost.result?.won == false && lost.result?.net == -10_000)
+        let last = SnakesFixtureScene.onlineLast.model
+        #expect(last.events.last == .lastStanding(seat: 0) && last.result?.won == true && last.result?.net == 10_000)
     }
 }

@@ -23,6 +23,12 @@ struct StakeRulesTests {
         #expect(StakeRules.defaultStake(for: .seotda, available: 99_000) == nil)
     }
 
+    @Test("뱀주사위는 다른 게임의 판돈 1만·5만·10만·50만 원이고 앉으려면 판돈만큼, 묶음은 판돈 그대로다")
+    func 뱀주사위는_기본_판돈을_쓴다() {
+        #expect(StakeRules.options(for: .snakes) == [10_000, 50_000, 100_000, 500_000])
+        #expect(StakeRules.minimumBalance(for: .snakes, stake: 50_000) == 50_000 && StakeRules.maxHold(for: .snakes, stake: 50_000) == nil)
+    }
+
     @Test("다른 게임은 지금의 판돈 선택지와 판돈만큼의 잔액이다")
     func 다른_게임() {
         for game in GameID.allCases where game != .matgo && game != .seotda {

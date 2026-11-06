@@ -76,6 +76,8 @@ struct SeotdaTableModel: Equatable, Sendable {
     var online: Online? = nil
     /// 마지막 `.reveal` 사건의 순서(그 판의 선부터 방향대로 공개하는 좌석).
     var revealOrder: [Int]? = nil
+    /// 내 첫 패로 될 수 있는 족보(단계 순). 패가 없으면 비어 있다. 화면은 첫 패만 편 동안 이것을, 두 장을 편 뒤에는 `myHand`를 보인다.
+    var firstOutcomes: [SeotdaOutcome] = []
 
     var isMyTurn: Bool { seats.indices.contains(mySeat) && seats[mySeat].isTurn }
 }
