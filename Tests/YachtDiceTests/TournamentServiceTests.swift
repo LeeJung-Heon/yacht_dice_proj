@@ -76,7 +76,7 @@ struct TournamentServiceTests {
                                        Seotda.id: Seotda.rulesVersion]
         let service = service()
         TournamentHTTP.state.reset(Data("\"\(UUID().uuidString)\"".utf8))
-        _ = try await service.createRoom(game: Archery.id, title: "넷이서", stake: 10_000, capacity: 4, password: nil)
+        _ = try await service.createRoom(game: Archery.id, title: "넷이서", stake: 10_000, capacity: 4, password: nil, snakesMap: nil)
         #expect(try body("/rest/v1/rpc/create_room")["p_rules_versions"] as? [String: Int] == expected)
         TournamentHTTP.state.reset(Data(TournamentDecodingTests.roomPlaying.utf8))
         _ = try await service.joinRoom(UUID(), password: "1234")

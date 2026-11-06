@@ -60,6 +60,44 @@ struct SnakesSessionTests {
         #expect(SnakesSession.model(table(players: 2), mySeat: 0, players: players, introSeen: true, result: nil).dice == nil)
     }
 
+    @Test("view로 만든 모형은 같은 상태로 만든 모형과 online만 다르다")
+    func view로_만든_모형이_상태로_만든_모형과_같다() {
+        for seed in UInt64(1)...30 {
+            let count = 2 + Int(seed % 3)
+            let bots: [Bool]? = count > 2 ? (0..<count).map { $0 == count - 1 } : nil
+            var s = Snakes.start(map: Snakes.MapID.allCases[Int(seed % 5)], players: count, first: 0, clockwise: true, seed: seed, bots: bots)
+            var steps = 0
+            while s.winner == nil, steps < 300 {
+                s = steps == 7 ? Snakes.leave(1, from: s) : Snakes.roll(s)
+                steps += 1
+                for mySeat in 0..<count {
+                    let a = SnakesSession.model(s, mySeat: mySeat, players: players, introSeen: true, result: nil)
+                    let b = SnakesSession.model(view: SnakesWire.State(s), mySeat: mySeat, players: players, introSeen: true, result: nil, online: nil)
+                    #expect(a == b, "\(seed) \(steps) \(mySeat)")
+                }
+            }
+        }
+        let online = SnakesTableModel.Online(stake: 10_000, present: [0: true, 2: false])
+        let m = SnakesSession.model(view: SnakesWire.State(table()), mySeat: 0, players: players, introSeen: true, result: nil, online: online)
+        #expect(m?.online == online)
+    }
+
+    @Test("나간 좌석은 left이고 차례가 아니다")
+    func 나간_좌석은_left이고_차례가_아니다() {
+        let s = Snakes.leave(1, from: table(players: 3, turn: 1))
+        let m = SnakesSession.model(s, mySeat: 0, players: players, introSeen: true, result: nil)
+        #expect(m.seats.map(\.left) == [false, true, false] && m.seats.map(\.isTurn) == [false, false, true])
+        let ranked = Snakes.leave(2, from: Snakes.leave(3, from: table(positions: [30, 55, 60, 9])))
+        #expect(SnakesSession.ranking(ranked) == [.init(seat: 1, rank: 1, cell: 55), .init(seat: 0, rank: 2, cell: 30),
+                                                  .init(seat: 2, rank: 3, cell: 60), .init(seat: 3, rank: 4, cell: 9)])
+    }
+
+    @Test("맵 고르기는 서버 이름으로 오간다")
+    func 맵_고르기는_서버_이름으로_오간다() {
+        #expect(SnakesMapChoice(wire: "random") == .random && SnakesMapChoice(wire: "ice") == .map(.ice) && SnakesMapChoice(wire: "nope") == nil)
+        #expect(SnakesMapChoice.map(.moon).wire == "moon" && SnakesMapChoice.random.wire == "random")
+    }
+
     @Test("재생 번호는 굴림 수라 같은 결과의 연속 굴림도 다른 모형이다")
     func 재생_번호는_굴림_수다() {
         let first = Snakes.apply(Snakes.Dice(3, 3), to: table(players: 2, positions: [97, 1]))

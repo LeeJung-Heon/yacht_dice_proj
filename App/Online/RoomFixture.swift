@@ -137,9 +137,10 @@ final class FixtureRoomBackend: RoomBackend {
                          locked: room.locked, status: room.status)
     }
 
-    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?) async throws -> UUID {
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID {
         state = RoomState(id: Self.roomID, game: game, title: title, capacity: capacity, stake: stake, locked: password != nil,
-                          status: "waiting", hostUid: Self.me, currentMatch: nil, seats: [Self.seat(0, me: true, ready: true)])
+                          status: "waiting", hostUid: Self.me, currentMatch: nil, seats: [Self.seat(0, me: true, ready: true)],
+                          snakesMap: snakesMap)
         return Self.roomID
     }
 

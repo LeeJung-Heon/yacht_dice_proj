@@ -35,6 +35,8 @@ struct LobbyRoom: Decodable, Identifiable, Equatable, Sendable {
     let stake: Int
     let locked: Bool
     let status: String
+    /// 뱀주사위 방의 맵(`gym`…·`random`). 다른 게임과 21b 전 서버는 싣지 않는다.
+    var snakesMap: String? = nil
 
     var isFull: Bool { seated >= capacity || status == "playing" }
     /// 테두리 색: 꽉 찼거나 시작된 방, 비밀번호 방, 바로 들어갈 수 있는 방.
@@ -55,8 +57,12 @@ struct RoomSeat: Decodable, Equatable, Sendable {
     let games: Int
 
     var isBot: Bool { uid == nil }
-    var displayName: String {
-        if let level = botLevel { return "컴퓨터 (\(BotDifficulty(rawValue: level)?.displayName ?? level))" }
+    var displayName: String { displayName(for: nil) }
+    /// 뱀주사위의 컴퓨터는 단계가 없어 "컴퓨터"로만 보인다.
+    func displayName(for game: GameID?) -> String {
+        if let level = botLevel {
+            return game == .snakes ? "컴퓨터" : "컴퓨터 (\(BotDifficulty(rawValue: level)?.displayName ?? level))"
+        }
         return "\(nickname ?? "플레이어")#\(String(format: "%04d", tag ?? 0))"
     }
     var winRateText: String { YachtDice.winRateText(wins: wins, games: games) }
@@ -76,6 +82,8 @@ struct RoomState: Decodable, Equatable, Sendable {
     let seats: [RoomSeat]
     /// 진행 중인 4인 토너먼트. 18c 전 서버는 이 키를 싣지 않는다.
     var currentTournament: UUID? = nil
+    /// 뱀주사위 방의 맵(`gym`…·`random`).
+    var snakesMap: String? = nil
 
     var isPlaying: Bool { status == "playing" }
     func seat(of uid: UUID?) -> RoomSeat? { seats.first { $0.uid == uid && uid != nil } }
@@ -95,6 +103,8 @@ struct RoomInvite: Decodable, Identifiable, Equatable, Sendable {
     let seated: Int
     let capacity: Int
     let stake: Int
+    /// 뱀주사위 방의 맵.
+    var snakesMap: String? = nil
 }
 
 /// 초대 검색 결과(`search_accounts`).
