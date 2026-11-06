@@ -137,6 +137,23 @@ struct SeotdaPlaybackTests {
         #expect(completions == 1)
     }
 
+    @Test(arguments: [SeotdaFixtureScene.onlineHouseWin, .onlineHouseRefund])
+    func 공개_안내는_승자가_받는_금액을_읽고_가운데_판돈은_정산_전까지_유지한다(scene: SeotdaFixtureScene) async {
+        let target = scene.model
+        var playback: SeotdaPlayback!
+        var announcements = 0
+        playback = SeotdaPlayback(model: target, onSound: { sound in
+            if sound == .flip {
+                announcements += 1
+                #expect(playback.showdown?.pot == (scene == .onlineHouseWin ? 60_000 : 30_000))
+                #expect(playback.model.pot == 90_000)
+            }
+        })
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(announcements == 3)
+    }
+
     @Test func 접속만_바뀌면_지난_사건과_완료_알림을_반복하지_않는다() async {
         var target = SeotdaFixtureScene.onlineMyTurn.model
         var completed = 0
@@ -165,18 +182,21 @@ struct SeotdaPlaybackTests {
         target.events = first.events + second.events
         var order: [Int] = []
         var hands: [String] = []
+        var payouts: [Int] = []
         var completed = 0
         var playback: SeotdaPlayback!
         playback = SeotdaPlayback(model: target, onSound: { sound in
             if sound == .flip, case .reveal(let seat) = playback.cue {
                 order.append(seat)
                 hands.append(playback.showdown?.hands[seat]?.name ?? "")
+                payouts.append(playback.showdown?.pot ?? -1)
             }
         }, onPresented: { completed += 1 })
         playback.receive(target, reduced: true, speed: 0)
         await playback.waitUntilIdle()
         #expect(order == [0, 1, 2, 2, 1, 0])
         #expect(hands == ["장땡", "갑오", "8끗", "갑오", "장땡", "8끗"])
+        #expect(payouts == [60_000, 60_000, 60_000, 30_000, 30_000, 30_000])
         #expect(completed == 1)
         #expect(playback.model == target)
     }

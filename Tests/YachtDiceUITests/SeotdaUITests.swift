@@ -117,6 +117,18 @@ final class SeotdaUITests: XCTestCase {
         }
     }
 
+    @MainActor func test_온라인_공개_음성은_승자가_받는_판돈을_읽는다() {
+        for (scene, announcement) in [("online-house-win", "나 장땡으로 이김, 판돈 6만 원"),
+                                      ("online-house-refund", "컴퓨터 1 장땡으로 이김, 판돈 3만 원")] {
+            let app = launch(scene, hold: true)
+            let result = item(app, "seotda.showdown")
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", announcement), object: result)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
+            capture(app, scene + "-announcement")
+            app.terminate()
+        }
+    }
+
     @MainActor func test_내_패_라벨과_특수패_안내의_선택을_읽는다() {
         for scene in ["my-ttaeng", "my-special"] {
             let app = launch(scene)

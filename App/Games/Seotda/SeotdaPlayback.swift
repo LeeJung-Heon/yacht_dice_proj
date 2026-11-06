@@ -92,7 +92,7 @@ final class SeotdaPlayback {
                 explicitRevealOrder = nil
                 model.result = nil
                 model.buttons = model.buttons.map { var b = $0; b.isEnabled = false; return b }
-                for event in job.target.events {
+                for (eventIndex, event) in job.target.events.enumerated() {
                     try Task.checkCancellation()
                     betAmount = 0
                     switch event {
@@ -132,8 +132,9 @@ final class SeotdaPlayback {
                         cue = .pause
                         onSound(.tension)
                         try await pause(0.38 * job.speed)
-                        // 한 쓰기에 공개가 여러 번 와도 현재 사건의 패와 남은 판돈을 쓴다.
-                        showdown = .init(hands: cards.mapValues { .evaluate($0[0], $0[1]) }, outcome: outcome, pot: model.pot)
+                        // 공개 안내는 승자 지급액을 읽고, 가운데 칩은 정산 사건에서 옮긴다.
+                        showdown = .init(hands: cards.mapValues { .evaluate($0[0], $0[1]) }, outcome: outcome,
+                                         pot: showdownPot(after: eventIndex, in: job.target.events))
                         for index in model.seats.indices {
                             let seat = model.seats[index].seat
                             model.seats[index].revealed = cards[seat]
@@ -225,6 +226,17 @@ final class SeotdaPlayback {
         guard generation == run else { return }
         isPlaying = false
         task = nil
+    }
+
+    private func showdownPot(after index: Int, in events: [Seotda.Event]) -> Int {
+        for event in events.dropFirst(index + 1) {
+            switch event {
+            case .won(_, let pot): return pot
+            case .rematch, .ante, .reveal, .showdown: return model.pot
+            default: break
+            }
+        }
+        return model.pot
     }
 
     private func revealOrder(_ seats: [Int]) -> [Int] {
