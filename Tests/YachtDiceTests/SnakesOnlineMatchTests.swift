@@ -98,6 +98,48 @@ struct SnakesOnlineMatchTests {
         #expect(rolled == [0, 1])
     }
 
+    @Test func 같은_상태_번호를_다시_읽어도_이어_붙인_사건을_그대로_둔다() async throws {
+        let server = await server()
+        let (match, _) = await session(server, attach: false)
+        await until { match.model != nil }
+        await server.timeout()
+        await server.timeout()
+        match.refresh()
+        await until { match.revision == 3 }
+        let stitched = try #require(match.model).events
+        match.refresh()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(match.revision == 3 && match.model?.events == stitched)
+    }
+
+    @Test func 사람_셋_판에서_내가_빠진_뒤에는_남이_굴려도_결과_판이_그대로다() async throws {
+        let server = await server(players: 4, bots: [false, false, false, true], autoplay: [3])
+        let seats = [pair[0], pair[1], SnakesSession.Seat(name: "바다", isComputer: false), SnakesSession.Seat(name: "컴퓨터", isComputer: true)]
+        let (match, _) = await session(server, players: seats)
+        await until { match.model != nil }
+        await match.perform(.leave)
+        await until { match.isFinished }
+        match.settledNet = -man
+        let frozen = try #require(match.model)
+        #expect(frozen.seats[0].left && frozen.result?.net == -man)
+        await server.timeout()
+        await server.timeout()
+        match.refresh()
+        try? await Task.sleep(for: .milliseconds(150))
+        let after = try #require(match.model)
+        #expect(after.seats.map(\.cell) == frozen.seats.map(\.cell) && after.events == frozen.events && after.result == frozen.result)
+    }
+
+    @Test func 컴퓨터가_선이라_판을_연_쓰기에서_굴렸어도_시작_팝업이_뜬다() async throws {
+        let server = InMemorySnakesServer(map: .ice, players: 4, bots: [false, true, true, false], seed: plainSeed(rolls: 12), autoplay: [1, 2])
+        await server.begin(first: 1, clockwise: true)
+        let seats = [pair[0], SnakesSession.Seat(name: "컴퓨터 1", isComputer: true), SnakesSession.Seat(name: "컴퓨터 2", isComputer: true), pair[1]]
+        let (match, _) = await session(server, players: seats)
+        await until { match.model != nil }
+        let model = try #require(match.model)
+        #expect((match.view?.rolls ?? 0) > 0 && match.revision == 1 && model.showsIntro && !match.introSeen)
+    }
+
     @Test func 여덟_쓰기보다_많이_놓치면_최신_칸에_놓는다() async throws {
         let server = await server()
         let (match, _) = await session(server, attach: false)

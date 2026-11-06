@@ -47,7 +47,7 @@ final class SnakesFlowUITests: XCTestCase {
         app.buttons["hub.snakes"].tap()
         XCTAssertTrue(app.buttons["menu.snakes.bot"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["snakes.menu.start"].exists)
-        XCTAssertFalse(app.buttons["menu.snakes.online"].exists)
+        XCTAssertTrue(app.buttons["menu.snakes.online"].exists)
     }
 
     /// 컴퓨터 수·맵을 고르고 시작해, 컴퓨터가 가위를 내므로 바위로 이겨 선이 된다.

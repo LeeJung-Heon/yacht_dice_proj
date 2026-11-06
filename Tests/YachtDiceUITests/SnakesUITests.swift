@@ -197,8 +197,8 @@ final class SnakesUITests: XCTestCase {
         let app = open("menu")
         XCTAssertTrue(app.buttons["menu.snakes.bot"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["snakes.menu.start"].exists)
-        // 로비가 없는 메뉴 고정 장면에는 온라인 카드가 없다.
-        XCTAssertFalse(app.buttons["menu.snakes.online"].exists)
+        // 온라인 대전 카드가 컴퓨터 대전 카드 아래에 있다(21b).
+        XCTAssertTrue(app.buttons["menu.snakes.online"].exists)
         app.buttons["menu.snakes.bot"].tap()
         XCTAssertTrue(app.buttons["snakes.menu.map.gym"].isSelected)
         app.revealMenuElement(app.buttons["snakes.menu.start"])

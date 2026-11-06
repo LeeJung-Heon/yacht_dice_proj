@@ -177,6 +177,15 @@ final class SnakesOnlineMatch {
 
     private func apply(_ snapshot: SnakesSnapshot) {
         guard snapshot.revision >= revision else { return }
+        // 같은 상태 번호를 다시 읽거나(주기 읽기·시계·굴림 응답) 내가 이미 빠진 판이면 판은 그대로 두고 시계와 끝 알림만 갱신한다.
+        // 앞의 것은 이어 붙인 사건을 마지막 쓰기의 사건으로 덮어 한 번 더 재생하지 않게 하고, 뒤의 것은 나간 순간의 판으로 결과를 고정한다.
+        let frozen = view.map { ($0.left ?? []).contains(mySeat) } ?? false
+        if view != nil, snapshot.revision == revision || frozen {
+            revision = snapshot.revision
+            clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+            if isFinished { noteFinished() }
+            return
+        }
         let old = revision
         revision = snapshot.revision
         var next = snapshot.view
@@ -189,9 +198,11 @@ final class SnakesOnlineMatch {
                 next = view
             }
         }
+        // 처음 받은 판에 굴림이 없거나, 판을 연 쓰기(상태 번호 1)면 시작 팝업을 띄운다. 컴퓨터가 선이면 서버가 판을 연 쓰기에서
+        // 사람 차례까지 굴리므로 굴림 수만으로는 처음인지 알 수 없다.
         if let next, !receivedView {
             receivedView = true
-            introSeen = next.rolls > 0
+            introSeen = next.rolls > 0 && snapshot.revision > 1
         }
         view = next
         // 다시 연 판은 선이 이미 정해졌다.
