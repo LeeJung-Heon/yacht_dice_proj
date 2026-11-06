@@ -5,8 +5,6 @@ import SwiftUI
 struct InvitePopup: View {
     let container: AppContainer
     @Environment(\.theme) private var theme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.isNarrowScreen) private var narrowScreen
     @State private var busy = false
     @State private var message: String?
 
@@ -14,7 +12,11 @@ struct InvitePopup: View {
 
     var body: some View {
         DimmedPopup(onDismiss: { container.closeInvites() }) {
-            if let invite { card(invite) } else { empty }
+            if let invite {
+                RoomInviteCard(invite: invite, available: container.wallet.status?.balance, busy: busy, message: message,
+                               onDecline: { act { try await container.respondInvite(invite, accept: false) } },
+                               onAccept: { act { try await container.respondInvite(invite, accept: true) } })
+            } else { empty }
         }
     }
 
@@ -26,9 +28,29 @@ struct InvitePopup: View {
         }
     }
 
-    private func card(_ invite: RoomInvite) -> some View {
+    private func act(_ work: @escaping () async throws -> Void) {
+        busy = true
+        Task {
+            do { try await work(); message = nil } catch { message = error.localizedDescription }
+            busy = false
+        }
+    }
+}
+
+/// 받은 초대의 내용과 행동을 그린다. 실제 팝업과 고정 장면이 같은 화면을 쓴다.
+struct RoomInviteCard: View {
+    let invite: RoomInvite
+    let available: Int?
+    var busy = false
+    var message: String?
+    let onDecline: () -> Void
+    let onAccept: () -> Void
+    @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isNarrowScreen) private var narrowScreen
+
+    var body: some View {
         let game = GameID(rawValue: invite.game)
-        let available = container.wallet.status?.balance
         let short = available.map { $0 < StakeRules.minimumBalance(for: game, stake: invite.stake) } ?? false
         let large = dynamicTypeSize.isAccessibilitySize
         let compact = large && narrowScreen
@@ -47,32 +69,36 @@ struct InvitePopup: View {
                         chip(Text(Image(systemName: game.filledIcon)) + Text(" \(game.title)"), LobbyPalette.game)
                     }
                     chip(Text("\(invite.seated)/\(invite.capacity)"), LobbyPalette.count)
-                    if game != .matgo { chip(Text("🪙 \(Won.text(invite.stake))"), LobbyPalette.well) }
+                    if game != .matgo && game != .seotda { chip(Text("🪙 \(Won.text(invite.stake))"), LobbyPalette.well) }
                 }
-                if game == .matgo {
+                if game == .seotda {
+                    SeotdaStakeLabel(stake: invite.stake).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 10))
+                } else if game == .matgo {
                     MatgoStakeLabel(stake: invite.stake).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(invite.fromName) 님의 초대, \(invite.title), \(game?.title ?? invite.game), \(invite.seated)/\(invite.capacity)명, " + (game == .matgo ? MatgoStakeLabel.reading(invite.stake) : "판돈 \(Won.text(invite.stake))"))
+            .accessibilityLabel("\(invite.fromName) 님의 초대, \(invite.title), \(game?.title ?? invite.game), \(invite.seated)/\(invite.capacity)명, " + (game == .seotda ? SeotdaStakeLabel.reading(invite.stake) : game == .matgo ? MatgoStakeLabel.reading(invite.stake) : "판돈 \(Won.text(invite.stake))"))
             .accessibilityIdentifier("invite.popup")
             .accessibilityAddTraits(.isHeader)
             if short {
-                Text(game == .matgo ? "잔액 부족" : "쓸 수 있는 돈이 판돈보다 적어 수락할 수 없다.").font(.footnote.weight(.semibold)).foregroundStyle(theme.error)
+                Text(game == .matgo || game == .seotda ? "잔액 부족" : "쓸 수 있는 돈이 판돈보다 적어 수락할 수 없다.").font(.footnote.weight(.semibold)).foregroundStyle(theme.error)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("invite.short")
             }
             if let message {
                 Text(message).font(.footnote.weight(.semibold)).foregroundStyle(theme.error).accessibilityIdentifier("invite.message")
             }
             buttons {
-                Button { act { try await container.respondInvite(invite, accept: false) } } label: {
+                Button(action: onDecline) {
                     Text("거절").frame(maxWidth: .infinity).brassButton(prominent: false, compact: true)
                 }
                 .buttonStyle(.plain).disabled(busy).accessibilityIdentifier("invite.decline")
                 .accessibilityHint("초대를 거절하고 닫는다")
-                Button { act { try await container.respondInvite(invite, accept: true) } } label: {
+                Button(action: onAccept) {
                     Text("수락").frame(maxWidth: .infinity).brassButton(prominent: true, compact: true)
                 }
                 .buttonStyle(.plain).disabled(busy || short).accessibilityIdentifier("invite.accept")
@@ -86,11 +112,4 @@ struct InvitePopup: View {
             .padding(.horizontal, 10).padding(.vertical, 8).background(color, in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private func act(_ work: @escaping () async throws -> Void) {
-        busy = true
-        Task {
-            do { try await work(); message = nil } catch { message = error.localizedDescription }
-            busy = false
-        }
-    }
 }

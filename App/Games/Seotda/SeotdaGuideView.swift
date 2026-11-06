@@ -17,14 +17,21 @@ struct SeotdaGuideView: View {
                         ladderRow(row)
                     }
                     ForEach(SeotdaGuide.specials) { row in
+                        let selected = myHand?.special == row.special
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(row.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            HStack {
+                                if selected { Image(systemName: "arrow.right.circle.fill").accessibilityHidden(true) }
+                                Text(row.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
+                                    .accessibilityIdentifier("seotda.guide.special.\(row.special.rawValue)")
                                 .accessibilityLabel("\(row.name), \(row.cards.map(\.spokenName).joined(separator: ", "))")
+                            }
                             cards(row.cards, width: 44)
                             Text(row.detail).font(.body).fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                        .background(theme.paper, in: RoundedRectangle(cornerRadius: 24))
+                        .foregroundStyle(selected ? theme.brassInk : theme.ink)
+                        .background(selected ? theme.brass : theme.paper, in: RoundedRectangle(cornerRadius: 24))
                     }
                 }.padding(16)
             }
