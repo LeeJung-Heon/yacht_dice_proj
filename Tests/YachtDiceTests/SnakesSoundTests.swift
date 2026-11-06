@@ -6,11 +6,19 @@ import GameCore
 @Suite("뱀주사위 소리", .serialized)
 @MainActor
 struct SnakesSoundTests {
-    @Test func 남아_이김은_이김·짐_소리이고_나가기는_소리가_없다() {
+    @Test func 남아_이김은_이김·짐_소리이고_나가기는_고유한_짧은_소리다() throws {
         #expect(SnakesSounds.sounds(for: .lastStanding(seat: 0), map: .gym, mySeat: 0) == [.win])
         #expect(SnakesSounds.sounds(for: .lastStanding(seat: 2), map: .gym, mySeat: 0) == [.lose])
-        #expect(SnakesSounds.sounds(for: .left(seat: 1), map: .moon, mySeat: 0).isEmpty)
-        #expect(SnakesPlayback.duration(.left(seat: 1), map: .gym) == 0 && SnakesPlayback.duration(.lastStanding(seat: 0), map: .gym) == 0.65)
+        let sounds = SnakesSounds.sounds(for: .left(seat: 1), map: .moon, mySeat: 0)
+        #expect(sounds.count == 1)
+        let sound = try #require(sounds.first)
+        let samples = SoundSynth.snakes(sound)
+        #expect(!samples.isEmpty && samples.contains { abs($0) > 0.01 })
+        #expect(samples.allSatisfy { $0.isFinite })
+        #expect(sound.milliseconds <= 500)
+        for other in SnakesSound.allCases where other != sound { #expect(samples != SoundSynth.snakes(other)) }
+        #expect(SnakesPlayback.duration(.left(seat: 1), map: .gym) > 0)
+        #expect(SnakesPlayback.duration(.lastStanding(seat: 0), map: .gym) == 0.65)
     }
 
     @Test func 사건은_정한_순서와_횟수로_소리를_낸다() {
@@ -52,7 +60,7 @@ struct SnakesSoundTests {
             (.workshopStep, 100, 0.32), (.workshopUp, 1250, 0.46), (.workshopDown, 1100, 0.46),
             (.moonStep, 110, 0.32), (.moonUp, 1400, 0.46), (.moonDown, 1500, 0.46)
         ]
-        #expect(SnakesSound.allCases.count == 26)
+        #expect(Set(common.map(\.0) + mapCases.map(\.0)).count == 26)
         var waves: [[Float]] = []
         for (sound, ms, peak) in common + mapCases {
             let wave = SoundSynth.snakes(sound)

@@ -31,7 +31,7 @@ struct SnakesBoardView: View {
                 Text(SnakesGuide.title(playback.model.map)).accessibilityLabel("\(SnakesGuide.title(playback.model.map)), 1부터 100칸까지 판")
                     .accessibilityIdentifier("snakes.board")
                 ForEach(1...100, id: \.self) { cell in
-                    let names = playback.model.seats.filter { $0.cell == cell }.map(\.name)
+                    let names = playback.model.seats.filter { !$0.left && $0.cell == cell }.map(\.name)
                     Text("\(cell)칸").accessibilityLabel("\(cell)칸\(names.isEmpty ? "" : ", " + names.joined(separator: "와 "))")
                 }
                 let map = SnakesMap.of(playback.model.map)
