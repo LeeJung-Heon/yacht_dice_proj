@@ -46,6 +46,8 @@ struct SnakesTableModel: Equatable, Sendable {
     var round: Int
     var events: [Snakes.Event]
     var result: Result?
+    /// 재생 번호(엔진의 굴림 수). 같은 결과가 연달아 나와도(97칸에서 (3,3)을 두 번) 모형이 달라 화면이 새 굴림으로 재생한다.
+    var presentationID: Int = 0
 }
 
 enum SnakesTableAction: Equatable, Sendable { case roll, dismissIntro, leave }

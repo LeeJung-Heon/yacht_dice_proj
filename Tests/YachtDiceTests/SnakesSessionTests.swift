@@ -60,6 +60,16 @@ struct SnakesSessionTests {
         #expect(SnakesSession.model(table(players: 2), mySeat: 0, players: players, introSeen: true, result: nil).dice == nil)
     }
 
+    @Test("재생 번호는 굴림 수라 같은 결과의 연속 굴림도 다른 모형이다")
+    func 재생_번호는_굴림_수다() {
+        let first = Snakes.apply(Snakes.Dice(3, 3), to: table(players: 2, positions: [97, 1]))
+        let second = Snakes.apply(Snakes.Dice(3, 3), to: first)
+        #expect(first.positions == second.positions && first.events == second.events && first.turn == second.turn)
+        let a = SnakesSession.model(first, mySeat: 0, players: players, introSeen: true, result: nil)
+        let b = SnakesSession.model(second, mySeat: 0, players: players, introSeen: true, result: nil)
+        #expect(a.presentationID == 1 && b.presentationID == 2 && a != b)
+    }
+
     @Test("순위는 이긴 사람이 1등이고 나머지는 칸이 높은 순, 같은 칸은 같은 등수다")
     func 순위() {
         var s = table(positions: [98, 40, 40, 12])

@@ -30,6 +30,21 @@ struct SnakesPlaybackTests {
         #expect(wave.model.seats.map(\.cell) == [24, 39, 68, 45])
     }
 
+    @Test func 같은_결과의_연속_굴림도_두_번_재생한다() async {
+        let players = SnakesFixtureScene.players(2)
+        var s = Snakes.start(map: .gym, players: 2, first: 0, clockwise: true, seed: 1)
+        s.positions = [97, 1]
+        let first = Snakes.apply(Snakes.Dice(3, 3), to: s), second = Snakes.apply(Snakes.Dice(3, 3), to: first)
+        var count = 0
+        let playback = SnakesPlayback(model: SnakesSession.model(s, mySeat: 0, players: players, introSeen: true, result: nil),
+                                      onSound: { _ in }, onPresented: { count += 1 })
+        for state in [first, second] {
+            playback.receive(SnakesSession.model(state, mySeat: 0, players: players, introSeen: true, result: nil), reduced: true, speed: 0)
+            await playback.waitUntilIdle()
+        }
+        #expect(count == 2)
+    }
+
     @Test func 보상만_바뀌면_이김을_다시_재생하지_않는다() async {
         var target = SnakesFixtureScene.won.model
         target.result?.reward = nil

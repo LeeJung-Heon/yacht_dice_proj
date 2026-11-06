@@ -18,7 +18,7 @@ enum SnakesSession {
         return SnakesTableModel(map: s.map, seats: seats, mySeat: mySeat, order: Snakes.order(s), dice: s.dice,
                                 canRoll: s.turn == mySeat && s.winner == nil && introSeen,
                                 showsIntro: !introSeen && s.rolls == 0, wavesIn: Snakes.wavesIn(s), round: s.rounds + 1,
-                                events: s.events, result: result)
+                                events: s.events, result: result, presentationID: s.rolls)
     }
 
     /// 이긴 사람이 1등이고 나머지는 끝난 칸이 높은 순이며, 같은 칸은 같은 등수(1·2·2·4)다.
