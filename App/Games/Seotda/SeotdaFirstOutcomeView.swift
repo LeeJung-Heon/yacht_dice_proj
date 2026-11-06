@@ -125,9 +125,12 @@ struct SeotdaFirstOutcomeList: View {
             Text("\(outcome.step)/\(SeotdaGuide.ladder.count)")
                 .font(.caption.monospacedDigit()).foregroundStyle(theme.brass)
                 .frame(minWidth: large ? 0 : 42, alignment: .leading)
-            Text(outcome.name + (outcome.special == nil ? "" : " ※"))
-                .font(.subheadline.bold()).frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(outcome.count)장").font(.caption.monospacedDigit()).foregroundStyle(theme.inkSecondary)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(outcome.name + (outcome.special == nil ? "" : " ※"))
+                    .font(.subheadline.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(outcome.count)장").font(.caption.monospacedDigit())
+                    .foregroundStyle(theme.inkSecondary).fixedSize()
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
