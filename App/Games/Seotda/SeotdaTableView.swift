@@ -6,6 +6,7 @@ struct SeotdaTableView: View {
     let onAction: (SeotdaTableAction) -> Void
     let onPresented: () -> Void
     let onAgain: () -> Void
+    let clock: SeotdaClockReading?
     @State private var playback: SeotdaPlayback
     @State private var openedCards: Set<HwatuCard> = []
     @State private var showingGuide = false
@@ -15,7 +16,8 @@ struct SeotdaTableView: View {
     private let theme = SeotdaStyle.theme
 
     init(model: SeotdaTableModel, onAction: @escaping (SeotdaTableAction) -> Void,
-         onPresented: @escaping () -> Void = {}, onAgain: @escaping () -> Void = {}) {
+         onPresented: @escaping () -> Void = {}, onAgain: @escaping () -> Void = {}, clock: SeotdaClockReading? = nil) {
+        self.clock = clock
         self.model = model; self.onAction = onAction; self.onPresented = onPresented; self.onAgain = onAgain
         _playback = State(initialValue: SeotdaPlayback(model: model, onPresented: onPresented))
     }
@@ -31,41 +33,57 @@ struct SeotdaTableView: View {
         ZStack {
             FeltBackground().accessibilityHidden(true)
             if shown.result == nil {
-            VStack(spacing: 0) {
-                header
-                if large {
-                    ScrollView {
-                        VStack(spacing: 18) {
-                            if let mine { mySeat(mine) }
-                            pot
-                            ForEach(opponents) { seat($0) }
-                            if let showdown = playback.showdown { comparison(showdown) }
-                            bets
-                        }.padding(12)
-                    }
-                } else {
-                    VStack(spacing: 10) {
+                VStack(spacing: 0) {
+                    header
+                    if large {
                         ScrollView {
-                            VStack(spacing: 10) {
-                                ring
+                            VStack(spacing: 18) {
+                                if let mine { mySeat(mine) }
+                                pot
+                                ForEach(opponents) { seat($0) }
                                 if let showdown = playback.showdown { comparison(showdown) }
-                            }.padding(.top, 6).padding(.bottom, 8)
+                                bets
+                            }.padding(12)
                         }
-                        if let mine { mySeat(mine) }
-                        bets
-                    }.padding(.horizontal, 12).padding(.bottom, 10)
+                    } else {
+                        VStack(spacing: 10) {
+                            ScrollView {
+                                VStack(spacing: 10) {
+                                    ring
+                                    if let showdown = playback.showdown { comparison(showdown) }
+                                }.padding(.top, 6).padding(.bottom, 8)
+                            }
+                            if let mine { mySeat(mine) }
+                            bets
+                        }.padding(.horizontal, 12).padding(.bottom, 10)
+                    }
+                }
+                .accessibilityHidden(confirmingLeave && model.online != nil)
+                .overlayPreferenceValue(SeotdaAnchors.self) { anchors in
+                    GeometryReader { geometry in flight(anchors, geometry: geometry) }
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .overlayPreferenceValue(SeotdaAnchors.self) { anchors in
-                GeometryReader { geometry in flight(anchors, geometry: geometry) }
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-            }
             if let result = shown.result { resultView(result) }
+            if confirmingLeave, model.online != nil {
+                DimmedPopup(onDismiss: { confirmingLeave = false }) {
+                    VStack(spacing: 16) {
+                        Text("🪙 \(SeotdaStyle.money(model.seats.first { $0.seat == model.mySeat }?.chips ?? 0))")
+                            .font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("돌려받을 판 칩 \(SeotdaStyle.money(model.seats.first { $0.seat == model.mySeat }?.chips ?? 0))")
+                            .accessibilityIdentifier("seotda.leave.returned")
+                        SeotdaButton(title: "나가기", id: "seotda.leave.confirm", prominent: true) {
+                            confirmingLeave = false
+                            onAction(.leave)
+                        }
+                        SeotdaButton(title: "계속", id: "seotda.leave.continue") { confirmingLeave = false }
+                    }
+                }
+            }
         }
         .foregroundStyle(theme.ink).tint(theme.brass).preferredColorScheme(.dark)
         .sheet(isPresented: $showingGuide) { SeotdaGuideView(myHand: myHandVisible ? shown.myHand : nil) }
-        .confirmationDialog("나가기", isPresented: $confirmingLeave, titleVisibility: .visible) {
+        .confirmationDialog("나가기", isPresented: Binding(get: { confirmingLeave && model.online == nil }, set: { confirmingLeave = $0 }), titleVisibility: .visible) {
             Button("나가기", role: .destructive) { onAction(.leave) }.accessibilityIdentifier("seotda.leave.confirm")
             Button("취소", role: .cancel) {}
         }
@@ -135,21 +153,37 @@ struct SeotdaTableView: View {
     }
 
     private func name(_ seat: SeotdaTableModel.Seat) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: seat.isSeated ? (seat.isComputer ? "desktopcomputer" : "person.fill") : "xmark.circle")
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(seat.isTurn ? theme.brassInk : theme.inkSecondary)
-                .frame(width: large ? 28 : 24, height: large ? 28 : 24)
-                .background(seat.isTurn ? theme.brass : theme.raised, in: Circle())
-                .accessibilityHidden(true)
-            Text(seat.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("seotda.seat.\(seat.seat)")
-                .accessibilityLabel("\(seat.name)\(seat.isComputer ? ", 컴퓨터" : "")")
-                .accessibilityValue([seat.isDealer ? "선" : "", seat.isTurn ? "차례" : "", seat.isAlive ? "살아 있음" : "다이", seat.isSeated ? "" : "일어남"].filter { !$0.isEmpty }.joined(separator: ", "))
-            if seat.isDealer {
-                Text("선").font(.caption2.bold()).padding(4).background(theme.raised, in: Circle()).accessibilityHidden(true)
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: seat.isSeated ? (seat.isComputer ? "desktopcomputer" : "person.fill") : "xmark.circle")
+                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(seat.isTurn ? theme.brassInk : theme.inkSecondary)
+                    .frame(width: large ? 28 : 24, height: large ? 28 : 24)
+                    .background(seat.isTurn ? theme.brass : theme.raised, in: Circle())
+                    .accessibilityHidden(true)
+                Text(seat.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("seotda.seat.\(seat.seat)")
+                    .accessibilityLabel("\(seat.name)\(seat.isComputer ? ", 컴퓨터" : "")")
+                    .accessibilityValue([seat.isDealer ? "선" : "", seat.isTurn ? "차례" : "", seat.isAlive ? "살아 있음" : "다이", seat.isSeated ? "" : "일어남"].filter { !$0.isEmpty }.joined(separator: ", "))
+                if let online = shown.online, !seat.isComputer {
+                    let present = online.present[seat.seat] == true
+                    Image(systemName: present ? "circle.fill" : "circle.slash")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(present ? theme.brass : theme.inkSecondary)
+                        .accessibilityLabel(present ? "접속 중" : "자리 비움")
+                        .accessibilityIdentifier("seotda.seat.\(seat.seat).present")
+                }
+                if seat.isDealer {
+                    Text("선").font(.caption2.bold()).padding(4).background(theme.raised, in: Circle()).accessibilityHidden(true)
+                }
+                if playback.winner == seat.seat { Image(systemName: "crown.fill").foregroundStyle(theme.brass).accessibilityLabel("이김") }
             }
-            if playback.winner == seat.seat { Image(systemName: "crown.fill").foregroundStyle(theme.brass).accessibilityLabel("이김") }
+            if let away = clock?.away(seat.seat) {
+                Color.clear.awayBadge(away, seat: seat.seat, name: seat.name)
+            }
         }
+        // 시계가 있는 이름에만 고리 안쪽 여백을 준다. 작은 화면에서는 다른 좌석의 빈 높이를 늘리지 않는다.
+        .padding(clock?.turn(seat.seat) != nil || clock?.away(seat.seat) != nil ? 10 : 0)
+        .clockRing(seat.isTurn && !playback.isPlaying ? clock?.turn(seat.seat) : nil, seat: seat.seat, ink: theme.brass)
     }
 
     private func chips(_ seat: SeotdaTableModel.Seat) -> some View {
@@ -166,7 +200,7 @@ struct SeotdaTableView: View {
     }
 
     private func turnRing(_ seat: SeotdaTableModel.Seat) -> some View {
-        RoundedRectangle(cornerRadius: 26).strokeBorder(seat.isTurn ? theme.brass : .clear, lineWidth: 2)
+        RoundedRectangle(cornerRadius: 26).strokeBorder(seat.isTurn && clock?.turn(seat.seat) == nil ? theme.brass : .clear, lineWidth: 2)
             .allowsHitTesting(false).accessibilityHidden(true)
     }
 
@@ -337,7 +371,7 @@ struct SeotdaTableView: View {
 
     private func showdownAnnouncement(_ value: SeotdaTableModel.Showdown) -> String {
         if case .win(let seat, _) = value.outcome {
-            return "\(shown.seats.first { $0.seat == seat }?.name ?? ""), \(value.hands[seat]?.name ?? "")으로 이김, 판돈 \(SeotdaStyle.money(value.pot))"
+            return "\(shown.seats.first { $0.seat == seat }?.name ?? "") \(value.hands[seat]?.name ?? "")으로 이김, 판돈 \(SeotdaStyle.money(value.pot))"
         }
         return "재경기, 판돈 \(SeotdaStyle.money(value.pot))"
     }
@@ -347,13 +381,19 @@ struct SeotdaTableView: View {
             VStack(spacing: 20) {
                 Image(systemName: result.won ? "crown.fill" : "rectangle.portrait.slash")
                     .font(.system(size: 60)).foregroundStyle(theme.brass).accessibilityHidden(true)
-                Text(result.won ? "이김" : "짐").font(.largeTitle.bold()).accessibilityIdentifier("seotda.result")
-                if result.won, let reward = result.reward {
-                    Text(SeotdaStyle.money(reward)).font(.title.bold())
-                        .accessibilityLabel("받은 보상 \(SeotdaStyle.money(reward))").accessibilityIdentifier("seotda.result.reward")
+                if let net = result.net {
+                    Text(SeotdaStyle.netMoney(net)).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(SeotdaStyle.netSpoken(net)).accessibilityIdentifier("seotda.result.net")
+                    SeotdaButton(title: "대기실로", id: "seotda.result.room", prominent: true) { onAction(.leave) }
+                } else {
+                    Text(result.won ? "이김" : "짐").font(.largeTitle.bold()).accessibilityIdentifier("seotda.result")
+                    if result.won, let reward = result.reward {
+                        Text(SeotdaStyle.money(reward)).font(.title.bold())
+                            .accessibilityLabel("받은 보상 \(SeotdaStyle.money(reward))").accessibilityIdentifier("seotda.result.reward")
+                    }
+                    SeotdaButton(title: "한 판 더", id: "seotda.result.again", prominent: true, action: onAgain)
+                    SeotdaButton(title: "나가기", id: "seotda.leave") { onAction(.leave) }
                 }
-                SeotdaButton(title: "한 판 더", id: "seotda.result.again", prominent: true, action: onAgain)
-                SeotdaButton(title: "나가기", id: "seotda.leave") { onAction(.leave) }
             }.padding(24).padding(.top, 60)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.table)
     }

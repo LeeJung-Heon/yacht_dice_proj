@@ -12,6 +12,15 @@ struct RoomCard: View {
         switch room.tone { case .open: theme.brass; case .locked: LobbyPalette.locked; case .full: LobbyPalette.full }
     }
 
+    private var fill: Color {
+        guard game == .seotda else { return LobbyPalette.card }
+        return switch room.tone {
+        case .open: LobbyPalette.card
+        case .locked: LobbyPalette.lockedFill
+        case .full: LobbyPalette.full
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text((room.locked ? "🔒 " : "") + room.title)
@@ -37,8 +46,10 @@ struct RoomCard: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
-        .background(LobbyPalette.card, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(border, lineWidth: 2))
+        .background(fill, in: RoundedRectangle(cornerRadius: 14))
+        .overlay {
+            if game != .seotda { RoundedRectangle(cornerRadius: 14).strokeBorder(border, lineWidth: 2) }
+        }
         .opacity(room.tone == .full ? 0.55 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([room.title, "\(room.seated)/\(room.capacity)명", game == .seotda ? SeotdaStakeLabel.reading(room.stake) : game == .matgo ? MatgoStakeLabel.reading(room.stake) : "판돈 \(Won.text(room.stake))",

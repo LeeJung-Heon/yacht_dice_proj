@@ -9,8 +9,17 @@ struct SeotdaStakeLabel: View {
     }
 
     var body: some View {
-        Text("판돈 🪙 \(Won.text(stake)) · 최대 🪙 \(Won.text(StakeRules.maxHold(for: .seotda, stake: stake) ?? 0))")
-            .monospacedDigit().fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(Self.reading(stake))
+        let first = "판돈 🪙 \(Won.text(stake))"
+        let maximum = "최대 🪙 \(Won.text(StakeRules.maxHold(for: .seotda, stake: stake) ?? 0))"
+        ViewThatFits(in: .horizontal) {
+            Text("\(first) · \(maximum)").fixedSize()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(first)
+                Text(maximum)
+            }.lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+        }
+        .monospacedDigit()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.reading(stake))
     }
 }
