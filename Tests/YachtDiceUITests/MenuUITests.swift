@@ -87,6 +87,22 @@ final class MenuUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
+    private func scoreChoice(_ app: XCUIApplication) -> XCUIElement {
+        let row = app.buttons["scoreboard.row.choice"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        // 작은 점수 영역에서는 큰 스와이프가 목표 행을 지나치므로 짧게 끌어 펼친다.
+        for _ in 0..<24 {
+            if row.isEnabled && row.isHittable { break }
+            let scroll = app.scrollViews.firstMatch
+            let downward = row.frame.midY < scroll.frame.midY
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: downward ? 0.4 : 0.6))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: downward ? 0.6 : 0.4))
+            start.press(forDuration: 0.05,thenDragTo: end,withVelocity: .slow,thenHoldForDuration: 0.05)
+        }
+        return row
+    }
+
+    @MainActor
     func test_컴퓨터_대전_한_턴() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
@@ -107,8 +123,8 @@ final class MenuUITests: XCTestCase {
         let roll = app.buttons["action.roll"]
         XCTAssertTrue(roll.waitForHittable(timeout: 10))
         roll.tap()
-        let row = app.buttons["scoreboard.row.choice"]
-        XCTAssertTrue(row.waitForHittable(timeout: 15))
+        let row = scoreChoice(app)
+        XCTAssertTrue(row.isEnabled && row.isHittable)
         row.tap()
 
         // 봇 차례: 상태 표시가 뜨고 입력이 잠긴다
@@ -139,8 +155,8 @@ final class MenuUITests: XCTestCase {
         let roll = app.buttons["action.roll"]
         XCTAssertTrue(roll.waitForHittable(timeout: 10))
         roll.tap()
-        let row = app.buttons["scoreboard.row.choice"]
-        XCTAssertTrue(row.waitForHittable(timeout: 15))
+        let row = scoreChoice(app)
+        XCTAssertTrue(row.isEnabled && row.isHittable)
         row.tap()
 
         let handoff = app.buttons["handoff.start"]
