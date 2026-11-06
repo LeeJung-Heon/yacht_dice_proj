@@ -202,6 +202,7 @@ final class SeotdaOnlineMatch {
         switch action {
         case .leave:
             try? await transport.leaveMatch()
+            await backend.left(match: matchID)
             refresh()
         case .bet(let move):
             guard !isSending, currentSeat == mySeat else { return }

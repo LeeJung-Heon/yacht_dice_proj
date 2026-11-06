@@ -25,10 +25,13 @@ protocol SeotdaBackend: Sendable {
     func hand(match: UUID) async throws -> SeotdaSnapshot
     /// 선이 정해졌다. 운영 서버는 그 자리에서 이미 나눴으므로 아무것도 하지 않는다(시험 대역이 나눈다).
     func openingDecided(dealer: Int, clockwise: Bool, match: UUID) async
+    /// 내가 나갔다(`leave_match`를 보낸 뒤). 운영 서버는 그 호출로 이미 처리했으므로 아무것도 하지 않는다(시험 대역이 일으킨다).
+    func left(match: UUID) async
 }
 
 extension SeotdaBackend {
     func openingDecided(dealer: Int, clockwise: Bool, match: UUID) async {}
+    func left(match: UUID) async {}
 }
 
 struct SupabaseSeotdaBackend: SeotdaBackend {
@@ -163,4 +166,6 @@ struct InMemorySeotdaBackend: SeotdaBackend {
     func hand(match: UUID) async throws -> SeotdaSnapshot { await server.snapshot(seat: seat) }
 
     func openingDecided(dealer: Int, clockwise: Bool, match: UUID) async { await server.deal(dealer: dealer, clockwise: clockwise) }
+
+    func left(match: UUID) async { await server.leave(seat: seat) }
 }

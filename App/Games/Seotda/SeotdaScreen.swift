@@ -15,7 +15,8 @@ struct SeotdaMenuScreen: View {
 
     var body: some View {
         SeotdaMenu(onStart: { container.startSeotdaBot(computers: $0, level: $1) }, onBack: { container.returnToHub() },
-                   onGuide: { showingGuide = true }, onAttribution: { showingCredits = true }, resume: resume)
+                   onGuide: { showingGuide = true }, onAttribution: { showingCredits = true }, resume: resume,
+                   onOnline: { container.showLobby(.seotda) })
             .sheet(isPresented: $showingCredits) {
                 NavigationStack { HwatuCreditsView() }.environment(\.theme, Theme.felt).preferredColorScheme(.dark)
             }
@@ -70,7 +71,7 @@ struct SeotdaOnlineScreen: View {
                     } else {
                         Task { await match.perform(action) }
                     }
-                }, onPresented: { match.didFinishPresenting() }, onAgain: onReturn)
+                }, onPresented: { match.didFinishPresenting() }, onAgain: onReturn, clock: match.clock)
             } else {
                 FeltBackground().accessibilityHidden(true)
             }
