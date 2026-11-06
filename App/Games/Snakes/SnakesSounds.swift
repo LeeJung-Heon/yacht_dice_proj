@@ -54,8 +54,8 @@ enum SnakesSounds {
         case .stacked: return [.stack]
         case .double: return [.double]
         case .bounced: return [.bounce]
-        case .won(let seat): return [seat == mySeat ? .win : .lose]
-        case .roundEnded, .turn: return []
+        case .won(let seat), .lastStanding(let seat): return [seat == mySeat ? .win : .lose]
+        case .roundEnded, .turn, .left: return []
         }
     }
 

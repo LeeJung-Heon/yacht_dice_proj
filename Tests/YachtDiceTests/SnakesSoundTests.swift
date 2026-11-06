@@ -6,6 +6,13 @@ import GameCore
 @Suite("뱀주사위 소리", .serialized)
 @MainActor
 struct SnakesSoundTests {
+    @Test func 남아_이김은_이김·짐_소리이고_나가기는_소리가_없다() {
+        #expect(SnakesSounds.sounds(for: .lastStanding(seat: 0), map: .gym, mySeat: 0) == [.win])
+        #expect(SnakesSounds.sounds(for: .lastStanding(seat: 2), map: .gym, mySeat: 0) == [.lose])
+        #expect(SnakesSounds.sounds(for: .left(seat: 1), map: .moon, mySeat: 0).isEmpty)
+        #expect(SnakesPlayback.duration(.left(seat: 1), map: .gym) == 0 && SnakesPlayback.duration(.lastStanding(seat: 0), map: .gym) == 0.65)
+    }
+
     @Test func 사건은_정한_순서와_횟수로_소리를_낸다() {
         let cases: [(Snakes.Event, [SnakesSound])] = [
             (.rolled(seat: 0, dice: .init(2, 4)), [.rollA, .land]),

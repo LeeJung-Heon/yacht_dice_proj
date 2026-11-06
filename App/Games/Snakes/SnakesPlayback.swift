@@ -161,8 +161,8 @@ final class SnakesPlayback {
         case .stacked: 0.18
         case .double: 0.37
         case .bounced: 0.27
-        case .won: 0.65
-        case .roundEnded, .turn: 0
+        case .won, .lastStanding: 0.65
+        case .roundEnded, .turn, .left: 0
         }
     }
 
