@@ -100,7 +100,8 @@ final class FixtureRoomBackend: RoomBackend {
             otherReadyAt = nil
             s = RoomState(id: s.id, game: s.game, title: s.title, capacity: s.capacity, stake: s.stake, locked: s.locked, status: s.status,
                           hostUid: s.hostUid, currentMatch: s.currentMatch,
-                          seats: s.seats.map { $0.uid == Self.other ? Self.updated($0, ready: true) : $0 }, currentTournament: s.currentTournament)
+                          seats: s.seats.map { $0.uid == Self.other ? Self.updated($0, ready: true) : $0 }, currentTournament: s.currentTournament,
+                          snakesMap: s.snakesMap)
             state = s
         }
         return s
@@ -115,7 +116,7 @@ final class FixtureRoomBackend: RoomBackend {
         let s = try current()
         state = RoomState(id: s.id, game: s.game, title: s.title, capacity: s.capacity, stake: stake ?? s.stake, locked: s.locked,
                           status: status ?? s.status, hostUid: s.hostUid, currentMatch: nil, seats: seats ?? s.seats,
-                          currentTournament: tournament ?? s.currentTournament)
+                          currentTournament: tournament ?? s.currentTournament, snakesMap: s.snakesMap)
         return state!
     }
 
@@ -132,9 +133,12 @@ final class FixtureRoomBackend: RoomBackend {
     /// 각 게임의 로비에 허용된 인원만 놓는다. 다섯째 4인 방은 활쏘기·오목·알까기에서 토너먼트다.
     private func configured(_ room: LobbyRoom, game: String) -> LobbyRoom {
         let supported = RoomCapacity.options(for: GameID(rawValue: game) ?? .yacht).contains(room.capacity)
+        // 뱀주사위 로비의 고정 방은 방마다 맵(다섯과 무작위)을 돌려 가며 단다.
+        let maps = ["gym", "ice", "pool", "workshop", "moon", "random"]
+        let index = lobbyRooms.firstIndex { $0.id == room.id } ?? 0
         return LobbyRoom(id: room.id, title: room.title, capacity: supported ? room.capacity : 2,
                          seated: supported ? room.seated : 1, stake: game == "matgo" ? room.stake / 10 : room.stake,
-                         locked: room.locked, status: room.status)
+                         locked: room.locked, status: room.status, snakesMap: game == "snakes" ? maps[index % maps.count] : nil)
     }
 
     func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID {
@@ -156,7 +160,8 @@ final class FixtureRoomBackend: RoomBackend {
                                       ready: false, present: true, wins: 4, games: 10))
             }
             state = RoomState(id: room.id, game: lobbyGame, title: room.title, capacity: room.capacity, stake: room.stake,
-                              locked: room.locked, status: room.status, hostUid: Self.other, currentMatch: nil, seats: seats)
+                              locked: room.locked, status: room.status, hostUid: Self.other, currentMatch: nil, seats: seats,
+                              snakesMap: room.snakesMap)
         } else {
             state = Self.makeState(hostIsMe: false, otherReady: false, stake: 100_000)
         }

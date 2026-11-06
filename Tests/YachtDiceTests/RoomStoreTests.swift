@@ -84,6 +84,18 @@ struct RoomStoreTests {
         #expect(try SupabaseService.initialLog(for: Snakes.id) == JSONDecoder().decode(JSONValue.self, from: Data(#"{"rulesVersion":1}"#.utf8)))
     }
 
+    @Test func 고정_대기실은_컴퓨터를_앉히거나_로비_방에_들어가도_뱀주사위_맵을_지킨다() async throws {
+        let fixture = FixtureRoomBackend(arguments: ["-fakeRooms", "-fakeLobby"])
+        let id = try await fixture.createRoom(game: "snakes", title: "뱀", stake: 10_000, capacity: 4, password: nil, snakesMap: "random")
+        #expect(try await fixture.addBot(id, level: "normal").snakesMap == "random")
+        #expect(try await fixture.setStake(id, stake: 50_000).snakesMap == "random")
+        let rooms = try await fixture.lobby(game: "snakes", openSeat: false, noPassword: false, maxStake: nil)
+        #expect(!rooms.isEmpty && rooms.allSatisfy { $0.snakesMap != nil })
+        if let open = rooms.first(where: { !$0.isFull && !$0.locked }) {
+            #expect(try await fixture.joinRoom(open.id, password: nil).snakesMap == open.snakesMap)
+        }
+    }
+
     @Test func 방_상태와_로비·초대의_맵을_읽는다() throws {
         #expect(try state().snakesMap == nil)
         let snakes = Self.json.replacingOccurrences(of: #""game":"yacht""#, with: #""game":"snakes","snakesMap":"ice""#)

@@ -13,7 +13,7 @@ struct SnakesMenuScreen: View {
 
     var body: some View {
         SnakesMenu(onStart: { container.startSnakesBot(computers: $0, map: $1) }, onBack: { container.returnToHub() },
-                   onGuide: { showingGuide = true }, resume: resume)
+                   onGuide: { showingGuide = true }, resume: resume, onOnline: { container.showLobby(.snakes) })
             .sheet(isPresented: $showingGuide) { SnakesGuideView(map: nil) }
     }
 }
@@ -62,7 +62,7 @@ struct SnakesOnlineScreen: View {
                     } else {
                         Task { await match.perform(action) }
                     }
-                }, onPresented: { match.didFinishPresenting() }, onAgain: onReturn)
+                }, onPresented: { match.didFinishPresenting() }, onAgain: onReturn, clock: match.clock)
             } else {
                 FeltBackground().accessibilityHidden(true)
             }
