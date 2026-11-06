@@ -109,6 +109,9 @@ struct AppRootContent: View {
                 case .playingSnakes(let match):
                     SnakesPlayScreen(match: match, container: container)
                         .id(ObjectIdentifier(match))
+                case .playingSnakesOnline(let match):
+                    SnakesOnlineScreen(match: match, onReturn: { container.returnToMenu() })
+                        .id(ObjectIdentifier(match))
                 case .playingMatgoOnline(let match):
                     MatgoOnlineScreen(match: match, onReturn: { container.returnToMenu() })
                         .id(ObjectIdentifier(match))

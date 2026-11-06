@@ -26,6 +26,8 @@ final class AppContainer {
         /// 서버가 패를 쥐는 온라인 맞고.
         case playingMatgoOnline(MatgoOnlineMatch)
         case playingSeotdaOnline(SeotdaOnlineMatch)
+        /// 서버가 굴리는 온라인 뱀주사위(2–4좌석).
+        case playingSnakesOnline(SnakesOnlineMatch)
         /// 기기 안에서 도는 섯다 컴퓨터 대전(2–4인).
         case playingSeotda(SeotdaLocalMatch)
         /// 기기 안에서 도는 뱀주사위 컴퓨터 대전(2–4인).
@@ -144,6 +146,7 @@ final class AppContainer {
             case .playingMatgo(let match): mode = match.mode
             case .playingMatgoOnline(let match): return match.matchID
             case .playingSeotdaOnline(let match): return match.matchID
+            case .playingSnakesOnline(let match): return match.matchID
             default: return nil
             }
             guard case .online(let id) = mode else { return nil }
@@ -163,6 +166,7 @@ final class AppContainer {
         if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
         if arguments.contains("-fakeMatgoOnline") { openFakeMatgoOnline() }
         if arguments.contains("-fakeSeotdaOnline") { openFakeSeotdaOnline() }
+        if arguments.contains("-fakeSnakesOnline") { openFakeSnakesOnline() }
         if let scenario = argument("-fakeGroupMatch") { openFakeGroupMatch(scenario: scenario) }
         if arguments.contains("-fakeRoom") {
             // 작은 화면 시험에서 같은 고정 방의 허브 복귀 카드도 확인한다.
@@ -250,7 +254,7 @@ final class AppContainer {
         case .playingArchery: .archery
         case .playingMatgo, .playingMatgoOnline: .matgo
         case .playingSeotda, .playingSeotdaOnline: .seotda
-        case .playingSnakes: .snakes
+        case .playingSnakes, .playingSnakesOnline: .snakes
         default: nil
         }
     }
@@ -494,6 +498,7 @@ final class AppContainer {
         case .playingMatgo(let match): return live(match)
         case .playingMatgoOnline(let match): return !match.isFinished
         case .playingSeotdaOnline(let match): return !match.isFinished
+        case .playingSnakesOnline(let match): return !match.isFinished
         default: return false
         }
     }
@@ -526,6 +531,7 @@ final class AppContainer {
         if case .playingMatgo(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingMatgoOnline(let match) = status, match.matchID == id { return }
         if case .playingSeotdaOnline(let match) = status, match.matchID == id { return }
+        if case .playingSnakesOnline(let match) = status, match.matchID == id { return }
         if supabase.uid == nil { await supabase.restoreSession() }
         guard let row = try? await supabase.fetchMatch(id: id) else {
             onlineError = "매치를 읽지 못했다"
@@ -1178,10 +1184,44 @@ final class AppContainer {
                                                  groupSeats: row.seatCount > 2 ? row.groupSeats : nil, needsOpening: decoded?["seotda"] == nil,
                                                  groupOpening: row.seatCount > 2 ? row.opening : nil, openingTiming: openingTiming))
             return true
+        case .snakes:
+            if case .playingSnakesOnline(let match) = status, match.matchID == row.id { return true }
+            guard !spectating, let seat = row.seat(of: localUid) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
+            onlineError = nil
+            let seats = row.seats(localUid: localUid)
+            let computers = seats.filter { $0.bot != nil }.count
+            var number = 0
+            let players = seats.map { player -> SnakesSession.Seat in
+                guard player.bot != nil else { return .init(name: player.name ?? "상대", isComputer: false) }
+                number += 1
+                return .init(name: computers == 1 ? "컴퓨터" : "컴퓨터 \(number)", isComputer: true)
+            }
+            // 선이 정해지는 순간 서버가 판을 열어 log.snakes를 쓰므로, 그것이 없으면 아직 가위바위보 중이다.
+            let decoded = try? JSONSerialization.jsonObject(with: row.log) as? [String: Any]
+            launchSnakesOnline(SnakesOnlineMatch(matchID: row.id, mySeat: seat, players: players, stake: row.stake ?? 0,
+                                                 transport: transport, backend: SupabaseSnakesBackend(client: supabase.client),
+                                                 groupSeats: row.seatCount > 2 ? row.groupSeats : nil, needsOpening: decoded?["snakes"] == nil,
+                                                 groupOpening: row.seatCount > 2 ? row.opening : nil, openingTiming: openingTiming))
+            return true
         default:
             onlineError = "아직 지원하지 않는 게임이다: \(row.game)"
             return false
         }
+    }
+
+    /// 온라인 뱀주사위 판을 연다. 끝나거나 내가 나가면 서버가 정산한 손익을 읽어 결과에 넣는다.
+    func launchSnakesOnline(_ match: SnakesOnlineMatch) {
+        match.onFinished = { [weak self, weak match] in
+            guard let self, let match else { return }
+            Task {
+                await self.records.reload()
+                await self.wallet.track(match: match.matchID, outcome: .unfinished, serverEnded: true)
+                if let money = self.wallet.money(for: match.matchID), money.state != .pending { match.settledNet = money.amount }
+            }
+        }
+        stopCurrentGame()
+        status = .playingSnakesOnline(match)
+        match.start()
     }
 
     /// 온라인 섯다 판을 연다. 끝나거나 내가 일어나면 서버가 정산한 손익을 읽어 결과에 넣는다.
@@ -1312,6 +1352,7 @@ final class AppContainer {
         case .playingMatgoOnline(let match): match.stop()
         case .playingSeotda(let match): match.stop()
         case .playingSeotdaOnline(let match): match.stop()
+        case .playingSnakesOnline(let match): match.stop()
         case .playingSnakes(let match): match.stop()
         default: break
         }
