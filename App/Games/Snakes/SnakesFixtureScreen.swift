@@ -27,7 +27,8 @@ struct SnakesFixtureScreen: View {
                 SnakesMenu(onStart: { computers,map in
                     let key = if case .map(let id) = map { id.rawValue } else { "random" }
                     choice = "start:\(computers):\(key)"
-                },onBack: { choice = "back" },onGuide: { guide = true },resume: ("컴퓨터 1명 · 구름 정글짐",{ choice = "resume" }))
+                },onBack: { choice = "back" },onGuide: { guide = true },resume: ("컴퓨터 1명 · 구름 정글짐",{ choice = "resume" }),
+                   onOnline: { choice = "online" })
                     .sheet(isPresented: $guide) { SnakesGuideView(map: nil) }
             } else {
                 SnakesTableView(model: model,onAction: { action in
