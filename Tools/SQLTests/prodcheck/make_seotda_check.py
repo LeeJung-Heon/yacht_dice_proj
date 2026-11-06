@@ -22,7 +22,7 @@ do $$
 declare
   a uuid := gen_random_uuid(); b uuid := gen_random_uuid(); c uuid := gen_random_uuid();
   out text := ''; rid uuid; mid uuid; j jsonb; s jsonb; step jsonb; who uuid; leaked integer := 0; mrow text; shown jsonb := '[]';
-  prev_shown jsonb := '[]'; n integer := 0; before bigint;
+  prev_shown jsonb := '[]'; n integer := 0; before bigint; seven text;
   steps jsonb := $v${json.dumps(steps, separators=(',', ':'))}$v$;
   deck text := $v${json.dumps([g['deck']], separators=(',', ':'))}$v$;
   versions jsonb := '{{"yacht":2,"omok":3,"cuppong":2,"alkkagi":2,"archery":2,"matgo":1,"seotda":1}}';
@@ -103,6 +103,11 @@ begin
                          where mrow like '%"' || t.h || '"%' and not (shown ? t.h) and not (prev_shown ? t.h));
   end loop;
   out := out || ' 4:' || n || '/' || leaked;
+  -- 7. 판이 도는 동안 앱은 섯다 판 행(차례·수)을 직접 쓰지 못한다(끝난 판은 다른 막기가 먼저 막으므로 끝나기 전에 본다).
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false)::text, true);
+  set local role authenticated;
+  begin update public.matches set turn_seat = 1 - turn_seat where id = mid; seven := 'FAIL'; exception when others then seven := sqlerrm; end;
+  reset role;
   -- 5. 차례인 사람(좌석 {leaver})이 나가면 2좌석 판이 끝나고, 사람끼리 오간 돈의 합은 0이며 묶음이 모두 풀린다.
   perform set_config('request.jwt.claims', json_build_object('sub', {'a' if leaver == 0 else 'b'}, 'role', 'authenticated', 'is_anonymous', false)::text, true);
   set local role authenticated;
@@ -115,7 +120,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated', 'is_anonymous', false)::text, true);
   set local role authenticated;
   begin perform 1 from public.seotda_secrets limit 1; out := out || ' 6:FAIL'; exception when others then out := out || ' 6:' || sqlstate; end;
-  begin update public.matches set turn_seat = 1 where id = mid; out := out || ' 7:FAIL'; exception when others then out := out || ' 7:' || sqlerrm; end;
+  out := out || ' 7:' || seven;
   reset role;
   raise exception 'RESULT%', out;
 end $$;

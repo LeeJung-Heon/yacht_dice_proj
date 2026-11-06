@@ -3,7 +3,7 @@ import os
 from harness import *
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SQL = open(os.path.join(HERE, 'prodcheck', 'matgo_online.sql')).read()
+SQL = open(os.path.join(HERE, 'prodcheck', 'seotda_online.sql')).read()
 EXPECTED = 'RESULT' + SQL.split('-- 기대: RESULT')[1].split('\n')[0]
 
 
