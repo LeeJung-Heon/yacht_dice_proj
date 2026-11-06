@@ -48,7 +48,6 @@ struct SeotdaFirstOutcomeBadge: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityHint("가능한 족보 목록을 연다")
         .accessibilityIdentifier("seotda.firstOutcome.badge")
@@ -75,5 +74,62 @@ struct SeotdaOutcomeLadder: View {
         .foregroundStyle(theme.inkSecondary)
         .frame(width: large ? 36 : 24, height: large ? 256 : 114)
         .accessibilityHidden(true)
+    }
+}
+
+struct SeotdaFirstOutcomeList: View {
+    let outcomes: [SeotdaOutcome]
+    let onClose: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private let theme = SeotdaStyle.theme
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text("\(outcomes.count) · \(outcomes.map(\.count).reduce(0, +))")
+                    .font(.subheadline.bold())
+                    .accessibilityLabel("가능한 족보 \(outcomes.count)가지, 남은 패 \(outcomes.map(\.count).reduce(0, +))장")
+                Spacer(minLength: 0)
+                Button(action: onClose) {
+                    Image(systemName: "chevron.down").font(.headline)
+                        .frame(width: 44, height: 44)
+                        .background(theme.paper, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain).accessibilityLabel("닫기")
+                .accessibilityIdentifier("seotda.firstOutcome.close")
+            }
+            ScrollView {
+                VStack(spacing: typeSize.isAccessibilitySize ? 10 : 4) {
+                    ForEach(outcomes.indices, id: \.self) { index in
+                        row(outcomes[index], ordinal: outcomes[...index].filter { $0.step == outcomes[index].step }.count)
+                    }
+                }
+            }
+            .accessibilityIdentifier("seotda.firstOutcome.list")
+        }
+        .padding(8)
+        .background(theme.raised, in: RoundedRectangle(cornerRadius: 22))
+        .accessibilityAction(.escape, onClose)
+    }
+
+    private func row(_ outcome: SeotdaOutcome, ordinal: Int) -> some View {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        let detail = SeotdaGuide.specials.first { $0.special == outcome.special }?.detail
+        return layout {
+            Text("\(outcome.step)/\(SeotdaGuide.ladder.count)")
+                .font(.caption.monospacedDigit()).foregroundStyle(theme.brass)
+                .frame(minWidth: large ? 0 : 42, alignment: .leading)
+            Text(outcome.name + (outcome.special == nil ? "" : " ※"))
+                .font(.subheadline.bold()).frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(outcome.count)장").font(.caption.monospacedDigit()).foregroundStyle(theme.inkSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, large ? 12 : 2)
+        .background(theme.plate, in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(outcome.name), \(SeotdaGuide.ladder.count)단계 가운데 \(outcome.step)단계, 남은 패 \(outcome.count)장" + (detail.map { ". \($0)" } ?? ""))
+        .accessibilityIdentifier("seotda.firstOutcome.row.\(outcome.step)-\(ordinal)")
     }
 }
