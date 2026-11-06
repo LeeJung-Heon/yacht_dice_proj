@@ -152,6 +152,8 @@ struct WalletEntryRow: View {
         switch entry.kind {
         case .start: return "시작 금액"
         case .attendance: return "출석"
+        case .bot where entry.game == GameID.snakes.rawValue:
+            return "\(game) 컴퓨터 \(entry.level ?? "")명 승리"
         case .bot:
             let level = entry.level.flatMap(BotDifficulty.init(rawValue:))?.displayName ?? ""
             return "\(game) 컴퓨터(\(level)) 승리"

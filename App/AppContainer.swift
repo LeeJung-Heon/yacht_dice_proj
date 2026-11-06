@@ -28,6 +28,8 @@ final class AppContainer {
         case playingSeotdaOnline(SeotdaOnlineMatch)
         /// 기기 안에서 도는 섯다 컴퓨터 대전(2–4인).
         case playingSeotda(SeotdaLocalMatch)
+        /// 기기 안에서 도는 뱀주사위 컴퓨터 대전(2–4인).
+        case playingSnakes(SnakesLocalMatch)
         /// 4인 토너먼트의 추첨·대진표·탈락·우승 화면. 대진 판은 위의 판 상태로 열리고 끝나면 여기로 돌아온다.
         case tournament(GameID)
         case failed(String)
@@ -78,10 +80,12 @@ final class AppContainer {
 
     /// `roomBackend`는 시험이 대기실 서버를 바꿔 끼우는 자리다. 없으면 인자에 따라 고정 대기실이나 Supabase를 쓴다.
     init(store: MatchStore = .default, seotdaStore: SeotdaSaveStore = SeotdaSaveStore(),
+         snakesStore: SnakesSaveStore = SnakesSaveStore(),
          arguments: [String] = ProcessInfo.processInfo.arguments,
          roomBackend: (any RoomBackend)? = nil) {
         self.store = store
         self.seotdaStore = seotdaStore
+        self.snakesStore = snakesStore
         let gameCenter = GameCenterService()
         let supabase = SupabaseService()
         self.gameCenter = gameCenter
@@ -110,12 +114,15 @@ final class AppContainer {
         }
         self.openingHand = ["rock": Hand.rock, "paper": .paper, "scissors": .scissors][argument("-openingComputerHand") ?? ""]
         self.openingChoice = ["first": true, "second": false][argument("-openingComputerChoice") ?? ""]
+        self.snakesSeed = argument("-snakesSeed").flatMap(UInt64.init)
         // UI 테스트가 깨끗한 상태에서 시작할 수 있게 한다
         if arguments.contains("-resetMatch") {
             try? store.clear()
             seotdaStore.clear()
+            snakesStore.clear()
         }
         savedSeotda = seotdaStore.load()
+        savedSnakes = snakesStore.load()
         if arguments.contains("-resetSafetyHint") { UserDefaults.standard.removeObject(forKey: "hasSeenOnlineSafetyHint") }
         do {
             stage = DiceStage(library: try TrajectoryLibrary.bundled())
@@ -243,6 +250,7 @@ final class AppContainer {
         case .playingArchery: .archery
         case .playingMatgo, .playingMatgoOnline: .matgo
         case .playingSeotda, .playingSeotdaOnline: .seotda
+        case .playingSnakes: .snakes
         default: nil
         }
     }
@@ -599,6 +607,7 @@ final class AppContainer {
         stopCurrentGame()
         savedRecord = store.load()
         reloadSavedSeotda()
+        savedSnakes = snakesStore.load()
         status = .menu(game)
     }
 
@@ -635,10 +644,12 @@ final class AppContainer {
     /// 방의 컴퓨터 판은 대기실에 매인 판이라 메뉴의 이어 하기 칸과 따로 두고, 열 때마다 비운다.
     private let roomSeotdaStore = SeotdaSaveStore(defaults: UserDefaults(suiteName: "seotda.room") ?? .standard)
 
-    /// 섯다가 아닌 컴퓨터 판의 보상 표를 받는다. 표는 한 장뿐이므로 섯다의 이어 할 경기를 함께 지운다.
+    /// 섯다·뱀주사위가 아닌 컴퓨터 판의 보상 표를 받는다. 표는 한 장뿐이므로 섯다·뱀주사위의 이어 할 경기를 함께 지운다.
     private func beginComputerTicket(game: String, level: BotDifficulty) {
         seotdaStore.clear()
         savedSeotda = nil
+        snakesStore.clear()
+        savedSnakes = nil
         Task { await wallet.beginComputerGame(game: game, level: level) }
     }
 
@@ -652,6 +663,8 @@ final class AppContainer {
         // 지갑의 컴퓨터 보상 표는 한 장뿐이므로 새 섯다 경기는 다른 게임의 이어 할 판도 지운다.
         seotdaStore.clear()
         savedSeotda = nil
+        snakesStore.clear()
+        savedSnakes = nil
         try? store.clear()
         savedRecord = nil
         let match = SeotdaLocalMatch(computers: Array(repeating: level, count: max(1, min(3, computers))),
@@ -695,6 +708,57 @@ final class AppContainer {
         stopCurrentGame()
         if instantComputer { match.thinking = 0...0 }
         status = .playingSeotda(match)
+        match.start()
+    }
+
+    // MARK: 뱀주사위 컴퓨터 대전
+
+    /// 뱀주사위도 좌석 수가 바뀌고 상태를 저장하므로 다른 게임의 저장 칸과 따로 둔다.
+    private let snakesStore: SnakesSaveStore
+    /// UI 시험이 주사위 수열을 정한다(`-snakesSeed <n>`). 없으면 무작위다.
+    private let snakesSeed: UInt64?
+
+    /// 저장된 뱀주사위 경기. 메뉴의 이어 하기 카드에 쓴다.
+    private(set) var savedSnakes: SnakesSave?
+
+    /// 컴퓨터 `computers`명(1–3)과 고른 맵(무작위면 여기서 다섯 가운데 하나를 한 번 뽑는다)으로 새 뱀주사위 경기를 연다.
+    func startSnakesBot(computers: Int, map: SnakesMapChoice) {
+        // 지갑의 컴퓨터 보상 표는 한 장뿐이므로 새 뱀주사위 경기는 다른 게임의 이어 할 판도 지운다.
+        snakesStore.clear()
+        savedSnakes = nil
+        seotdaStore.clear()
+        savedSeotda = nil
+        try? store.clear()
+        savedRecord = nil
+        let chosen: Snakes.MapID = switch map {
+        case .map(let id): id
+        case .random: Snakes.MapID.allCases.randomElement() ?? .gym
+        }
+        let match = SnakesLocalMatch(computers: computers, map: chosen, seed: snakesSeed ?? UInt64.random(in: 1...UInt64.max),
+                                     store: snakesStore, rewards: WalletSnakesRewards(wallet: wallet), hands: seotdaHands,
+                                     openingTiming: openingTiming)
+        launchSnakes(match)
+    }
+
+    /// 결과의 "한 판 더": 같은 컴퓨터 수·같은 맵으로 새 경기를 연다.
+    func snakesAgain() {
+        guard case .playingSnakes(let match) = status else { return }
+        startSnakesBot(computers: match.computers, map: .map(match.map))
+    }
+
+    func resumeSnakes() {
+        guard let match = SnakesLocalMatch(resume: snakesStore, rewards: WalletSnakesRewards(wallet: wallet)) else {
+            snakesStore.clear()
+            savedSnakes = nil
+            return
+        }
+        launchSnakes(match)
+    }
+
+    private func launchSnakes(_ match: SnakesLocalMatch) {
+        stopCurrentGame()
+        if instantComputer { match.rollDelay = 0...0 }
+        status = .playingSnakes(match)
         match.start()
     }
 
@@ -1223,6 +1287,7 @@ final class AppContainer {
         case .playingMatgoOnline(let match): match.stop()
         case .playingSeotda(let match): match.stop()
         case .playingSeotdaOnline(let match): match.stop()
+        case .playingSnakes(let match): match.stop()
         default: break
         }
     }

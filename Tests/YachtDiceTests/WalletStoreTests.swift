@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import GameCore
 @testable import YachtDice
 
 @MainActor
@@ -202,5 +203,27 @@ struct WalletStoreTests {
         let free = try SupabaseService.JoinRoomParameters(code: "123456", name: "손님", game: "omok", player: nil, stake: nil)
         let freeJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(free)) as? [String: Any]
         #expect(freeJSON?["p_stake"] is NSNull, "판돈 없는 방도 p_stake를 null로 보내야 함수 모양이 맞는다")
+    }
+}
+
+@MainActor
+@Suite("뱀주사위 지갑")
+struct SnakesWalletTests {
+    @Test("뱀주사위 표는 컴퓨터 수를 단계 자리에 보낸다")
+    func 뱀주사위_표는_컴퓨터_수를_단계_자리에_보낸다() async {
+        let backend = RecordingWalletBackend()
+        let wallet = WalletStore(backend: backend, isAccount: { true }, defaults: UserDefaults(suiteName: "snakes.wallet.\(UUID().uuidString)")!)
+        await wallet.beginComputerGame(game: Snakes.id, computers: 2)
+        await wallet.beginComputerGame(game: Seotda.id, level: .hard)
+        #expect(backend.startCalls == ["snakes/2", "seotda/hard"])
+    }
+
+    @Test("뱀주사위 보상 줄은 컴퓨터 수로 읽고 다른 게임의 줄은 그대로다")
+    func 뱀주사위_보상_줄은_컴퓨터_수로_읽는다() {
+        func entry(_ game: String, _ level: String) -> WalletEntry {
+            WalletEntry(id: 1, amount: 10_000, balanceAfter: 310_000, kind: .bot, game: game, opponent: nil, level: level, createdAt: Date())
+        }
+        #expect(WalletEntryRow.title(for: entry("snakes", "2")) == "뱀주사위 컴퓨터 2명 승리")
+        #expect(WalletEntryRow.title(for: entry("seotda", "hard")) == "섯다 컴퓨터(어려움) 승리")
     }
 }
