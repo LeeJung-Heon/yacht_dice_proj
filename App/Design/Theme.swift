@@ -73,9 +73,9 @@ struct GameAccent: Sendable {
         // 섯다는 시안 A의 연두 면을 쓰며 체크 표시·차례 고리를 함께 쓴다.
         case .seotda:
             GameAccent(fill: RGB(hex: 0xB5D97A), ink: RGB(hex: 0x24361A), deep: RGB(hex: 0x6F9740))
-        // 뱀주사위의 자리 색이다(Codex가 시안에 맞춰 바꾼다).
+        // 뱀주사위는 구름 정글짐 받침의 세이지색을 쓴다.
         case .snakes:
-            GameAccent(fill: RGB(hex: 0x9CBB83), ink: RGB(hex: 0x26331C), deep: RGB(hex: 0x5E7F4A))
+            GameAccent(fill: RGB(hex: 0x9CB58A), ink: RGB(hex: 0x26331C), deep: RGB(hex: 0x5E7F4A))
         }
     }
 }

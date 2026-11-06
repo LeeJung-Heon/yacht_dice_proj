@@ -24,7 +24,7 @@ final class MenuUITests: XCTestCase {
     }
 
     @MainActor
-    func test_여섯_게임의_격자에서_맞고_메뉴를_연다() {
+    func test_여덟_게임의_격자에서_맞고_메뉴를_연다() {
         for large in [false, true] {
             let app = XCUIApplication()
             app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-UIPreferredContentSizeCategoryName",
@@ -32,7 +32,7 @@ final class MenuUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 10))
             var widths: [CGFloat] = []
-            for game in ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo"] {
+            for game in ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo", "seotda", "snakes"] {
                 let tile = app.buttons["hub.\(game)"]
                 for _ in 0..<8 {
                     if tile.exists && tile.isHittable { break }
@@ -42,14 +42,20 @@ final class MenuUITests: XCTestCase {
                 widths.append(tile.frame.width)
             }
             XCTAssertLessThan((widths.max() ?? 0) - (widths.min() ?? 0), 1)
+            if !large {
+                XCTAssertEqual(app.buttons["hub.seotda"].frame.midY, app.buttons["hub.snakes"].frame.midY, accuracy: 1)
+            }
+            let hub = XCTAttachment(screenshot: app.screenshot())
+            hub.name = large ? "hub-eight-ax5" : "hub-eight-l"; hub.lifetime = .keepAlways; add(hub)
             let tile = app.buttons["hub.matgo"]
+            for _ in 0..<8 { if tile.isHittable { break }; app.swipeDown() }
             if large { XCTAssertGreaterThan(tile.frame.width, app.frame.width * 0.8) }
             else {
                 XCTAssertLessThan(tile.frame.width, app.frame.width * 0.5)
                 XCTAssertEqual(tile.frame.midY, app.buttons["hub.archery"].frame.midY, accuracy: 1)
             }
             let shot = XCTAttachment(screenshot: app.screenshot())
-            shot.name = large ? "hub-six-ax5" : "hub-six-l"; shot.lifetime = .keepAlways; add(shot)
+            shot.name = large ? "hub-eight-matgo-ax5" : "hub-eight-matgo-l"; shot.lifetime = .keepAlways; add(shot)
             tile.tap()
             XCTAssertTrue(app.buttons["menu.matgo.bot.easy"].waitForExistence(timeout: 8))
             XCTAssertTrue(app.buttons["menu.matgo.bot.normal"].exists)
