@@ -230,9 +230,9 @@ struct SeotdaTableView: View {
                     }
                     VStack(spacing: 10) {
                         if myHandVisible, let hand = shown.myHand {
-                            Text(hand.name).font(.headline.bold()).fixedSize(horizontal: false, vertical: true)
+                            Text("내 패 \(hand.name)").font(.headline.bold()).fixedSize(horizontal: false, vertical: true)
                                 .padding(10).foregroundStyle(theme.brassInk).background(theme.brass, in: RoundedRectangle(cornerRadius: 18))
-                                .accessibilityLabel(SeotdaStyle.spoken(hand)).accessibilityIdentifier("seotda.myHand")
+                                .accessibilityLabel(SeotdaStyle.myHandSpoken(hand)).accessibilityIdentifier("seotda.myHand")
                         }
                         bet(seat)
                     }
@@ -264,7 +264,7 @@ struct SeotdaTableView: View {
         guard !openedCards.contains(card) else { return }
         SeotdaSounds.play(.flip)
         withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) { _ = openedCards.insert(card) }
-        if myHandVisible, let hand = shown.myHand { AccessibilityNotification.Announcement(SeotdaStyle.spoken(hand)).post() }
+        if myHandVisible, let hand = shown.myHand { AccessibilityNotification.Announcement(SeotdaStyle.myHandSpoken(hand)).post() }
     }
 
     private var bets: some View {
