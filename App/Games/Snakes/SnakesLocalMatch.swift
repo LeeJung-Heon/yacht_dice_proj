@@ -10,6 +10,21 @@ protocol SnakesRewards: AnyObject {
     func finish(won: Bool) async -> Int?
     /// 받지 못한 청구를 다시 한다. 받은 금액이나 nil을 돌려준다.
     func retry() async -> Int?
+    /// 보상을 청구하는 판인가. 거짓이면(방의 컴퓨터 판) 이겨도 최소 시간을 기다려 다시 청구하지 않는다.
+    var claims: Bool { get }
+}
+
+extension SnakesRewards {
+    var claims: Bool { true }
+}
+
+/// 방의 컴퓨터 판(사람 하나와 컴퓨터): 대기실에 매인 판이라 보상이 없다.
+@MainActor
+final class NoSnakesRewards: SnakesRewards {
+    func begin(computers: Int) async {}
+    func finish(won: Bool) async -> Int? { nil }
+    func retry() async -> Int? { nil }
+    var claims: Bool { false }
 }
 
 /// 기기 안 뱀주사위 경기. 사람은 좌석 0이고 나머지는 컴퓨터다. 새 경기는 가위바위보로 선(과 3–4인의 방향)을 정한 뒤 판을 열고,
@@ -192,7 +207,7 @@ final class SnakesLocalMatch {
         let wait = began.addingTimeInterval(minimumClaimAge).timeIntervalSinceNow
         finishTask = Task { [weak self] in
             var paid = await rewards.finish(won: won)
-            if won, paid == nil, wait > 0 {
+            if won, paid == nil, wait > 0, rewards.claims {
                 try? await Task.sleep(for: .seconds(wait))
                 paid = await rewards.retry()
             }

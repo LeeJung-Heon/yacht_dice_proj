@@ -279,6 +279,9 @@ final class AppContainer {
         case .bot(let level)?:
             roomGame = game
             startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
+        case .snakesBots(let computers, let map)?:
+            roomGame = game
+            startRoomSnakesBot(computers: computers, map: map)
         case .bots(let levels)? where game == .seotda:
             roomGame = game
             startRoomSeotdaBot(levels: levels.map { BotDifficulty(rawValue: $0) ?? .normal })
@@ -741,9 +744,31 @@ final class AppContainer {
     }
 
     /// 결과의 "한 판 더": 같은 컴퓨터 수·같은 맵으로 새 경기를 연다.
+    /// 결과의 "한 판 더": 방에서 연 판이면 같은 컴퓨터 수와 방의 맵(무작위면 다시 뽑는다)으로 방의 판을, 아니면 같은 컴퓨터 수·맵으로
+    /// 메뉴의 새 경기를 연다.
     func snakesAgain() {
         guard case .playingSnakes(let match) = status else { return }
-        startSnakesBot(computers: match.computers, map: .map(match.map))
+        if roomGame == .snakes, let room = rooms.room {
+            let map: Snakes.MapID = switch room.snakesMap.flatMap(SnakesMapChoice.init(wire:)) {
+            case .map(let id)?: id
+            case .random?, nil: Snakes.MapID.allCases.randomElement() ?? match.map
+            }
+            startRoomSnakesBot(computers: match.computers, map: map)
+        } else {
+            startSnakesBot(computers: match.computers, map: .map(match.map))
+        }
+    }
+
+    /// 방의 컴퓨터 판은 대기실에 매인 판이라 메뉴의 이어 하기 칸과 따로 두고, 열 때마다 비운다.
+    private let roomSnakesStore = SnakesSaveStore(defaults: UserDefaults(suiteName: "snakes.room") ?? .standard)
+
+    /// 뱀주사위 방에서 사람 하나와 컴퓨터로 여는 기기 안 판. 맵은 서버가 정했고(무작위면 서버가 뽑았다) 보상이 없으며 이어 하기로 남기지 않는다.
+    func startRoomSnakesBot(computers: Int, map: Snakes.MapID) {
+        roomSnakesStore.clear()
+        let match = SnakesLocalMatch(computers: computers, map: map, seed: snakesSeed ?? UInt64.random(in: 1...UInt64.max),
+                                     store: roomSnakesStore, rewards: NoSnakesRewards(), hands: seotdaHands, openingTiming: openingTiming)
+        match.minimumClaimAge = 0
+        launchSnakes(match)
     }
 
     func resumeSnakes() {

@@ -1,4 +1,5 @@
 import Foundation
+import GameCore
 import YachtBot
 
 /// 게임마다 고를 수 있는 방 인원과 4인 토너먼트 여부다.
@@ -127,15 +128,19 @@ enum RoomStartResponse: Decodable, Equatable, Sendable {
     case bot(level: String)
     /// 3–4인 방에 사람이 하나뿐이면 컴퓨터 여럿과의 로컬 판이다(좌석 순서의 컴퓨터 단계).
     case bots(levels: [String])
+    /// 뱀주사위 방에 사람이 하나뿐이면 서버가 정한 맵(무작위면 서버가 뽑았다)과 컴퓨터 수로 여는 기기 판이다.
+    case snakesBots(computers: Int, map: Snakes.MapID)
 
-    private enum Keys: String, CodingKey { case kind, match, level, bots, tournament }
+    private enum Keys: String, CodingKey { case kind, match, level, bots, tournament, map }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         let kind = try c.decode(String.self, forKey: .kind)
         if kind == "tournament" {
             self = .tournament(try c.decode(TournamentState.self, forKey: .tournament))
         } else if kind == "bot" {
-            if let levels = try c.decodeIfPresent([String].self, forKey: .bots) {
+            if let map = try c.decodeIfPresent(String.self, forKey: .map).flatMap(Snakes.MapID.init(rawValue:)) {
+                self = .snakesBots(computers: try c.decodeIfPresent([String].self, forKey: .bots)?.count ?? 1, map: map)
+            } else if let levels = try c.decodeIfPresent([String].self, forKey: .bots) {
                 self = .bots(levels: levels)
             } else {
                 self = .bot(level: try c.decode(String.self, forKey: .level))

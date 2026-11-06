@@ -288,6 +288,8 @@ final class SupabaseService {
         case Matgo.id: data = try MoveLog<Matgo>.awaitingOpening().encoded()
         // 섯다 방은 서버가 로그를 정한다(p_log를 쓰지 않는다).
         case Seotda.id: data = try JSONEncoder().encode(["rulesVersion": Seotda.rulesVersion])
+        // 뱀주사위 방도 서버가 로그(맵·판)를 정한다.
+        case Snakes.id: data = try JSONEncoder().encode(["rulesVersion": Snakes.rulesVersion])
         default: throw ServiceError.unsupportedGame
         }
         return try JSONDecoder().decode(JSONValue.self, from: data)
@@ -297,7 +299,8 @@ final class SupabaseService {
     /// 견준다(대진 판은 방장 앱의 첫 로그로 열리므로 버전이 다르면 다른 사람 앱이 판을 열지 못한다).
     static var rulesVersions: [String: Int] {
         ["yacht": MatchLog.rulesVersion, Omok.id: Omok.rulesVersion, CupPong.id: CupPong.rulesVersion,
-         Alkkagi.id: Alkkagi.rulesVersion, Archery.id: Archery.rulesVersion, Matgo.id: Matgo.rulesVersion, Seotda.id: Seotda.rulesVersion]
+         Alkkagi.id: Alkkagi.rulesVersion, Archery.id: Archery.rulesVersion, Matgo.id: Matgo.rulesVersion, Seotda.id: Seotda.rulesVersion,
+         Snakes.id: Snakes.rulesVersion]
     }
 
     struct JoinRoomParameters: Encodable {

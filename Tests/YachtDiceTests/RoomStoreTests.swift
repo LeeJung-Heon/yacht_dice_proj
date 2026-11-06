@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import Supabase
+import GameCore
 @testable import YachtDice
 
 @MainActor
@@ -64,6 +65,24 @@ struct RoomStoreTests {
     """#
 
     private func state() throws -> RoomState { try JSONDecoder().decode(RoomState.self, from: Data(Self.json.utf8)) }
+
+    @Test func 뱀주사위_기기_판_응답은_컴퓨터_수와_맵을_준다() throws {
+        let one = try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"normal","map":"ice"}"#.utf8))
+        #expect(one == .snakesBots(computers: 1, map: .ice))
+        let three = try JSONDecoder().decode(RoomStartResponse.self,
+                                             from: Data(#"{"kind":"bot","level":"normal","bots":["normal","normal","normal"],"map":"moon"}"#.utf8))
+        #expect(three == .snakesBots(computers: 3, map: .moon))
+        #expect(try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"hard"}"#.utf8)) == .bot(level: "hard"))
+    }
+
+    @Test func 초대는_뱀주사위까지_받는다() {
+        #expect(SupabaseService.myInvitesParameters == ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true)])
+    }
+
+    @Test func 규칙_버전에_뱀주사위가_있다() throws {
+        #expect(SupabaseService.rulesVersions[Snakes.id] == Snakes.rulesVersion && Snakes.rulesVersion == 1)
+        #expect(try SupabaseService.initialLog(for: Snakes.id) == JSONDecoder().decode(JSONValue.self, from: Data(#"{"rulesVersion":1}"#.utf8)))
+    }
 
     @Test func 방_상태와_로비·초대의_맵을_읽는다() throws {
         #expect(try state().snakesMap == nil)

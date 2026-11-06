@@ -496,6 +496,19 @@ struct AppContainerTests {
         #expect(snakes.load() == nil && container.savedSnakes == nil)
     }
 
+    @Test("뱀주사위 방의 컴퓨터 판은 서버가 정한 맵과 컴퓨터 수로 보상 없이 열고 메뉴의 이어 하기로 남기지 않는다")
+    func 뱀주사위_방_컴퓨터_판은_서버가_정한_맵으로_보상_없이_연다() throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snakes = SnakesSaveStore(defaults: UserDefaults(suiteName: "snakes.roombot.\(UUID().uuidString)")!)
+        let container = AppContainer(store: store, snakesStore: snakes, arguments: ["-openingNoTimeout", "-noGameCenter"])
+        defer { container.returnToHub() }
+        container.startRoomSnakesBot(computers: 2, map: .pool)
+        guard case .playingSnakes(let match) = container.status else { Issue.record("뱀주사위가 아니다"); return }
+        #expect(match.map == .pool && match.computers == 2 && match.rewards is NoSnakesRewards)
+        #expect(snakes.load() == nil && container.savedSnakes == nil)
+    }
+
     @Test("무작위 맵은 경기를 만들 때 다섯 맵 가운데 하나로 정하고 판도 그 맵이다")
     func 무작위_맵은_만들_때_정한다() async throws {
         let (store, directory) = try makeStore()
