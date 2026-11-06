@@ -28,7 +28,7 @@ private final class SnakesDiceController {
 
 struct SnakesDiceView: View {
     let playback: SnakesPlayback
-    @State private var controller = SnakesDiceController()
+    @State private var controller: SnakesDiceController?
 
     private var dice: Snakes.Dice { playback.model.dice ?? .init(2,4) }
     private var emphasis: CGFloat {
@@ -38,16 +38,17 @@ struct SnakesDiceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RealityView { content in
+            if let controller { RealityView { content in
                 content.environment = .default
                 controller.stage?.attach(to: content)
                 controller.update(playback)
             } update: { _ in controller.update(playback) }
                 .backgroundStyle(.clear).scaleEffect(emphasis).accessibilityHidden(true)
+            } else { Color.clear }
             Text("\(dice.a) + \(dice.b) = \(dice.sum)").font(.caption2.bold().monospacedDigit())
                 .foregroundStyle(SnakesStyle.secondary)
                 .accessibilityLabel("\(dice.a)와 \(dice.b), 합 \(dice.sum)")
                 .accessibilityIdentifier("snakes.dice")
-        }
+        }.task { if controller == nil { controller = SnakesDiceController() } }
     }
 }

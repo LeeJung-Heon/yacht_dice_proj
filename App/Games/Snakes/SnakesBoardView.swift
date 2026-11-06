@@ -5,15 +5,12 @@ import GameCore
 struct SnakesBoardView: View {
     let playback: SnakesPlayback
     let top: Bool
-    @State private var stage: SnakesBoardStage
-
-    init(playback: SnakesPlayback, top: Bool) {
-        self.playback = playback; self.top = top
-        _stage = State(initialValue: SnakesBoardStage(map: playback.model.map,seats: playback.model.seats))
-    }
+    @State private var stage: SnakesBoardStage?
 
     var body: some View {
-        RealityView { content in
+        Group {
+        if let stage {
+          RealityView { content in
             content.environment = .default
             stage.attach(to: content)
             stage.setCamera(top: top)
@@ -21,7 +18,12 @@ struct SnakesBoardView: View {
             stage.setCamera(top: top)
             stage.update(model: playback.model,motion: playback.motion)
         }
-        .backgroundStyle(.clear)
+          .backgroundStyle(.clear)
+        } else { Color.clear }
+        }
+        .task(id: playback.model.map) {
+            if stage?.builder.map != playback.model.map { stage = SnakesBoardStage(map: playback.model.map,seats: playback.model.seats) }
+        }
         .accessibilityRepresentation {
             VStack {
                 Text(SnakesGuide.title(playback.model.map)).accessibilityLabel("\(SnakesGuide.title(playback.model.map)), 1부터 100칸까지 판")

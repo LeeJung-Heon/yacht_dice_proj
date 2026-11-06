@@ -108,6 +108,8 @@ struct SnakesTableView: View {
             if let waves = shown.wavesIn {
                 Label("\(waves)", systemImage: "water.waves").accessibilityLabel("파도까지 \(waves)바퀴")
                     .accessibilityIdentifier("snakes.wavesIn")
+                    .foregroundStyle(playback.waveWarning ? SnakesStyle.green : SnakesStyle.secondary)
+                    .padding(5).background(playback.waveWarning ? SnakesStyle.gold : .clear, in: Capsule())
             }
             Spacer()
             Button { expanded = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
