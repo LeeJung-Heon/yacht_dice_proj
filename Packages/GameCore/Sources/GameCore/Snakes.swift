@@ -15,6 +15,115 @@ public enum Snakes {
         case gym, ice, pool, workshop, moon
     }
 
+    /// 두 주사위의 눈.
+    public struct Dice: Codable, Equatable, Sendable {
+        public var a: Int
+        public var b: Int
+        public init(_ a: Int, _ b: Int) { self.a = a; self.b = b }
+        public var sum: Int { a + b }
+        public var isDouble: Bool { a == b }
+    }
+
+    /// 파도에 밀린 말.
+    public struct Push: Codable, Equatable, Sendable {
+        public var seat: Int
+        public var from: Int
+        public var to: Int
+        public init(seat: Int, from: Int, to: Int) { self.seat = seat; self.from = from; self.to = to }
+    }
+
+    /// 마지막 굴림(또는 시작)이 낳은 사건. 화면은 이 순서대로 움직임과 소리를 낸다.
+    public enum Event: Codable, Equatable, Sendable {
+        /// 이 좌석의 차례가 열렸다.
+        case turn(seat: Int)
+        case rolled(seat: Int, dice: Dice)
+        /// 밟은 칸들(`walkPath`).
+        case walked(seat: Int, path: [Int])
+        /// 100을 넘쳐 되돌아왔다.
+        case bounced(seat: Int)
+        /// 빙판 다음 칸부터 끝까지 미끄러졌다.
+        case iceSlid(seat: Int, path: [Int])
+        case climbed(seat: Int, from: Int, to: Int)
+        case descended(seat: Int, from: Int, to: Int)
+        /// 컨베이어로 두 칸 더 갔다.
+        case conveyed(seat: Int, path: [Int])
+        /// 분화구에서 한 칸 뒤로 갔다.
+        case cratered(seat: Int, from: Int, to: Int)
+        /// 그 칸에 함께 선 모든 좌석(오름차순).
+        case stacked(cell: Int, seats: [Int])
+        case double(seat: Int)
+        /// 마친 바퀴 수.
+        case roundEnded(round: Int)
+        /// 물놀이장의 파도(밀린 말이 없어도 친다).
+        case wave(pushes: [Push])
+        case won(seat: Int)
+    }
+
+    public struct State: Codable, Equatable, Sendable {
+        public var map: MapID
+        public var players: Int
+        /// 선(첫 차례) 좌석.
+        public var first: Int
+        /// 참이면 좌석 번호가 커지는 쪽으로 돈다.
+        public var clockwise: Bool
+        public var positions: [Int]
+        public var turn: Int?
+        /// 마친 바퀴 수.
+        public var rounds: Int
+        public var rolls: Int
+        /// 마지막 굴림의 눈.
+        public var dice: Dice?
+        public var winner: Int?
+        public var rng: UInt64
+        /// 마지막 굴림(또는 시작)이 낳은 사건만.
+        public var events: [Event]
+    }
+
+    /// 첫 판. 모든 말이 1칸에서 함께 출발하고 선부터 굴린다.
+    public static func start(map: MapID, players: Int, first: Int, clockwise: Bool, seed: UInt64) -> State {
+        precondition((2...4).contains(players) && (0..<players).contains(first))
+        return State(map: map, players: players, first: first, clockwise: clockwise, positions: Array(repeating: 1, count: players),
+                     turn: first, rounds: 0, rolls: 0, dice: nil, winner: nil, rng: seed, events: [.turn(seat: first)])
+    }
+
+    /// 선부터 방향대로 모든 좌석.
+    public static func order(_ s: State) -> [Int] {
+        (0..<s.players).map { k in s.clockwise ? (s.first + k) % s.players : (s.first - k + s.players) % s.players }
+    }
+
+    public static func currentSeat(_ s: State) -> Int? { s.turn }
+
+    public static func winner(_ s: State) -> Int? { s.winner }
+
+    /// 물놀이장이면 파도까지 남은 바퀴, 다른 맵은 nil.
+    public static func wavesIn(_ s: State) -> Int? {
+        s.map == .pool ? waveEvery - s.rounds % waveEvery : nil
+    }
+
+    /// 상태의 씨앗 수열로 두 눈을 뽑는다.
+    public static func dice(_ rng: inout UInt64) -> Dice {
+        let a = 1 + Int(next(&rng) % 6)
+        let b = 1 + Int(next(&rng) % 6)
+        return Dice(a, b)
+    }
+
+    /// 상태의 씨앗으로 두 눈을 뽑아 굴린다.
+    public static func roll(_ s: State) -> State {
+        guard s.winner == nil, s.turn != nil else { return s }
+        var next = s
+        let d = dice(&next.rng)
+        return apply(d, to: next)
+    }
+
+    /// SplitMix64(섯다·맞고 엔진과 같은 수열).
+    static func next(_ state: inout UInt64) -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+
     /// 칸의 자리. 1칸은 아래 왼쪽(줄 0, 칸 0)이고 줄마다 방향이 바뀌어 100칸은 위 왼쪽(줄 9, 칸 0)이다.
     public static func grid(_ cell: Int) -> (row: Int, column: Int) {
         let index = cell - 1
