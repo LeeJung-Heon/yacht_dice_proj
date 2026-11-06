@@ -127,6 +127,21 @@ struct SeotdaOnlineMatchTests {
         #expect(model.round == 2)
     }
 
+    @Test("이어 붙여 재생한 뒤 같은 상태 번호를 다시 읽어도 사건을 그대로 둔다")
+    func 같은_상태_번호를_다시_읽어도_이어_붙인_사건을_그대로_둔다() async throws {
+        let server = await dealt()
+        let (match, _) = await session(server, attach: false)
+        await until { match.model != nil }
+        await server.timeout()
+        await server.timeout()
+        match.refresh()
+        await until { match.revision == 3 }
+        let stitched = try #require(match.model).events
+        match.refresh()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(match.revision == 3 && match.model?.events == stitched)
+    }
+
     @Test("나가기는 leave_match로 보낸다")
     func 나가기() async throws {
         let (match, transport) = await session(await dealt())
