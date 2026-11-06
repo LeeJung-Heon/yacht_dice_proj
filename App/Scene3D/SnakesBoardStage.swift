@@ -33,13 +33,13 @@ final class SnakesBoardStage {
         }
     }
 
-    func setCamera(top: Bool,aspect: Float = 1) {
+    func setCamera(top: Bool,aspect: Float = 1,view: SnakesBoardCamera = SnakesBoardCamera()) {
+        let pose = view.pose(top: top, aspect: aspect)
         var lens = OrthographicCameraComponent()
-        // RealityKit의 scale은 반폭이므로 시안의 가로 시야 16.6을 절반으로 넣는다.
-        lens.scale = max(top ? 6.65 : 8.3,(top ? 7.1 : 6.5)/max(0.1,aspect))
+        lens.scale = pose.scale
         lens.scaleDirection = .horizontal; lens.near = 0.1; lens.far = 100
         camera.components.set(lens)
-        camera.look(at: [0,0.4,0], from: top ? [0,28,0.01] : [9.5,18,22], relativeTo: nil)
+        camera.look(at: pose.target, from: pose.eye, relativeTo: nil)
     }
 
     func update(model: SnakesTableModel, motion: SnakesPlayback.Motion?) {
