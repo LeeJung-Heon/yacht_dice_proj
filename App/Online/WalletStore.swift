@@ -76,18 +76,25 @@ final class WalletStore {
         store(BotTicket(game: game, level: level.rawValue, ticket: ticket), at: Self.ticketKey)
     }
 
-    /// 컴퓨터 판이 끝나면 부른다. 이기면 표로 청구하고, 지거나 비기면 표를 버린다.
-    func finishComputerGame(won: Bool) async {
-        guard let ticket: BotTicket = load(Self.ticketKey) else { return }
+    /// 컴퓨터 판이 끝나면 부른다. 이기면 표로 청구하고, 지거나 비기면 표를 버린다. 이번 청구로 받은 보상을 돌려준다.
+    @discardableResult
+    func finishComputerGame(won: Bool) async -> BotReward? {
+        guard let ticket: BotTicket = load(Self.ticketKey) else { return nil }
         defaults.removeObject(forKey: Self.ticketKey)
-        guard won else { return }
+        guard won else { return nil }
         store(ticket, at: Self.claimKey)
+        return await claimPendingReward()
+    }
+
+    /// 남은 청구를 지금 다시 한다(빨리 이겨 서버가 이른 청구로 거절한 표). 이번 청구로 받은 보상을 돌려준다.
+    func retryPendingReward() async -> BotReward? {
         await claimPendingReward()
     }
 
     /// 남은 청구를 한다. 네트워크로 실패하면 표를 남겨 다음 갱신에 다시 청구하고, 쓸 수 없는 표는 버린다.
-    private func claimPendingReward() async {
-        guard isAccount(), let pending: BotTicket = load(Self.claimKey) else { return }
+    @discardableResult
+    private func claimPendingReward() async -> BotReward? {
+        guard isAccount(), let pending: BotTicket = load(Self.claimKey) else { return nil }
         do {
             let reward = try await backend.claimBotReward(ticket: pending.ticket)
             defaults.removeObject(forKey: Self.claimKey)
@@ -96,9 +103,11 @@ final class WalletStore {
                 status = WalletStatus(balance: reward.balance, held: current.held, attendanceToday: current.attendanceToday,
                                       botToday: reward.today, botCap: reward.cap)
             }
+            return reward
         } catch WalletError.invalidTicket {
             defaults.removeObject(forKey: Self.claimKey)
-        } catch {}
+            return nil
+        } catch { return nil }
     }
 
     private func store(_ ticket: BotTicket, at key: String) {

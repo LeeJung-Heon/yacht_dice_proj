@@ -52,6 +52,71 @@ final class LobbyUITests: XCTestCase {
         capture(app, "matgo-online-lobby-entry-l")
     }
 
+    @MainActor
+    func test_섯다_메뉴에서_로비_만들기_대기실의_판돈과_최대를_읽는다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby", "-seotdaFixture", "menu"], large: large)
+            let online = app.buttons["menu.seotda.online"]
+            reveal(app, online)
+            XCTAssertTrue(online.waitForExistence(timeout: 5)); online.tap()
+            XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 8))
+            let card = app.buttons["lobby.room.\(Self.roomIDs[2])"]
+            reveal(app, card)
+            XCTAssertTrue(card.label.contains("판돈 1만 원, 최대 50만 원"), card.label)
+            capture(app, "seotda-online-lobby" + (large ? "-AX5" : "-L"))
+            let create = app.buttons["lobby.create"]
+            reveal(app, create); create.tap()
+            XCTAssertTrue(app.buttons["create.stake.10000"].waitForExistence(timeout: 5))
+            for (amount, maximum) in [(10000, "50만 원"), (20000, "100만 원"), (50000, "250만 원"), (100000, "500만 원")] {
+                let chip = app.buttons["create.stake.\(amount)"]
+                reveal(app, chip)
+                XCTAssertTrue(chip.label.contains("최대 \(maximum)"), chip.label)
+                XCTAssertEqual(chip.isEnabled, amount <= 20000)
+            }
+            let first = app.buttons["create.stake.10000"]
+            reveal(app, first); first.tap()
+            capture(app, "seotda-online-create" + (large ? "-AX5" : "-L"))
+            let submit = app.buttons["create.submit"]
+            reveal(app, submit); submit.tap()
+            let stake = app.buttons["room.stake"]
+            XCTAssertTrue(stake.waitForExistence(timeout: 8))
+            XCTAssertEqual(stake.label, "판돈 1만 원, 최대 50만 원")
+            XCTAssertTrue(onScreen(app, stake))
+            XCTAssertFalse(stake.frame.intersects(app.buttons["room.start"].frame))
+            capture(app, "seotda-online-room" + (large ? "-AX5" : "-L"))
+            stake.tap()
+            let next = app.buttons["room.stake.chip.20000"]
+            reveal(app, next)
+            XCTAssertEqual(next.label, "판돈 2만 원, 최대 100만 원")
+            capture(app, "seotda-online-stakes" + (large ? "-AX5" : "-L"))
+            next.tap()
+            wait(for: [expectation(for: NSPredicate(format: "label == %@", "판돈 2만 원, 최대 100만 원"), evaluatedWith: stake)], timeout: 5)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_섯다_초대의_판돈과_최대를_읽고_잔액으로_수락을_막는다() {
+        for large in [false, true] {
+            for short in [false, true] {
+                let app = launch(["-seotdaFixture", short ? "invite-short" : "invite"], large: large)
+                let popup = element(app, "invite.popup")
+                XCTAssertTrue(popup.waitForExistence(timeout: 8))
+                XCTAssertTrue(popup.label.contains("섯다, 1/2명, 판돈 1만 원, 최대 50만 원"), popup.label)
+                let accept = app.buttons["invite.accept"]
+                reveal(app, accept)
+                XCTAssertEqual(accept.isEnabled, !short)
+                XCTAssertTrue(onScreen(app, accept))
+                capture(app, "seotda-online-invite" + (large ? "-AX5" : "-L") + (short ? "-short" : ""))
+                if !short {
+                    accept.tap()
+                    XCTAssertEqual(element(app, "seotda.fixture.choice").value as? String, "accept")
+                }
+                app.terminate()
+            }
+        }
+    }
+
     private static let roomIDs = (1...6).map { String(format: "20000000-0000-4000-8000-%012d", $0).lowercased() }
 
     @MainActor private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {

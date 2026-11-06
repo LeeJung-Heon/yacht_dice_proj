@@ -7,6 +7,7 @@ struct SeotdaMenu: View {
     let onGuide: () -> Void
     let onAttribution: () -> Void
     var resume: (subtitle: String, action: () -> Void)? = nil
+    var onOnline: (() -> Void)? = nil
     @State private var computers = 1
     @State private var level: BotDifficulty = .normal
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -35,6 +36,9 @@ struct SeotdaMenu: View {
                             }
                         }
                         SeotdaButton(title: "시작", id: "seotda.menu.start", prominent: true) { onStart(computers, level) }
+                        if let onOnline {
+                            ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다", identifier: "menu.seotda.online", action: onOnline)
+                        }
                         if let resume {
                             Button(action: resume.action) {
                                 VStack(alignment: .leading, spacing: 8) {

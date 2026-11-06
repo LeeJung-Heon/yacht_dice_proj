@@ -122,6 +122,31 @@ struct SeotdaFlowTests {
         #expect(Seotda.currentSeat(s) == 0)
     }
 
+    @Test("재경기가 연달아 나도 앤티는 한 번이고 판돈·낸 돈·한도가 이어지며 칩 합이 같다")
+    func 연달은_재경기도_판돈과_한도가_이어진다() {
+        var s = Seotda.start(chips: [20 * man, 20 * man], ante: man, dealer: 0, clockwise: true,
+                             deck: seotdaDeck([.m01Gwang, .m02Yeol, .m05Yeol, .m04Yeol]))
+        var antes = s.events.filter { if case .ante = $0 { true } else { false } }.count
+        s = play(s, .ttadang, .call, .check, .check)
+        #expect(s.events.contains(.rematch(seats: [0, 1], reason: .tie)))
+        #expect(s.pot == 6 * man && s.bets == [3 * man, 3 * man] && s.cap == 20 * man)
+        // 재경기 더미는 씨앗으로 섞이므로, 둘째 동점이 나도록 재경기의 패와 더미를 정해 둔다.
+        s.hands = [[.m01Gwang], [.m02Yeol]]
+        s.deck = seotdaDeck([.m05Yeol, .m04Yeol]).filter { ![HwatuCard.m01Gwang, .m02Yeol].contains($0) }
+        antes += s.events.filter { if case .ante = $0 { true } else { false } }.count
+        s = play(s, .check, .check, .check, .check)
+        #expect(s.events.contains(.rematch(seats: [0, 1], reason: .tie)))
+        #expect(s.pot == 6 * man && s.bets == [3 * man, 3 * man] && s.cap == 20 * man)
+        #expect(s.chips.reduce(0, +) + s.pot == 40 * man)
+        s.hands = [[.m10Yeol], [.m03Hongdan]]
+        s.deck = seotdaDeck([.m10Cheongdan, .m05Chodan]).filter { ![HwatuCard.m10Yeol, .m03Hongdan].contains($0) }
+        antes += s.events.filter { if case .ante = $0 { true } else { false } }.count
+        #expect(antes == 1)
+        s = play(s, .check, .check, .check, .check)
+        #expect(s.events.contains(.won(seat: 0, pot: 6 * man)))
+        #expect(s.chips.reduce(0, +) + s.pot == 40 * man)
+    }
+
     @Test("합법이 아닌 수는 상태를 바꾸지 않는다")
     func 불법() {
         let s = Seotda.start(chips: [20 * man, 20 * man], ante: man, dealer: 0, clockwise: true, deck: seotdaDeck([]))

@@ -10,6 +10,9 @@ enum SeotdaFixtureScene: String, CaseIterable {
     case catchAmhaeng = "catch-amhaeng", catchTtaeng = "catch-ttaeng"
     case rematchGusa = "rematch-gusa", rematchTie = "rematch-tie"
     case uncontested, cap, matchWon = "match-won", matchLost = "match-lost"
+    /// 온라인(20b): 사람 둘·컴퓨터 둘인 4인 판의 내 차례, 상대 자리 비움, 나가기 확인, 컴퓨터 칩 사라짐, 돌려받음, 일어난 결과.
+    case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeave = "online-leave"
+    case onlineHouseWin = "online-house-win", onlineHouseRefund = "online-house-refund", onlineResult = "online-result"
 
     private static let man = 10_000
 
@@ -18,25 +21,55 @@ enum SeotdaFixtureScene: String, CaseIterable {
             + (1..<count).map { SeotdaSession.Seat(name: count == 2 ? "컴퓨터" : "컴퓨터 \($0)", avatarStyle: $0, isComputer: true) }
     }
 
+    var isOnline: Bool { rawValue.hasPrefix("online-") }
+
+    /// 온라인 장면의 좌석: 사람은 이름, 집 좌석은 컴퓨터다.
+    static func onlinePlayers(_ house: [Bool]) -> [SeotdaSession.Seat] {
+        var humans = ["나", "하늘", "바다", "들"].makeIterator()
+        var computers = 0
+        return house.enumerated().map { seat, isHouse in
+            if isHouse { computers += 1; return .init(name: "컴퓨터 \(computers)", avatarStyle: seat, isComputer: true) }
+            return .init(name: humans.next() ?? "손님", avatarStyle: seat, isComputer: false)
+        }
+    }
+
     var model: SeotdaTableModel {
         let s = state
-        return SeotdaSession.model(s, mySeat: 0, players: Self.players(s.players), result: result)
+        guard isOnline else { return SeotdaSession.model(s, mySeat: 0, players: Self.players(s.players), result: result) }
+        let house = s.house ?? Array(repeating: false, count: s.players)
+        var present: [Int: Bool] = [:]
+        for seat in 0..<s.players where !house[seat] { present[seat] = !(self == .onlineAway && seat == 2) }
+        return SeotdaSession.model(view: SeotdaWire.view(s), hand: s.hands[0], mySeat: 0, players: Self.onlinePlayers(house),
+                                   result: result, online: .init(stake: Self.man, present: present, held: 50 * Self.man))
     }
 
     var result: SeotdaTableModel.Result? {
         switch self {
         case .matchWon: .init(won: true, reward: 25_000)
         case .matchLost: .init(won: false, reward: nil)
+        case .onlineResult: .init(won: false, reward: nil, net: -3 * Self.man)
         default: nil
         }
+    }
+
+    /// 온라인 장면의 시계: 차례 좌석은 30초 가운데 18초가 남았고, 자리 비움 장면의 상대는 300초 가운데 45초가 남았다.
+    var clock: SeotdaClockReading? {
+        guard isOnline else { return nil }
+        let turnSeat = state.turn
+        let turn = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(18)), total: .seconds(30))
+        let away = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(45)), total: .seconds(300))
+        let scene = self
+        return SeotdaClockReading(turn: { $0 == turnSeat ? turn : nil },
+                                  away: { scene == .onlineAway && $0 == 2 ? away : nil })
     }
 
     var state: Seotda.State {
         let man = Self.man
         let full = 20 * man
-        func table(_ chips: [Int], dealer: Int = 0, _ prefix: [HwatuCard], _ moves: [Seotda.Move] = []) -> Seotda.State {
+        func table(_ chips: [Int], dealer: Int = 0, _ prefix: [HwatuCard], _ moves: [Seotda.Move] = [],
+                   house: [Bool]? = nil) -> Seotda.State {
             let deck = prefix + Seotda.deck.filter { !prefix.contains($0) }
-            var s = Seotda.start(chips: chips, ante: man, dealer: dealer, clockwise: true, deck: deck, rng: 7)
+            var s = Seotda.start(chips: chips, ante: man, dealer: dealer, clockwise: true, deck: deck, rng: 7, house: house)
             for move in moves {
                 precondition(Seotda.legalMoves(s).contains(move), "장면 \(self)의 수 \(move)가 합법이 아니다")
                 s = Seotda.apply(move, to: s)
@@ -77,6 +110,22 @@ enum SeotdaFixtureScene: String, CaseIterable {
             return table([full, man], [.m10Yeol, .m02Hongdan, .m10Cheongdan, .m08Pi1], [.check, .check, .check, .check])
         case .matchLost:
             return table([man, full], [.m02Hongdan, .m10Yeol, .m08Pi1, .m10Cheongdan], [.check, .check, .check, .check])
+        case .onlineMyTurn, .onlineLeave:
+            return table([50 * man, 50 * man, 50 * man, 50 * man], [.m03Gwang, .m05Yeol, .m06Yeol, .m09Yeol],
+                         house: [false, true, false, true])
+        case .onlineAway:
+            return table([50 * man, 50 * man, 50 * man, 50 * man], dealer: 2, [.m03Gwang, .m05Yeol, .m06Yeol, .m09Yeol],
+                         house: [false, true, false, true])
+        case .onlineHouseWin:
+            return table([50 * man, 50 * man, 50 * man], [.m10Yeol, .m02Yeol, .m03Hongdan, .m10Cheongdan, .m07Chodan, .m05Chodan],
+                         [.ttadang, .call, .call, .check, .check, .check], house: [false, true, false])
+        case .onlineHouseRefund:
+            return table([50 * man, 50 * man, 50 * man], [.m03Hongdan, .m10Yeol, .m02Yeol, .m05Chodan, .m10Cheongdan, .m07Chodan],
+                         [.ttadang, .call, .call, .check, .check, .check], house: [false, true, false])
+        case .onlineResult:
+            let s = table([50 * man, 50 * man, 50 * man], [.m03Hongdan, .m10Yeol, .m02Yeol], [.ttadang, .call, .call],
+                          house: [false, true, false])
+            return Seotda.leave(0, from: s)
         }
     }
 }

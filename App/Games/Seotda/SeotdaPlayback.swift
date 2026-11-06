@@ -7,7 +7,7 @@ import GameCore
 final class SeotdaPlayback {
     enum Cue: Equatable {
         case idle, ante, deal(Int), bet(Int), pause, reveal(Int), winner(Int), catchHand(Int)
-        case sweep(Int), rematch, stoodUp(Int), result
+        case sweep(Int), vanished(Int), refunded(Int, Int), rematch, stoodUp(Int), result
     }
 
     private(set) var model: SeotdaTableModel
@@ -20,6 +20,7 @@ final class SeotdaPlayback {
     private(set) var reduceMotion = false
     private(set) var betAmount = 0
     private(set) var dealOrder: [Int] = []
+    private var explicitRevealOrder: [Int]?
     private var lastReceived: SeotdaTableModel?
     private var queue: [Job] = []
     private var task: Task<Void, Never>?
@@ -76,6 +77,8 @@ final class SeotdaPlayback {
     private static func identity(_ model: SeotdaTableModel) -> SeotdaTableModel {
         var value = model
         value.result = nil
+        // 접속과 정산 정보만 새로 와도 지난 사건을 다시 재생하지 않는다.
+        value.online = nil
         return value
     }
 
@@ -86,9 +89,10 @@ final class SeotdaPlayback {
                 guard run == generation else { return }
                 try Task.checkCancellation()
                 let job = queue.removeFirst()
+                explicitRevealOrder = nil
                 model.result = nil
                 model.buttons = model.buttons.map { var b = $0; b.isEnabled = false; return b }
-                for event in job.target.events {
+                for (eventIndex, event) in job.target.events.enumerated() {
                     try Task.checkCancellation()
                     betAmount = 0
                     switch event {
@@ -128,8 +132,9 @@ final class SeotdaPlayback {
                         cue = .pause
                         onSound(.tension)
                         try await pause(0.38 * job.speed)
-                        showdown = job.target.showdown ?? .init(hands: cards.mapValues { .evaluate($0[0], $0[1]) }, outcome: outcome, pot: model.pot)
-                        model.pot = showdown?.pot ?? model.pot
+                        // 공개 안내는 승자 지급액을 읽고, 가운데 칩은 정산 사건에서 옮긴다.
+                        showdown = .init(hands: cards.mapValues { .evaluate($0[0], $0[1]) }, outcome: outcome,
+                                         pot: showdownPot(after: eventIndex, in: job.target.events))
                         for index in model.seats.indices {
                             let seat = model.seats[index].seat
                             model.seats[index].revealed = cards[seat]
@@ -139,7 +144,7 @@ final class SeotdaPlayback {
                             model.seats[index].isAlive = cards[seat] != nil
                             if cards[seat] != nil { model.seats[index].isSeated = true }
                         }
-                        let order = revealOrder(Array(cards.keys))
+                        let order = (explicitRevealOrder ?? job.target.revealOrder ?? revealOrder(Array(cards.keys))).filter { cards[$0] != nil }
                         for seat in order {
                             cue = .reveal(seat)
                             onSound(.flip)
@@ -160,8 +165,7 @@ final class SeotdaPlayback {
                         }
                         winner = seat
                         cue = .winner(seat)
-                    case .won(let seat, let pot):
-                        model.pot = pot
+                    case .won(let seat, _):
                         winner = seat
                         cue = .sweep(seat)
                     case .rematch:
@@ -171,6 +175,13 @@ final class SeotdaPlayback {
                         cue = .stoodUp(seat)
                     case .matchOver:
                         cue = .result
+                    case .reveal(let order):
+                        explicitRevealOrder = order
+                        continue
+                    case .vanished(let amount):
+                        cue = .vanished(amount)
+                    case .refunded(let seat, let amount):
+                        cue = .refunded(seat, amount)
                     }
                     if let sound = SeotdaSounds.sound(for: event, mySeat: job.target.mySeat) { onSound(sound) }
                     moving = false
@@ -180,8 +191,17 @@ final class SeotdaPlayback {
                     case .won(let seat, let pot):
                         try await pause(0.5 * job.speed)
                         changeSeat(seat) { $0.chips += pot }
-                        model.pot = 0
+                        model.pot = max(0, model.pot - pot)
                         try await pause((job.hold ? 120 : 1.0) * job.speed)
+                    case .vanished(let amount):
+                        try await pause(0.5 * job.speed)
+                        model.pot = max(0, model.pot - amount)
+                        try await pause(0.15 * job.speed)
+                    case .refunded(let seat, let amount):
+                        try await pause(0.5 * job.speed)
+                        changeSeat(seat) { $0.chips += amount }
+                        model.pot = max(0, model.pot - amount)
+                        try await pause(0.15 * job.speed)
                     case .rematch:
                         try await pause((job.hold ? 120 : 1.0) * job.speed)
                         clearShowdown()
@@ -206,6 +226,17 @@ final class SeotdaPlayback {
         guard generation == run else { return }
         isPlaying = false
         task = nil
+    }
+
+    private func showdownPot(after index: Int, in events: [Seotda.Event]) -> Int {
+        for event in events.dropFirst(index + 1) {
+            switch event {
+            case .won(_, let pot): return pot
+            case .rematch, .ante, .reveal, .showdown: return model.pot
+            default: break
+            }
+        }
+        return model.pot
     }
 
     private func revealOrder(_ seats: [Int]) -> [Int] {
@@ -252,7 +283,12 @@ final class SeotdaPlayback {
                 if let i = model.seats.firstIndex(where: { $0.seat == seat }) { model.seats[i].cardCount = max(0, model.seats[i].cardCount - 1) }
             case .won(let seat, let pot):
                 if let i = model.seats.firstIndex(where: { $0.seat == seat }) { model.seats[i].chips -= pot }
-                model.pot = pot
+                model.pot += pot
+            case .vanished(let amount):
+                model.pot += amount
+            case .refunded(let seat, let amount):
+                if let i = model.seats.firstIndex(where: { $0.seat == seat }) { model.seats[i].chips -= amount }
+                model.pot += amount
             case .bet(let seat, let move, let amount):
                 if let i = model.seats.firstIndex(where: { $0.seat == seat }) {
                     model.seats[i].chips += amount

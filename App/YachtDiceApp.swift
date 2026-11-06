@@ -106,6 +106,9 @@ struct AppRootContent: View {
                 case .playingMatgoOnline(let match):
                     MatgoOnlineScreen(match: match, onReturn: { container.returnToMenu() })
                         .id(ObjectIdentifier(match))
+                case .playingSeotdaOnline(let match):
+                    SeotdaOnlineScreen(match: match, onReturn: { container.returnToMenu() })
+                        .id(ObjectIdentifier(match))
                 case .playingCupPong(let match):
                     CupPongScreen(match: match, service: container.supabase, onReturn: { container.returnToMenu() })
                         .onlineSafetyHint(active: match.mode.isOnline && match.opening == nil)

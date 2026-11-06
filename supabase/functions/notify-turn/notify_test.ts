@@ -139,3 +139,16 @@ Deno.test("맞고 차례 알림과 초대는 맞고 이름을 쓰고 패 정보�
   const invite = { type: "INSERT", table: "room_invites", record: { id: "invite", to_uid: "to" }, old_record: null } as unknown as Webhook;
   assertEquals(planInviteNotification(invite, "A", "matgo")?.body, "A 님이 맞고 방에 초대했어요");
 });
+
+Deno.test("섯다 차례 알림과 초대는 섯다 이름을 쓰고 패 정보를 싣지 않는다", () => {
+  const turn = hook("seotda");
+  (turn.record as unknown as Record<string, unknown>).log = {
+    seotda: { cardCounts: [2, 2], events: [{ type: "showdown", hands: { "0": ["03-gwang", "08-gwang"] } }] },
+  };
+  const plan = planNotification(turn);
+  assertEquals(plan, { uid: "guest", title: "[섯다] 차례가 돌아왔어요!" });
+  const payload = JSON.stringify(notificationPayload(plan!, "match"));
+  assertEquals(payload.includes("03-gwang") || payload.includes("log"), false);
+  const invite = { type: "INSERT", table: "room_invites", record: { id: "invite", to_uid: "to" }, old_record: null } as unknown as Webhook;
+  assertEquals(planInviteNotification(invite, "A", "seotda")?.body, "A 님이 섯다 방에 초대했어요");
+});

@@ -2,7 +2,7 @@ import GameCore
 
 enum SeotdaSound: String, CaseIterable, Sendable {
     case deal, flip, chipsLight, chipsMedium, chipsHeavy, fold, tension
-    case kkeut, named, ttaeng, gwang, catchHand, sweep, rematch, win, lose
+    case kkeut, named, ttaeng, gwang, catchHand, sweep, vanished, refunded, rematch, win, lose
 
     var shared: HwatuSound? {
         switch self { case .flip: .flip; case .win: .win; case .lose: .lose; default: nil }
@@ -26,6 +26,9 @@ enum SeotdaSounds {
         // 일어난 사람은 다시 앉지 못하므로 내가 일어나는 순간이 내 경기의 끝이다. 진 소리는 거기서 한 번 낸다.
         case .stoodUp(let seat): seat == mySeat ? .lose : .fold
         case .matchOver(let winner): winner == mySeat ? .win : nil
+        case .vanished: .vanished
+        case .refunded: .refunded
+        case .reveal: nil
         }
     }
 

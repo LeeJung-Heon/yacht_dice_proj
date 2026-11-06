@@ -86,4 +86,64 @@ struct SeotdaSessionTests {
         for move in Seotda.Move.allCases { #expect(SeotdaSession.move(for: .bet(move)) == move) }
         #expect(SeotdaSession.move(for: .leave) == nil)
     }
+
+    @Test("view와 내 패로 만든 모형은 같은 상태로 만든 모형과 같다(좌석마다, 무작위 판의 수마다)")
+    func view로_만든_모형이_상태로_만든_모형과_같다() {
+        for seed in UInt64(1)...40 {
+            var rng = seed
+            let n = 2 + Int(seed % 3)
+            let house = (0..<n).map { $0 >= 2 && seed % 2 == 0 }
+            var s = Seotda.start(chips: Array(repeating: 20 * man, count: n), ante: man, dealer: Int(seed % UInt64(n)),
+                                 clockwise: seed % 3 != 0, seed: seed, house: house)
+            let seats = (0..<n).map { SeotdaSession.Seat(name: "좌석 \($0)", avatarStyle: $0, isComputer: house[$0]) }
+            var moves = 0
+            while Seotda.currentSeat(s) != nil, moves < 300 {
+                let view = SeotdaWire.view(s)
+                for me in 0..<n {
+                    #expect(SeotdaSession.model(view: view, hand: s.hands[me], mySeat: me, players: seats, result: nil, online: nil)
+                            == SeotdaSession.model(s, mySeat: me, players: seats), "씨앗 \(seed) 수 \(moves) 좌석 \(me)")
+                }
+                rng = rng &* 6364136223846793005 &+ 1442695040888963407
+                let legal = Seotda.legalMoves(s)
+                s = rng % 23 == 0 ? Seotda.leave(Int(rng >> 33) % n, from: s) : Seotda.apply(legal[Int(rng >> 40) % legal.count], to: s)
+                moves += 1
+            }
+        }
+    }
+
+    @Test("단추 금액은 고를 수 있는 수만 엔진 금액이고 나머지는 0원이다")
+    func 단추_금액() {
+        var s = Seotda.start(chips: [20 * man, 20 * man, 20 * man], ante: man, dealer: 0, clockwise: true,
+                             deck: deck([.m05Yeol, .m06Yeol, .m07Yeol]))
+        s = Seotda.apply(.ttadang, to: s)
+        s = Seotda.apply(.call, to: s)
+        s = Seotda.apply(.half, to: s)
+        let model = SeotdaSession.model(s, mySeat: 0, players: players)
+        #expect(model.isMyTurn)
+        for button in model.buttons {
+            #expect(button.amount == (button.isEnabled ? Seotda.amount(button.move, in: s) : 0))
+        }
+        #expect(model.buttons.first { $0.move == .ttadang }?.isEnabled == false)
+    }
+
+    @Test("공개 순서는 마지막 reveal 사건에서 온다")
+    func 공개_순서() {
+        var s = Seotda.start(chips: [20 * man, 20 * man, 20 * man], ante: man, dealer: 1, clockwise: false,
+                             deck: deck([.m05Yeol, .m06Yeol, .m07Yeol, .m01Gwang, .m02Yeol, .m03Gwang]))
+        #expect(SeotdaSession.model(s, mySeat: 0, players: players).revealOrder == nil)
+        for _ in 0..<6 { s = Seotda.apply(.check, to: s) }
+        #expect(SeotdaSession.model(s, mySeat: 0, players: players).revealOrder == [1, 0, 2])
+    }
+
+    @Test("온라인 값과 결과의 손익을 그대로 싣는다")
+    func 온라인() {
+        let s = Seotda.start(chips: [20 * man, 20 * man], ante: man, dealer: 0, clockwise: true, deck: deck([]))
+        let online = SeotdaTableModel.Online(stake: man, present: [0: true, 1: false], held: 20 * man)
+        let result = SeotdaTableModel.Result(won: false, reward: nil, net: -3 * man)
+        let model = SeotdaSession.model(view: SeotdaWire.view(s), hand: s.hands[0], mySeat: 0, players: [players[0], players[1]],
+                                        result: result, online: online)
+        #expect(model.online == online)
+        #expect(model.result?.net == -3 * man)
+        #expect(model.myCards == s.hands[0])
+    }
 }

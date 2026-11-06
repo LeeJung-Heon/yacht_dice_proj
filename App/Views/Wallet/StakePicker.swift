@@ -25,9 +25,12 @@ struct StakePicker: View {
                 let selected = selection == amount && !short
                 Button { selection = amount } label: {
                     VStack(spacing: 2) {
-                        if game == .matgo {
+                        if game == .matgo || game == .seotda {
                             HStack(alignment: .top, spacing: 4) {
-                                MatgoStakeLabel(stake: amount).font(.caption.weight(.heavy))
+                                Group {
+                                    if game == .seotda { SeotdaStakeLabel(stake: amount) }
+                                    else { MatgoStakeLabel(stake: amount) }
+                                }.font(.caption.weight(.heavy))
                                 if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
                             }
                             .padding(8)
@@ -40,7 +43,7 @@ struct StakePicker: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(selected ? theme.brass : theme.plate, in: RoundedRectangle(cornerRadius: 12))
                     .overlay {
-                        if game != .matgo {
+                        if game != .matgo && game != .seotda {
                             RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? theme.brass : theme.paperLine.opacity(0.6), lineWidth: 1.5)
                         }
                     }
@@ -48,7 +51,7 @@ struct StakePicker: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(short)
-                .accessibilityLabel((game == .matgo ? MatgoStakeLabel.reading(amount) : Won.text(amount)) + (short && available != nil ? ", 잔액 부족" : ""))
+                .accessibilityLabel((game == .seotda ? SeotdaStakeLabel.reading(amount) : game == .matgo ? MatgoStakeLabel.reading(amount) : Won.text(amount)) + (short && available != nil ? ", 잔액 부족" : ""))
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
                 .accessibilityIdentifier("\(idPrefix).\(amount)")
             }
