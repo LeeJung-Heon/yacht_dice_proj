@@ -23,18 +23,33 @@ struct SeotdaMenuScreen: View {
     }
 }
 
-/// 섯다 판의 앱 연결. 화면이 사건 재생을 마치면 판 세션에 알려 컴퓨터가 두고, 나가면 지고 메뉴로 간다.
+/// 섯다 판의 앱 연결. 새 경기는 가위바위보로 선을 정한 뒤 판이 열리고, 화면이 사건 재생을 마치면 판 세션에 알려 컴퓨터가 두며,
+/// 나가면 지고 메뉴(방의 판이면 대기실)로 간다.
 struct SeotdaPlayScreen: View {
     let match: SeotdaLocalMatch
     let container: AppContainer
 
     var body: some View {
-        SeotdaTableView(model: match.model, onAction: { action in
-            match.perform(action)
-            if case .leave = action { container.returnToMenu() }
-        }, onPresented: { match.didFinishPresenting() }, onAgain: {
-            let computers = match.levels.compactMap { $0 }
-            container.startSeotdaBot(computers: computers.count, level: computers.first ?? .normal)
-        })
+        ZStack {
+            if let model = match.model {
+                SeotdaTableView(model: model, onAction: { action in
+                    match.perform(action)
+                    if case .leave = action { container.returnToMenu() }
+                }, onPresented: { match.didFinishPresenting() }, onAgain: {
+                    container.seotdaAgain(levels: match.levels.compactMap { $0 })
+                })
+            } else {
+                FeltBackground().accessibilityHidden(true)
+            }
+        }
+        // 컴퓨터가 하나면 두 사람 가위바위보(이긴 사람이 선·후), 둘·셋이면 여럿 가위바위보로 선과 방향을 정한다.
+        .openingLayer(match.model == nil ? match.opening : nil, seatNames: match.players.map(\.name), firstLabels: ("선", "후"))
+        .overlay {
+            if match.model == nil, let multi = match.multiOpening {
+                MultiOpeningView(presentation: multi.presentation,
+                                 onThrow: { hand in Task { await match.throwHand(hand) } },
+                                 onChoose: { clockwise in Task { await match.chooseDirection(clockwise: clockwise) } })
+            }
+        }
     }
 }

@@ -58,13 +58,20 @@ final class SeotdaUITests: XCTestCase {
 
     @MainActor func test_허브에서_컴퓨터_판을_열어_두고_나가면_저장_없이_메뉴로_간다() {
         let app = XCUIApplication()
-        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-seotdaReduceMotion"]
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-seotdaReduceMotion",
+                               "-openingComputerHand", "scissors"]
         app.launch()
         openSeotdaMenu(app)
         XCTAssertFalse(item(app, "seotda.menu.resume").exists)
         app.buttons["seotda.menu.computers.2"].tap()
         app.buttons["seotda.menu.level.easy"].tap()
         app.buttons["seotda.menu.start"].tap()
+        // 컴퓨터 둘은 가위를 낸다: 바위를 낸 내가 혼자 남아 방향을 고른다.
+        XCTAssertTrue(app.buttons["multi.hand.rock"].waitForExistence(timeout: 8))
+        XCTAssertFalse(item(app, "seotda.table").exists)
+        app.buttons["multi.hand.rock"].tap()
+        XCTAssertTrue(app.buttons["multi.direction.clockwise"].waitForExistence(timeout: 8))
+        app.buttons["multi.direction.clockwise"].tap()
         XCTAssertTrue(item(app, "seotda.table").waitForExistence(timeout: 8))
         for seat in 0..<3 { XCTAssertTrue(item(app, "seotda.seat.\(seat)").exists) }
         XCTAssertFalse(item(app, "seotda.seat.3").exists)
@@ -82,11 +89,17 @@ final class SeotdaUITests: XCTestCase {
 
     @MainActor func test_앱을_다시_열면_섯다_판을_이어_한다() {
         let app = XCUIApplication()
-        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-seotdaReduceMotion"]
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-seotdaReduceMotion",
+                               "-openingComputerHand", "scissors"]
         app.launch()
         openSeotdaMenu(app)
         app.buttons["seotda.menu.computers.1"].tap()
         app.buttons["seotda.menu.start"].tap()
+        // 컴퓨터 하나는 두 사람 가위바위보다: 바위로 이기고 선을 고른다.
+        XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 8))
+        app.buttons["opening.hand.rock"].tap()
+        XCTAssertTrue(app.buttons["opening.first"].waitForExistence(timeout: 8))
+        app.buttons["opening.first"].tap()
         XCTAssertTrue(waitEnabled(app.buttons["seotda.button.die"]))
         app.terminate()
         app.launchArguments = ["-noPush", "-noGameCenter", "-instantComputer", "-seotdaReduceMotion"]

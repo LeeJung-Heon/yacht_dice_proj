@@ -43,18 +43,30 @@ struct SeotdaLocalMatchTests {
         return match
     }
 
-    @Test("새 경기는 컴퓨터 수만큼 좌석을 두고 표를 받고 저장한다")
+    private let fast = OpeningTiming(pick: .seconds(60), choose: .seconds(60), reveal: .zero, tie: .zero,
+                                     computerThinking: 0...0, timeoutsEnabled: false)
+
+    /// 판이 열릴 때까지(가위바위보의 비동기 단계가 끝날 때까지) 기다린다.
+    private func until(_ condition: @MainActor () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    @Test("새 경기는 컴퓨터 수만큼 좌석을 두고 표를 받고, 가위바위보로 선을 정한 뒤 저장한다")
     func 새_경기() async {
         let rewards = FakeSeotdaRewards(), saves = store()
-        let match = SeotdaLocalMatch(computers: [.hard, .hard], seed: 11, store: saves, rewards: rewards)
+        let match = SeotdaLocalMatch(computers: [.hard, .hard], seed: 11, store: saves, rewards: rewards,
+                                     hands: { _, _ in .scissors }, openingTiming: fast)
         match.thinking = 0...0
         match.presentationTimeout = .milliseconds(5)
         match.start()
+        await match.throwHand(.rock)
+        await match.chooseDirection(clockwise: true)
         await match.waitForComputers()
         #expect(match.state.players == 3)
         #expect(match.state.chips.reduce(0, +) + match.state.pot == 60 * man)
         #expect(match.state.ante == man)
-        #expect(match.model.seats.map(\.name) == ["나", "컴퓨터 1", "컴퓨터 2"])
+        #expect(match.model?.seats.map(\.name) == ["나", "컴퓨터 1", "컴퓨터 2"])
         #expect(rewards.begun == [.hard])
         #expect(saves.load()?.state == match.state)
     }
@@ -112,7 +124,7 @@ struct SeotdaLocalMatchTests {
         #expect(m.result == .init(won: false, reward: nil))
         #expect(!m.state.seated[0])
         // 남은 컴퓨터 둘의 다음 판(앤티·나누기)은 화면에 넘기지 않고 내가 일어나는 데서 끝난다.
-        #expect(m.model.events.last == .stoodUp(seat: 0))
+        #expect(m.model?.events.last == .stoodUp(seat: 0))
         #expect(rewards.finished == [false])
         #expect(finished == [false])
         #expect(saves.load() == nil)
@@ -131,7 +143,7 @@ struct SeotdaLocalMatchTests {
         }
         #expect(Seotda.winner(m.state) == 0)
         #expect(m.result == .init(won: true, reward: 25_000))
-        #expect(m.model.result == m.result)
+        #expect(m.model?.result == m.result)
         #expect(rewards.finished == [true])
     }
 
@@ -174,6 +186,83 @@ struct SeotdaLocalMatchTests {
         let s = Seotda.start(chips: [20 * man, 20 * man, 20 * man], ante: man, dealer: 0, clockwise: true, deck: deck([]))
         #expect(SeotdaSave(state: s, levels: [nil, .hard, .hard]).subtitle == "컴퓨터 2명 · 어려움")
         #expect(SeotdaSave(state: s, levels: [nil, .easy]).subtitle == "컴퓨터 1명 · 쉬움")
+    }
+
+    @Test("컴퓨터가 하나면 두 사람 가위바위보 뒤 이긴 사람이 선을 고른다")
+    func 컴퓨터_하나면_가위바위보_뒤_이긴_사람이_선을_고른다() async {
+        let saves = store()
+        let m = SeotdaLocalMatch(computers: [.easy], seed: 5, store: saves, rewards: FakeSeotdaRewards(),
+                                 hands: { _, _ in .scissors }, openingTiming: fast)
+        m.thinking = 0...0
+        m.presentationTimeout = .milliseconds(5)
+        m.start()
+        #expect(m.model == nil && m.opening != nil && m.multiOpening == nil)
+        m.opening?.pick(.rock)
+        await until { m.opening?.choosingHere == true }
+        m.opening?.choose(first: false)
+        await until { m.model != nil }
+        #expect(m.state?.dealer == 1 && m.state?.clockwise == true)
+        #expect(saves.load()?.state.dealer == 1)
+        m.stop()
+    }
+
+    @Test("컴퓨터가 셋이면 여럿 가위바위보로 선과 방향을 정한다")
+    func 컴퓨터_셋이면_여럿_가위바위보로_선과_방향을_정한다() async {
+        let m = SeotdaLocalMatch(computers: [.easy, .easy, .easy], seed: 9, store: store(), rewards: FakeSeotdaRewards(),
+                                 hands: { _, _ in .scissors }, openingTiming: fast)
+        m.thinking = 0...0
+        m.presentationTimeout = .milliseconds(5)
+        m.start()
+        #expect(m.model == nil && m.multiOpening != nil && m.opening == nil)
+        await m.throwHand(.rock)
+        #expect(m.model == nil && m.multiOpening?.canChoose == true)
+        await m.chooseDirection(clockwise: false)
+        #expect(m.state?.dealer == 0 && m.state?.clockwise == false && m.state?.players == 4)
+        m.stop()
+    }
+
+    @Test("가위바위보로 선을 정하기 전에는 저장하지 않고, 그 사이 나가면 저장 없이 진다")
+    func 가위바위보_전에는_저장하지_않는다() async {
+        let saves = store(), rewards = FakeSeotdaRewards()
+        let m = SeotdaLocalMatch(computers: [.easy, .easy], seed: 3, store: saves, rewards: rewards,
+                                 hands: { _, _ in .scissors }, openingTiming: fast)
+        m.start()
+        #expect(saves.load() == nil)
+        m.perform(.leave)
+        await m.waitForComputers()
+        #expect(saves.load() == nil && m.result == .init(won: false, reward: nil) && rewards.finished == [false])
+    }
+
+    @Test("이어 받은 판을 끝까지 두면 표를 새로 받지 않고 이긴 경기의 보상은 한 번만 청구한다")
+    func 이어_받은_판을_끝까지_두면_한_번만_청구한다() async {
+        let saves = store(), first = FakeSeotdaRewards(), later = FakeSeotdaRewards()
+        let s = Seotda.start(chips: [20 * man, man, man], ante: man, dealer: 0, clockwise: true,
+                             deck: deck([.m10Yeol, .m02Hongdan, .m03Hongdan, .m10Cheongdan, .m08Pi1, .m07Chodan]))
+        _ = match(s, levels: [nil, .hard, .hard], store: saves, rewards: first)
+        let resumed = SeotdaLocalMatch(resume: saves, rewards: later)!
+        resumed.thinking = 0...0
+        resumed.presentationTimeout = .milliseconds(5)
+        resumed.minimumClaimAge = 0
+        resumed.start()
+        while resumed.result == nil, Seotda.currentSeat(resumed.state) == 0 {
+            resumed.perform(.bet(.check))
+            await resumed.waitForComputers()
+        }
+        await resumed.waitForComputers()
+        #expect(resumed.result == .init(won: true, reward: 25_000))
+        #expect(later.begun.isEmpty && later.finished == [true] && first.finished.isEmpty)
+    }
+
+    @Test("표 없이 끝난 경기는 앞선 경기의 보상을 결과에 보이지 않는다")
+    func 한_판_더_직후_옛_보상을_보이지_않는다() async {
+        let backend = RecordingWalletBackend()
+        let wallet = WalletStore(backend: backend, isAccount: { true }, defaults: UserDefaults(suiteName: "seotda.wallet.\(UUID().uuidString)")!)
+        let rewards = WalletSeotdaRewards(wallet: wallet)
+        await rewards.begin(level: .hard)
+        #expect(await rewards.finish(won: true) == 15_000)
+        // 다음 경기는 표를 받지 못했다(로그아웃·통신 실패). 지갑에 남은 앞선 보상을 이번 결과로 보이지 않는다.
+        #expect(await rewards.finish(won: true) == nil)
+        #expect(await rewards.retry() == nil)
     }
 
     @Test("내 차례가 아니면 내 수를 받지 않는다")

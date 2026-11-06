@@ -114,6 +114,7 @@ final class AppContainer {
             try? store.clear()
             seotdaStore.clear()
         }
+        savedSeotda = seotdaStore.load()
         if arguments.contains("-resetSafetyHint") { UserDefaults.standard.removeObject(forKey: "hasSeenOnlineSafetyHint") }
         do {
             stage = DiceStage(library: try TrajectoryLibrary.bundled())
@@ -267,6 +268,9 @@ final class AppContainer {
         case .bot(let level)?:
             roomGame = game
             startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
+        case .bots(let levels)? where game == .seotda:
+            roomGame = game
+            startRoomSeotdaBot(levels: levels.map { BotDifficulty(rawValue: $0) ?? .normal })
         case .bots(let levels)?:
             roomGame = game
             startRoomGroupBotGame(levels: levels)
@@ -409,8 +413,8 @@ final class AppContainer {
         case .alkkagi: startAlkkagiBot(level)
         case .archery: startArcheryBot(level)
         case .matgo: startMatgoBot(level)
-        // 섯다 방은 20b에서 열고, 그때 사람 하나와 컴퓨터의 방도 기기 안 판으로 연다.
-        case .seotda: break
+        // 섯다 방의 사람 하나와 컴퓨터는 기기 안 판으로 연다(보상 없음).
+        case .seotda: startRoomSeotdaBot(levels: [level])
         }
     }
 
@@ -587,6 +591,7 @@ final class AppContainer {
         }
         stopCurrentGame()
         savedRecord = store.load()
+        reloadSavedSeotda()
         status = .menu(game)
     }
 
@@ -620,30 +625,60 @@ final class AppContainer {
     /// 섯다는 좌석 수가 바뀌고 상태를 저장하므로 다른 게임의 저장 칸과 따로 둔다.
     private let seotdaStore: SeotdaSaveStore
 
+    /// 방의 컴퓨터 판은 대기실에 매인 판이라 메뉴의 이어 하기 칸과 따로 두고, 열 때마다 비운다.
+    private let roomSeotdaStore = SeotdaSaveStore(defaults: UserDefaults(suiteName: "seotda.room") ?? .standard)
+
     /// 섯다가 아닌 컴퓨터 판의 보상 표를 받는다. 표는 한 장뿐이므로 섯다의 이어 할 경기를 함께 지운다.
     private func beginComputerTicket(game: String, level: BotDifficulty) {
         seotdaStore.clear()
+        savedSeotda = nil
         Task { await wallet.beginComputerGame(game: game, level: level) }
     }
 
-    /// 저장된 섯다 경기가 있으면 메뉴의 이어 하기 카드에 쓴다.
-    var savedSeotda: SeotdaSave? { seotdaStore.load() }
+    /// 저장된 섯다 경기. 메뉴의 이어 하기 카드에 쓰고, 저장이 바뀌는 곳(새 경기·이어 하기 실패·메뉴로 돌아옴)마다 다시 읽는다.
+    private(set) var savedSeotda: SeotdaSave?
+
+    private func reloadSavedSeotda() { savedSeotda = seotdaStore.load() }
 
     /// 컴퓨터 `computers`명(1–3, 모두 같은 단계)과 새 섯다 경기를 연다.
     func startSeotdaBot(computers: Int, level: BotDifficulty) {
         // 지갑의 컴퓨터 보상 표는 한 장뿐이므로 새 섯다 경기는 다른 게임의 이어 할 판도 지운다.
         seotdaStore.clear()
+        savedSeotda = nil
         try? store.clear()
         savedRecord = nil
         let match = SeotdaLocalMatch(computers: Array(repeating: level, count: max(1, min(3, computers))),
                                      seed: UInt64.random(in: 1...UInt64.max), store: seotdaStore,
-                                     rewards: WalletSeotdaRewards(wallet: wallet))
+                                     rewards: WalletSeotdaRewards(wallet: wallet), hands: seotdaHands, openingTiming: openingTiming)
         launchSeotda(match)
+    }
+
+    /// 섯다 방에서 사람 하나와 컴퓨터(좌석마다의 단계)로 여는 기기 안 판. 보상이 없고 이어 하기로 남기지 않는다.
+    func startRoomSeotdaBot(levels: [BotDifficulty]) {
+        roomSeotdaStore.clear()
+        let match = SeotdaLocalMatch(computers: Array(levels.prefix(3)), seed: UInt64.random(in: 1...UInt64.max),
+                                     store: roomSeotdaStore, rewards: NoSeotdaRewards(), hands: seotdaHands,
+                                     openingTiming: openingTiming)
+        match.minimumClaimAge = 0
+        launchSeotda(match)
+    }
+
+    /// 결과의 "한 판 더": 방에서 연 판이면 같은 컴퓨터로 방의 판을, 아니면 같은 수·단계로 메뉴의 새 경기를 연다.
+    func seotdaAgain(levels: [BotDifficulty]) {
+        if roomGame == .seotda, rooms.room != nil { startRoomSeotdaBot(levels: levels) }
+        else { startSeotdaBot(computers: levels.count, level: levels.first ?? .normal) }
+    }
+
+    /// UI 시험이 컴퓨터 손을 정한다(`-openingComputerHand`). 정하지 않으면 무작위다.
+    private var seotdaHands: (@Sendable (Int, Int) -> Hand)? {
+        guard let hand = openingHand else { return nil }
+        return { _, _ in hand }
     }
 
     func resumeSeotda() {
         guard let match = SeotdaLocalMatch(resume: seotdaStore, rewards: WalletSeotdaRewards(wallet: wallet)) else {
             seotdaStore.clear()
+            savedSeotda = nil
             return
         }
         launchSeotda(match)

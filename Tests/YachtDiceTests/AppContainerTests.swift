@@ -458,10 +458,41 @@ struct AppContainerTests {
         container.startSeotdaBot(computers: 1, level: .easy)
         #expect(store.load() == nil)
         #expect(container.savedRecord == nil)
+        // 섯다는 가위바위보로 선을 정한 뒤부터 저장하므로, 판이 열려 저장된 것과 같은 저장을 둔다.
+        let state = Seotda.start(chips: [200_000, 200_000], ante: 10_000, dealer: 0, clockwise: true, seed: 1)
+        seotda.save(SeotdaSave(state: state, levels: [nil, .easy]))
         container.returnToMenu()
         #expect(container.savedSeotda != nil)
         container.startMatgoBot(.easy)
+        #expect(container.savedSeotda == nil && seotda.load() == nil)
+    }
+
+    @Test("쓸 수 없는 섯다 저장은 이어 하기를 누르면 메뉴 카드에서 바로 사라진다")
+    func 쓸_수_없는_섯다_저장은_이어하기가_사라진다() throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seotda = SeotdaSaveStore(defaults: UserDefaults(suiteName: "seotda.broken.\(UUID().uuidString)")!)
+        let state = Seotda.start(chips: [200_000, 200_000], ante: 10_000, dealer: 0, clockwise: true, seed: 1)
+        seotda.save(SeotdaSave(state: state, levels: [nil, .easy, .easy]))
+        let container = AppContainer(store: store, seotdaStore: seotda, arguments: ["-openingNoTimeout", "-noGameCenter"])
+        #expect(container.savedSeotda != nil)
+        container.resumeSeotda()
         #expect(container.savedSeotda == nil)
+        if case .playingSeotda = container.status { Issue.record("깨진 저장으로 판을 열었다") }
+    }
+
+    @Test("섯다 방의 컴퓨터 판은 좌석마다의 단계로 보상 없이 열고 메뉴의 이어 하기로 남기지 않는다")
+    func 섯다_방_컴퓨터_판은_좌석마다_단계로_보상_없이_연다() throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seotda = SeotdaSaveStore(defaults: UserDefaults(suiteName: "seotda.room.\(UUID().uuidString)")!)
+        let container = AppContainer(store: store, seotdaStore: seotda, arguments: ["-openingNoTimeout", "-noGameCenter"])
+        defer { container.returnToHub() }
+        container.startRoomSeotdaBot(levels: [.hard, .easy])
+        guard case .playingSeotda(let match) = container.status else { Issue.record("섯다가 아니다"); return }
+        #expect(match.levels == [nil, .hard, .easy])
+        #expect(match.rewards is NoSeotdaRewards)
+        #expect(seotda.load() == nil && container.savedSeotda == nil)
     }
 
     private func makeContainer() throws -> (AppContainer, URL) {
