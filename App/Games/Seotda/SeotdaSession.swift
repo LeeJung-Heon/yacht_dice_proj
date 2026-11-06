@@ -45,7 +45,8 @@ enum SeotdaSession {
                                 pot: v.pot, ante: v.ante, round: v.round, handNumber: v.handNumber,
                                 rematch: v.rematch.flatMap(SeotdaRematchReason.init(rawValue:)),
                                 buttons: buttons, events: events, showdown: showdown, result: result,
-                                online: online, revealOrder: revealOrder)
+                                online: online, revealOrder: revealOrder,
+                                firstOutcomes: hand.first.map(SeotdaGuide.outcomes(first:)) ?? [])
     }
 
     static func move(for action: SeotdaTableAction) -> Seotda.Move? {

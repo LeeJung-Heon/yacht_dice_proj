@@ -11,6 +11,14 @@ struct SeotdaTableView: View {
     @State private var openedCards: Set<HwatuCard> = []
     @State private var showingGuide = false
     @State private var confirmingLeave = false
+    @State private var showingFirstOutcomes = false
+    @State private var outcomePanelFrame: CGRect = .zero
+    @State private var outcomeBadgeFrame: CGRect = .zero
+    @State private var firstCardFrame: CGRect = .zero
+    @State private var arenaFrame: CGRect = .zero
+    private enum OutcomeFocus: Hashable { case card(Int), badge }
+    @State private var outcomeOpener: OutcomeFocus = .badge
+    @AccessibilityFocusState private var outcomeFocus: OutcomeFocus?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private let theme = SeotdaStyle.theme
@@ -28,6 +36,10 @@ struct SeotdaTableView: View {
     private var opponents: [SeotdaTableModel.Seat] { shown.seats.filter { $0.seat != shown.mySeat } }
     private var mine: SeotdaTableModel.Seat? { shown.seats.first { $0.seat == shown.mySeat } }
     private var myHandVisible: Bool { shown.myCards.count == 2 && shown.myCards.allSatisfy { openedCards.contains($0) } }
+    private var firstOutcomeVisible: Bool {
+        playback.showdown == nil && !myHandVisible && !shown.firstOutcomes.isEmpty
+            && shown.myCards.first.map { openedCards.contains($0) } == true
+    }
 
     var body: some View {
         ZStack {
@@ -39,6 +51,9 @@ struct SeotdaTableView: View {
                         ScrollView {
                             VStack(spacing: 18) {
                                 if let mine { mySeat(mine) }
+                                if showingFirstOutcomes && firstOutcomeVisible {
+                                    firstOutcomeList.frame(height: 440)
+                                }
                                 pot
                                 ForEach(opponents) { seat($0) }
                                 if let showdown = playback.showdown { comparison(showdown) }
@@ -48,10 +63,11 @@ struct SeotdaTableView: View {
                     } else {
                         VStack(spacing: 10) {
                             ScrollView {
-                                VStack(spacing: 10) {
+                                VStack(spacing: opponents.count == 3 && playback.showdown == nil ? 6 : 10) {
                                     ring
                                     if let showdown = playback.showdown { comparison(showdown) }
                                 }.padding(.top, 6).padding(.bottom, 8)
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: { arenaFrame = $0 }
                             }
                             if let mine { mySeat(mine) }
                             bets
@@ -62,6 +78,17 @@ struct SeotdaTableView: View {
                 .overlayPreferenceValue(SeotdaAnchors.self) { anchors in
                     GeometryReader { geometry in flight(anchors, geometry: geometry) }
                         .allowsHitTesting(false).accessibilityHidden(true)
+                }
+                .overlayPreferenceValue(SeotdaAnchors.self) { anchors in
+                    GeometryReader { geometry in
+                        if !large, showingFirstOutcomes, firstOutcomeVisible,
+                           let mine = anchors["seat.\(shown.mySeat)"] {
+                            let top = arenaFrame.maxY - geometry.frame(in: .named("seotda.table")).minY
+                            let height = min(144, max(0, geometry[mine].minY - top - 8))
+                            firstOutcomeList.frame(width: geometry.size.width - 24, height: height)
+                                .position(x: geometry.size.width / 2, y: geometry[mine].minY - 8 - height / 2)
+                        }
+                    }
                 }
             }
             if let result = shown.result { resultView(result) }
@@ -81,6 +108,13 @@ struct SeotdaTableView: View {
                 }
             }
         }
+        .coordinateSpace(name: "seotda.table")
+        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named("seotda.table")).onEnded { tap in
+            if showingFirstOutcomes, !outcomePanelFrame.contains(tap.location),
+               !outcomeBadgeFrame.contains(tap.location), !firstCardFrame.contains(tap.location) {
+                setFirstOutcomes(false)
+            }
+        })
         .foregroundStyle(theme.ink).tint(theme.brass).preferredColorScheme(.dark)
         .sheet(isPresented: $showingGuide) { SeotdaGuideView(myHand: myHandVisible ? shown.myHand : nil) }
         .confirmationDialog("나가기", isPresented: Binding(get: { confirmingLeave && model.online == nil }, set: { confirmingLeave = $0 }), titleVisibility: .visible) {
@@ -89,18 +123,40 @@ struct SeotdaTableView: View {
         }
         .onAppear { receive() }
         .onChange(of: model) { old, new in
-            if old.handNumber != new.handNumber || !new.myCards.starts(with: old.myCards) { openedCards = [] }
+            if old.handNumber != new.handNumber || !new.myCards.starts(with: old.myCards) {
+                openedCards = []
+                showingFirstOutcomes = false
+            }
             receive()
+        }
+        .onChange(of: firstOutcomeVisible) { _, visible in
+            if !visible { showingFirstOutcomes = false }
         }
         .onChange(of: systemReduceMotion) { _, _ in receive() }
         .onChange(of: playback.cue) { _, cue in
-            if cue == .ante || cue == .rematch { openedCards = [] }
+            if cue == .ante || cue == .rematch {
+                openedCards = []
+                showingFirstOutcomes = false
+            }
         }
         .onDisappear { playback.cancel() }
     }
 
     private func receive() {
         playback.receive(model, reduced: reduced, hold: ProcessInfo.processInfo.arguments.contains("-seotdaHoldShowdown"))
+    }
+
+    private func setFirstOutcomes(_ visible: Bool) {
+        withAnimation(reduced ? nil : .easeOut(duration: 0.18)) { showingFirstOutcomes = visible }
+    }
+
+    private var firstOutcomeList: some View {
+        SeotdaFirstOutcomeList(outcomes: shown.firstOutcomes) {
+            setFirstOutcomes(false)
+            outcomeFocus = outcomeOpener
+        }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: { outcomePanelFrame = $0 }
+            .transition(.opacity)
     }
 
     private var header: some View {
@@ -120,14 +176,22 @@ struct SeotdaTableView: View {
     @ViewBuilder private var ring: some View {
         if opponents.count == 3 {
             seat(opponents[1]).frame(maxWidth: 170)
-            pot
-            HStack(alignment: .top, spacing: 30) { seat(opponents[0]); seat(opponents[2]) }
+            if playback.showdown == nil {
+                HStack(alignment: .center, spacing: 8) {
+                    seat(opponents[0])
+                    pot.frame(width: 92)
+                    seat(opponents[2])
+                }
+            } else {
+                pot
+                HStack(alignment: .top, spacing: 30) { seat(opponents[0]); seat(opponents[2]) }
+            }
         } else if opponents.count == 2 {
             HStack(alignment: .top, spacing: 16) { ForEach(opponents) { seat($0) } }
-            pot.padding(.vertical, playback.showdown == nil ? 22 : 0)
+            pot.padding(.vertical, playback.showdown == nil ? 12 : 0)
         } else {
             ForEach(opponents) { seat($0).frame(maxWidth: 200) }
-            pot.padding(.vertical, playback.showdown == nil ? 36 : 0)
+            pot.padding(.vertical, playback.showdown == nil ? 18 : 0)
         }
     }
 
@@ -145,7 +209,7 @@ struct SeotdaTableView: View {
                 Text("다이").font(.caption.bold()).accessibilityIdentifier("seotda.seat.\(seat.seat).folded")
             }
         }
-        .frame(maxWidth: .infinity).padding(large ? 12 : 8)
+        .frame(maxWidth: .infinity).padding(large ? 12 : opponents.count == 3 && playback.showdown == nil ? 6 : 8)
         .background(theme.plate, in: RoundedRectangle(cornerRadius: 26))
         .overlay { turnRing(seat) }
         .opacity(seat.isSeated ? 1 : 0.45)
@@ -249,7 +313,7 @@ struct SeotdaTableView: View {
     private func mySeat(_ seat: SeotdaTableModel.Seat) -> some View {
         VStack(spacing: 10) {
             let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-            layout { name(seat); if !large { Spacer(minLength: 0) }; chips(seat) }
+            layout { name(seat); if !large { Spacer(minLength: 0) }; chips(seat); bet(seat) }
             if playback.showdown != nil {
                 publicCards(seat, width: 62)
                 if playback.revealedSeats.contains(seat.seat), let hand = seat.hand {
@@ -257,19 +321,36 @@ struct SeotdaTableView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                let handLayout = large ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 20))
+                let handLayout = large ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
                 handLayout {
                     HStack(spacing: 8) {
                         ForEach(0..<2, id: \.self) { index in myCard(index) }
                     }
                     VStack(spacing: 10) {
-                        if myHandVisible, let hand = shown.myHand {
-                            Text("내 패 \(hand.name)").font(.headline.bold()).fixedSize(horizontal: false, vertical: true)
-                                .padding(10).foregroundStyle(theme.brassInk).background(theme.brass, in: RoundedRectangle(cornerRadius: 18))
-                                .accessibilityLabel(SeotdaStyle.myHandSpoken(hand)).accessibilityIdentifier("seotda.myHand")
+                        if firstOutcomeVisible, let first = shown.myCards.first {
+                            SeotdaFirstOutcomeBadge(first: first, outcomes: shown.firstOutcomes) {
+                                outcomeOpener = .badge
+                                setFirstOutcomes(!showingFirstOutcomes)
+                            }
+                            .accessibilityFocused($outcomeFocus, equals: .badge)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: { outcomeBadgeFrame = $0 }
                         }
-                        bet(seat)
-                    }
+                        if myHandVisible, let hand = shown.myHand {
+                            HStack(spacing: large ? 14 : 8) {
+                                SeotdaOutcomeLadder(steps: [hand.step], confirmed: true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(hand.name + (hand.special == nil ? "" : " ※"))
+                                    Text("\(hand.step)/\(SeotdaGuide.ladder.count)").monospacedDigit()
+                                }
+                                .font(.headline.bold()).fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10).foregroundStyle(theme.brassInk)
+                                .background(theme.brass, in: RoundedRectangle(cornerRadius: 18))
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(SeotdaStyle.myHandSpoken(hand)).accessibilityIdentifier("seotda.myHand")
+                        }
+                    }.frame(maxWidth: .infinity, minHeight: large ? 0 : 114)
                 }
             }
         }
@@ -281,7 +362,13 @@ struct SeotdaTableView: View {
     private func myCard(_ index: Int) -> some View {
         let card = shown.myCards.indices.contains(index) ? shown.myCards[index] : nil
         let opened = card.map { openedCards.contains($0) } ?? false
-        return Button { if let card { reveal(card) } } label: {
+        return Button {
+            if opened && index == 0 && firstOutcomeVisible {
+                outcomeOpener = .card(index)
+                setFirstOutcomes(!showingFirstOutcomes)
+            }
+            else if let card { reveal(card) }
+        } label: {
             SeotdaCardFace(card: card, reveal: opened ? 1 : 0).frame(width: 60)
                 .opacity(card == nil ? 0.18 : 1)
         }
@@ -290,15 +377,24 @@ struct SeotdaTableView: View {
             if let card { reveal(card) }
         })
         .accessibilityLabel(opened ? card?.spokenName ?? "덮인 패" : "덮인 패")
-        .accessibilityHint(opened ? "" : "누르거나 끌어 펼친다")
+        .accessibilityHint(opened ? (index == 0 && firstOutcomeVisible ? "가능한 족보 목록을 연다" : "") : "누르거나 끌어 펼친다")
         .accessibilityIdentifier("seotda.myCard.\(index)")
+        .accessibilityFocused($outcomeFocus, equals: .card(index))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: {
+            if index == 0 { firstCardFrame = $0 }
+        }
     }
 
     private func reveal(_ card: HwatuCard) {
         guard !openedCards.contains(card) else { return }
         SeotdaSounds.play(.flip)
         withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) { _ = openedCards.insert(card) }
-        if myHandVisible, let hand = shown.myHand { AccessibilityNotification.Announcement(SeotdaStyle.myHandSpoken(hand)).post() }
+        if myHandVisible, let hand = shown.myHand {
+            showingFirstOutcomes = false
+            AccessibilityNotification.Announcement(SeotdaStyle.myHandSpoken(hand)).post()
+        } else if firstOutcomeVisible, let first = shown.myCards.first, first == card {
+            AccessibilityNotification.Announcement(SeotdaFirstOutcomeBadge(first: first, outcomes: shown.firstOutcomes, onOpen: {}).spoken).post()
+        }
     }
 
     private var bets: some View {
