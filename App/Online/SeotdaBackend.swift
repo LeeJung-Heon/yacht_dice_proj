@@ -72,13 +72,16 @@ actor InMemorySeotdaServer {
     private let chips: [Int]
     private let ante: Int
     private let house: [Bool]
+    /// 서버 대역이 곧바로 두는 좌석(집 좌석과 UI 시험의 상대 사람 좌석).
+    private let autoplay: Set<Int>
     private var transports: [Int: InMemoryTurnTransport] = [:]
     private var random = SplitMix(seed: 7)
 
-    init(chips: [Int], ante: Int, house: [Bool]) {
+    init(chips: [Int], ante: Int, house: [Bool], autoplay: Set<Int>? = nil) {
         self.chips = chips
         self.ante = ante
         self.house = house
+        self.autoplay = autoplay ?? Set(house.indices.filter { house[$0] })
     }
 
     func attach(_ transport: InMemoryTurnTransport, seat: Int) { transports[seat] = transport }
@@ -132,7 +135,7 @@ actor InMemorySeotdaServer {
         var s = start
         var events = s.events
         var guardCount = 0
-        while let seat = Seotda.currentSeat(s), house.indices.contains(seat), house[seat], guardCount < 200 {
+        while let seat = Seotda.currentSeat(s), autoplay.contains(seat), guardCount < 200 {
             s = Seotda.apply(SeotdaBot.move(for: s, level: .easy, using: &random), to: s)
             events += s.events
             guardCount += 1

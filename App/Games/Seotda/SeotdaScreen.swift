@@ -53,3 +53,36 @@ struct SeotdaPlayScreen: View {
         }
     }
 }
+
+/// 온라인 섯다 판의 앱 연결. 가위바위보(2좌석은 두 사람, 3–4좌석은 여럿)로 선이 정해지면 서버가 나눈 판을 그리고, 수는 서버로 보낸다.
+/// 판 도중 나가면 그 판을 다이하고 일어나며(서버 `leave_match`), 끝났거나 일어났으면 결과에서 대기실로 돌아간다.
+struct SeotdaOnlineScreen: View {
+    let match: SeotdaOnlineMatch
+    let onReturn: () -> Void
+
+    var body: some View {
+        ZStack {
+            if let model = match.model {
+                SeotdaTableView(model: model, onAction: { action in
+                    if case .leave = action {
+                        if !match.isFinished { Task { await match.perform(.leave) } }
+                        onReturn()
+                    } else {
+                        Task { await match.perform(action) }
+                    }
+                }, onPresented: { match.didFinishPresenting() }, onAgain: onReturn)
+            } else {
+                FeltBackground().accessibilityHidden(true)
+            }
+        }
+        .openingLayer(match.opening, seatNames: match.players.map(\.name), firstLabels: ("선", "후"))
+        .overlay {
+            if let multi = match.multiOpening {
+                MultiOpeningView(presentation: multi.presentation,
+                                 onThrow: { hand in Task { await multi.throwHand(hand) } },
+                                 onChoose: { clockwise in Task { await multi.choose(clockwise: clockwise) } })
+            }
+        }
+        .clockScreenPresence(match.setOnScreen)
+    }
+}

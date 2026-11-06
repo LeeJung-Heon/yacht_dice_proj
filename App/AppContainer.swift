@@ -25,6 +25,7 @@ final class AppContainer {
         case playingMatgo(OnlineMatch<Matgo>)
         /// 서버가 패를 쥐는 온라인 맞고.
         case playingMatgoOnline(MatgoOnlineMatch)
+        case playingSeotdaOnline(SeotdaOnlineMatch)
         /// 기기 안에서 도는 섯다 컴퓨터 대전(2–4인).
         case playingSeotda(SeotdaLocalMatch)
         /// 4인 토너먼트의 추첨·대진표·탈락·우승 화면. 대진 판은 위의 판 상태로 열리고 끝나면 여기로 돌아온다.
@@ -135,6 +136,7 @@ final class AppContainer {
             case .playingArchery(let match): mode = match.mode
             case .playingMatgo(let match): mode = match.mode
             case .playingMatgoOnline(let match): return match.matchID
+            case .playingSeotdaOnline(let match): return match.matchID
             default: return nil
             }
             guard case .online(let id) = mode else { return nil }
@@ -153,6 +155,7 @@ final class AppContainer {
         }
         if arguments.contains("-fakeOmokNearWin") { startOmokNearWin() }
         if arguments.contains("-fakeMatgoOnline") { openFakeMatgoOnline() }
+        if arguments.contains("-fakeSeotdaOnline") { openFakeSeotdaOnline() }
         if let scenario = argument("-fakeGroupMatch") { openFakeGroupMatch(scenario: scenario) }
         if arguments.contains("-fakeRoom") {
             // 작은 화면 시험에서 같은 고정 방의 허브 복귀 카드도 확인한다.
@@ -239,7 +242,7 @@ final class AppContainer {
         case .playingAlkkagi: .alkkagi
         case .playingArchery: .archery
         case .playingMatgo, .playingMatgoOnline: .matgo
-        case .playingSeotda: .seotda
+        case .playingSeotda, .playingSeotdaOnline: .seotda
         default: nil
         }
     }
@@ -477,6 +480,7 @@ final class AppContainer {
         case .playingArchery(let match): return live(match)
         case .playingMatgo(let match): return live(match)
         case .playingMatgoOnline(let match): return !match.isFinished
+        case .playingSeotdaOnline(let match): return !match.isFinished
         default: return false
         }
     }
@@ -508,6 +512,7 @@ final class AppContainer {
         if case .playingArchery(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingMatgo(let match) = status, match.mode == .online(matchID: id.uuidString) { return }
         if case .playingMatgoOnline(let match) = status, match.matchID == id { return }
+        if case .playingSeotdaOnline(let match) = status, match.matchID == id { return }
         if supabase.uid == nil { await supabase.restoreSession() }
         guard let row = try? await supabase.fetchMatch(id: id) else {
             onlineError = "매치를 읽지 못했다"
@@ -1068,10 +1073,39 @@ final class AppContainer {
                                                needsOpening: decoded?["matgo"] == nil, transport: transport,
                                                backend: SupabaseMatgoBackend(client: supabase.client), openingTiming: openingTiming))
             return true
+        case .seotda:
+            if case .playingSeotdaOnline(let match) = status, match.matchID == row.id { return true }
+            guard !spectating, let seat = row.seat(of: localUid) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
+            onlineError = nil
+            let players = row.seats(localUid: localUid).enumerated().map { index, player in
+                SeotdaSession.Seat(name: player.name ?? (player.bot != nil ? "컴퓨터" : "상대"), avatarStyle: index, isComputer: player.bot != nil)
+            }
+            // 선이 정해지는 순간 서버가 나눠 log.seotda를 쓰므로, 그것이 없으면 아직 가위바위보 중이다.
+            let decoded = try? JSONSerialization.jsonObject(with: row.log) as? [String: Any]
+            launchSeotdaOnline(SeotdaOnlineMatch(matchID: row.id, mySeat: seat, players: players, stake: row.stake ?? 0, held: 0,
+                                                 transport: transport, backend: SupabaseSeotdaBackend(client: supabase.client),
+                                                 groupSeats: row.seatCount > 2 ? row.groupSeats : nil, needsOpening: decoded?["seotda"] == nil,
+                                                 groupOpening: row.seatCount > 2 ? row.opening : nil, openingTiming: openingTiming))
+            return true
         default:
             onlineError = "아직 지원하지 않는 게임이다: \(row.game)"
             return false
         }
+    }
+
+    /// 온라인 섯다 판을 연다. 끝나거나 내가 일어나면 서버가 정산한 손익을 읽어 결과에 넣는다.
+    func launchSeotdaOnline(_ match: SeotdaOnlineMatch) {
+        match.onFinished = { [weak self, weak match] in
+            guard let self, let match else { return }
+            Task {
+                await self.records.reload()
+                await self.wallet.track(match: match.matchID, outcome: .unfinished, serverEnded: true)
+                if let money = self.wallet.money(for: match.matchID), money.state != .pending { match.settledNet = money.amount }
+            }
+        }
+        stopCurrentGame()
+        status = .playingSeotdaOnline(match)
+        match.start()
     }
 
     /// 온라인 맞고 판을 연다. 끝나면 서버가 곧바로 정산한 돈을 읽어 결과에 넣는다.
@@ -1186,6 +1220,7 @@ final class AppContainer {
         case .playingMatgo(let match): match.stop()
         case .playingMatgoOnline(let match): match.stop()
         case .playingSeotda(let match): match.stop()
+        case .playingSeotdaOnline(let match): match.stop()
         default: break
         }
     }
