@@ -1,0 +1,134 @@
+import SwiftUI
+import GameCore
+
+struct SnakesTableView: View {
+    let model: SnakesTableModel
+    let onAction: (SnakesTableAction) -> Void
+    let onPresented: () -> Void
+    let onAgain: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var playback: SnakesPlayback
+    @State private var guide = false
+    @State private var leaving = false
+    @State private var top = false
+    @State private var expanded = false
+
+    init(model: SnakesTableModel, onAction: @escaping (SnakesTableAction) -> Void,
+         onPresented: @escaping () -> Void = {}, onAgain: @escaping () -> Void = {}) {
+        self.model = model; self.onAction = onAction; self.onPresented = onPresented; self.onAgain = onAgain
+        _playback = State(initialValue: SnakesPlayback(model: model, onPresented: onPresented))
+    }
+
+    private var large: Bool { typeSize.isAccessibilitySize }
+    private var reduced: Bool { reduceMotion || ProcessInfo.processInfo.arguments.contains("-snakesReduceMotion") }
+    private var shown: SnakesTableModel { playback.model }
+
+    var body: some View {
+        Group {
+            if let result = shown.result, !playback.isPlaying {
+                SnakesResultView(model: shown, result: result, onAgain: onAgain, onLeave: { onAction(.leave) })
+            } else {
+                VStack(spacing: large ? 8 : 12) {
+                    header
+                    seats
+                    VStack(spacing: 0) {
+                        Group {
+                            if expanded { Color.clear }
+                            else { SnakesBoardView(playback: playback, top: top) }
+                        }.frame(maxWidth: .infinity,maxHeight: .infinity)
+                        boardTools
+                    }.frame(maxWidth: .infinity,maxHeight: .infinity)
+                    controls
+                }.padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+                .background { SnakesStyle.paper.ignoresSafeArea() }
+                .accessibilityHidden(model.showsIntro)
+                .overlay {
+                    if model.showsIntro { SnakesIntroView(map: model.map) { onAction(.dismissIntro) } }
+                }
+            }
+        }
+        .foregroundStyle(SnakesStyle.ink).background(SnakesStyle.paper.ignoresSafeArea())
+        .preferredColorScheme(.light)
+        .preference(key: LightGameSurfacePreference.self,value: true)
+        .sheet(isPresented: $guide) { SnakesGuideView(map: model.map) }
+        .sheet(isPresented: $expanded) {
+            VStack {
+                HStack { Text(SnakesGuide.title(model.map)).font(.headline); Spacer(); Button("닫기") { expanded = false } }.padding()
+                SnakesBoardView(playback: playback, top: true)
+            }.background(SnakesStyle.paper).preferredColorScheme(.light)
+        }
+        .alert("판에서 나가겠는가?", isPresented: $leaving) {
+            Button("취소", role: .cancel) {}
+            Button("나가기", role: .destructive) { onAction(.leave) }
+        }
+        .onChange(of: model, initial: true) { _, target in playback.receive(target, reduced: reduced) }
+        .onChange(of: reduced) { _, value in playback.setReduceMotion(value) }
+        .onDisappear { playback.cancel() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Button { leaving = true } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                .accessibilityLabel("나가기").accessibilityIdentifier("snakes.leave")
+            Spacer(minLength: 0)
+            Text(SnakesGuide.title(model.map)).font(large ? .caption.bold() : .title3.bold())
+                .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.table")
+            Spacer(minLength: 0)
+            Button { guide = true } label: { Image(systemName: "questionmark.circle").frame(width: 44, height: 44) }
+                .accessibilityLabel("규칙").accessibilityIdentifier("snakes.rules")
+        }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
+    }
+
+    private var seats: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: large ? 2 : shown.seats.count), spacing: 8) {
+            ForEach(shown.seats) { seat in
+                VStack(spacing: 4) {
+                    HStack(spacing: 5) {
+                        Image(systemName: SnakesStyle.symbol(seat.token)).font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(SnakesStyle.color(seat.seat)).accessibilityHidden(true)
+                        if large { Text(seat.name).font(.caption2.bold()).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
+                        else { Spacer(minLength: 0) }
+                        if seat.isTurn { Image(systemName: "smallcircle.filled.circle").font(.system(size: 12)).accessibilityHidden(true) }
+                    }
+                    if !large { Text(seat.name).font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
+                    Text("\(seat.cell)칸").font(.caption2.monospacedDigit()).foregroundStyle(SnakesStyle.secondary)
+                        .accessibilityIdentifier("snakes.seat.\(seat.seat).cell")
+                }
+                .frame(maxWidth: .infinity).padding(large ? 8 : 10)
+                .background(seat.isTurn ? Color(red: 1, green: 0.95, blue: 0.82) : SnakesStyle.well.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(seat.isTurn ? SnakesStyle.gold : .clear, lineWidth: 2) }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("\(SnakesStyle.tokenName(seat.token)), \(seat.isTurn ? "차례" : "")")
+            }
+        }
+    }
+
+    private var boardTools: some View {
+        HStack {
+            Button(top ? "기울여서" : "위에서") { top.toggle() }.accessibilityIdentifier("snakes.camera")
+            Spacer()
+            if let waves = shown.wavesIn {
+                Label("\(waves)", systemImage: "water.waves").accessibilityLabel("파도까지 \(waves)바퀴")
+                    .accessibilityIdentifier("snakes.wavesIn")
+                    .foregroundStyle(playback.waveWarning ? SnakesStyle.green : SnakesStyle.secondary)
+                    .padding(5).background(playback.waveWarning ? SnakesStyle.gold : .clear, in: Capsule())
+            }
+            Spacer()
+            Button { expanded = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                .accessibilityLabel("크게 보기").accessibilityIdentifier("snakes.expand")
+        }.font(.caption2.bold()).buttonStyle(.plain).frame(minHeight: 44).padding(.horizontal, 10)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            SnakesDiceView(playback: playback).frame(maxWidth: .infinity).frame(height: large ? 120 : 112)
+            SnakesButton(title: "굴리기", id: "snakes.roll", prominent: true,
+                         enabled: model.canRoll && !playback.isPlaying && !model.showsIntro) { onAction(.roll) }
+                .frame(width: large ? 126 : 104)
+        }.padding(12).background(SnakesStyle.well, in: RoundedRectangle(cornerRadius: 32))
+    }
+}

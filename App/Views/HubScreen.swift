@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 시작 화면. 게임 타일 일곱과 진행 중인 판·전적 카드.
+/// 게임 타일 여덟과 진행 중인 판·전적 카드를 보여준다.
 struct HubScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
@@ -61,14 +61,10 @@ struct HubScreen: View {
 
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
                                                  count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-                            ForEach(GameID.allCases.filter { $0 != .seotda }, id: \.self) { game in
+                            ForEach(GameID.allCases, id: \.self) { game in
                                 gameTile(game)
                             }
                         }
-                        // 일곱째 칸은 한 줄을 채워 홀로 남는 반쪽 타일을 만들지 않는다.
-                        gameTile(.seotda)
-
-
                         RecordsCard(container: container)
                     }
                     .padding(.horizontal, 16).padding(.bottom, 24)

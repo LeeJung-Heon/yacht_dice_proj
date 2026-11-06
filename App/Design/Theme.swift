@@ -73,9 +73,9 @@ struct GameAccent: Sendable {
         // 섯다는 시안 A의 연두 면을 쓰며 체크 표시·차례 고리를 함께 쓴다.
         case .seotda:
             GameAccent(fill: RGB(hex: 0xB5D97A), ink: RGB(hex: 0x24361A), deep: RGB(hex: 0x6F9740))
-        // 뱀주사위의 자리 색이다(Codex가 시안에 맞춰 바꾼다).
+        // 뱀주사위는 구름 정글짐 받침의 세이지색을 쓴다.
         case .snakes:
-            GameAccent(fill: RGB(hex: 0x9CBB83), ink: RGB(hex: 0x26331C), deep: RGB(hex: 0x5E7F4A))
+            GameAccent(fill: RGB(hex: 0x9CB58A), ink: RGB(hex: 0x26331C), deep: RGB(hex: 0x5E7F4A))
         }
     }
 }
@@ -128,16 +128,24 @@ extension EnvironmentValues {
     }
 }
 
-/// 루트에 시스템 모드와 무관한 펠트 테마를 건다.
+/// 기본 펠트 테마를 두고 밝은 게임 화면의 상태 막대도 맞춘다.
 struct ThemedRoot<Content: View>: View {
     let content: Content
+    @State private var lightGameSurface = false
 
     init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
         content
             .environment(\.theme, Theme.felt)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(lightGameSurface ? .light : .dark)
+            .onPreferenceChange(LightGameSurfacePreference.self) { lightGameSurface = $0 }
             .fontDesign(.rounded)
     }
+}
+
+/// 밝은 디오라마 화면에서는 상태 막대도 어두운 글자로 읽히게 한다.
+struct LightGameSurfacePreference: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool,nextValue: () -> Bool) { value = value || nextValue() }
 }

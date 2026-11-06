@@ -24,7 +24,7 @@ final class MenuUITests: XCTestCase {
     }
 
     @MainActor
-    func test_여섯_게임의_격자에서_맞고_메뉴를_연다() {
+    func test_여덟_게임의_격자에서_맞고_메뉴를_연다() {
         for large in [false, true] {
             let app = XCUIApplication()
             app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-UIPreferredContentSizeCategoryName",
@@ -32,7 +32,7 @@ final class MenuUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 10))
             var widths: [CGFloat] = []
-            for game in ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo"] {
+            for game in ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo", "seotda", "snakes"] {
                 let tile = app.buttons["hub.\(game)"]
                 for _ in 0..<8 {
                     if tile.exists && tile.isHittable { break }
@@ -42,14 +42,20 @@ final class MenuUITests: XCTestCase {
                 widths.append(tile.frame.width)
             }
             XCTAssertLessThan((widths.max() ?? 0) - (widths.min() ?? 0), 1)
+            if !large {
+                XCTAssertEqual(app.buttons["hub.seotda"].frame.midY, app.buttons["hub.snakes"].frame.midY, accuracy: 1)
+            }
+            let hub = XCTAttachment(screenshot: app.screenshot())
+            hub.name = large ? "hub-eight-ax5" : "hub-eight-l"; hub.lifetime = .keepAlways; add(hub)
             let tile = app.buttons["hub.matgo"]
+            for _ in 0..<8 { if tile.isHittable { break }; app.swipeDown() }
             if large { XCTAssertGreaterThan(tile.frame.width, app.frame.width * 0.8) }
             else {
                 XCTAssertLessThan(tile.frame.width, app.frame.width * 0.5)
                 XCTAssertEqual(tile.frame.midY, app.buttons["hub.archery"].frame.midY, accuracy: 1)
             }
             let shot = XCTAttachment(screenshot: app.screenshot())
-            shot.name = large ? "hub-six-ax5" : "hub-six-l"; shot.lifetime = .keepAlways; add(shot)
+            shot.name = large ? "hub-eight-matgo-ax5" : "hub-eight-matgo-l"; shot.lifetime = .keepAlways; add(shot)
             tile.tap()
             XCTAssertTrue(app.buttons["menu.matgo.bot.easy"].waitForExistence(timeout: 8))
             XCTAssertTrue(app.buttons["menu.matgo.bot.normal"].exists)
@@ -81,6 +87,22 @@ final class MenuUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
+    private func scoreChoice(_ app: XCUIApplication) -> XCUIElement {
+        let row = app.buttons["scoreboard.row.choice"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        // 작은 점수 영역에서는 큰 스와이프가 목표 행을 지나치므로 짧게 끌어 펼친다.
+        for _ in 0..<24 {
+            if row.isEnabled && row.isHittable { break }
+            let scroll = app.scrollViews.firstMatch
+            let downward = row.frame.midY < scroll.frame.midY
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: downward ? 0.4 : 0.6))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: downward ? 0.6 : 0.4))
+            start.press(forDuration: 0.05,thenDragTo: end,withVelocity: .slow,thenHoldForDuration: 0.05)
+        }
+        return row
+    }
+
+    @MainActor
     func test_컴퓨터_대전_한_턴() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
@@ -101,8 +123,8 @@ final class MenuUITests: XCTestCase {
         let roll = app.buttons["action.roll"]
         XCTAssertTrue(roll.waitForHittable(timeout: 10))
         roll.tap()
-        let row = app.buttons["scoreboard.row.choice"]
-        XCTAssertTrue(row.waitForHittable(timeout: 15))
+        let row = scoreChoice(app)
+        XCTAssertTrue(row.isEnabled && row.isHittable)
         row.tap()
 
         // 봇 차례: 상태 표시가 뜨고 입력이 잠긴다
@@ -133,8 +155,8 @@ final class MenuUITests: XCTestCase {
         let roll = app.buttons["action.roll"]
         XCTAssertTrue(roll.waitForHittable(timeout: 10))
         roll.tap()
-        let row = app.buttons["scoreboard.row.choice"]
-        XCTAssertTrue(row.waitForHittable(timeout: 15))
+        let row = scoreChoice(app)
+        XCTAssertTrue(row.isEnabled && row.isHittable)
         row.tap()
 
         let handoff = app.buttons["handoff.start"]

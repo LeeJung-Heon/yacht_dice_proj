@@ -8,6 +8,17 @@ import DiceTrajectory
 @MainActor
 struct DiceStageTests {
 
+    @Test func 두칸_무대는_두_궤적만_재생하고_요청한_윗면에서_멈춘다() throws {
+        let stage = DiceStage(library: try TrajectoryLibrary.bundled(), compact: true)
+        for a in 1...6 { for b in 1...6 {
+            let plan = stage.planRoll(values: [a,b], slots: [0,1], direction: .center)
+            stage.show(plan, progress: 1)
+            #expect(stage.faceUpValue(slot: 0) == a)
+            #expect(stage.faceUpValue(slot: 1) == b)
+            #expect(stage.faceUpValue(slot: 2) == nil)
+        } }
+    }
+
     @Test("재생이 끝나면 각 주사위가 요청한 눈을 위로 향한다")
     func 재생_결과_일치() async throws {
         let stage = DiceStage(library: try TrajectoryLibrary.bundled())
