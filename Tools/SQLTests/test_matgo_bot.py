@@ -35,7 +35,7 @@ def test_맞고는_60초_전에_청구하면_거절한다():
 
 def test_모르는_게임의_표는_만들지_못한다():
     me = account_user('없는게임')
-    assert 'check' in err(me, "select public.start_bot_game('snakes', 'easy');")
+    assert 'check' in err(me, "select public.start_bot_game('baduk', 'easy');")
 
 
 if __name__ == '__main__':
