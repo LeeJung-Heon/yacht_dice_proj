@@ -1,0 +1,227 @@
+import Foundation
+import Observation
+import GameCore
+
+/// 서버가 패를 쥐는 온라인 섯다 한 판. 앱은 공개 view와 이번 판의 내 패만 받아 그리고, 수는 본 상태 번호와 함께 `seotda_move`로
+/// 보낸다. 2좌석은 두 사람 가위바위보(이긴 사람이 선·후), 3–4좌석은 여럿 가위바위보(이긴 사람이 선이고 방향을 고른다)로 시작하고,
+/// 시계·자리 비움은 다른 온라인 판과 같은 세션을 쓰며, 30초 대신 고르기·정산·서버 컴퓨터의 수는 서버가 한다.
+@MainActor @Observable
+final class SeotdaOnlineMatch {
+    let matchID: UUID
+    let mySeat: Int
+    let players: [SeotdaSession.Seat]
+    /// 판돈(앤티)과 내가 묶은 돈(시작할 때의 판 칩).
+    let stake: Int
+    let held: Int
+    private(set) var view: SeotdaWire.View?
+    private(set) var hand: [HwatuCard] = []
+    /// 서버 행의 event_count. 수를 보낼 때 함께 보내 늦은 수를 서버가 거절한다.
+    private(set) var revision = 0
+    private(set) var opening: OpeningSession?
+    private(set) var multiOpening: MultiOpeningSession?
+    private(set) var isSending = false
+    private(set) var lastError: String?
+    /// 서버가 정산한 내 손익(돌려받은 돈 − 묶은 돈). 정산을 받기 전에는 nil.
+    var settledNet: Int?
+    private(set) var present: [Int: Bool] = [:]
+    var onFinished: (@MainActor () -> Void)?
+
+    let clockSession: MatchClockSession
+    private let transport: any TurnTransport
+    private let backend: any SeotdaBackend
+    private var tasks: [Task<Void, Never>] = []
+    private var refreshTask: Task<Void, Never>?
+    private var refreshAgain = false
+    private var didFinish = false
+    private let pollInterval: Duration
+
+    var serverEnd: ServerEnd? { clockSession.serverEnd }
+    var currentSeat: Int? { serverEnd == nil ? view?.turn : nil }
+    /// 경기가 끝났거나(서버 끝·혼자 남음) 내가 일어났다.
+    var isFinished: Bool {
+        if serverEnd != nil { return true }
+        guard let view else { return false }
+        return view.turn == nil || !(view.seated.indices.contains(mySeat) && view.seated[mySeat])
+    }
+
+    var clock: SeotdaClockReading {
+        SeotdaClockReading(turn: { [clockSession] in clockSession.turnCountdown(for: $0) },
+                           away: { [clockSession] in clockSession.awayCountdown(for: $0) })
+    }
+
+    init(matchID: UUID, mySeat: Int, players: [SeotdaSession.Seat], stake: Int, held: Int,
+         transport: any TurnTransport, backend: any SeotdaBackend, groupSeats: [GroupSeat]?, needsOpening: Bool,
+         groupOpening: OpeningStatus? = nil, openingTiming: OpeningTiming = .standard, clockTiming: ClockTiming = .init(),
+         pollInterval: Duration = .seconds(3)) {
+        self.matchID = matchID
+        self.mySeat = mySeat
+        self.players = players
+        self.stake = stake
+        self.held = held
+        self.transport = transport
+        self.backend = backend
+        self.pollInterval = pollInterval
+        clockSession = MatchClockSession(transport: transport, localSeat: mySeat, timing: clockTiming)
+        if needsOpening {
+            if let groupSeats, groupSeats.count > 2 {
+                var initial = OpeningStatus(round: 1, thrown: Array(repeating: false, count: groupSeats.count))
+                initial.active = Array(groupSeats.indices)
+                let session = MultiOpeningSession(seats: groupSeats, localSeat: mySeat, transport: transport,
+                                                  initial: groupOpening ?? initial, revealDuration: openingTiming.reveal)
+                session.deadline = { [weak self] in self?.clockSession.openingDeadline() }
+                multiOpening = session
+            } else {
+                let session = OpeningSession(seatNames: players.map(\.name), mode: .online(localSeat: mySeat, transport: transport),
+                                             timing: openingTiming)
+                session.onDecided = { [weak self] opening in self?.decided(dealer: opening.firstSeat, clockwise: true) }
+                session.onError = { [weak self] error in self?.lastError = error }
+                opening = session
+            }
+        }
+        clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
+        clockSession.onEnd = { [weak self] in self?.noteFinished() }
+        // 시계가 바뀌면(차례가 넘어가거나 서버가 대신 고르면) 행 방송을 놓쳤어도 다시 읽는다.
+        clockSession.onClock = { [weak self] in self?.refresh() }
+    }
+
+    /// 화면 모형. 나누기 전이면 nil이다. 끝났거나 내가 일어났으면 결과(정산한 손익)를 싣는다.
+    var model: SeotdaTableModel? {
+        guard let view else { return nil }
+        let result: SeotdaTableModel.Result? = isFinished ? .init(won: (settledNet ?? 0) > 0, reward: nil, net: settledNet) : nil
+        var online = SeotdaTableModel.Online(stake: stake, present: [:], held: held)
+        for (seat, player) in players.enumerated() where !player.isComputer {
+            online.present[seat] = seat == mySeat ? true : (matchClock?.present[safe: seat] ?? present[seat] ?? true)
+        }
+        var model = SeotdaSession.model(view: view, hand: hand, mySeat: mySeat, players: players, result: result, online: online)
+        if currentSeat != mySeat || isSending || !clockSession.acceptsInput {
+            model.buttons = model.buttons.map { var b = $0; b.isEnabled = false; return b }
+        }
+        return model
+    }
+
+    private var matchClock: MatchClock? { clockSession.clock }
+
+    func start() {
+        clockSession.start()
+        opening?.start()
+        multiOpening?.start()
+        let transport = transport
+        tasks.append(Task { [weak self] in
+            for await status in transport.openingStatus {
+                guard !Task.isCancelled, let self else { return }
+                if let first = status.firstSeat {
+                    self.decided(dealer: first, clockwise: (status.direction ?? 1) != -1)
+                }
+            }
+        })
+        tasks.append(Task { [weak self] in
+            for await update in transport.incoming {
+                guard !Task.isCancelled, let self else { return }
+                if update.eventCount > self.revision { self.refresh() }
+            }
+        })
+        // 행 방송은 놓치거나 막힐 수 있으므로 끝날 때까지 주기적으로도 읽는다.
+        tasks.append(Task { [weak self, pollInterval] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: pollInterval)
+                guard !Task.isCancelled, let self, !self.isFinished else { return }
+                self.refresh()
+            }
+        })
+        refresh()
+    }
+
+    func stop() {
+        tasks.forEach { $0.cancel() }
+        tasks = []
+        refreshTask?.cancel()
+        clockSession.stop()
+        opening?.stop()
+        multiOpening?.stop()
+    }
+
+    func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
+
+    /// 화면이 사건 재생을 마쳤다. 서버가 컴퓨터를 두므로 할 일은 없다(기기 안 판과 같은 입구를 둔다).
+    func didFinishPresenting() {}
+
+    /// 선이 정해지면 서버는 그 자리에서 섞어 나눴으므로 내 패를 읽는다.
+    private func decided(dealer: Int, clockwise: Bool) {
+        if let session = opening { session.stop(); opening = nil }
+        Task { [weak self, backend, matchID] in
+            await backend.openingDecided(dealer: dealer, clockwise: clockwise, match: matchID)
+            self?.refresh()
+        }
+    }
+
+    /// 서버의 공개 view와 내 패를 다시 읽는다. 겹친 요청은 하나로 모은다.
+    func refresh() {
+        if refreshTask != nil { refreshAgain = true; return }
+        refreshTask = Task { [weak self] in
+            var failures = 0
+            while let self, !Task.isCancelled {
+                self.refreshAgain = false
+                do {
+                    self.apply(try await self.backend.hand(match: self.matchID))
+                    failures = 0
+                } catch {
+                    failures += 1
+                    if failures < 5 {
+                        try? await Task.sleep(for: .milliseconds(300 * failures))
+                        self.refreshAgain = true
+                    }
+                }
+                if !self.refreshAgain { break }
+            }
+            self?.refreshTask = nil
+        }
+    }
+
+    private func apply(_ snapshot: SeotdaSnapshot) {
+        guard snapshot.revision >= revision else { return }
+        revision = snapshot.revision
+        view = snapshot.view
+        hand = snapshot.hand
+        // 다시 연 판은 선이 이미 정해졌다.
+        if view != nil {
+            if let session = opening { session.stop(); opening = nil }
+            if let session = multiOpening { session.stop(); multiOpening = nil }
+        }
+        clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+        if isFinished { noteFinished() }
+    }
+
+    private func noteFinished() {
+        guard isFinished, !didFinish else { return }
+        didFinish = true
+        onFinished?()
+    }
+
+    /// 화면의 고르기. 낡은 상태 번호로 거절되면 오류 없이 최신 상태를 다시 읽는다. 나가기는 서버 `leave_match`다.
+    func perform(_ action: SeotdaTableAction) async {
+        switch action {
+        case .leave:
+            try? await transport.leaveMatch()
+            refresh()
+        case .bet(let move):
+            guard !isSending, currentSeat == mySeat else { return }
+            isSending = true
+            defer { isSending = false }
+            do {
+                apply(try await backend.move(match: matchID, revision: revision, move: move))
+                lastError = nil
+            } catch {
+                if let error = error as? SeotdaBackendError, error == .staleRevision || error == .notYourTurn {
+                    lastError = nil
+                } else {
+                    lastError = (error as? LocalizedError)?.errorDescription ?? "수를 보내지 못했다"
+                }
+                if let snapshot = try? await backend.hand(match: matchID) { apply(snapshot) }
+            }
+        }
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
