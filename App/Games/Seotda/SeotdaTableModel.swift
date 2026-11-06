@@ -45,6 +45,18 @@ struct SeotdaTableModel: Equatable, Sendable {
     struct Result: Equatable, Sendable {
         var won: Bool
         var reward: Int?
+        /// 온라인만: 돌려받은 돈 − 묶은 돈.
+        var net: Int? = nil
+    }
+
+    /// 온라인 판의 값. 컴퓨터 대전은 nil이다.
+    struct Online: Equatable, Sendable {
+        /// 판돈(앤티).
+        var stake: Int
+        /// 사람 좌석의 접속(컴퓨터 좌석은 없다).
+        var present: [Int: Bool]
+        /// 내가 묶은 돈(시작할 때의 판 칩).
+        var held: Int
     }
 
     var seats: [Seat]
@@ -61,8 +73,17 @@ struct SeotdaTableModel: Equatable, Sendable {
     var events: [Seotda.Event]
     var showdown: Showdown?
     var result: Result?
+    var online: Online? = nil
+    /// 마지막 `.reveal` 사건의 순서(그 판의 선부터 방향대로 공개하는 좌석).
+    var revealOrder: [Int]? = nil
 
     var isMyTurn: Bool { seats.indices.contains(mySeat) && seats[mySeat].isTurn }
+}
+
+/// 온라인 판의 좌석별 남은 시간. 차례 시계와 자리 비움 시계를 맞고와 같은 꼴로 읽는다.
+struct SeotdaClockReading {
+    let turn: (Int) -> OpeningSession.Countdown?
+    let away: (Int) -> OpeningSession.Countdown?
 }
 
 enum SeotdaTableAction: Equatable, Sendable {

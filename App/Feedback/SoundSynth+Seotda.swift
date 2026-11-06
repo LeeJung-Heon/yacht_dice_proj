@@ -11,6 +11,9 @@ extension SoundSynth {
         case .chipsHeavy: return seotdaContact(0.23, frequency: 620, peak: 0.62, taps: [0, 0.03, 0.06, 0.09], seed: 523)
         case .fold: return seotdaContact(0.11, frequency: 330, peak: 0.26, taps: [0, 0.025], seed: 541)
         case .sweep: return seotdaContact(0.38, frequency: 880, peak: 0.53, taps: [0, 0.04, 0.09, 0.15, 0.22], seed: 547)
+        // 가벼운 칩 조각이 멀어지는 소멸음과 두 번 또렷이 내려앉는 반환음을 구분한다.
+        case .vanished: return seotdaContact(0.42, frequency: 2_650, peak: 0.32, taps: [0, 0.018, 0.065, 0.14, 0.25], seed: 557)
+        case .refunded: return seotdaChime([659.25, 523.25], spacing: 0.13, decay: 0.18, peak: 0.42)
         case .tension: return seotdaChime([196, 207.65], spacing: 0.11, decay: 0.20, peak: 0.25)
         case .kkeut: return seotdaChime([392], spacing: 0.05, decay: 0.14, peak: 0.28)
         case .named: return seotdaChime([440, 554.37], spacing: 0.05, decay: 0.16, peak: 0.40)

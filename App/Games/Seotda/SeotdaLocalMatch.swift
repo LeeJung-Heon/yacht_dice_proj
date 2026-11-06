@@ -14,12 +14,17 @@ protocol SeotdaRewards: AnyObject {
     func retry() async -> Int?
 }
 
-/// 기기 안 섯다 경기. 사람은 좌석 0이고 나머지는 컴퓨터다. 수마다 상태를 저장하고, 화면이 사건 재생을 마쳤다고 알리면
-/// (또는 `presentationTimeout`이 지나면) 컴퓨터가 둔다. 사람이 일어나면 지고, 혼자 남으면 이겨 보상을 청구한다(사용자 결정).
+/// 기기 안 섯다 경기. 사람은 좌석 0이고 나머지는 컴퓨터다. 새 경기는 가위바위보로 선(과 3–4인의 방향)을 정한 뒤 판을 열고,
+/// 그때부터 수마다 상태를 저장한다. 화면이 사건 재생을 마쳤다고 알리면(또는 `presentationTimeout`이 지나면) 컴퓨터가 둔다.
+/// 사람이 일어나면 지고, 혼자 남으면 이겨 보상을 청구한다(사용자 결정).
 @MainActor
 @Observable
 final class SeotdaLocalMatch {
-    private(set) var state: Seotda.State
+    /// 판. 새 경기는 가위바위보로 선을 정하기 전까지 nil이다.
+    private(set) var state: Seotda.State!
+    /// 가위바위보: 컴퓨터가 하나면 두 사람 가위바위보(이긴 사람이 선·후), 둘·셋이면 여럿 가위바위보(이긴 사람이 선이고 방향을 고른다).
+    private(set) var opening: OpeningSession?
+    private(set) var multiOpening: MultiOpeningSession?
     let levels: [BotDifficulty?]
     private(set) var result: SeotdaTableModel.Result?
     var onFinished: ((Bool) -> Void)?
@@ -30,7 +35,8 @@ final class SeotdaLocalMatch {
     let began: Date
 
     @ObservationIgnored private let store: SeotdaSaveStore
-    @ObservationIgnored private let rewards: SeotdaRewards
+    @ObservationIgnored let rewards: SeotdaRewards
+    @ObservationIgnored private var seed: UInt64 = 0
     @ObservationIgnored private var awaitingPresentation = false
     @ObservationIgnored private var computerTask: Task<Void, Never>?
     @ObservationIgnored private var finishTask: Task<Void, Never>?
@@ -46,21 +52,38 @@ final class SeotdaLocalMatch {
         }
     }
 
-    var model: SeotdaTableModel {
+    var model: SeotdaTableModel? {
+        guard let state else { return nil }
         var model = SeotdaSession.model(state, mySeat: 0, players: players, result: result)
         // 내가 일어나면 경기가 끝나므로, 엔진이 이어 연 컴퓨터들의 다음 판(앤티·나누기)은 화면에 넘기지 않는다.
         if let index = model.events.firstIndex(of: .stoodUp(seat: 0)) { model.events = Array(model.events.prefix(through: index)) }
         return model
     }
 
-    /// 새 경기. 모두 판 칩 20만 원, 앤티 1만 원이고 선은 씨앗으로 정하며 시계 방향으로 돈다.
-    convenience init(computers: [BotDifficulty], seed: UInt64, store: SeotdaSaveStore, rewards: SeotdaRewards) {
-        let players = computers.count + 1
-        let state = Seotda.start(chips: Array(repeating: Self.startingChips, count: players), ante: Self.ante,
-                                 dealer: Int(seed % UInt64(players)), clockwise: true, seed: seed)
-        self.init(state: state, levels: [nil] + computers, store: store, rewards: rewards)
+    /// 새 경기. 모두 판 칩 20만 원, 앤티 1만 원이고, 가위바위보로 선과 방향을 정하며 섞기는 `seed`로 한다.
+    /// `hands`는 시험이 컴퓨터의 손을 정할 때만 쓴다(컴퓨터 하나면 첫 판의 손이 늘 그 손이다).
+    convenience init(computers: [BotDifficulty], seed: UInt64, store: SeotdaSaveStore, rewards: SeotdaRewards,
+                     hands: (@Sendable (_ round: Int, _ seat: Int) -> Hand)? = nil, openingTiming: OpeningTiming = .standard) {
+        self.init(state: nil, levels: [nil] + computers, store: store, rewards: rewards)
+        self.seed = seed
         let level = computers.first ?? .normal
         rewardTask = Task { await rewards.begin(level: level) }
+        let names = players.map(\.name)
+        if computers.count == 1 {
+            let session = OpeningSession(seatNames: names, mode: .computer(seat: 1, forcedHand: hands?(1, 1), forcedChoice: nil),
+                                         timing: openingTiming)
+            session.onDecided = { [weak self] opening in self?.open(dealer: opening.firstSeat, clockwise: true) }
+            opening = session
+        } else {
+            let transport = LocalGroupOpeningTransport(seats: levels.count, bots: Set(1..<levels.count),
+                                                       hands: hands ?? { _, _ in Hand.allCases.randomElement()! })
+            let seats = players.enumerated().map { seat, player in
+                GroupSeat(seat: seat, uid: nil, name: player.name, avatarStyle: player.avatarStyle,
+                          bot: levels[seat]?.rawValue, dropped: false, rank: nil)
+            }
+            multiOpening = MultiOpeningSession(seats: seats, localSeat: 0, transport: transport, initial: transport.current,
+                                               revealDuration: openingTiming.reveal)
+        }
     }
 
     /// 저장된 경기를 이어 한다. 보상 표는 처음 받은 것을 지갑이 들고 있다.
@@ -69,25 +92,62 @@ final class SeotdaLocalMatch {
         self.init(state: saved.state, levels: saved.levels, began: saved.began ?? .distantPast, store: store, rewards: rewards)
     }
 
-    init(state: Seotda.State, levels: [BotDifficulty?], began: Date = Date(), store: SeotdaSaveStore, rewards: SeotdaRewards) {
+    init(state: Seotda.State?, levels: [BotDifficulty?], began: Date = Date(), store: SeotdaSaveStore, rewards: SeotdaRewards) {
         self.state = state
         self.levels = levels
         self.began = began
         self.store = store
         self.rewards = rewards
-        store.save(SeotdaSave(state: state, levels: levels, began: began))
+        if let state { store.save(SeotdaSave(state: state, levels: levels, began: began)) }
     }
 
-    func start() { scheduleComputers() }
+    func start() {
+        opening?.start()
+        multiOpening?.start()
+        scheduleComputers()
+    }
 
-    func stop() { computerTask?.cancel() }
+    func stop() {
+        computerTask?.cancel()
+        opening?.stop()
+        multiOpening?.stop()
+    }
+
+    /// 여럿 가위바위보에서 내 손을 낸다. 선과 방향이 정해지면 판을 연다.
+    func throwHand(_ hand: Hand) async {
+        guard let multiOpening, state == nil, result == nil else { return }
+        await multiOpening.throwHand(hand)
+        openIfDecided()
+    }
+
+    /// 여럿 가위바위보에서 마지막에 남은 내가 방향을 고른다.
+    func chooseDirection(clockwise: Bool) async {
+        guard let multiOpening, state == nil, result == nil else { return }
+        await multiOpening.choose(clockwise: clockwise)
+        openIfDecided()
+    }
+
+    private func openIfDecided() {
+        guard let status = multiOpening?.status, let first = status.firstSeat else { return }
+        open(dealer: first, clockwise: status.direction != -1)
+    }
+
+    /// 가위바위보로 정한 선과 방향으로 첫 판을 열고 그때부터 저장한다.
+    private func open(dealer: Int, clockwise: Bool) {
+        guard state == nil, result == nil else { return }
+        state = Seotda.start(chips: Array(repeating: Self.startingChips, count: levels.count), ante: Self.ante,
+                             dealer: dealer, clockwise: clockwise, seed: seed)
+        store.save(SeotdaSave(state: state, levels: levels, began: began))
+        awaitingPresentation = true
+        scheduleComputers()
+    }
 
     func perform(_ action: SeotdaTableAction) {
         guard result == nil else { return }
         switch action {
         case .bet(let move):
-            guard Seotda.currentSeat(state) == 0, Seotda.legalMoves(state).contains(move) else { return }
-            state = Seotda.apply(move, to: state)
+            guard let state, Seotda.currentSeat(state) == 0, Seotda.legalMoves(state).contains(move) else { return }
+            self.state = Seotda.apply(move, to: state)
             afterChange()
             scheduleComputers()
         case .leave:
@@ -137,7 +197,7 @@ final class SeotdaLocalMatch {
     }
 
     private func scheduleComputers() {
-        guard computerTask == nil, result == nil, let seat = Seotda.currentSeat(state), levels[seat] != nil else { return }
+        guard computerTask == nil, result == nil, let state, let seat = Seotda.currentSeat(state), levels[seat] != nil else { return }
         computerTask = Task { [weak self] in
             await self?.runComputers()
             self?.computerTask = nil
@@ -145,12 +205,12 @@ final class SeotdaLocalMatch {
     }
 
     private func runComputers() async {
-        while !Task.isCancelled, result == nil, let seat = Seotda.currentSeat(state), let level = levels[seat] {
+        while !Task.isCancelled, result == nil, let current = state, let seat = Seotda.currentSeat(current), let level = levels[seat] {
             await waitForPresentation()
             let delay = Double.random(in: thinking)
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             guard !Task.isCancelled, result == nil, Seotda.currentSeat(state) == seat else { return }
-            let snapshot = state
+            let snapshot: Seotda.State = state
             let botLevel = BotLevel(rawValue: level.rawValue) ?? .normal
             let move = await Task.detached {
                 var random = SystemRandomNumberGenerator()
@@ -179,14 +239,21 @@ final class WalletSeotdaRewards: SeotdaRewards {
 
     func begin(level: BotDifficulty) async { await wallet.beginComputerGame(game: Seotda.id, level: level) }
 
+    /// 이번 청구로 받은 금액만 돌려준다(지갑에 남은 앞선 경기의 보상을 쓰지 않는다).
     func finish(won: Bool) async -> Int? {
-        await wallet.finishComputerGame(won: won)
-        return won ? wallet.lastReward?.paid : nil
+        await wallet.finishComputerGame(won: won)?.paid
     }
 
-    /// 남은 청구를 다시 한다(지갑 갱신이 남은 표를 청구한다).
+    /// 남은 청구를 다시 한다.
     func retry() async -> Int? {
-        await wallet.refresh()
-        return wallet.lastReward?.paid
+        await wallet.retryPendingReward()?.paid
     }
+}
+
+/// 방의 컴퓨터 판(사람 하나와 컴퓨터): 대기실에 매인 판이라 보상이 없다.
+@MainActor
+final class NoSeotdaRewards: SeotdaRewards {
+    func begin(level: BotDifficulty) async {}
+    func finish(won: Bool) async -> Int? { nil }
+    func retry() async -> Int? { nil }
 }
