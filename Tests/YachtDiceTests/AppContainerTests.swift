@@ -467,6 +467,54 @@ struct AppContainerTests {
         #expect(container.savedSeotda == nil && seotda.load() == nil)
     }
 
+    @Test("컴퓨터 보상 표가 한 장이라 뱀주사위와 다른 컴퓨터 판은 새로 열 때 서로의 이어 할 판을 지운다")
+    func 뱀주사위와_다른_컴퓨터_판은_서로의_저장을_지운다() throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seotda = SeotdaSaveStore(defaults: UserDefaults(suiteName: "snakes.container.s.\(UUID().uuidString)")!)
+        let snakes = SnakesSaveStore(defaults: UserDefaults(suiteName: "snakes.container.\(UUID().uuidString)")!)
+        let container = AppContainer(store: store, seotdaStore: seotda, snakesStore: snakes, arguments: ["-openingNoTimeout", "-noGameCenter"])
+        defer { container.returnToHub() }
+        let saved = SnakesSave(state: Snakes.start(map: .gym, players: 2, first: 0, clockwise: true, seed: 1), introSeen: true)
+        snakes.save(saved)
+        container.returnToMenu()
+        #expect(container.savedSnakes == saved)
+        container.startMatgoBot(.easy)
+        #expect(container.savedSnakes == nil && snakes.load() == nil)
+        container.returnToMenu()
+        #expect(store.load()?.game == Matgo.id)
+        seotda.save(SeotdaSave(state: Seotda.start(chips: [200_000, 200_000], ante: 10_000, dealer: 0, clockwise: true, seed: 1), levels: [nil, .easy]))
+        container.returnToMenu()
+        container.startSnakesBot(computers: 2, map: .map(.ice))
+        #expect(store.load() == nil && container.savedRecord == nil && seotda.load() == nil && container.savedSeotda == nil)
+        guard case .playingSnakes(let match) = container.status else { Issue.record("뱀주사위가 아니다: \(container.status)"); return }
+        #expect(match.computers == 2 && match.map == .ice)
+        snakes.save(saved)
+        container.returnToMenu()
+        #expect(container.savedSnakes != nil)
+        container.startSeotdaBot(computers: 1, level: .easy)
+        #expect(snakes.load() == nil && container.savedSnakes == nil)
+    }
+
+    @Test("무작위 맵은 경기를 만들 때 다섯 맵 가운데 하나로 정하고 판도 그 맵이다")
+    func 무작위_맵은_만들_때_정한다() async throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snakes = SnakesSaveStore(defaults: UserDefaults(suiteName: "snakes.random.\(UUID().uuidString)")!)
+        let container = AppContainer(store: store, snakesStore: snakes,
+                                     arguments: ["-openingNoTimeout", "-noGameCenter", "-instantComputer", "-openingComputerHand", "scissors"])
+        defer { container.returnToHub() }
+        container.startSnakesBot(computers: 1, map: .random)
+        guard case .playingSnakes(let match) = container.status else { Issue.record("뱀주사위가 아니다"); return }
+        #expect(Snakes.MapID.allCases.contains(match.map))
+        match.opening?.pick(.rock)
+        let deadline = ContinuousClock.now + .seconds(8)
+        while match.opening?.choosingHere != true, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+        match.opening?.choose(first: true)
+        while match.state == nil, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(match.state?.map == match.map)
+    }
+
     @Test("쓸 수 없는 섯다 저장은 이어 하기를 누르면 메뉴 카드에서 바로 사라진다")
     func 쓸_수_없는_섯다_저장은_이어하기가_사라진다() throws {
         let (store, directory) = try makeStore()

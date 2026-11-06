@@ -161,7 +161,7 @@ final class SeotdaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 8))
         reveal(app, app.buttons["hub.seotda"])
         app.buttons["hub.seotda"].tap()
-        XCTAssertTrue(app.buttons["seotda.menu.start"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["menu.seotda.bot"].waitForExistence(timeout: 8))
     }
 
     @MainActor private func waitEnabled(_ element: XCUIElement, timeout: TimeInterval = 30) -> Bool {
@@ -176,9 +176,9 @@ final class SeotdaUITests: XCTestCase {
         app.launch()
         openSeotdaMenu(app)
         XCTAssertFalse(item(app, "seotda.menu.resume").exists)
+        app.buttons["menu.seotda.bot"].tap()
         app.buttons["seotda.menu.computers.2"].tap()
         app.buttons["seotda.menu.level.easy"].tap()
-        app.buttons["seotda.menu.start"].tap()
         // 컴퓨터 둘은 가위를 낸다: 바위를 낸 내가 혼자 남아 방향을 고른다.
         XCTAssertTrue(app.buttons["multi.hand.rock"].waitForExistence(timeout: 8))
         XCTAssertFalse(item(app, "seotda.table").exists)
@@ -196,7 +196,7 @@ final class SeotdaUITests: XCTestCase {
         let confirmation = app.buttons["seotda.leave.confirm"].firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 4))
         confirmation.tap()
-        XCTAssertTrue(app.buttons["seotda.menu.start"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["menu.seotda.bot"].waitForExistence(timeout: 8))
         XCTAssertFalse(item(app, "seotda.menu.resume").exists)
     }
 
@@ -206,8 +206,9 @@ final class SeotdaUITests: XCTestCase {
                                "-openingComputerHand", "scissors"]
         app.launch()
         openSeotdaMenu(app)
+        app.buttons["menu.seotda.bot"].tap()
         app.buttons["seotda.menu.computers.1"].tap()
-        app.buttons["seotda.menu.start"].tap()
+        app.buttons["seotda.menu.level.normal"].tap()
         // 컴퓨터 하나는 두 사람 가위바위보다: 바위로 이기고 선을 고른다.
         XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 8))
         app.buttons["opening.hand.rock"].tap()
@@ -353,12 +354,15 @@ final class SeotdaUITests: XCTestCase {
 
     @MainActor func test_메뉴의_컴퓨터_수와_단계를_선택하고_이어하기와_출처를_연다() {
         let app = launch("menu")
-        XCTAssertTrue(app.buttons["seotda.menu.start"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["menu.seotda.bot"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["seotda.menu.level.normal"].exists)
+        app.buttons["menu.seotda.bot"].tap()
+        app.buttons["seotda.menu.level.normal"].tap()
+        XCTAssertEqual(item(app, "seotda.fixture.choice").value as? String, "start:1:normal")
         for computers in 1...3 {
             app.buttons["seotda.menu.computers.\(computers)"].tap()
             for level in ["easy", "normal", "hard"] {
                 app.buttons["seotda.menu.level.\(level)"].tap()
-                app.buttons["seotda.menu.start"].tap()
                 XCTAssertEqual(item(app, "seotda.fixture.choice").value as? String, "start:\(computers):\(level)")
             }
         }
@@ -373,11 +377,13 @@ final class SeotdaUITests: XCTestCase {
 
     @MainActor func test_AX5의_메뉴_족보_결과와_나가기_확인을_읽는다() {
         let menu = launch("menu", large: true)
-        XCTAssertTrue(menu.buttons["seotda.menu.computers.1"].waitForExistence(timeout: 8))
-        capture(menu, "menu-AX5")
-        reveal(menu, menu.buttons["seotda.menu.start"])
-        XCTAssertTrue(menu.windows.firstMatch.frame.contains(menu.buttons["seotda.menu.start"].frame))
-        capture(menu, "menu-AX5-start")
+        let bot = menu.buttons["menu.seotda.bot"]
+        menu.revealMenuElement(bot)
+        capture(menu, "menu-AX5-collapsed")
+        bot.tap()
+        menu.revealMenuElement(menu.buttons["seotda.menu.level.hard"])
+        XCTAssertTrue(menu.windows.firstMatch.frame.contains(menu.buttons["seotda.menu.level.hard"].frame))
+        capture(menu, "menu-AX5-expanded")
         reveal(menu, menu.buttons["seotda.menu.guide"])
         menu.buttons["seotda.menu.guide"].tap()
         XCTAssertTrue(item(menu, "seotda.guideSheet").waitForExistence(timeout: 4))

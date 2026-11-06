@@ -15,6 +15,8 @@ enum RoomCapacity {
         case .matgo: [2]
         // 섯다 방은 20b에서 연다. 2–4인이다.
         case .seotda: [2, 3, 4]
+        // 뱀주사위 방은 21b에서 연다. 2–4인이다.
+        case .snakes: [2, 3, 4]
         }
     }
 

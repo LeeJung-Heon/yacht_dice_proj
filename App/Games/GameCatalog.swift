@@ -1,11 +1,11 @@
 import Foundation
 
-/// 허브에 보이는 게임 일곱. rawValue는 서버 `matches.game`과 같다.
+/// 허브에 보이는 게임 여덟. rawValue는 서버 `matches.game`과 같다.
 enum GameID: String, CaseIterable, Sendable {
-    case yacht, omok, cuppong, alkkagi, archery, matgo, seotda
+    case yacht, omok, cuppong, alkkagi, archery, matgo, seotda, snakes
 
     var title: String {
-        switch self { case .yacht: "요트 다이스"; case .omok: "오목"; case .cuppong: "컵퐁"; case .alkkagi: "알까기"; case .archery: "활쏘기"; case .matgo: "맞고"; case .seotda: "섯다" }
+        switch self { case .yacht: "요트 다이스"; case .omok: "오목"; case .cuppong: "컵퐁"; case .alkkagi: "알까기"; case .archery: "활쏘기"; case .matgo: "맞고"; case .seotda: "섯다"; case .snakes: "뱀주사위" }
     }
     var subtitle: String {
         switch self {
@@ -16,10 +16,11 @@ enum GameID: String, CaseIterable, Sendable {
         case .archery: "아홉 발로 겨루는 승부"
         case .matgo: "7점부터 고·스톱"
         case .seotda: "두 장으로 겨룬다"
+        case .snakes: "100칸에 먼저 닿는다"
         }
     }
     var icon: String {
-        switch self { case .yacht: "dice"; case .omok: "circle.grid.3x3"; case .cuppong: "cup.and.saucer"; case .alkkagi: "circle.circle"; case .archery: "scope"; case .matgo: "rectangle.portrait.on.rectangle.portrait"; case .seotda: "rectangle.on.rectangle" }
+        switch self { case .yacht: "dice"; case .omok: "circle.grid.3x3"; case .cuppong: "cup.and.saucer"; case .alkkagi: "circle.circle"; case .archery: "scope"; case .matgo: "rectangle.portrait.on.rectangle.portrait"; case .seotda: "rectangle.on.rectangle"; case .snakes: "stairs" }
     }
     var filledIcon: String {
         switch self {
@@ -30,8 +31,9 @@ enum GameID: String, CaseIterable, Sendable {
         case .archery: "scope"
         case .matgo: "rectangle.portrait.on.rectangle.portrait.fill"
         case .seotda: "rectangle.fill.on.rectangle.fill"
+        case .snakes: "stairs"
         }
     }
-    /// 일곱 게임 모두 만들어졌으므로 타일은 항상 눌린다.
+    /// 여덟 게임 모두 만들어졌으므로 타일은 항상 눌린다.
     var isAvailable: Bool { true }
 }

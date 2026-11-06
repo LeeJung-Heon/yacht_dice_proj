@@ -70,10 +70,19 @@ final class WalletStore {
     func forgetLastReward() { lastReward = nil }
 
     func beginComputerGame(game: String, level: BotDifficulty) async {
+        await beginComputerGame(game: game, levelValue: level.rawValue)
+    }
+
+    /// 뱀주사위는 단계가 없어 표의 단계 자리에 컴퓨터 수(1–3)를 적는다(서버가 컴퓨터 수 × 5,000원을 준다).
+    func beginComputerGame(game: String, computers: Int) async {
+        await beginComputerGame(game: game, levelValue: "\(computers)")
+    }
+
+    private func beginComputerGame(game: String, levelValue: String) async {
         lastReward = nil
         defaults.removeObject(forKey: Self.ticketKey)
-        guard isAccount(), let ticket = try? await backend.startBotGame(game: game, level: level.rawValue) else { return }
-        store(BotTicket(game: game, level: level.rawValue, ticket: ticket), at: Self.ticketKey)
+        guard isAccount(), let ticket = try? await backend.startBotGame(game: game, level: levelValue) else { return }
+        store(BotTicket(game: game, level: levelValue, ticket: ticket), at: Self.ticketKey)
     }
 
     /// 컴퓨터 판이 끝나면 부른다. 이기면 표로 청구하고, 지거나 비기면 표를 버린다. 이번 청구로 받은 보상을 돌려준다.

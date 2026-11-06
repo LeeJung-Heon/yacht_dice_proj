@@ -24,7 +24,7 @@ final class MenuUITests: XCTestCase {
     }
 
     @MainActor
-    func test_여섯_게임의_격자에서_맞고_메뉴를_연다() {
+    func test_여덟_게임의_격자에서_맞고_메뉴를_연다() {
         for large in [false, true] {
             let app = XCUIApplication()
             app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-UIPreferredContentSizeCategoryName",
@@ -32,7 +32,7 @@ final class MenuUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 10))
             var widths: [CGFloat] = []
-            for game in ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo"] {
+            for game in ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo", "seotda", "snakes"] {
                 let tile = app.buttons["hub.\(game)"]
                 for _ in 0..<8 {
                     if tile.exists && tile.isHittable { break }
@@ -42,14 +42,20 @@ final class MenuUITests: XCTestCase {
                 widths.append(tile.frame.width)
             }
             XCTAssertLessThan((widths.max() ?? 0) - (widths.min() ?? 0), 1)
+            if !large {
+                XCTAssertEqual(app.buttons["hub.seotda"].frame.midY, app.buttons["hub.snakes"].frame.midY, accuracy: 1)
+            }
+            let hub = XCTAttachment(screenshot: app.screenshot())
+            hub.name = large ? "hub-eight-ax5" : "hub-eight-l"; hub.lifetime = .keepAlways; add(hub)
             let tile = app.buttons["hub.matgo"]
+            for _ in 0..<8 { if tile.isHittable { break }; app.swipeDown() }
             if large { XCTAssertGreaterThan(tile.frame.width, app.frame.width * 0.8) }
             else {
                 XCTAssertLessThan(tile.frame.width, app.frame.width * 0.5)
                 XCTAssertEqual(tile.frame.midY, app.buttons["hub.archery"].frame.midY, accuracy: 1)
             }
             let shot = XCTAttachment(screenshot: app.screenshot())
-            shot.name = large ? "hub-six-ax5" : "hub-six-l"; shot.lifetime = .keepAlways; add(shot)
+            shot.name = large ? "hub-eight-matgo-ax5" : "hub-eight-matgo-l"; shot.lifetime = .keepAlways; add(shot)
             tile.tap()
             XCTAssertTrue(app.buttons["menu.matgo.bot.easy"].waitForExistence(timeout: 8))
             XCTAssertTrue(app.buttons["menu.matgo.bot.normal"].exists)
@@ -81,6 +87,22 @@ final class MenuUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
+    private func scoreChoice(_ app: XCUIApplication) -> XCUIElement {
+        let row = app.buttons["scoreboard.row.choice"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        // 작은 점수 영역에서는 큰 스와이프가 목표 행을 지나치므로 짧게 끌어 펼친다.
+        for _ in 0..<24 {
+            if row.isEnabled && row.isHittable { break }
+            let scroll = app.scrollViews.firstMatch
+            let downward = row.frame.midY < scroll.frame.midY
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: downward ? 0.4 : 0.6))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: downward ? 0.6 : 0.4))
+            start.press(forDuration: 0.05,thenDragTo: end,withVelocity: .slow,thenHoldForDuration: 0.05)
+        }
+        return row
+    }
+
+    @MainActor
     func test_컴퓨터_대전_한_턴() {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
@@ -101,8 +123,8 @@ final class MenuUITests: XCTestCase {
         let roll = app.buttons["action.roll"]
         XCTAssertTrue(roll.waitForHittable(timeout: 10))
         roll.tap()
-        let row = app.buttons["scoreboard.row.choice"]
-        XCTAssertTrue(row.waitForHittable(timeout: 15))
+        let row = scoreChoice(app)
+        XCTAssertTrue(row.isEnabled && row.isHittable)
         row.tap()
 
         // 봇 차례: 상태 표시가 뜨고 입력이 잠긴다
@@ -133,8 +155,8 @@ final class MenuUITests: XCTestCase {
         let roll = app.buttons["action.roll"]
         XCTAssertTrue(roll.waitForHittable(timeout: 10))
         roll.tap()
-        let row = app.buttons["scoreboard.row.choice"]
-        XCTAssertTrue(row.waitForHittable(timeout: 15))
+        let row = scoreChoice(app)
+        XCTAssertTrue(row.isEnabled && row.isHittable)
         row.tap()
 
         let handoff = app.buttons["handoff.start"]
@@ -285,4 +307,131 @@ extension MenuUITests {
         }
     }
 
+}
+
+extension MenuUITests {
+    @MainActor
+    func test_섯다_메뉴가_카드_순서와_접힘_펼침을_지킨다() {
+        checkGameMenu("seotda", title: "섯다", cards: ["seotda.menu.resume", "menu.seotda.bot", "menu.seotda.online", "seotda.menu.guide", "seotda.menu.attribution"],
+                      choices: (1...3).map { "seotda.menu.computers.\($0)" } + ["easy", "normal", "hard"].map { "seotda.menu.level.\($0)" })
+    }
+
+    @MainActor
+    func test_뱀주사위_메뉴가_카드_순서와_접힘_펼침을_지킨다() {
+        checkGameMenu("snakes", title: "뱀주사위", cards: ["snakes.menu.resume", "menu.snakes.bot", "menu.snakes.online", "snakes.menu.guide"],
+                      choices: (1...3).map { "snakes.menu.computers.\($0)" } + ["gym", "ice", "pool", "workshop", "moon", "random"].map { "snakes.menu.map.\($0)" } + ["snakes.menu.start"])
+    }
+
+    @MainActor
+    private func checkGameMenu(_ game: String, title: String, cards: [String], choices: [String]) {
+        for large in [false, true] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-\(game)Fixture", "menu",
+                                   "-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
+            if large { app.launchArguments.append("-\(game)ReduceMotion") }
+            app.launch()
+            let bot = app.buttons["menu.\(game).bot"]
+            XCTAssertTrue(bot.waitForExistence(timeout: 10))
+            let heading = app.staticTexts[title]
+            XCTAssertTrue(heading.exists)
+            XCTAssertEqual(heading.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 1)
+            XCTAssertLessThan(heading.frame.maxY, app.buttons[cards[0]].frame.minY)
+            XCTAssertEqual(app.buttons.allElementsBoundByIndex.map(\.identifier).filter { cards.contains($0) }, cards)
+            for id in choices { XCTAssertFalse(app.buttons[id].exists, id) }
+            let suffix = large ? "AX5" : "L"
+            menuCapture(app, "\(game)-collapsed-\(suffix)-top")
+            for id in cards {
+                let card = app.buttons[id]
+                app.revealMenuElement(card)
+                checkMenuBounds(app, card, peers: cards)
+            }
+            menuCapture(app, "\(game)-collapsed-\(suffix)-bottom")
+            app.revealMenuElement(bot)
+            bot.tap()
+            XCTAssertEqual(bot.value as? String, "펼침")
+            let first = app.buttons["\(game).menu.computers.1"]
+            app.revealMenuElement(first)
+            XCTAssertTrue(first.isSelected)
+            menuCapture(app, "\(game)-expanded-\(suffix)-top")
+            for id in choices {
+                let choice = app.buttons[id]
+                app.revealMenuElement(choice)
+                checkMenuBounds(app, choice, peers: choices + cards)
+                XCTAssertGreaterThanOrEqual(choice.frame.height, 44, id)
+                if large { menuCapture(app, "\(game)-expanded-\(suffix)-\(id)") }
+            }
+            menuCapture(app, "\(game)-expanded-\(suffix)-bottom")
+            let third = app.buttons["\(game).menu.computers.3"]
+            app.revealMenuElement(third)
+            third.tap()
+            XCTAssertTrue(third.isSelected)
+            XCTAssertFalse(first.isSelected)
+            app.revealMenuElement(bot)
+            bot.tap()
+            for id in choices { XCTAssertFalse(app.buttons[id].exists, id) }
+            bot.tap()
+            app.revealMenuElement(third)
+            XCTAssertTrue(third.isSelected)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    private func checkMenuBounds(_ app: XCUIApplication, _ element: XCUIElement, peers: [String]) {
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.contains(element.frame), element.identifier)
+        XCTAssertTrue(element.isHittable, element.identifier)
+        XCTAssertGreaterThanOrEqual(element.frame.minX, window.minX + 16)
+        XCTAssertLessThanOrEqual(element.frame.maxX, window.maxX - 16)
+        for id in peers where id != element.identifier {
+            let other = app.buttons[id]
+            if other.exists { XCTAssertFalse(element.frame.intersects(other.frame), "\(element.identifier), \(id)") }
+        }
+    }
+
+    @MainActor
+    private func menuCapture(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "menu-layout-" + name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
+    func test_비교용_요트와_맞고_메뉴를_기록한다() {
+        for large in [false, true] {
+            for game in ["yacht", "matgo"] {
+                let app = XCUIApplication()
+                app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-UIPreferredContentSizeCategoryName",
+                                       large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
+                app.launch()
+                let tile = app.buttons["hub.\(game)"]
+                XCTAssertTrue(tile.waitForExistence(timeout: 10))
+                app.revealMenuElement(tile)
+                tile.tap()
+                let first = app.buttons[game == "yacht" ? "menu.solo" : "menu.matgo.bot.easy"]
+                XCTAssertTrue(first.waitForExistence(timeout: 8))
+                menuCapture(app, "\(game)-reference-\(large ? "AX5" : "L")")
+                app.terminate()
+            }
+        }
+    }
+}
+
+extension XCUIApplication {
+    @MainActor
+    func revealMenuElement(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let scroll = scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5), "메뉴 스크롤 영역이 없다", file: file, line: line)
+        for _ in 0..<40 {
+            let visible = scroll.frame.intersection(windows.firstMatch.frame).insetBy(dx: 0, dy: 6)
+            // 지연 생성되는 맵은 스크롤로 화면 가까이 가져온 뒤 찾는다.
+            if element.exists && element.isHittable && visible.contains(element.frame) { return }
+            let down = element.exists && element.frame.minY < visible.minY
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.4 : 0.6))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.6 : 0.4))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        XCTFail("메뉴 요소가 스크롤 뒤에도 화면 안에 들어오지 않았다", file: file, line: line)
+    }
 }

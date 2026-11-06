@@ -24,6 +24,7 @@ struct AppRootContent: View {
         ThemedRoot {
             if ProcessInfo.processInfo.arguments.contains("-fakeHwatuGallery") {
                 HwatuGalleryScreen()
+            } else if let scene = SnakesFixtureScreen.requested(ProcessInfo.processInfo.arguments) { SnakesFixtureScreen(scene: scene)
             } else if let scene = SeotdaFixtureScreen.requested(ProcessInfo.processInfo.arguments) {
                 SeotdaFixtureScreen(scene: scene)
             } else if let scene = MatgoFixtureScreen.requested(ProcessInfo.processInfo.arguments) {
@@ -74,6 +75,8 @@ struct AppRootContent: View {
                     MatgoMenuScreen(container: container)
                 case .menu(.seotda):
                     SeotdaMenuScreen(container: container)
+                case .menu(.snakes):
+                    SnakesMenuScreen(container: container)
                 case .tournament:
                     TournamentScreen(container: container)
                 case .playingArchery(let match):
@@ -102,6 +105,9 @@ struct AppRootContent: View {
                     .id(ObjectIdentifier(match))
                 case .playingSeotda(let match):
                     SeotdaPlayScreen(match: match, container: container)
+                        .id(ObjectIdentifier(match))
+                case .playingSnakes(let match):
+                    SnakesPlayScreen(match: match, container: container)
                         .id(ObjectIdentifier(match))
                 case .playingMatgoOnline(let match):
                     MatgoOnlineScreen(match: match, onReturn: { container.returnToMenu() })
