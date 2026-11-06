@@ -74,6 +74,41 @@ final class SeotdaUITests: XCTestCase {
         XCTAssertFalse(list.exists)
     }
 
+    @MainActor func test_둘째_패는_실제_단계로_확정하고_새_판은_목록까지_초기화한다() {
+        let app = launch("second-round")
+        XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+        app.buttons["seotda.myCard.0"].tap()
+        app.buttons["seotda.firstOutcome.badge"].tap()
+        let list = app.scrollViews["seotda.firstOutcome.list"]
+        XCTAssertTrue(list.waitForExistence(timeout: 3))
+        XCTAssertTrue(item(app, "seotda.firstOutcome.row.2-1").label.contains("13광땡"))
+        XCTAssertTrue(item(app, "seotda.firstOutcome.row.2-2").label.contains("18광땡"))
+        app.buttons["seotda.myCard.1"].tap()
+        XCTAssertFalse(item(app, "seotda.firstOutcome.badge").exists)
+        XCTAssertFalse(list.exists)
+        let hand = item(app, "seotda.myHand")
+        XCTAssertTrue(hand.waitForExistence(timeout: 3))
+        XCTAssertEqual(hand.label, "내 패 18광땡, 28단계 가운데 2단계")
+        capture(app, "first-confirmed-L")
+        app.buttons["seotda.fixture.next"].tap()
+        XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+        XCTAssertFalse(hand.exists)
+        XCTAssertFalse(item(app, "seotda.firstOutcome.badge").exists)
+        app.buttons["seotda.myCard.0"].tap()
+        XCTAssertTrue(item(app, "seotda.firstOutcome.badge").exists)
+        XCTAssertFalse(list.exists)
+        app.buttons["seotda.firstOutcome.badge"].tap()
+        app.buttons["seotda.fixture.next"].tap()
+        XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+        app.buttons["seotda.myCard.0"].tap()
+        XCTAssertFalse(list.exists)
+        app.buttons["seotda.firstOutcome.badge"].tap()
+        app.buttons["seotda.button.check"].tap()
+        XCTAssertFalse(list.exists)
+        XCTAssertTrue(hand.exists)
+        XCTAssertEqual(item(app, "seotda.fixture.choice").value as? String, "bet:check")
+    }
+
     @MainActor func test_온라인_여섯_장면의_시계_접속_반환_손익을_읽는다() {
         for large in [false, true] {
             for scene in ["online-my-turn", "online-away", "online-leave", "online-house-win", "online-house-refund", "online-result"] {

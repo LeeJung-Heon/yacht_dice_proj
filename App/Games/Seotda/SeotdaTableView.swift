@@ -118,12 +118,21 @@ struct SeotdaTableView: View {
         }
         .onAppear { receive() }
         .onChange(of: model) { old, new in
-            if old.handNumber != new.handNumber || !new.myCards.starts(with: old.myCards) { openedCards = [] }
+            if old.handNumber != new.handNumber || !new.myCards.starts(with: old.myCards) {
+                openedCards = []
+                showingFirstOutcomes = false
+            }
             receive()
+        }
+        .onChange(of: firstOutcomeVisible) { _, visible in
+            if !visible { showingFirstOutcomes = false }
         }
         .onChange(of: systemReduceMotion) { _, _ in receive() }
         .onChange(of: playback.cue) { _, cue in
-            if cue == .ante || cue == .rematch { openedCards = [] }
+            if cue == .ante || cue == .rematch {
+                openedCards = []
+                showingFirstOutcomes = false
+            }
         }
         .onDisappear { playback.cancel() }
     }
@@ -309,9 +318,19 @@ struct SeotdaTableView: View {
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("seotda.table")) } action: { outcomeBadgeFrame = $0 }
                         }
                         if myHandVisible, let hand = shown.myHand {
-                            Text("내 패 \(hand.name)").font(.headline.bold()).fixedSize(horizontal: false, vertical: true)
-                                .padding(10).foregroundStyle(theme.brassInk).background(theme.brass, in: RoundedRectangle(cornerRadius: 18))
-                                .accessibilityLabel(SeotdaStyle.myHandSpoken(hand)).accessibilityIdentifier("seotda.myHand")
+                            HStack(spacing: large ? 14 : 8) {
+                                SeotdaOutcomeLadder(steps: [hand.step], confirmed: true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(hand.name + (hand.special == nil ? "" : " ※"))
+                                    Text("\(hand.step)/\(SeotdaGuide.ladder.count)").monospacedDigit()
+                                }
+                                .font(.headline.bold()).fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10).foregroundStyle(theme.brassInk)
+                                .background(theme.brass, in: RoundedRectangle(cornerRadius: 18))
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(SeotdaStyle.myHandSpoken(hand)).accessibilityIdentifier("seotda.myHand")
                         }
                     }.frame(maxWidth: .infinity, minHeight: large ? 0 : 114)
                 }
@@ -348,7 +367,12 @@ struct SeotdaTableView: View {
         guard !openedCards.contains(card) else { return }
         SeotdaSounds.play(.flip)
         withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) { _ = openedCards.insert(card) }
-        if myHandVisible, let hand = shown.myHand { AccessibilityNotification.Announcement(SeotdaStyle.myHandSpoken(hand)).post() }
+        if myHandVisible, let hand = shown.myHand {
+            showingFirstOutcomes = false
+            AccessibilityNotification.Announcement(SeotdaStyle.myHandSpoken(hand)).post()
+        } else if firstOutcomeVisible, let first = shown.myCards.first, first == card {
+            AccessibilityNotification.Announcement(SeotdaFirstOutcomeBadge(first: first, outcomes: shown.firstOutcomes, onOpen: {}).spoken).post()
+        }
     }
 
     private var bets: some View {
