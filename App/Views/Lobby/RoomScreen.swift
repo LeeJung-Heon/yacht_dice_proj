@@ -211,10 +211,10 @@ struct RoomScreen: View {
     }
 
     @ViewBuilder private func bottomBar(_ room: RoomState) -> some View {
-        // 맞고의 큰 글자에서는 두 금액에 한 줄 전체를 주고 행동 단추를 아래에 둔다.
+        // 섯다와 맞고의 큰 글자에서는 두 금액에 한 줄 전체를 주고 행동 단추를 아래에 둔다.
         let large = dynamicTypeSize.isAccessibilitySize
         let tournament = isTournament(room)
-        if game == .matgo && large {
+        if game == .seotda || (game == .matgo && large) {
             VStack(spacing: 8) {
                 stakeButton(room)
                 HStack(spacing: 8) {
@@ -256,7 +256,11 @@ struct RoomScreen: View {
 
     private func stakeButton(_ room: RoomState) -> some View {
         Button { showingStake = true } label: {
-            if game == .matgo {
+            if game == .seotda {
+                SeotdaStakeLabel(stake: room.stake).font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
+                    .padding(8).frame(maxWidth: .infinity, minHeight: 44)
+                    .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 12))
+            } else if game == .matgo {
                 MatgoStakeLabel(stake: room.stake).font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
                     .padding(8).frame(maxWidth: .infinity, minHeight: 44)
                     .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 12))
@@ -269,7 +273,7 @@ struct RoomScreen: View {
             }
         }
         .buttonStyle(.plain).disabled(!iAmHost || room.isPlaying)
-        .accessibilityLabel(game == .matgo ? MatgoStakeLabel.reading(room.stake) : "판돈 \(Won.text(room.stake))")
+        .accessibilityLabel(game == .seotda ? SeotdaStakeLabel.reading(room.stake) : game == .matgo ? MatgoStakeLabel.reading(room.stake) : "판돈 \(Won.text(room.stake))")
         .accessibilityHint(iAmHost ? (game == .matgo ? "누르면 점당 금액을 바꾼다" : "누르면 판돈을 바꾼다") : "")
         .accessibilityIdentifier("room.stake")
     }
@@ -310,7 +314,7 @@ struct RoomScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(game == .matgo ? "점당" : "판돈").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ink)
                 .accessibilityAddTraits(.isHeader)
-            if game != .matgo {
+            if game != .matgo && game != .seotda {
                 Text("판돈을 바꾸면 모두 다시 준비해야 한다.").font(.caption.weight(.medium)).foregroundStyle(theme.inkSecondary)
             }
             StakePicker(available: container.wallet.status?.balance, selection: Binding(get: { room.stake }, set: { stake in

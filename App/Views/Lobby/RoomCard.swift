@@ -18,7 +18,9 @@ struct RoomCard: View {
                 .font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
                 .lineLimit(2).multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if game == .matgo {
+            if game == .seotda {
+                SeotdaStakeLabel(stake: room.stake).font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
+            } else if game == .matgo {
                 MatgoStakeLabel(stake: room.stake).font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
             } else {
                 Text("🪙 \(Won.text(room.stake))").font(.caption.weight(.heavy)).foregroundStyle(theme.brass)
@@ -39,7 +41,7 @@ struct RoomCard: View {
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(border, lineWidth: 2))
         .opacity(room.tone == .full ? 0.55 : 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([room.title, "\(room.seated)/\(room.capacity)명", game == .matgo ? MatgoStakeLabel.reading(room.stake) : "판돈 \(Won.text(room.stake))",
+        .accessibilityLabel([room.title, "\(room.seated)/\(room.capacity)명", game == .seotda ? SeotdaStakeLabel.reading(room.stake) : game == .matgo ? MatgoStakeLabel.reading(room.stake) : "판돈 \(Won.text(room.stake))",
                              tournament ? "토너먼트" : nil, room.locked ? "비밀번호 방" : nil,
                              room.tone == .full ? "꽉 찬 방" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
