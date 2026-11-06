@@ -386,4 +386,329 @@ $$;
 revoke execute on function public.start_room(uuid, jsonb) from public, anon;
 grant execute on function public.start_room(uuid, jsonb) to authenticated;
 
+-- ── 2부: 서버가 굴리는 판·컴퓨터 사슬·끝 정산 ───────────────────────────────────
+-- 숨길 것이 없어 판 상태(SnakesWire.State 모양, 씨앗 없음)는 matches.log.snakes에 둔다. 쓰기마다의 사건은 앱이 읽지 못하는
+-- 이 표에 남겨 서버가 굴린 눈의 기록이 되고, 방송을 놓치거나 화면이 잠겨 쓰기를 건너뛴 앱이 최근 여덟 쓰기를 차례대로 재생한다.
+create table public.snakes_writes (
+  match_id uuid not null references public.matches(id) on delete cascade,
+  revision integer not null,
+  events jsonb not null,
+  at timestamptz not null default now(),
+  primary key (match_id, revision)
+);
+alter table public.snakes_writes enable row level security;
+revoke all on table public.snakes_writes from public, anon, authenticated;
+
+-- 앱은 뱀주사위 판 행을 만들거나 칸·차례·끝을 쓰지 못한다. 굴림은 snakes_roll로만 보낸다.
+create or replace function public.matches_guard_snakes()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if current_user <> 'authenticated' then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.game = 'snakes' then raise exception 'server owned match'; end if;
+    return new;
+  end if;
+  if old.game = 'snakes' and (new.log is distinct from old.log or new.event_count is distinct from old.event_count
+      or new.turn_seat is distinct from old.turn_seat or new.status is distinct from old.status
+      or new.winner_seat is distinct from old.winner_seat or new.totals is distinct from old.totals
+      or new.throws is distinct from old.throws or new.game is distinct from old.game) then
+    raise exception 'server owned match';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.matches_guard_snakes() from public, anon, authenticated;
+create trigger matches_guard_snakes before insert or update on public.matches
+  for each row execute function public.matches_guard_snakes();
+
+-- 좌석마다 서버 컴퓨터인지. 2좌석 행은 사람 둘이라 엔진에 컴퓨터 좌석을 알리지 않는다(null).
+create or replace function public.snakes_bots(m public.matches)
+returns jsonb language sql stable set search_path = '' as $$
+  select case when m.seat_count > 2 and m.seats is not null
+              then (select jsonb_agg(jsonb_typeof(e -> 'bot') = 'string' order by o) from jsonb_array_elements(m.seats) with ordinality x(e, o))
+         end
+$$;
+revoke execute on function public.snakes_bots(public.matches) from public, anon, authenticated;
+
+-- 컴퓨터 차례면 서버 눈으로 사람 차례가 오거나 판이 끝날 때까지 이어 굴리고, 그 사이의 사건을 이어 붙인다(계획에서 정한 것 9).
+create or replace function public.snakes_bot_chain(p_state jsonb)
+returns jsonb language plpgsql volatile set search_path = '' as $$
+declare s jsonb := p_state; events jsonb := coalesce(p_state -> 'events', '[]'::jsonb); seat integer; d jsonb; guard integer := 0;
+begin
+  loop
+    seat := public.snakes_current_seat(s);
+    exit when seat is null or not public.snakes_is_bot(s, seat) or guard >= 300;
+    guard := guard + 1;
+    d := public.snakes_dice();
+    s := public.snakes_apply(s, (d ->> 'a')::integer, (d ->> 'b')::integer);
+    events := events || (s -> 'events');
+  end loop;
+  return s || jsonb_build_object('events', events);
+end;
+$$;
+revoke execute on function public.snakes_bot_chain(jsonb) from public, anon, authenticated;
+
+-- 판 행에 상태·차례·시계·끝을 쓴다. 차례가 있으면 그 좌석에 30초를 새로 채우고(더블이면 같은 사람에게 새 30초),
+-- 놓침은 p_mover(차례 주인이 직접 굴렸을 때)만 되돌린다. 엔진에 이긴 사람이 생기면 끝이고 이긴 좌석은 엔진이 정한다(컴퓨터일 수 있다).
+-- 시계가 끝낸 쓰기(2좌석 시간 초과·자리 비움, N좌석 남은 사람 하나)는 부르는 쪽이 끝낸 좌석을 먼저 엔진에서 내보내 엔진도 끝나 있다.
+create or replace function public.snakes_write(p_match uuid, p_state jsonb, p_clock jsonb, p_mover integer, p_now timestamptz,
+                                               p_drops jsonb default '[]')
+returns void language plpgsql security definer set search_path = '' as $$
+declare m public.matches; c jsonb := p_clock; nxt integer := public.snakes_current_seat(p_state); over boolean; r jsonb;
+  drops jsonb := coalesce(p_drops, '[]'::jsonb); reason text; dir integer; g public.matches; v_winner integer; n integer;
+  v_ranks jsonb; seat integer;
+begin
+  select * into m from public.matches where id = p_match for update;
+  v_winner := (p_state ->> 'winner')::integer;
+  over := v_winner is not null;
+  n := m.seat_count;
+  dir := coalesce((m.opening ->> 'direction')::integer, 1);
+  if c is not null and c ->> 'end' is null then
+    r := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play',
+           'actors', case when over then '[]'::jsonb else jsonb_build_array(nxt) end,
+           'limitMs', public.turn_limit_ms('snakes'), 'moved', p_mover, 'started', true, 'direction', dir), p_now);
+    c := r -> 'clock'; drops := drops || coalesce(r -> 'drops', '[]'::jsonb);
+    if over and c ->> 'end' is null then
+      c := c || jsonb_build_object('deadline', null, 'leftMs', null, 'actors', '[]'::jsonb,
+                                   'awaySince', (select jsonb_agg(null::text) from generate_series(1, n)));
+    end if;
+  end if;
+  reason := c -> 'end' ->> 'reason';
+  m.log := m.log || jsonb_build_object('snakes', p_state);
+  m.event_count := m.event_count + 1;
+  insert into public.snakes_writes(match_id, revision, events)
+  values (p_match, m.event_count, coalesce(p_state -> 'events', '[]'::jsonb));
+  if n > 2 and jsonb_array_length(drops) > 0 then
+    g := public.group_drop_row(m, c, drops, m.event_count);
+    m.seats := g.seats; m.log := g.log;
+  end if;
+  -- N좌석 끝: 좌석 순위를 엔진 순위로 적는다(전적·정산이 이 순위를 쓴다).
+  if over and n > 2 then
+    v_ranks := public.snakes_ranks(p_state);
+    for seat in 0..n - 1 loop
+      m.seats := jsonb_set(m.seats, array[seat::text, 'rank'], v_ranks -> seat);
+    end loop;
+  end if;
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches
+     set log = m.log, event_count = m.event_count, seats = m.seats,
+         totals = (select array_agg((x #>> '{}')::integer order by o) from jsonb_array_elements(p_state -> 'positions') with ordinality e(x, o)),
+         turn_seat = case when over or reason is not null then null else nxt end,
+         clock = c,
+         status = case when reason = 'void' then 'abandoned' when reason is not null or over then 'finished' else status end,
+         winner_seat = case when over then v_winner::smallint
+                            when reason is not null then (c -> 'end' ->> 'winner')::smallint else winner_seat end,
+         end_reason = reason
+   where id = p_match;
+  perform set_config('yacht.clock', 'off', true);
+end;
+$$;
+revoke execute on function public.snakes_write(uuid, jsonb, jsonb, integer, timestamptz, jsonb) from public, anon, authenticated;
+
+-- 선이 정해지면 서버가 판을 연다. 맵은 시작할 때 정해 둔 log.map이고, 선이 컴퓨터면 사람 차례까지 이어 굴린다.
+-- 판의 시작은 이 순간이다(시계 started): 그 뒤의 나가기는 무효가 아니라 그 사람만 나가 판돈을 잃는다(계획에서 정한 것 8).
+create or replace function public.snakes_begin(p_match uuid, p_first integer, p_clockwise boolean, p_now timestamptz)
+returns void language plpgsql security definer set search_path = '' as $$
+declare m public.matches; s jsonb;
+begin
+  select * into m from public.matches where id = p_match for update;
+  s := public.snakes_bot_chain(public.snakes_start(m.log ->> 'map', m.seat_count, p_first, p_clockwise, public.snakes_bots(m)));
+  perform public.snakes_write(p_match, s, m.clock, null, p_now);
+end;
+$$;
+revoke execute on function public.snakes_begin(uuid, integer, boolean, timestamptz) from public, anon, authenticated;
+
+create or replace function public.rps_choose_as(p_match uuid, p_first boolean, p_seat smallint, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  m public.matches;
+  v_seat integer := p_seat;
+  v_winner integer;
+  v_first integer;
+  v_seed bigint;
+  v_opening jsonb;
+begin
+  if p_seat is null or p_seat not in (0, 1) then raise exception 'invalid seat'; end if;
+  if p_first is null then raise exception 'invalid choice'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  if m.status <> 'playing' or m.opening is null then raise exception 'opening unavailable'; end if;
+  if m.opening ->> 'firstSeat' is not null then raise exception 'opening is decided'; end if;
+  v_winner := (m.opening ->> 'winner')::integer;
+  if v_winner is distinct from v_seat then raise exception 'only winner can choose'; end if;
+  v_first := case when p_first then v_winner else 1 - v_winner end;
+  v_seed := floor(random() * 4294967296)::bigint;
+  v_opening := m.opening || jsonb_build_object('firstSeat', v_first, 'seed', v_seed);
+  perform set_config('yacht.opening', 'on', true);
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches
+     set clock = public.opening_clock(m.clock, v_opening, m.game, p_now), opening = v_opening,
+         log = jsonb_set(log, '{opening}', jsonb_build_object('firstSeat', v_first, 'seed', v_seed)),
+         -- 맞고는 나누는 순간(matgo_begin) 첫 물음의 좌석으로 한 번만 쓴다. 여기서 선으로 먼저 쓰면 후 총통 판에서 선에게 헛 차례 알림이 간다.
+         -- 섯다·뱀주사위도 판을 여는 쓰기가 차례를 한 번만 쓴다.
+         turn_seat = case when m.game in ('matgo', 'seotda', 'snakes') then m.turn_seat else v_first end
+   where id = p_match;
+  perform set_config('yacht.opening', 'off', true);
+  perform set_config('yacht.clock', 'off', true);
+  -- 맞고는 공개된 seed를 쓰지 않고 서버의 난수로 섞어 나눈다.
+  if m.game = 'matgo' then perform public.matgo_begin(p_match, v_first, p_now); end if;
+  -- 섯다 2좌석도 서버의 난수로 섞어 나누고, 방향은 시계 방향이다.
+  if m.game = 'seotda' then perform public.seotda_begin(p_match, v_first, true, p_now); end if;
+  -- 뱀주사위 2좌석은 서버가 판을 열고 눈을 굴린다(방향은 시계 방향).
+  if m.game = 'snakes' then perform public.snakes_begin(p_match, v_first, true, p_now); end if;
+  return v_opening;
+end;
+$$;
+revoke execute on function public.rps_choose_as(uuid, boolean, smallint, timestamptz) from public, anon, authenticated;
+
+create or replace function public.group_rps_choose(p_match uuid, p_clockwise boolean, p_seat smallint, p_now timestamptz)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m public.matches; v_seed bigint; v_dir integer; v_opening jsonb; v_chooser integer;
+begin
+  if p_clockwise is null then raise exception 'invalid choice'; end if;
+  select * into m from public.matches where id = p_match for update;
+  if m.id is null then raise exception 'match not found'; end if;
+  if m.status <> 'playing' or m.opening is null then raise exception 'opening unavailable'; end if;
+  if m.opening ? 'firstSeat' then raise exception 'opening is decided'; end if;
+  v_chooser := (m.opening ->> 'chooser')::integer;
+  if v_chooser is distinct from p_seat::integer then raise exception 'only winner can choose'; end if;
+  v_dir := case when p_clockwise then 1 else -1 end;
+  v_seed := floor(random() * 4294967296)::bigint;
+  v_opening := m.opening || jsonb_build_object('firstSeat', v_chooser, 'seed', v_seed, 'direction', v_dir);
+  perform set_config('yacht.opening', 'on', true);
+  perform set_config('yacht.clock', 'on', true);
+  update public.matches
+     set clock = public.opening_clock(m.clock, v_opening, m.game, p_now), opening = v_opening,
+         log = jsonb_set(log, '{opening}', jsonb_build_object('firstSeat', v_chooser, 'seed', v_seed, 'direction', v_dir)),
+         turn_seat = case when m.game in ('seotda', 'snakes') then m.turn_seat else v_chooser end
+   where id = p_match;
+  perform set_config('yacht.opening', 'off', true);
+  perform set_config('yacht.clock', 'off', true);
+  -- 섯다 N좌석은 이긴 사람이 선이고 고른 방향으로 서버가 섞어 나눈다.
+  if m.game = 'seotda' then perform public.seotda_begin(p_match, v_chooser, p_clockwise, p_now); end if;
+  -- 뱀주사위 N좌석도 이긴 사람이 선이고 고른 방향으로 서버가 판을 연다.
+  if m.game = 'snakes' then perform public.snakes_begin(p_match, v_chooser, p_clockwise, p_now); end if;
+  return v_opening;
+end;
+$$;
+revoke execute on function public.group_rps_choose(uuid, boolean, smallint, timestamptz) from public, anon, authenticated;
+
+-- 부른 사람의 좌석·상태 번호·판 상태와 최근 여덟 쓰기의 사건(오름차순). 판을 열기 전이면 view가 null이다.
+create or replace function public.snakes_snapshot(p_match uuid, p_seat integer)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('seat', p_seat, 'revision', m.event_count, 'view', m.log -> 'snakes',
+           'recent', coalesce((select jsonb_agg(jsonb_build_object('revision', w.revision, 'events', w.events) order by w.revision)
+                                 from (select revision, events from public.snakes_writes
+                                        where match_id = p_match order by revision desc limit 8) w), '[]'::jsonb))
+    from public.matches m
+   where m.id = p_match;
+$$;
+revoke execute on function public.snakes_snapshot(uuid, integer) from public, anon, authenticated;
+
+create or replace function public.snakes_seat(p_match uuid)
+returns integer language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); m public.matches; s integer;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match;
+  s := case when m.id is null or m.game <> 'snakes' then null else public.seat_in(m, v_uid) end;
+  if s is null then raise exception 'not a participant'; end if;
+  return s;
+end;
+$$;
+revoke execute on function public.snakes_seat(uuid) from public, anon, authenticated;
+
+create or replace function public.snakes_state(p_match uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  return public.snakes_snapshot(p_match, public.snakes_seat(p_match));
+end;
+$$;
+revoke execute on function public.snakes_state(uuid) from public, anon;
+grant execute on function public.snakes_state(uuid) to authenticated;
+
+-- 앱이 본 상태 번호(event_count)와 함께 굴림을 보낸다. 눈·판정·컴퓨터 굴림·끝·정산은 서버가 정한다.
+create or replace function public.snakes_roll(p_match uuid, p_revision integer)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_seat integer := public.snakes_seat(p_match); m public.matches; s jsonb; ns jsonb; c jsonb; d jsonb;
+  v_count integer; v_status text;
+begin
+  select event_count, status into v_count, v_status from public.matches where id = p_match;
+  -- 이미 지난 마감이나 자리 비움 소진을 뒤늦은 굴림으로 피하지 못한다.
+  perform public.clock_tick_as(p_match, now());
+  select * into m from public.matches where id = p_match for update;
+  -- 시계 확인이 판을 바꿨으면(서버가 대신 굴렸거나 끝냈으면) 예외로 되돌리지 않고 최신 상태를 돌려준다.
+  if m.event_count is distinct from v_count or m.status is distinct from v_status then
+    return public.snakes_snapshot(p_match, v_seat);
+  end if;
+  if m.status <> 'playing' or not (m.log ? 'snakes') then raise exception 'match not playing'; end if;
+  if p_revision is distinct from m.event_count then raise exception 'stale revision'; end if;
+  s := m.log -> 'snakes';
+  if public.snakes_current_seat(s) is distinct from v_seat then raise exception 'not your turn'; end if;
+  d := public.snakes_dice();
+  ns := public.snakes_bot_chain(public.snakes_apply(s, (d ->> 'a')::integer, (d ->> 'b')::integer));
+  -- 차례 주인이 직접 굴린 것은 접속 소식이기도 하다.
+  insert into public.match_presence(match_id, seat, seen_at) values (p_match, v_seat, now())
+  on conflict (match_id, seat) do update set seen_at = excluded.seen_at;
+  c := m.clock;
+  if c is not null and c ->> 'end' is null then
+    c := public.clock_step(c, jsonb_build_object('type', 'presence', 'seat', v_seat, 'present', true), now()) -> 'clock';
+  end if;
+  perform public.snakes_write(p_match, ns, c, v_seat, now());
+  return public.snakes_snapshot(p_match, v_seat);
+end;
+$$;
+revoke execute on function public.snakes_roll(uuid, integer) from public, anon;
+grant execute on function public.snakes_roll(uuid, integer) to authenticated;
+
+-- 판의 끝. 섯다는 남은 묶음을 돌려주고, 뱀주사위는 끝나는 쓰기에서 곧바로 정산한다(보고를 기다리지 않는다):
+-- 무효는 모두 환불, 끝이면 2좌석은 이긴 좌석이 진 좌석의 판돈을, N좌석은 사람 1등들이 사람 판돈 합을 나눈다.
+create or replace function public.matches_stake_settle()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.stake is null or old.status not in ('waiting', 'playing') or new.status not in ('finished', 'abandoned')
+     or exists (select 1 from public.match_settlements s where s.match_id = new.id) then
+    return null;
+  end if;
+  if new.game = 'matgo' then
+    insert into public.match_settlements(match_id, state, resolved_at) values (new.id, public.matgo_settle(new.id), now());
+    return null;
+  end if;
+  -- 섯다는 판마다 서버가 이미 손익을 옮겼다(seotda_money). 끝나면 남은 묶음을 모두 돌려준다. 무효는 모두 환불이다.
+  if new.game = 'seotda' then
+    update public.seotda_seats x
+       set released = released + coalesce((select h.amount from public.stake_holds h where h.match_id = x.match_id and h.seat = x.seat), 0)
+     where x.match_id = new.id;
+    perform public.stake_release(new.id);
+    insert into public.match_settlements(match_id, state, resolved_at)
+    values (new.id, case when new.status = 'abandoned' then 'refunded' else 'settled' end, now());
+    return null;
+  end if;
+  if new.game = 'snakes' then
+    if new.status = 'abandoned' then
+      perform public.stake_release(new.id);
+      insert into public.match_settlements(match_id, state, resolved_at) values (new.id, 'refunded', now());
+    else
+      insert into public.match_settlements(match_id, state, resolved_at)
+      values (new.id, case when new.seat_count > 2 then public.settle_ranked(new.id)
+                           else public.settle_pay(new.id, new.winner_seat) end, now());
+    end if;
+    return null;
+  end if;
+  if new.status = 'abandoned' then
+    perform public.stake_release(new.id);
+    insert into public.match_settlements(match_id, state, resolved_at) values (new.id, 'refunded', now());
+  elsif new.end_reason in ('timeout', 'away', 'last') then
+    insert into public.match_settlements(match_id, state, resolved_at)
+    values (new.id, case when new.seat_count > 2 then public.settle_ranked(new.id)
+                         else public.settle_pay(new.id, new.winner_seat) end, now());
+  else
+    insert into public.match_settlements(match_id, state, due_at) values (new.id, 'pending', now() + interval '10 minutes');
+    perform public.settlement_evaluate(new.id);
+  end if;
+  return null;
+end;
+$$;
+revoke execute on function public.matches_stake_settle() from public, anon, authenticated;
+
 notify pgrst, 'reload schema';
