@@ -107,20 +107,33 @@ final class SnakesUITests: XCTestCase {
 
     @MainActor func test_메뉴는_컴퓨터와_맵을_고른다() {
         let app = open("menu")
-        XCTAssertTrue(app.buttons["snakes.menu.start"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["menu.snakes.bot"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["snakes.menu.start"].exists)
+        app.buttons["menu.snakes.bot"].tap()
+        XCTAssertTrue(app.buttons["snakes.menu.map.gym"].isSelected)
+        app.revealMenuElement(app.buttons["snakes.menu.start"])
         app.buttons["snakes.menu.start"].tap()
         XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "start:1:gym")
         for map in ["gym", "ice", "pool", "workshop", "moon", "random"] {
+            app.revealMenuElement(app.buttons["snakes.menu.map.\(map)"])
             app.buttons["snakes.menu.map.\(map)"].tap()
+            XCTAssertTrue(app.buttons["snakes.menu.map.\(map)"].isSelected)
+            app.revealMenuElement(app.buttons["snakes.menu.computers.3"])
             app.buttons["snakes.menu.computers.3"].tap()
+            app.revealMenuElement(app.buttons["snakes.menu.start"])
             app.buttons["snakes.menu.start"].tap()
             XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "start:3:\(map)")
         }
         capture(app, "menu")
+        app.revealMenuElement(app.buttons["snakes.menu.resume"])
         app.buttons["snakes.menu.resume"].tap()
         XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "resume")
         app.buttons["snakes.menu.back"].tap()
         XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "back")
+        app.revealMenuElement(app.buttons["menu.snakes.online"])
+        app.buttons["menu.snakes.online"].tap()
+        XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "online")
+        app.revealMenuElement(app.buttons["snakes.menu.guide"])
         app.buttons["snakes.menu.guide"].tap()
         XCTAssertTrue(element(app, "snakes.guideSheet").waitForExistence(timeout: 5))
     }
@@ -157,16 +170,22 @@ final class SnakesUITests: XCTestCase {
 
     @MainActor func test_가장_큰_글자의_메뉴와_결과에서도_단추를_누른다() {
         let menu = open("menu",large: true)
+        let bot = menu.buttons["menu.snakes.bot"]
+        menu.revealMenuElement(bot)
+        bot.tap()
         let start = menu.buttons["snakes.menu.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        XCTAssertTrue(menu.frame.contains(start.frame))
         XCTAssertEqual(menu.buttons["snakes.menu.computers.1"].frame.height,menu.buttons["snakes.menu.computers.2"].frame.height,accuracy: 1)
         capture(menu,"menu-ax5-top")
+        menu.revealMenuElement(menu.buttons["snakes.menu.computers.3"])
         menu.buttons["snakes.menu.computers.3"].tap()
         let moon = menu.buttons["snakes.menu.map.moon"]
-        for _ in 0..<6 { if moon.isHittable { break }; menu.swipeUp() }
+        menu.revealMenuElement(moon)
         XCTAssertTrue(moon.isHittable)
-        moon.tap(); start.tap()
+        moon.tap()
+        menu.revealMenuElement(start)
+        XCTAssertTrue(menu.frame.contains(start.frame))
+        start.tap()
         XCTAssertEqual(element(menu,"snakes.fixture.choice").value as? String,"start:3:moon")
         capture(menu,"menu-ax5"); menu.terminate()
 

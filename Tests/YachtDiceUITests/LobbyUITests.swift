@@ -56,6 +56,8 @@ final class LobbyUITests: XCTestCase {
     func test_섯다_메뉴에서_로비_만들기_대기실의_판돈과_최대를_읽는다() {
         for large in [false, true] {
             let app = launch(["-fakeLobby", "-seotdaFixture", "menu"], large: large)
+            XCTAssertTrue(app.buttons["menu.seotda.bot"].waitForExistence(timeout: 8))
+            XCTAssertFalse(app.buttons["seotda.menu.level.normal"].exists)
             let online = app.buttons["menu.seotda.online"]
             reveal(app, online)
             XCTAssertTrue(online.waitForExistence(timeout: 5)); online.tap()

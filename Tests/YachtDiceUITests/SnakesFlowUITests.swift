@@ -11,8 +11,6 @@ final class SnakesFlowUITests: XCTestCase {
     }
 
     @MainActor private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
-        // 스크롤 밖에 고정된 단추(시작)는 이미 누를 수 있으므로 펼치지 않는다.
-        if element.waitForExistence(timeout: 2), element.isHittable, !app.scrollViews.firstMatch.frame.contains(element.frame) { return }
         for _ in 0..<24 {
             let visible = app.scrollViews.firstMatch.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: 0, dy: 10)
             if element.exists && element.isHittable && visible.contains(element.frame) { return }
@@ -46,17 +44,22 @@ final class SnakesFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 8))
         reveal(app, app.buttons["hub.snakes"])
         app.buttons["hub.snakes"].tap()
-        XCTAssertTrue(item(app, "snakes.menu.start").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["menu.snakes.bot"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["snakes.menu.start"].exists)
+        XCTAssertFalse(app.buttons["menu.snakes.online"].exists)
     }
 
     /// 컴퓨터 수·맵을 고르고 시작해, 컴퓨터가 가위를 내므로 바위로 이겨 선이 된다.
     @MainActor private func start(_ app: XCUIApplication, computers: Int, map: String) {
+        let bot = app.buttons["menu.snakes.bot"]
+        app.revealMenuElement(bot)
+        bot.tap()
         let count = item(app, "snakes.menu.computers.\(computers)")
-        reveal(app, count); count.tap()
+        app.revealMenuElement(count); count.tap()
         let choice = item(app, "snakes.menu.map.\(map)")
-        reveal(app, choice); choice.tap()
+        app.revealMenuElement(choice); choice.tap()
         let begin = item(app, "snakes.menu.start")
-        reveal(app, begin); begin.tap()
+        app.revealMenuElement(begin); begin.tap()
         if computers == 1 {
             XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 8))
             app.buttons["opening.hand.rock"].tap()
