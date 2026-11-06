@@ -28,6 +28,10 @@ struct SeotdaTableView: View {
     private var opponents: [SeotdaTableModel.Seat] { shown.seats.filter { $0.seat != shown.mySeat } }
     private var mine: SeotdaTableModel.Seat? { shown.seats.first { $0.seat == shown.mySeat } }
     private var myHandVisible: Bool { shown.myCards.count == 2 && shown.myCards.allSatisfy { openedCards.contains($0) } }
+    private var firstOutcomeVisible: Bool {
+        playback.showdown == nil && !myHandVisible && !shown.firstOutcomes.isEmpty
+            && shown.myCards.first.map { openedCards.contains($0) } == true
+    }
 
     var body: some View {
         ZStack {
@@ -249,7 +253,7 @@ struct SeotdaTableView: View {
     private func mySeat(_ seat: SeotdaTableModel.Seat) -> some View {
         VStack(spacing: 10) {
             let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-            layout { name(seat); if !large { Spacer(minLength: 0) }; chips(seat) }
+            layout { name(seat); if !large { Spacer(minLength: 0) }; chips(seat); bet(seat) }
             if playback.showdown != nil {
                 publicCards(seat, width: 62)
                 if playback.revealedSeats.contains(seat.seat), let hand = seat.hand {
@@ -257,19 +261,21 @@ struct SeotdaTableView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                let handLayout = large ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 20))
+                let handLayout = large ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
                 handLayout {
                     HStack(spacing: 8) {
                         ForEach(0..<2, id: \.self) { index in myCard(index) }
                     }
                     VStack(spacing: 10) {
+                        if firstOutcomeVisible, let first = shown.myCards.first {
+                            SeotdaFirstOutcomeBadge(first: first, outcomes: shown.firstOutcomes, onOpen: {})
+                        }
                         if myHandVisible, let hand = shown.myHand {
                             Text("내 패 \(hand.name)").font(.headline.bold()).fixedSize(horizontal: false, vertical: true)
                                 .padding(10).foregroundStyle(theme.brassInk).background(theme.brass, in: RoundedRectangle(cornerRadius: 18))
                                 .accessibilityLabel(SeotdaStyle.myHandSpoken(hand)).accessibilityIdentifier("seotda.myHand")
                         }
-                        bet(seat)
-                    }
+                    }.frame(maxWidth: .infinity, minHeight: large ? 0 : 114)
                 }
             }
         }

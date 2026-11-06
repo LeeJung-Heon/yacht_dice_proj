@@ -34,6 +34,21 @@ final class SeotdaUITests: XCTestCase {
         add(shot)
     }
 
+    @MainActor func test_첫_패를_편_뒤에만_가능한_족보_배지를_보인다() {
+        let app = launch("two-my-turn")
+        XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+        let badge = item(app, "seotda.firstOutcome.badge")
+        XCTAssertFalse(badge.exists)
+        app.buttons["seotda.myCard.0"].tap()
+        XCTAssertTrue(badge.waitForExistence(timeout: 3))
+        XCTAssertTrue(badge.label.contains("8월 광"))
+        XCTAssertTrue(badge.label.contains("12가지"))
+        XCTAssertTrue(badge.label.contains("38광땡 1단계"))
+        XCTAssertTrue(badge.label.contains("8끗 외 6가지"))
+        XCTAssertFalse(item(app, "seotda.myHand").exists)
+        capture(app, "first-badge-L")
+    }
+
     @MainActor func test_온라인_여섯_장면의_시계_접속_반환_손익을_읽는다() {
         for large in [false, true] {
             for scene in ["online-my-turn", "online-away", "online-leave", "online-house-win", "online-house-refund", "online-result"] {
