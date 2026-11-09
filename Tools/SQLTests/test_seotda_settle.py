@@ -190,6 +190,18 @@ def test_둘째로_마지막인_사람이_나가면_그_판을_끝까지_치고_
     assert row('rooms', f"id = (select room_id from public.matches where id = '{mid}')")['status'] == 'waiting'
 
 
+def test_차례_밖에서_나가도_차례인_사람의_마감은_새로_차지_않는다():
+    mid, users = three()
+    turn = online.match(mid)['turn_seat']
+    leaver = (turn + 1) % 3
+    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() + interval '7 seconds') where id = '{mid}';")
+    deadline = online.match(mid)['clock']['deadline']
+    as_user(users[leaver], f"select public.leave_match('{mid}');")
+    m = online.match(mid)
+    assert m['status'] == 'playing' and m['turn_seat'] == turn and m['clock']['actors'] == [turn]
+    assert m['clock']['deadline'] == deadline, (m['clock']['deadline'], deadline)
+
+
 def test_가위바위보_중에_나가면_무효로_돌려받는다():
     mid, users = online.open_room([300000, 300000], MAN)
     for u in users:
