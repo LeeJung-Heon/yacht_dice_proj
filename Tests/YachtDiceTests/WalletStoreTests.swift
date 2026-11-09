@@ -153,6 +153,21 @@ struct WalletStoreTests {
         #expect(backend.claimTickets.count == 2)
     }
 
+    @Test("재청구는 그 판의 표가 남아 있을 때만 한다(앞선 판의 남은 청구를 받지 않는다)")
+    func 재청구는_그_판의_표일_때만_한다() async {
+        let backend = RecordingWalletBackend(); backend.failClaims = 1
+        let store = WalletStore(backend: backend, isAccount: { true }, defaults: defaults())
+        await store.beginComputerGame(game: "seotda", level: .normal)
+        let first = store.computerTicket
+        await store.finishComputerGame(won: true)
+        await store.beginComputerGame(game: "seotda", level: .normal)
+        let second = store.computerTicket
+        #expect(first != nil && second != nil && first != second)
+        #expect(await store.retryPendingReward(ticket: second!) == nil)
+        #expect(backend.claimTickets == [first!])
+        #expect(await store.retryPendingReward(ticket: first!)?.paid == 15_000)
+    }
+
     @Test func 지면_청구하지_않고_새_판은_지난_보상을_지운다() async {
         let backend = RecordingWalletBackend()
         let store = WalletStore(backend: backend, isAccount: { true }, defaults: defaults())

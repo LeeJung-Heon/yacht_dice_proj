@@ -95,9 +95,14 @@ final class WalletStore {
         return await claimPendingReward()
     }
 
-    /// 남은 청구를 지금 다시 한다(빨리 이겨 서버가 이른 청구로 거절한 표). 이번 청구로 받은 보상을 돌려준다.
-    func retryPendingReward() async -> BotReward? {
-        await claimPendingReward()
+    /// 지금 컴퓨터 판의 표(청구 전). 판이 끝날 때 어느 표로 청구했는지 기억해 두는 데 쓴다.
+    var computerTicket: UUID? { load(Self.ticketKey)?.ticket }
+
+    /// 남은 청구가 `ticket`이면 지금 다시 한다(빨리 이겨 서버가 이른 청구로 거절한 표). 이번 청구로 받은 보상을 돌려준다.
+    /// 다른 표(표를 받지 못한 이번 판 대신 남은 앞선 판의 청구)는 건드리지 않는다.
+    func retryPendingReward(ticket: UUID) async -> BotReward? {
+        guard load(Self.claimKey)?.ticket == ticket else { return nil }
+        return await claimPendingReward()
     }
 
     /// 남은 청구를 한다. 네트워크로 실패하면 표를 남겨 다음 갱신에 다시 청구하고, 쓸 수 없는 표는 버린다.

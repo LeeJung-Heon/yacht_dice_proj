@@ -8,10 +8,10 @@ import YachtBot
 @MainActor
 protocol SeotdaRewards: AnyObject {
     func begin(level: BotDifficulty) async
-    /// 경기가 끝나면 부른다. 이기면 청구해 받은 금액을, 지거나 받지 못하면 nil을 돌려준다.
-    func finish(won: Bool) async -> Int?
-    /// 받지 못한 청구를 다시 한다. 받은 금액이나 nil을 돌려준다.
-    func retry() async -> Int?
+    /// 경기가 끝나면 부른다. 이기면 청구해 받은 보상을, 지거나 받지 못하면 nil을 돌려준다.
+    func finish(won: Bool) async -> BotReward?
+    /// 받지 못한 이 판의 청구를 다시 한다. 받은 보상이나 nil을 돌려준다.
+    func retry() async -> BotReward?
 }
 
 /// 기기 안 섯다 경기. 사람은 좌석 0이고 나머지는 컴퓨터다. 새 경기는 가위바위보로 선(과 3–4인의 방향)을 정한 뒤 판을 열고,
@@ -32,6 +32,9 @@ final class SeotdaLocalMatch {
     var presentationTimeout: Duration = .seconds(8)
     /// 서버는 표를 받은 지 60초가 안 된 섯다 청구를 거절하고 표를 남긴다(20261109). 그보다 빨리 이기면 이 시간이 지난 뒤 다시 청구한다.
     var minimumClaimAge: TimeInterval = 61
+    /// 재청구가 또 거절되면(표 받기가 늦어 서버의 60초가 아직이면) 이 간격으로 `retryCount`번까지 다시 청구한다.
+    var retryGap: TimeInterval = 3
+    var retryCount = 3
     let began: Date
 
     @ObservationIgnored private let store: SeotdaSaveStore
@@ -109,6 +112,7 @@ final class SeotdaLocalMatch {
 
     func stop() {
         computerTask?.cancel()
+        finishTask?.cancel()
         opening?.stop()
         multiOpening?.stop()
     }
@@ -182,16 +186,26 @@ final class SeotdaLocalMatch {
         result = .init(won: won, reward: nil)
         computerTask?.cancel()
         store.clear()
-        let rewards = rewards
+        // 표 받기가 끝난 뒤 청구하고, 서버의 최소 시간 전에 이겼으면 그 시간 뒤 이 판의 표로 다시 청구한다.
+        // 표 받기가 늦어 또 거절되면 `retryGap` 간격으로 더 청구하며, 판을 닫으면(`stop`) 기다리던 재청구를 그만둔다.
+        let rewards = rewards, ticketTask = rewardTask, gap = retryGap, count = retryCount
         let wait = began.addingTimeInterval(minimumClaimAge).timeIntervalSinceNow
         finishTask = Task { [weak self] in
-            var paid = await rewards.finish(won: won)
-            if won, paid == nil, wait > 0 {
+            await ticketTask?.value
+            var reward = await rewards.finish(won: won)
+            if won, reward == nil, wait > 0 {
                 try? await Task.sleep(for: .seconds(wait))
-                paid = await rewards.retry()
+                for attempt in 0..<count where reward == nil && !Task.isCancelled {
+                    if attempt > 0 { try? await Task.sleep(for: .seconds(gap)) }
+                    if Task.isCancelled { break }
+                    reward = await rewards.retry()
+                }
             }
-            guard let self else { return }
-            if won { self.result = .init(won: true, reward: paid) }
+            guard let self, !Task.isCancelled else { return }
+            if won {
+                self.result?.reward = reward?.paid
+                self.result?.rewardLimit = reward?.limit
+            }
             self.onFinished?(won)
         }
     }
@@ -235,18 +249,22 @@ final class SeotdaLocalMatch {
 @MainActor
 final class WalletSeotdaRewards: SeotdaRewards {
     private let wallet: WalletStore
+    /// 이 판이 청구한 표. 재청구는 이 표가 남아 있을 때만 한다.
+    private var ticket: UUID?
     init(wallet: WalletStore) { self.wallet = wallet }
 
     func begin(level: BotDifficulty) async { await wallet.beginComputerGame(game: Seotda.id, level: level) }
 
     /// 이번 청구로 받은 금액만 돌려준다(지갑에 남은 앞선 경기의 보상을 쓰지 않는다).
-    func finish(won: Bool) async -> Int? {
-        await wallet.finishComputerGame(won: won)?.paid
+    func finish(won: Bool) async -> BotReward? {
+        ticket = wallet.computerTicket
+        return await wallet.finishComputerGame(won: won)
     }
 
     /// 남은 청구를 다시 한다.
-    func retry() async -> Int? {
-        await wallet.retryPendingReward()?.paid
+    func retry() async -> BotReward? {
+        guard let ticket else { return nil }
+        return await wallet.retryPendingReward(ticket: ticket)
     }
 }
 
@@ -254,6 +272,6 @@ final class WalletSeotdaRewards: SeotdaRewards {
 @MainActor
 final class NoSeotdaRewards: SeotdaRewards {
     func begin(level: BotDifficulty) async {}
-    func finish(won: Bool) async -> Int? { nil }
-    func retry() async -> Int? { nil }
+    func finish(won: Bool) async -> BotReward? { nil }
+    func retry() async -> BotReward? { nil }
 }

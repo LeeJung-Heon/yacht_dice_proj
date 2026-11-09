@@ -47,6 +47,8 @@ struct SeotdaTableModel: Equatable, Sendable {
         var reward: Int?
         /// 온라인만: 돌려받은 돈 − 묶은 돈.
         var net: Int? = nil
+        /// 컴퓨터 보상을 받았을 때 오늘의 합과 하루 상한(0원이면 결과가 상한 안내를 보인다).
+        var rewardLimit: RewardLimit? = nil
     }
 
     /// 온라인 판의 값. 컴퓨터 대전은 nil이다.

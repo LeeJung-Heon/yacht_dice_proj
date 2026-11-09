@@ -50,6 +50,14 @@ struct BotReward: Decodable, Equatable, Sendable {
     let today: Int
     let cap: Int
     let balance: Int
+
+    var limit: RewardLimit { RewardLimit(today: today, cap: cap) }
+}
+
+/// 컴퓨터 판 결과에 싣는 오늘의 보상 합과 하루 상한. 상한이 차 0원을 받으면 결과가 상한 안내를 보인다.
+struct RewardLimit: Equatable, Sendable {
+    var today: Int
+    var cap: Int
 }
 
 /// 판이 끝났을 때 이 앱이 자기 게임 로직으로 본 결과. 행은 끝났는데 로컬 판이 아직이면 `.unfinished`다.

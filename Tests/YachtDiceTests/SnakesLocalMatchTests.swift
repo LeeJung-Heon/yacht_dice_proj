@@ -8,17 +8,27 @@ final class FakeSnakesRewards: SnakesRewards {
     var begun: [Int] = []
     var finished: [Bool] = []
     var paid = 5_000
+    var today = 135_000
+    var cap = 500_000
     var retried = 0
     /// 이때까지는 서버가 이른 청구로 거절한다고 본다.
     var tooEarlyUntil = Date.distantPast
-    func begin(computers: Int) async { begun.append(computers) }
-    func finish(won: Bool) async -> Int? {
-        finished.append(won)
-        return won && Date() >= tooEarlyUntil ? paid : nil
+    /// 표 받기가 걸리는 시간과, 청구할 때 표를 이미 받았는지.
+    var beginDelay: Duration = .zero
+    var finishSawBegin: [Bool] = []
+    private var reward: BotReward { BotReward(paid: paid, today: today, cap: cap, balance: 0) }
+    func begin(computers: Int) async {
+        if beginDelay > .zero { try? await Task.sleep(for: beginDelay) }
+        begun.append(computers)
     }
-    func retry() async -> Int? {
+    func finish(won: Bool) async -> BotReward? {
+        finished.append(won)
+        finishSawBegin.append(!begun.isEmpty)
+        return won && Date() >= tooEarlyUntil ? reward : nil
+    }
+    func retry() async -> BotReward? {
         retried += 1
-        return Date() >= tooEarlyUntil ? paid : nil
+        return Date() >= tooEarlyUntil ? reward : nil
     }
 }
 
@@ -51,6 +61,7 @@ struct SnakesLocalMatchTests {
         m.rollDelay = 0...0
         m.presentationTimeout = .milliseconds(5)
         m.minimumClaimAge = 0
+        m.retryGap = 0
         return m
     }
 
@@ -172,6 +183,52 @@ struct SnakesLocalMatchTests {
         m.perform(.roll)
         await m.waitForComputers()
         #expect(rewards.finished == [true] && rewards.retried == 1 && m.result?.reward == 5_000)
+    }
+
+    @Test("이른 청구가 거절되면 간격을 두고 몇 번 더 청구한다(표 받기가 늦은 날)")
+    func 이른_청구가_거절되면_더_청구한다() async {
+        let rewards = FakeSnakesRewards()
+        rewards.tooEarlyUntil = Date().addingTimeInterval(0.5)
+        let m = match(table(positions: [98, 1], turn: 0, dice: [(1, 1)]), store: store(), rewards: rewards)
+        m.minimumClaimAge = 0.2
+        m.retryGap = 0.2
+        m.perform(.roll)
+        await m.waitForComputers()
+        #expect(rewards.retried >= 2 && m.result?.reward == 5_000)
+    }
+
+    @Test("판을 닫으면 기다리던 재청구를 하지 않는다")
+    func 판을_닫으면_재청구하지_않는다() async {
+        let rewards = FakeSnakesRewards()
+        rewards.tooEarlyUntil = .distantFuture
+        let m = match(table(positions: [98, 1], turn: 0, dice: [(1, 1)]), store: store(), rewards: rewards)
+        m.minimumClaimAge = 0.3
+        m.perform(.roll)
+        try? await Task.sleep(for: .milliseconds(50))
+        m.stop()
+        try? await Task.sleep(for: .milliseconds(600))
+        #expect(rewards.finished == [true] && rewards.retried == 0)
+    }
+
+    @Test("표를 받기 전에 끝나도 표를 받은 뒤 청구한다")
+    func 표를_받은_뒤_청구한다() async {
+        let rewards = FakeSnakesRewards()
+        rewards.beginDelay = .milliseconds(150)
+        let m = SnakesLocalMatch(computers: 1, map: .gym, seed: 3, store: store(), rewards: rewards)
+        m.perform(.leave)
+        await m.waitForComputers()
+        #expect(rewards.finishSawBegin == [true])
+    }
+
+    @Test("하루 상한이 차 0원이면 결과에 오늘 받은 보상과 상한을 싣는다")
+    func 상한이_차면_결과에_상한을_싣는다() async {
+        let rewards = FakeSnakesRewards()
+        rewards.paid = 0
+        rewards.today = 500_000
+        let m = match(table(positions: [98, 1], turn: 0, dice: [(1, 1)]), store: store(), rewards: rewards)
+        m.perform(.roll)
+        await m.waitForComputers()
+        #expect(m.result?.reward == 0 && m.result?.rewardLimit == RewardLimit(today: 500_000, cap: 500_000))
     }
 
     @Test("보상 없는 판(방의 컴퓨터 판)은 이겨도 최소 시간을 기다리지 않고 곧바로 끝난다")
