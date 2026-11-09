@@ -98,10 +98,20 @@ final class SnakesLocalMatch {
 
     /// 저장된 경기를 이어 한다. 보상 표는 처음 받은 것을 지갑이 들고 있다.
     convenience init?(resume store: SnakesSaveStore, rewards: SnakesRewards) {
-        guard let saved = store.load(), (2...4).contains(saved.state.players), saved.state.winner == nil,
-              Snakes.currentSeat(saved.state) != nil else { return nil }
+        guard let saved = store.load(), Self.canResume(saved.state) else { return nil }
         self.init(state: saved.state, computers: saved.state.players - 1, map: saved.state.map, introSeen: saved.introSeen,
                   began: saved.began ?? .distantPast, store: store, rewards: rewards)
+        // 화면은 저장된 마지막 굴림의 사건을 다시 재생하므로, 그 재생을 마칠 때까지 컴퓨터가 기다린다(소리가 겹치지 않는다).
+        awaitingPresentation = !saved.state.events.isEmpty
+    }
+
+    /// 이어 할 수 있는 저장인가: 좌석 2–4에 이긴 사람이 없고, 차례·선·나간 좌석이 좌석 안이며, 칸이 좌석 수만큼 있고 모두 1...100이다.
+    /// 깨진 저장으로 판을 열면 좌석이나 칸을 읽다 앱이 죽으므로 열지 않는다(메뉴가 저장을 지운다).
+    static func canResume(_ s: Snakes.State) -> Bool {
+        let seats = 0..<s.players
+        guard (2...4).contains(s.players), s.winner == nil, let turn = s.turn, seats.contains(turn), seats.contains(s.first),
+              s.positions.count == s.players else { return false }
+        return s.positions.allSatisfy { (1...100).contains($0) } && (s.left ?? []).allSatisfy(seats.contains)
     }
 
     init(state: Snakes.State?, computers: Int, map: Snakes.MapID, introSeen: Bool, began: Date = Date(), seed: UInt64 = 0,
@@ -183,7 +193,8 @@ final class SnakesLocalMatch {
     func waitForComputers() async {
         while true {
             if let task = rewardTask { await task.value; rewardTask = nil; continue }
-            if let task = computerTask { await task.value; if computerTask != nil { computerTask = nil }; continue }
+            // 기다린 과제가 끝난 뒤 새로 생긴 과제는 지우지 않고 이어서 기다린다(지우면 두 컴퓨터 과제가 함께 돌 수 있다).
+            if let task = computerTask { await task.value; if computerTask == task { computerTask = nil }; continue }
             if let task = finishTask { await task.value; finishTask = nil; continue }
             return
         }

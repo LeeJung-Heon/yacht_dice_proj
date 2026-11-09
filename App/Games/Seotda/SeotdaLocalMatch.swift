@@ -93,6 +93,8 @@ final class SeotdaLocalMatch {
     convenience init?(resume store: SeotdaSaveStore, rewards: SeotdaRewards) {
         guard let saved = store.load(), saved.levels.count == saved.state.players, Seotda.currentSeat(saved.state) != nil else { return nil }
         self.init(state: saved.state, levels: saved.levels, began: saved.began ?? .distantPast, store: store, rewards: rewards)
+        // 화면은 저장된 마지막 수의 사건을 다시 재생하므로, 그 재생을 마칠 때까지 컴퓨터가 기다린다(소리가 겹치지 않는다).
+        awaitingPresentation = !saved.state.events.isEmpty
     }
 
     init(state: Seotda.State?, levels: [BotDifficulty?], began: Date = Date(), store: SeotdaSaveStore, rewards: SeotdaRewards) {
@@ -166,7 +168,8 @@ final class SeotdaLocalMatch {
     func waitForComputers() async {
         while true {
             if let task = rewardTask { await task.value; rewardTask = nil; continue }
-            if let task = computerTask { await task.value; if computerTask != nil { computerTask = nil }; continue }
+            // 기다린 과제가 끝난 뒤 새로 생긴 과제는 지우지 않고 이어서 기다린다(지우면 두 컴퓨터 과제가 함께 돌 수 있다).
+            if let task = computerTask { await task.value; if computerTask == task { computerTask = nil }; continue }
             if let task = finishTask { await task.value; finishTask = nil; continue }
             return
         }

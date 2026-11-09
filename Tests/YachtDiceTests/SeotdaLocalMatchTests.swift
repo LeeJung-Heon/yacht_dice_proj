@@ -118,6 +118,25 @@ struct SeotdaLocalMatchTests {
         #expect(saves.load() == nil)
     }
 
+    @Test("이어 하기로 연 판은 화면이 마지막 사건 재생을 마친 뒤에 컴퓨터가 둔다")
+    func 이어_하기는_재생을_마친_뒤_컴퓨터가_둔다() async {
+        var s = Seotda.start(chips: [20 * man, 20 * man], ante: man, dealer: 0, clockwise: true, deck: deck([]))
+        if Seotda.currentSeat(s) == 0 { s = Seotda.apply(.check, to: s) }
+        #expect(Seotda.currentSeat(s) == 1 && !s.events.isEmpty)
+        let saves = store()
+        saves.save(SeotdaSave(state: s, levels: [nil, .easy], began: Date()))
+        guard let resumed = SeotdaLocalMatch(resume: saves, rewards: FakeSeotdaRewards()) else { Issue.record("이어 하기 실패"); return }
+        resumed.thinking = 0...0
+        resumed.presentationTimeout = .seconds(3)
+        resumed.start()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(resumed.state == s)
+        resumed.didFinishPresenting()
+        await until { resumed.state != s }
+        #expect(resumed.state != s)
+        resumed.stop()
+    }
+
     @Test("사람이 일어나면 컴퓨터가 남아도 경기가 끝나고 진다")
     func 사람이_일어나면_경기가_끝난다() async {
         let rewards = FakeSeotdaRewards(), saves = store()

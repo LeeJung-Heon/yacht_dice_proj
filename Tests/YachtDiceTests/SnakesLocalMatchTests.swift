@@ -151,6 +151,45 @@ struct SnakesLocalMatchTests {
         #expect(rewards.finished == [true] && saves.load() == nil && rewards.begun.isEmpty)
     }
 
+    @Test("이어 하기로 연 판은 화면이 마지막 굴림 재생을 마친 뒤에 컴퓨터가 굴린다")
+    func 이어_하기는_재생을_마친_뒤_컴퓨터가_굴린다() async {
+        let rewards = FakeSnakesRewards(), saves = store()
+        let m = match(table(positions: [10, 10], turn: 0, dice: [(1, 2), (2, 3)]), store: saves, rewards: rewards)
+        m.perform(.roll)
+        m.stop()
+        let saved = saves.load()?.state
+        #expect(saved?.turn == 1 && saved?.events.isEmpty == false)
+        guard let resumed = SnakesLocalMatch(resume: saves, rewards: rewards) else { Issue.record("이어 하기 실패"); return }
+        resumed.rollDelay = 0...0
+        resumed.presentationTimeout = .seconds(3)
+        resumed.start()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(resumed.state == saved)
+        resumed.didFinishPresenting()
+        await until { resumed.state?.rolls != saved?.rolls }
+        #expect(resumed.state?.rolls == (saved?.rolls ?? 0) + 1)
+        resumed.stop()
+    }
+
+    @Test("좌석 수·차례·선·칸·나간 좌석이 맞지 않는 깨진 저장은 이어 하지 않는다")
+    func 깨진_저장은_이어_하지_않는다() {
+        let good = table(players: 3, positions: [5, 9, 12], turn: 1, dice: [(1, 2)])
+        var short = good; short.positions = [5, 9]
+        var turn = good; turn.turn = 3
+        var first = good; first.first = -1
+        var low = good; low.positions = [0, 9, 12]
+        var high = good; high.positions = [5, 101, 12]
+        var left = good; left.left = [4]
+        for broken in [short, turn, first, low, high, left] {
+            let saves = store()
+            saves.save(SnakesSave(state: broken, introSeen: true, began: Date()))
+            #expect(SnakesLocalMatch(resume: saves, rewards: FakeSnakesRewards()) == nil)
+        }
+        let saves = store()
+        saves.save(SnakesSave(state: good, introSeen: true, began: Date()))
+        #expect(SnakesLocalMatch(resume: saves, rewards: FakeSnakesRewards()) != nil)
+    }
+
     @Test("시작 팝업은 첫 굴림 전 이어 하기에만 다시 뜬다")
     func 시작_팝업은_첫_굴림_전에만_다시_뜬다() {
         let rewards = FakeSnakesRewards(), saves = store()
