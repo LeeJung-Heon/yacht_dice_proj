@@ -96,6 +96,15 @@ struct RoomStoreTests {
         }
     }
 
+    @Test("고정 로비의 방 판돈은 게임마다 고를 수 있는 판돈 안에 있다(섯다에 50만 원 방이 없다)")
+    func 고정_로비의_판돈은_게임의_판돈_안이다() async throws {
+        let fixture = FixtureRoomBackend(arguments: ["-fakeRooms", "-fakeLobby"])
+        for game in GameID.allCases {
+            let rooms = try await fixture.lobby(game: game.rawValue, openSeat: false, noPassword: false, maxStake: nil)
+            #expect(!rooms.isEmpty && rooms.allSatisfy { StakeRules.options(for: game).contains($0.stake) }, "\(game)")
+        }
+    }
+
     @Test func 방_상태와_로비·초대의_맵을_읽는다() throws {
         #expect(try state().snakesMap == nil)
         let snakes = Self.json.replacingOccurrences(of: #""game":"yacht""#, with: #""game":"snakes","snakesMap":"ice""#)

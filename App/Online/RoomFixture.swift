@@ -136,8 +136,12 @@ final class FixtureRoomBackend: RoomBackend {
         // 뱀주사위 로비의 고정 방은 방마다 맵(다섯과 무작위)을 돌려 가며 단다.
         let maps = ["gym", "ice", "pool", "workshop", "moon", "random"]
         let index = lobbyRooms.firstIndex { $0.id == room.id } ?? 0
+        // 판돈은 그 게임이 고를 수 있는 값으로 둔다(맞고는 점당이라 1/10, 섯다에 없는 50만 원 방은 그 아래 가장 큰 판돈).
+        let options = StakeRules.options(for: GameID(rawValue: game) ?? .yacht)
+        let raw = game == "matgo" ? room.stake / 10 : room.stake
+        let stake = options.contains(raw) ? raw : options.last { $0 <= raw } ?? options[0]
         return LobbyRoom(id: room.id, title: room.title, capacity: supported ? room.capacity : 2,
-                         seated: supported ? room.seated : 1, stake: game == "matgo" ? room.stake / 10 : room.stake,
+                         seated: supported ? room.seated : 1, stake: stake,
                          locked: room.locked, status: room.status, snakesMap: game == "snakes" ? maps[index % maps.count] : nil)
     }
 
