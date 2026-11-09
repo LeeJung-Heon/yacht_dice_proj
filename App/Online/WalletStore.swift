@@ -86,13 +86,14 @@ final class WalletStore {
     }
 
     /// 컴퓨터 판이 끝나면 부른다. 이기면 표로 청구하고, 지거나 비기면 표를 버린다. 이번 청구로 받은 보상을 돌려준다.
+    /// 이긴 표는 청구를 기다리는 목록에 더하므로, 앞 판의 남은 청구(이른 청구·통신 실패)를 덮지 않는다.
     @discardableResult
     func finishComputerGame(won: Bool) async -> BotReward? {
         guard let ticket: BotTicket = load(Self.ticketKey) else { return nil }
         defaults.removeObject(forKey: Self.ticketKey)
         guard won else { return nil }
-        store(ticket, at: Self.claimKey)
-        return await claimPendingReward()
+        savePending(pending().filter { $0.ticket != ticket.ticket } + [ticket])
+        return await claim(ticket.ticket, publish: true)
     }
 
     /// 지금 컴퓨터 판의 표(청구 전). 판이 끝날 때 어느 표로 청구했는지 기억해 두는 데 쓴다.
@@ -100,28 +101,48 @@ final class WalletStore {
 
     /// 남은 청구가 `ticket`이면 지금 다시 한다(빨리 이겨 서버가 이른 청구로 거절한 표). 이번 청구로 받은 보상을 돌려준다.
     /// 다른 표(표를 받지 못한 이번 판 대신 남은 앞선 판의 청구)는 건드리지 않는다.
-    func retryPendingReward(ticket: UUID) async -> BotReward? {
-        guard load(Self.claimKey)?.ticket == ticket else { return nil }
-        return await claimPendingReward()
+    /// `publish`가 거짓이면(판을 닫은 뒤의 재청구) 받아도 `lastReward`를 바꾸지 않아 다른 판의 결과 카드에 끼지 않는다.
+    func retryPendingReward(ticket: UUID, publish: Bool = true) async -> BotReward? {
+        guard pending().contains(where: { $0.ticket == ticket }) else { return nil }
+        return await claim(ticket, publish: publish)
     }
 
-    /// 남은 청구를 한다. 네트워크로 실패하면 표를 남겨 다음 갱신에 다시 청구하고, 쓸 수 없는 표는 버린다.
+    /// 남은 청구를 모두 한다(갱신할 때). 마지막으로 받은 보상을 돌려준다.
     @discardableResult
     private func claimPendingReward() async -> BotReward? {
-        guard isAccount(), let pending: BotTicket = load(Self.claimKey) else { return nil }
+        var last: BotReward?
+        for ticket in pending() { if let reward = await claim(ticket.ticket, publish: true) { last = reward } }
+        return last
+    }
+
+    /// 표 하나를 청구한다. 네트워크로 실패하면 표를 남겨 다음 갱신에 다시 청구하고, 쓸 수 없는 표는 그 표만 버린다.
+    private func claim(_ ticket: UUID, publish: Bool) async -> BotReward? {
+        guard isAccount() else { return nil }
         do {
-            let reward = try await backend.claimBotReward(ticket: pending.ticket)
-            defaults.removeObject(forKey: Self.claimKey)
-            lastReward = reward
+            let reward = try await backend.claimBotReward(ticket: ticket)
+            savePending(pending().filter { $0.ticket != ticket })
+            if publish { lastReward = reward }
             if let current = status {
                 status = WalletStatus(balance: reward.balance, held: current.held, attendanceToday: current.attendanceToday,
                                       botToday: reward.today, botCap: reward.cap)
             }
             return reward
         } catch WalletError.invalidTicket {
-            defaults.removeObject(forKey: Self.claimKey)
+            savePending(pending().filter { $0.ticket != ticket })
             return nil
         } catch { return nil }
+    }
+
+    /// 청구를 기다리는 표들. 예전 앱은 표 한 장만 저장했으므로 그것도 읽는다. 표는 하루 뒤 무효라 최근 8장만 둔다.
+    private func pending() -> [BotTicket] {
+        guard let data = defaults.data(forKey: Self.claimKey) else { return [] }
+        if let list = try? JSONDecoder().decode([BotTicket].self, from: data) { return list }
+        return (try? JSONDecoder().decode(BotTicket.self, from: data)).map { [$0] } ?? []
+    }
+
+    private func savePending(_ list: [BotTicket]) {
+        if list.isEmpty { defaults.removeObject(forKey: Self.claimKey); return }
+        defaults.set(try? JSONEncoder().encode(Array(list.suffix(8))), forKey: Self.claimKey)
     }
 
     private func store(_ ticket: BotTicket, at key: String) {

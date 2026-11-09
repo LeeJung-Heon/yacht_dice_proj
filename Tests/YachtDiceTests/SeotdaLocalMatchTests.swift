@@ -27,8 +27,11 @@ final class FakeSeotdaRewards: SeotdaRewards {
         finishSawBegin.append(!begun.isEmpty)
         return won && Date() >= tooEarlyUntil ? reward : nil
     }
-    func retry() async -> BotReward? {
+    /// 재청구마다 지갑의 마지막 보상으로 올리는지(판을 닫은 뒤에는 거짓).
+    var publishes: [Bool] = []
+    func retry(publish: Bool) async -> BotReward? {
         retried += 1
+        publishes.append(publish)
         return Date() >= tooEarlyUntil ? reward : nil
     }
 }
@@ -223,12 +226,12 @@ struct SeotdaLocalMatchTests {
         #expect(m.result?.won == true && rewards.retried >= 2 && m.result?.reward == 25_000)
     }
 
-    @Test("판을 닫으면 기다리던 재청구를 하지 않는다")
-    func 판을_닫으면_재청구하지_않는다() async {
+    @Test("판을 닫아도 이 판의 재청구는 하되 지갑의 마지막 보상으로 올리지 않고 결과도 바꾸지 않는다")
+    func 판을_닫아도_재청구는_하되_올리지_않는다() async {
         let rewards = FakeSeotdaRewards()
-        rewards.tooEarlyUntil = .distantFuture
+        rewards.tooEarlyUntil = Date().addingTimeInterval(0.6)
         let m = quickWin(rewards)
-        m.minimumClaimAge = 30
+        m.minimumClaimAge = 0.8
         m.start()
         while m.result == nil, Seotda.currentSeat(m.state) == 0 {
             m.perform(.bet(.check))
@@ -238,7 +241,7 @@ struct SeotdaLocalMatchTests {
         #expect(m.result?.won == true)
         m.stop()
         await m.waitForComputers()
-        #expect(rewards.finished == [true] && rewards.retried == 0)
+        #expect(rewards.finished == [true] && rewards.publishes == [false] && m.result?.reward == nil)
     }
 
     @Test("표를 받기 전에 끝나도 표를 받은 뒤 청구한다")
@@ -358,7 +361,7 @@ struct SeotdaLocalMatchTests {
         #expect(await rewards.finish(won: true)?.paid == 15_000)
         // 다음 경기는 표를 받지 못했다(로그아웃·통신 실패). 지갑에 남은 앞선 보상을 이번 결과로 보이지 않는다.
         #expect(await rewards.finish(won: true) == nil)
-        #expect(await rewards.retry() == nil)
+        #expect(await rewards.retry(publish: true) == nil)
     }
 
     @Test("내 차례가 아니면 내 수를 받지 않는다")

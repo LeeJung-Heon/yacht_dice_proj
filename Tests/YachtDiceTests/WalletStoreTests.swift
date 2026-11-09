@@ -168,6 +168,22 @@ struct WalletStoreTests {
         #expect(await store.retryPendingReward(ticket: first!)?.paid == 15_000)
     }
 
+    @Test("앞 판의 남은 청구는 곧바로 연 다음 판의 청구에 덮이지 않고 그 표로 다시 청구한다")
+    func 앞_판의_남은_청구는_다음_판에_덮이지_않는다() async {
+        let backend = RecordingWalletBackend(); backend.failClaims = 1
+        let store = WalletStore(backend: backend, isAccount: { true }, defaults: defaults())
+        await store.beginComputerGame(game: "snakes", computers: 1)
+        let first = store.computerTicket!
+        await store.finishComputerGame(won: true)
+        await store.beginComputerGame(game: "snakes", computers: 1)
+        let second = store.computerTicket!
+        #expect(await store.finishComputerGame(won: true)?.paid == 15_000)
+        store.forgetLastReward()
+        #expect(await store.retryPendingReward(ticket: first, publish: false)?.paid == 15_000)
+        #expect(backend.claimTickets == [first, second, first] && store.lastReward == nil)
+        #expect(await store.retryPendingReward(ticket: first) == nil)
+    }
+
     @Test func 지면_청구하지_않고_새_판은_지난_보상을_지운다() async {
         let backend = RecordingWalletBackend()
         let store = WalletStore(backend: backend, isAccount: { true }, defaults: defaults())

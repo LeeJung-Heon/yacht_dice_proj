@@ -8,8 +8,9 @@ protocol SnakesRewards: AnyObject {
     func begin(computers: Int) async
     /// 경기가 끝나면 부른다. 이기면 청구해 받은 보상을, 지거나 받지 못하면 nil을 돌려준다.
     func finish(won: Bool) async -> BotReward?
-    /// 받지 못한 이 판의 청구를 다시 한다. 받은 보상이나 nil을 돌려준다.
-    func retry() async -> BotReward?
+    /// 받지 못한 이 판의 청구를 다시 한다. 받은 보상이나 nil을 돌려준다. `publish`가 거짓이면(판을 닫은 뒤)
+    /// 받아도 지갑의 마지막 보상으로 올리지 않는다(다른 판의 결과 카드에 끼지 않는다).
+    func retry(publish: Bool) async -> BotReward?
     /// 보상을 청구하는 판인가. 거짓이면(방의 컴퓨터 판) 이겨도 최소 시간을 기다려 다시 청구하지 않는다.
     var claims: Bool { get }
 }
@@ -23,7 +24,7 @@ extension SnakesRewards {
 final class NoSnakesRewards: SnakesRewards {
     func begin(computers: Int) async {}
     func finish(won: Bool) async -> BotReward? { nil }
-    func retry() async -> BotReward? { nil }
+    func retry(publish: Bool) async -> BotReward? { nil }
     var claims: Bool { false }
 }
 
@@ -58,6 +59,8 @@ final class SnakesLocalMatch {
     @ObservationIgnored private var awaitingPresentation = false
     @ObservationIgnored private var computerTask: Task<Void, Never>?
     @ObservationIgnored private var finishTask: Task<Void, Never>?
+    /// 판을 닫았다(`stop`). 이 판의 재청구는 끝까지 하되 결과를 바꾸거나 지갑의 마지막 보상으로 올리지 않는다.
+    @ObservationIgnored private var detached = false
     @ObservationIgnored private var rewardTask: Task<Void, Never>?
 
     var players: [SnakesSession.Seat] {
@@ -135,7 +138,7 @@ final class SnakesLocalMatch {
 
     func stop() {
         computerTask?.cancel()
-        finishTask?.cancel()
+        detached = true
         opening?.stop()
         multiOpening?.stop()
     }
@@ -219,7 +222,8 @@ final class SnakesLocalMatch {
         computerTask?.cancel()
         store.clear()
         // 표 받기가 끝난 뒤 청구하고, 서버의 최소 시간 전에 이겼으면 그 시간 뒤 이 판의 표로 다시 청구한다.
-        // 표 받기가 늦어 또 거절되면 `retryGap` 간격으로 더 청구하며, 판을 닫으면(`stop`) 기다리던 재청구를 그만둔다.
+        // 표 받기가 늦어 또 거절되면 `retryGap` 간격으로 더 청구한다. 판을 닫아도(`stop`) 청구는 끝까지 하되(다음 판의 청구가 덮지 않는다)
+        // 받은 보상을 다른 판의 결과 카드에 올리지 않고 이 판의 결과도 바꾸지 않는다.
         let rewards = rewards, ticketTask = rewardTask, gap = retryGap, count = retryCount
         let wait = began.addingTimeInterval(minimumClaimAge).timeIntervalSinceNow
         finishTask = Task { [weak self] in
@@ -227,13 +231,12 @@ final class SnakesLocalMatch {
             var reward = await rewards.finish(won: won)
             if won, reward == nil, wait > 0, rewards.claims {
                 try? await Task.sleep(for: .seconds(wait))
-                for attempt in 0..<count where reward == nil && !Task.isCancelled {
+                for attempt in 0..<count where reward == nil {
                     if attempt > 0 { try? await Task.sleep(for: .seconds(gap)) }
-                    if Task.isCancelled { break }
-                    reward = await rewards.retry()
+                    reward = await rewards.retry(publish: self.map { !$0.detached } ?? false)
                 }
             }
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !self.detached else { return }
             if won {
                 self.result?.reward = reward?.paid
                 self.result?.rewardLimit = reward?.limit
@@ -287,8 +290,8 @@ final class WalletSnakesRewards: SnakesRewards {
         return await wallet.finishComputerGame(won: won)
     }
 
-    func retry() async -> BotReward? {
+    func retry(publish: Bool) async -> BotReward? {
         guard let ticket else { return nil }
-        return await wallet.retryPendingReward(ticket: ticket)
+        return await wallet.retryPendingReward(ticket: ticket, publish: publish)
     }
 }
