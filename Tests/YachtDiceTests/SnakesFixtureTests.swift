@@ -8,7 +8,7 @@ struct SnakesFixtureTests {
 
     @Test("장면마다 좌석 수와 차례, 팝업이 맞다")
     func 좌석_수와_차례와_팝업() {
-        let four: Set<SnakesFixtureScene> = [.fourMyTurn, .stackFour, .wave, .wonFour, .onlineMyTurn, .onlineAway, .onlineLeft, .onlineLeave,
+        let four: Set<SnakesFixtureScene> = [.fourMyTurn, .stackFour, .wave, .wonFour, .rewardCapped, .onlineMyTurn, .onlineAway, .onlineLeft, .onlineLeave,
                                              .onlineResultWin, .onlineResultLost, .onlineLast]
         for scene in SnakesFixtureScene.allCases {
             let m = scene.model
@@ -53,7 +53,7 @@ struct SnakesFixtureTests {
         #expect(!lost.won && lost.reward == nil && lost.ranking.first?.seat == 1)
         let four = try #require(SnakesFixtureScene.wonFour.model.result)
         #expect(four.won && four.reward == 15_000 && four.ranking.map(\.rank) == [1, 2, 2, 4])
-        let results: Set<SnakesFixtureScene> = [.won, .lost, .wonFour, .onlineResultWin, .onlineResultLost, .onlineLast]
+        let results: Set<SnakesFixtureScene> = [.won, .lost, .wonFour, .rewardCapped, .onlineResultWin, .onlineResultLost, .onlineLast]
         for scene in SnakesFixtureScene.allCases where !results.contains(scene) { #expect(scene.model.result == nil, "\(scene)") }
     }
 

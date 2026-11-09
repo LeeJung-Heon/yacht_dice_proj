@@ -5,6 +5,59 @@ import simd
 
 @MainActor
 struct SnakesBoardTests {
+    @Test func 얼음_리프트는_두_번_탄_뒤에도_쉬는_자리로_돌아온다() async throws {
+        let model = SnakesFixtureScene.introIce.model
+        let stage = SnakesBoardStage(map: .ice, seats: model.seats)
+        let from = try #require(stage.builder.lifts.keys.sorted().first)
+        let vehicle = try #require(stage.builder.lifts[from])
+        let to = try #require(stage.builder.board.ups[from])
+        let rest = vehicle.position
+        for ride in 1...2 {
+            #expect(simd_distance(vehicle.position, rest) < 0.001)
+            stage.update(model: model, motion: .init(id: ride, event: .climbed(seat: 0, from: from, to: to), progress: 1))
+            #expect(simd_distance(vehicle.position, rest) > 0.1)
+            stage.update(model: model, motion: nil)
+            for _ in 0..<40 where simd_distance(vehicle.position, rest) >= 0.001 {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            #expect(simd_distance(vehicle.position, rest) < 0.001)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func 동작_줄이기는_탑승과_복귀_중에도_객실을_즉시_쉬게_한다(returning: Bool) async throws {
+        let model = SnakesFixtureScene.introIce.model
+        let stage = SnakesBoardStage(map: .ice, seats: model.seats)
+        let from = try #require(stage.builder.lifts.keys.sorted().first)
+        let vehicle = try #require(stage.builder.lifts[from])
+        let to = try #require(stage.builder.board.ups[from])
+        let rest = vehicle.position
+        stage.update(model: model, motion: .init(id: 1, event: .climbed(seat: 0, from: from, to: to), progress: 1))
+        if returning {
+            stage.update(model: model, motion: nil)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        stage.update(model: model, motion: nil, reduced: true)
+        #expect(simd_distance(vehicle.position, rest) < 0.001)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(simd_distance(vehicle.position, rest) < 0.001)
+    }
+
+    @Test func 새_탑승은_이전_객실_복귀를_멈춘다() async throws {
+        let model = SnakesFixtureScene.introIce.model
+        let stage = SnakesBoardStage(map: .ice, seats: model.seats)
+        let from = try #require(stage.builder.lifts.keys.sorted().first)
+        let vehicle = try #require(stage.builder.lifts[from])
+        let to = try #require(stage.builder.board.ups[from])
+        stage.update(model: model, motion: .init(id: 1, event: .climbed(seat: 0, from: from, to: to), progress: 1))
+        stage.update(model: model, motion: nil)
+        try await Task.sleep(for: .milliseconds(50))
+        stage.update(model: model, motion: .init(id: 2, event: .climbed(seat: 1, from: from, to: to), progress: 0.2))
+        let boarding = vehicle.position
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(simd_distance(vehicle.position, boarding) < 0.001)
+    }
+
     @Test func 숫자_글리프의_투명_면은_서로_겹치지_않는다() {
         let mesh = SnakesBoardBuilder.numberGlyphs(map: .gym)
         var offset = 0

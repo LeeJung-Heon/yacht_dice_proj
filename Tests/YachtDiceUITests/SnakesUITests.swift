@@ -26,6 +26,71 @@ final class SnakesUITests: XCTestCase {
         shot.name = "snakes-\(name)"; shot.lifetime = .keepAlways; add(shot)
     }
 
+    @MainActor func test_컴퓨터_판_나가기는_패배와_이어하기_삭제를_알린다() {
+        for large in [false, true] {
+            let app = open("two-my-turn", large: large)
+            ready(app)
+            app.buttons["snakes.leave"].tap()
+            let message = app.alerts.staticTexts["진 것으로 끝나고 이어 하기가 지워진다."]
+            XCTAssertTrue(message.waitForExistence(timeout: 3))
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(message.frame))
+            XCTAssertFalse(message.frame.intersects(app.alerts.buttons["나가기"].frame))
+            XCTAssertTrue(app.alerts.buttons["나가기"].isHittable)
+            capture(app, "local-leave-\(large ? "AX5" : "L")")
+            app.terminate()
+        }
+    }
+
+    @MainActor func test_첫_굴림_전에는_가짜_눈과_합을_읽지_않는다() {
+        for large in [false, true] {
+            let app = open("intro-gym", large: large)
+            XCTAssertTrue(app.buttons["snakes.intro.start"].waitForExistence(timeout: 10))
+            app.buttons["snakes.intro.start"].tap()
+            let dice = element(app, "snakes.dice")
+            XCTAssertEqual(dice.label, "아직 굴리지 않음")
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(dice.frame))
+            XCTAssertFalse(dice.frame.intersects(app.buttons["snakes.roll"].frame))
+            capture(app, "unrolled-\(large ? "AX5" : "L")")
+            app.terminate()
+        }
+        let app = open("two-my-turn")
+        ready(app)
+        XCTAssertEqual(element(app, "snakes.dice").label, "1와 3, 합 4")
+    }
+
+    @MainActor func test_보상_상한은_L과_AX5에서_오늘_합계와_재충전_시간을_보인다() {
+        for large in [false, true] {
+            let app = open("reward-capped", large: large)
+            XCTAssertTrue(element(app, "snakes.result").waitForExistence(timeout: 20))
+            let title = element(app, "snakes.result.rewardLimit.title")
+            let amount = element(app, "snakes.result.rewardLimit.amount")
+            let reset = element(app, "snakes.result.rewardLimit.reset")
+            XCTAssertTrue(title.exists)
+            XCTAssertEqual(title.label, "오늘 받을 수 있는 보상을 다 받았다")
+            XCTAssertEqual(amount.label, "오늘 받은 보상 50만 원 / 50만 원")
+            XCTAssertEqual(reset.label, "내일 0시에 다시 채워진다")
+            XCTAssertFalse(element(app, "snakes.result.reward").exists)
+            let scroll = app.scrollViews.firstMatch
+            for notice in [title, amount, reset] {
+                for _ in 0..<10 {
+                    if scroll.frame.contains(notice.frame) && notice.isHittable { break }
+                    scroll.swipeUp(velocity: .slow)
+                }
+                XCTAssertTrue(scroll.frame.contains(notice.frame))
+                for other in [title, amount, reset] where other.identifier != notice.identifier {
+                    XCTAssertFalse(notice.frame.intersects(other.frame))
+                }
+                XCTAssertFalse(notice.frame.intersects(element(app, "snakes.result.row.3").frame))
+                XCTAssertFalse(notice.frame.intersects(app.buttons["snakes.result.again"].frame))
+                XCTAssertFalse(notice.frame.intersects(app.buttons["snakes.leave"].frame))
+            }
+            capture(app, "reward-capped-\(large ? "AX5" : "L")")
+            app.buttons["snakes.result.again"].tap()
+            XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "again")
+            app.terminate()
+        }
+    }
+
     @MainActor func test_온라인_차례와_자리비움의_시계와_접속점을_보인다() {
         for large in [false, true] {
             for scene in ["online-my-turn", "online-away"] {
