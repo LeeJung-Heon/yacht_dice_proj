@@ -6,7 +6,7 @@ create or replace function public.seotda_write(p_match uuid, p_state jsonb, p_cl
                                               p_drops jsonb default '[]')
 returns void language plpgsql security definer set search_path = '' as $$
 declare m public.matches; c jsonb := p_clock; nxt integer := public.seotda_current_seat(p_state); over boolean; r jsonb;
-  drops jsonb := coalesce(p_drops, '[]'::jsonb); seat integer; reason text; dir integer; g public.matches; v_winner integer; n integer;
+  drops jsonb := coalesce(p_drops, '[]'::jsonb); seat integer; reason text; dir integer; g public.matches; v_winner integer; n integer; v_prev jsonb;
 begin
   select * into m from public.matches where id = p_match for update;
   over := nxt is null;
@@ -22,12 +22,15 @@ begin
       if c -> 'end' ->> 'reason' = 'last' then c := c || '{"end": null}'::jsonb; end if;
     end loop;
   end if;
-  -- 차례 밖 좌석의 나감처럼 누구도 두지 않았고 차례도 그대로인 쓰기는 차례인 사람의 마감을 새로 채우지 않는다
-  -- (놓친 차례를 서버가 대신 둔 쓰기는 turnMissed가 참이라 새 마감을 받는다).
-  -- 판을 여는 쓰기는 시계를 시작해야 하므로(started) 건너뛰지 않는다.
+  -- 차례 밖 좌석의 나감처럼 누구도 두지 않았고 같은 판·같은 바퀴에서 차례도 그대로인 쓰기는 차례인 사람의 마감을 새로 채우지 않는다.
+  -- 판을 여는 쓰기(started 전), 서버가 놓친 차례를 대신 둔 쓰기(turnMissed), 시계가 차례를 넘긴 쓰기(이번 쓰기 전 시계와 actors가
+  -- 다르다), 새 판·새 바퀴·재경기가 열린 쓰기(앞 상태와 handNumber·round·rematch가 다르다)는 새 마감을 받는다.
+  select state into v_prev from public.seotda_secrets where match_id = p_match;
   if c is not null and c ->> 'end' is null and p_mover is null and not over and c ->> 'phase' = 'play'
      and coalesce((c ->> 'started')::boolean, false) and c -> 'actors' = jsonb_build_array(nxt)
-     and not coalesce((c ->> 'turnMissed')::boolean, false) then
+     and c -> 'actors' = m.clock -> 'actors' and not coalesce((c ->> 'turnMissed')::boolean, false)
+     and p_state -> 'handNumber' = v_prev -> 'handNumber' and p_state -> 'round' = v_prev -> 'round'
+     and (p_state -> 'rematch') is not distinct from (v_prev -> 'rematch') then
     null;
   elsif c is not null and c ->> 'end' is null then
     r := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play',
@@ -85,12 +88,13 @@ begin
   over := v_winner is not null;
   n := m.seat_count;
   dir := coalesce((m.opening ->> 'direction')::integer, 1);
-  -- 차례 밖 좌석의 나감처럼 누구도 두지 않았고 차례도 그대로인 쓰기는 차례인 사람의 마감을 새로 채우지 않는다
-  -- (놓친 차례를 서버가 대신 둔 쓰기는 turnMissed가 참이라 새 마감을 받는다).
-  -- 판을 여는 쓰기는 시계를 시작해야 하므로(started) 건너뛰지 않는다.
+  -- 차례 밖 좌석의 나감처럼 누구도 두지 않았고 굴림도 없었으며 차례도 그대로인 쓰기는 차례인 사람의 마감을 새로 채우지 않는다.
+  -- 판을 여는 쓰기(started 전), 서버가 놓친 차례를 대신 굴린 쓰기(turnMissed·rolls), 시계가 차례를 넘긴 쓰기(이번 쓰기 전 시계와
+  -- actors가 다르다)는 새 마감을 받는다.
   if c is not null and c ->> 'end' is null and p_mover is null and not over and c ->> 'phase' = 'play'
      and coalesce((c ->> 'started')::boolean, false) and c -> 'actors' = jsonb_build_array(nxt)
-     and not coalesce((c ->> 'turnMissed')::boolean, false) then
+     and c -> 'actors' = m.clock -> 'actors' and not coalesce((c ->> 'turnMissed')::boolean, false)
+     and p_state -> 'rolls' = m.log -> 'snakes' -> 'rolls' then
     null;
   elsif c is not null and c ->> 'end' is null then
     r := public.clock_step(c, jsonb_build_object('type', 'step', 'phase', 'play',
