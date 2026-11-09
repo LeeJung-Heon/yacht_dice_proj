@@ -496,6 +496,29 @@ struct AppContainerTests {
         #expect(snakes.load() == nil && container.savedSnakes == nil)
     }
 
+    @Test("판 도중 로비로 갔다가 메뉴로 오면 뱀주사위·섯다 이어 하기 카드가 다시 보인다")
+    func 로비에서_메뉴로_오면_이어_하기를_다시_읽는다() throws {
+        let (store, directory) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seotda = SeotdaSaveStore(defaults: UserDefaults(suiteName: "resume.container.s.\(UUID().uuidString)")!)
+        let snakes = SnakesSaveStore(defaults: UserDefaults(suiteName: "resume.container.\(UUID().uuidString)")!)
+        let container = AppContainer(store: store, seotdaStore: seotda, snakesStore: snakes, arguments: ["-openingNoTimeout", "-noGameCenter"])
+        defer { container.returnToHub() }
+        container.startSnakesBot(computers: 1, map: .map(.gym))
+        #expect(container.savedSnakes == nil)
+        // 판이 열려 굴림마다 저장된 것과 같은 저장을 두고, 초대를 받아 로비로 갔다가 로비의 뒤로 단추로 메뉴에 온다.
+        let saved = SnakesSave(state: Snakes.start(map: .gym, players: 2, first: 0, clockwise: true, seed: 1), introSeen: true)
+        snakes.save(saved)
+        container.showLobby(.snakes)
+        container.showMenu(.snakes)
+        #expect(container.savedSnakes == saved)
+        container.startSeotdaBot(computers: 1, level: .easy)
+        seotda.save(SeotdaSave(state: Seotda.start(chips: [200_000, 200_000], ante: 10_000, dealer: 0, clockwise: true, seed: 1), levels: [nil, .easy]))
+        container.showLobby(.seotda)
+        container.returnToHub()
+        #expect(container.savedSeotda != nil)
+    }
+
     @Test("뱀주사위 방의 컴퓨터 판은 서버가 정한 맵과 컴퓨터 수로 보상 없이 열고 메뉴의 이어 하기로 남기지 않는다")
     func 뱀주사위_방_컴퓨터_판은_서버가_정한_맵으로_보상_없이_연다() throws {
         let (store, directory) = try makeStore()
