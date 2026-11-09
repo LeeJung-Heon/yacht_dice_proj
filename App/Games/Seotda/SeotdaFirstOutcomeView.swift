@@ -19,8 +19,8 @@ struct SeotdaFirstOutcomeBadge: View {
     }
 
     var spoken: String {
-        guard let highest = outcomes.first else { return first.spokenName }
-        return "\(first.spokenName). 될 수 있는 족보 \(outcomes.count)가지, 가장 높은 \(highest.name) \(highest.step)단계, 가장 흔한 \(modeName)가지"
+        guard let highest = outcomes.first else { return "내 패 " + first.spokenName }
+        return "내 패 \(first.spokenName). 될 수 있는 족보 \(outcomes.count)가지, 가장 높은 \(highest.name) \(highest.step)단계, 가장 흔한 \(modeName)가지"
     }
 
     var body: some View {

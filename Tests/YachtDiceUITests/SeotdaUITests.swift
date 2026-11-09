@@ -39,6 +39,36 @@ final class SeotdaUITests: XCTestCase {
         add(shot)
     }
 
+    @MainActor func test_낱장_패는_소유자와_순서와_펼침을_읽는다() {
+        let app = launch("second-round")
+        XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+        let first = app.buttons["seotda.myCard.0"], second = app.buttons["seotda.myCard.1"]
+        XCTAssertEqual(first.label, "내 패 첫째 장, 덮임")
+        XCTAssertEqual(second.label, "내 패 둘째 장, 덮임")
+        first.tap()
+        XCTAssertEqual(first.label, "내 패 첫째 장, 1월 광")
+        second.tap()
+        XCTAssertEqual(second.label, "내 패 둘째 장, 8월 광")
+    }
+
+    @MainActor func test_첫_패_배지는_내_패부터_읽는다() {
+        let app = launch("two-my-turn")
+        XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+        app.buttons["seotda.myCard.0"].tap()
+        let badge = app.buttons["seotda.firstOutcome.badge"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 3))
+        XCTAssertTrue(badge.label.hasPrefix("내 패 8월 광"))
+    }
+
+    @MainActor func test_공개된_내_카드는_상대_카드와_구별해_읽는다() {
+        let app = launch("showdown-folded", hold: true)
+        XCTAssertTrue(item(app, "seotda.showdown.hand.2").waitForExistence(timeout: 8))
+        XCTAssertEqual(item(app, "seotda.seat.0.card.0").label, "내 패 첫째 장, 3월 광")
+        XCTAssertEqual(item(app, "seotda.seat.0.card.1").label, "내 패 둘째 장, 8월 광")
+        XCTAssertEqual(item(app, "seotda.seat.1.card.0").label, "덮인 패")
+        XCTAssertFalse(item(app, "seotda.seat.2.card.0").label.hasPrefix("내 패"))
+    }
+
     @MainActor func test_첫_패를_편_뒤에만_가능한_족보_배지를_보인다() {
         let app = launch("two-my-turn")
         XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
@@ -459,9 +489,9 @@ final class SeotdaUITests: XCTestCase {
         XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
         let first = app.buttons["seotda.myCard.0"]
         let second = app.buttons["seotda.myCard.1"]
-        XCTAssertEqual(first.label, "덮인 패")
+        XCTAssertEqual(first.label, "내 패 첫째 장, 덮임")
         first.tap()
-        XCTAssertEqual(first.label, "1월 광")
+        XCTAssertEqual(first.label, "내 패 첫째 장, 1월 광")
         XCTAssertFalse(item(app, "seotda.myHand").exists)
         second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(forDuration: 0.05, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)))
         XCTAssertTrue(item(app, "seotda.myHand").waitForExistence(timeout: 3))
@@ -479,10 +509,10 @@ final class SeotdaUITests: XCTestCase {
         XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
         app.buttons["seotda.button.check"].tap()
         XCTAssertEqual(item(app, "seotda.fixture.choice").value as? String, "bet:check")
-        XCTAssertNotEqual(app.buttons["seotda.myCard.0"].label, "덮인 패")
+        XCTAssertEqual(app.buttons["seotda.myCard.0"].label, "내 패 첫째 장, 1월 광")
         app.buttons["seotda.fixture.next"].tap()
         XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
-        XCTAssertEqual(app.buttons["seotda.myCard.0"].label, "덮인 패")
+        XCTAssertEqual(app.buttons["seotda.myCard.0"].label, "내 패 첫째 장, 덮임")
         XCTAssertFalse(item(app, "seotda.myHand").exists)
     }
 

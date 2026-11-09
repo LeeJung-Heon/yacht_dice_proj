@@ -275,7 +275,9 @@ struct SeotdaTableView: View {
                 let card = seat.revealed.flatMap { $0.indices.contains(index) ? $0[index] : nil }
                 SeotdaCardFace(card: card, reveal: revealed ? 1 : 0).frame(width: width)
                     .accessibilityHidden(false).accessibilityElement(children: .ignore)
-                    .accessibilityLabel(revealed ? card?.spokenName ?? "덮인 패" : "덮인 패")
+                    .accessibilityLabel(seat.seat == shown.mySeat
+                        ? SeotdaStyle.myCardSpoken(revealed ? card : nil, index: index)
+                        : revealed ? card?.spokenName ?? "덮인 패" : "덮인 패")
                     .accessibilityIdentifier("seotda.seat.\(seat.seat).card.\(index)")
             }
         }
@@ -376,7 +378,7 @@ struct SeotdaTableView: View {
         .gesture(SeotdaRevealGesture(enabled: card != nil && !opened) {
             if let card { reveal(card) }
         })
-        .accessibilityLabel(opened ? card?.spokenName ?? "덮인 패" : "덮인 패")
+        .accessibilityLabel(SeotdaStyle.myCardSpoken(opened ? card : nil, index: index))
         .accessibilityHint(opened ? (index == 0 && firstOutcomeVisible ? "가능한 족보 목록을 연다" : "") : "누르거나 끌어 펼친다")
         .accessibilityIdentifier("seotda.myCard.\(index)")
         .accessibilityFocused($outcomeFocus, equals: .card(index))

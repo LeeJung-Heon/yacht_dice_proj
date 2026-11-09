@@ -8,6 +8,9 @@ enum SeotdaStyle {
         switch move { case .die: "다이"; case .check: "체크"; case .call: "콜"; case .ttadang: "따당"; case .half: "하프" }
     }
     static func myHandSpoken(_ hand: SeotdaHand) -> String { "내 패 " + spoken(hand) }
+    static func myCardSpoken(_ card: HwatuCard?, index: Int) -> String {
+        "내 패 \(index == 0 ? "첫째" : "둘째") 장, \(card?.spokenName ?? "덮임")"
+    }
     static func netMoney(_ net: Int) -> String { "\(net > 0 ? "+" : net < 0 ? "−" : "")🪙 \(money(abs(net)))" }
     static func netSpoken(_ net: Int) -> String { "\(money(abs(net)))\(net > 0 ? " 얻음" : net < 0 ? " 잃음" : "")" }
     static func spoken(_ hand: SeotdaHand) -> String { "\(hand.name), 28단계 가운데 \(hand.step)단계" }
