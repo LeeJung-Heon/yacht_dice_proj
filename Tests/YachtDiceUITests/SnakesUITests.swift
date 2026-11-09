@@ -41,6 +41,23 @@ final class SnakesUITests: XCTestCase {
         }
     }
 
+    @MainActor func test_첫_굴림_전에는_가짜_눈과_합을_읽지_않는다() {
+        for large in [false, true] {
+            let app = open("intro-gym", large: large)
+            XCTAssertTrue(app.buttons["snakes.intro.start"].waitForExistence(timeout: 10))
+            app.buttons["snakes.intro.start"].tap()
+            let dice = element(app, "snakes.dice")
+            XCTAssertEqual(dice.label, "아직 굴리지 않음")
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(dice.frame))
+            XCTAssertFalse(dice.frame.intersects(app.buttons["snakes.roll"].frame))
+            capture(app, "unrolled-\(large ? "AX5" : "L")")
+            app.terminate()
+        }
+        let app = open("two-my-turn")
+        ready(app)
+        XCTAssertEqual(element(app, "snakes.dice").label, "1와 3, 합 4")
+    }
+
     @MainActor func test_온라인_차례와_자리비움의_시계와_접속점을_보인다() {
         for large in [false, true] {
             for scene in ["online-my-turn", "online-away"] {

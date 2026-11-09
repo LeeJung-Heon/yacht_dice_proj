@@ -30,7 +30,7 @@ struct SnakesDiceView: View {
     let playback: SnakesPlayback
     @State private var controller: SnakesDiceController?
 
-    private var dice: Snakes.Dice { playback.model.dice ?? .init(2,4) }
+    private var dice: Snakes.Dice? { playback.model.dice }
     private var emphasis: CGFloat {
         guard let motion = playback.motion, case .double = motion.event else { return 1 }
         return 1 + 0.08 * CGFloat(sin(motion.progress * .pi))
@@ -45,9 +45,9 @@ struct SnakesDiceView: View {
             } update: { _ in controller.update(playback) }
                 .backgroundStyle(.clear).scaleEffect(emphasis).accessibilityHidden(true)
             } else { Color.clear }
-            Text("\(dice.a) + \(dice.b) = \(dice.sum)").font(.caption2.bold().monospacedDigit())
+            Text(dice.map { "\($0.a) + \($0.b) = \($0.sum)" } ?? "— + —").font(.caption2.bold().monospacedDigit())
                 .foregroundStyle(SnakesStyle.secondary)
-                .accessibilityLabel("\(dice.a)와 \(dice.b), 합 \(dice.sum)")
+                .accessibilityLabel(dice.map { "\($0.a)와 \($0.b), 합 \($0.sum)" } ?? "아직 굴리지 않음")
                 .accessibilityIdentifier("snakes.dice")
         }.task { if controller == nil { controller = SnakesDiceController() } }
     }
