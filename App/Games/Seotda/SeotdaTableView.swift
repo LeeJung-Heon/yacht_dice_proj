@@ -417,7 +417,8 @@ struct SeotdaTableView: View {
         } label: {
             VStack(spacing: 4) {
                 Text(SeotdaStyle.title(button.move)).font(.headline)
-                Text(SeotdaStyle.money(button.amount)).font(.caption.weight(.bold).monospacedDigit())
+                Text(button.isEnabled ? SeotdaStyle.money(button.amount) : " ").font(.caption.weight(.bold).monospacedDigit())
+                    .accessibilityHidden(!button.isEnabled)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 44).padding(.vertical, 7).padding(.horizontal, 4)
@@ -426,7 +427,7 @@ struct SeotdaTableView: View {
             .opacity(button.isEnabled ? 1 : 0.45)
         }
         .buttonStyle(.plain).disabled(!button.isEnabled || playback.isPlaying)
-        .accessibilityLabel("\(SeotdaStyle.title(button.move)), \(SeotdaStyle.money(button.amount))")
+        .accessibilityLabel(SeotdaStyle.title(button.move) + (button.isEnabled ? ", \(SeotdaStyle.money(button.amount))" : ""))
         .accessibilityIdentifier("seotda.button.\(button.move.rawValue)")
     }
 

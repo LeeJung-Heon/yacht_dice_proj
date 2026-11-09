@@ -84,6 +84,32 @@ final class SeotdaUITests: XCTestCase {
         capture(app, "first-badge-L")
     }
 
+    @MainActor func test_꺼진_베팅은_금액을_숨기고_단추_크기를_유지한다() {
+        for large in [false, true] {
+            for scene in ["four-my-turn", "opponent-turn"] {
+                let app = launch(scene, large: large)
+                XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+                var disabled = 0
+                for (move, title) in [("die", "다이"), ("check", "체크"), ("call", "콜"), ("ttadang", "따당"), ("half", "하프")] {
+                    let button = app.buttons["seotda.button.\(move)"]
+                    if large { reveal(app, button) }
+                    XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame))
+                    if !button.isEnabled {
+                        disabled += 1
+                        XCTAssertEqual(button.label, title)
+                        XCTAssertEqual(button.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "원")).count, 0)
+                    } else {
+                        XCTAssertTrue(button.label.contains("원"))
+                    }
+                    XCTAssertEqual(button.frame.height, app.buttons["seotda.button.call"].frame.height, accuracy: 1)
+                }
+                XCTAssertGreaterThan(disabled, 0)
+                capture(app, "disabled-bets-\(scene)-\(large ? "AX5" : "L")")
+                app.terminate()
+            }
+        }
+    }
+
     @MainActor func test_배지와_편_패로_목록을_열고_순위와_장수를_읽고_닫는다() {
         let app = launch("two-my-turn")
         XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
@@ -454,7 +480,9 @@ final class SeotdaUITests: XCTestCase {
             XCTAssertFalse(item(app, "seotda.seat.\(count)").exists)
             XCTAssertTrue(app.buttons["seotda.button.die"].isEnabled)
             XCTAssertEqual(app.buttons["seotda.button.check"].isEnabled, count != 4)
-            XCTAssertTrue(app.buttons["seotda.button.call"].label.contains(count == 4 ? "2만 원" : "0원"))
+            let call = app.buttons["seotda.button.call"]
+            if call.isEnabled { XCTAssertTrue(call.label.contains(count == 4 ? "2만 원" : "0원")) }
+            else { XCTAssertEqual(call.label, "콜") }
             XCTAssertTrue(app.buttons["seotda.button.ttadang"].label.contains(count == 4 ? "4만 원" : "2만 원"))
             let window = app.windows.firstMatch.frame
             for move in ["die", "check", "call", "ttadang", "half"] {
