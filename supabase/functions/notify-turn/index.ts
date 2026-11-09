@@ -3,7 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { importPrivateKey, makeToken, sendPush } from "./apns.ts";
 
-import { adminPayload, invitePayload, planAdminNotification, planInviteNotification, planNotification, planTournamentNotification, notificationPayload, type Webhook } from "./notification.ts";
+import { adminPayload, invitableTokens, invitePayload, planAdminNotification, planInviteNotification, planNotification, planTournamentNotification, notificationPayload, type Webhook } from "./notification.ts";
 export { planNotification } from "./notification.ts";
 
 function env(name: string): string {
@@ -21,6 +21,8 @@ Deno.serve(async (req: Request) => {
   // 신고는 관리자 기기 모두에게, 경기 웹훅은 차례인 좌석에게 보낸다.
   let uids: string[];
   let payload: Record<string, unknown>;
+  // 초대의 게임. 그 게임을 모른다고 알린 기기에는 초대 푸시를 보내지 않는다.
+  let inviteGame: string | null = null;
   const adminPlan = planAdminNotification(hook);
   if (hook.table === "room_invites") {
     // 초대는 받은 사람에게만 보낸다. 보낸 사람의 이름과 방의 게임은 서비스 키로 읽는다.
@@ -34,6 +36,7 @@ Deno.serve(async (req: Request) => {
     if (!plan) return Response.json({ sent: 0, skipped: true });
     uids = [plan.to];
     payload = invitePayload(plan);
+    inviteGame = room?.game ?? null;
   } else if (hook.table === "tournaments") {
     // 결승이 열리면 사람 결승 진출자 모두에게 보낸다.
     const plan = planTournamentNotification(hook);
@@ -52,9 +55,11 @@ Deno.serve(async (req: Request) => {
     payload = notificationPayload(plan, hook.record.id);
   }
   if (uids.length === 0) return Response.json({ sent: 0 });
-  const { data: tokens, error } = await admin.from("device_tokens").select("token").in("uid", uids);
+  const { data: rows, error } = await admin.from("device_tokens").select("token, games").in("uid", uids);
   if (error) return Response.json({ error: error.message }, { status: 500 });
-  if (!tokens || tokens.length === 0) return Response.json({ sent: 0 });
+  const all = (rows ?? []) as { token: string; games: string[] | null }[];
+  const tokens = (inviteGame ? invitableTokens(all, inviteGame) : all.map((t) => t.token)).map((token) => ({ token }));
+  if (tokens.length === 0) return Response.json({ sent: 0 });
 
   const apns = {
     keyId: env("APNS_KEY_ID"),

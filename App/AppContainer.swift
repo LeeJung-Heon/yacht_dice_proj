@@ -511,14 +511,21 @@ final class AppContainer {
 
     /// 허브에서 게임 하나를 고른다.
     func showMenu(_ game: GameID) {
-        savedRecord = store.load()
+        reloadSaves()
         status = .menu(game)
     }
 
     func returnToHub() {
         stopCurrentGame()
-        savedRecord = store.load()
+        reloadSaves()
         status = .hub
+    }
+
+    /// 메뉴의 이어 하기 카드가 읽는 저장을 모두 다시 읽는다. 판 도중 초대로 로비·대기실에 갔다가 돌아와도 카드가 보인다.
+    private func reloadSaves() {
+        savedRecord = store.load()
+        reloadSavedSeotda()
+        savedSnakes = snakesStore.load()
     }
 
     /// 푸시 알림을 탭했을 때. 행을 읽어 연다. 이미 그 판을 플레이 중이면 세션을 새로 만들지 않는다.
@@ -614,9 +621,7 @@ final class AppContainer {
             return
         }
         stopCurrentGame()
-        savedRecord = store.load()
-        reloadSavedSeotda()
-        savedSnakes = snakesStore.load()
+        reloadSaves()
         status = .menu(game)
     }
 

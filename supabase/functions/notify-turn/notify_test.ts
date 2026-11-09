@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { adminPayload, invitePayload, planAdminNotification, planInviteNotification, planNotification, planTournamentNotification, notificationPayload, type Webhook } from "./notification.ts";
+import { adminPayload, invitableTokens, invitePayload, planAdminNotification, planInviteNotification, planNotification, planTournamentNotification, notificationPayload, type Webhook } from "./notification.ts";
 
 function hook(game = "yacht"): Webhook {
   const old = { id: "match", game, host_uid: "host", guest_uid: "guest", host_name: "A", guest_name: "B", status: "playing", turn_seat: 0 };
@@ -167,4 +167,10 @@ Deno.test("뱀주사위 차례 알림과 초대는 뱀주사위 이름을 쓰고
   assertEquals(planNotification(double), null);
   const invite = { type: "INSERT", table: "room_invites", record: { id: "invite", to_uid: "to" }, old_record: null } as unknown as Webhook;
   assertEquals(planInviteNotification(invite, "A", "snakes")?.body, "A 님이 뱀주사위 방에 초대했어요");
+});
+
+Deno.test("초대 푸시는 그 게임을 모른다고 알린 기기에는 보내지 않고, 게임을 알리지 않은 옛 기기에는 보낸다", () => {
+  const tokens = [{ token: "old", games: null }, { token: "new", games: ["yacht", "snakes"] }, { token: "nosnakes", games: ["yacht"] }];
+  assertEquals(invitableTokens(tokens, "snakes"), ["old", "new"]);
+  assertEquals(invitableTokens(tokens, "yacht"), ["old", "new", "nosnakes"]);
 });

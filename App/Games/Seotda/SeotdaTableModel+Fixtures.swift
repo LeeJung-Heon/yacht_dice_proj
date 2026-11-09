@@ -10,6 +10,7 @@ enum SeotdaFixtureScene: String, CaseIterable {
     case catchAmhaeng = "catch-amhaeng", catchTtaeng = "catch-ttaeng"
     case rematchGusa = "rematch-gusa", rematchTie = "rematch-tie"
     case uncontested, cap, matchWon = "match-won", matchLost = "match-lost"
+    case rewardCapped = "reward-capped"
     /// 온라인(20b): 사람 둘·컴퓨터 둘인 4인 판의 내 차례, 상대 자리 비움, 나가기 확인, 컴퓨터 칩 사라짐, 돌려받음, 일어난 결과.
     case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeave = "online-leave"
     case onlineHouseWin = "online-house-win", onlineHouseRefund = "online-house-refund", onlineResult = "online-result"
@@ -46,6 +47,7 @@ enum SeotdaFixtureScene: String, CaseIterable {
     var result: SeotdaTableModel.Result? {
         switch self {
         case .matchWon: .init(won: true, reward: 25_000)
+        case .rewardCapped: .init(won: true, reward: 0, rewardLimit: .init(today: 500_000, cap: 500_000))
         case .matchLost: .init(won: false, reward: nil)
         case .onlineResult: .init(won: false, reward: nil, net: -3 * Self.man)
         default: nil
@@ -106,7 +108,7 @@ enum SeotdaFixtureScene: String, CaseIterable {
             return table([full, full, full], [.m03Gwang, .m05Yeol, .m06Yeol], [.ttadang, .die, .die])
         case .cap:
             return table([full, 2 * man, full], [.m03Gwang, .m05Yeol, .m06Yeol])
-        case .matchWon:
+        case .matchWon, .rewardCapped:
             return table([full, man], [.m10Yeol, .m02Hongdan, .m10Cheongdan, .m08Pi1], [.check, .check, .check, .check])
         case .matchLost:
             return table([man, full], [.m02Hongdan, .m10Yeol, .m08Pi1, .m10Cheongdan], [.check, .check, .check, .check])

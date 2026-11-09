@@ -111,6 +111,18 @@ def test_차례_밖에서_나가면_말이_빠지고_차례는_그대로다():
     assert wallet(users[leaver]) == (1000000 - MAN, 0) and money(users[leaver], mid)['amount'] == -MAN
 
 
+def test_차례_밖에서_나가도_차례인_사람의_마감은_새로_차지_않는다():
+    mid, users, _ = online.started(('h', 'h', 'h'))
+    turn = match(mid)['turn_seat']
+    leaver = (turn + 1) % 3
+    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() + interval '7 seconds') where id = '{mid}';")
+    deadline = match(mid)['clock']['deadline']
+    leave(users[leaver], mid)
+    m = match(mid)
+    assert m['turn_seat'] == turn and m['clock']['actors'] == [turn] and state(mid)['left'] == [leaver]
+    assert m['clock']['deadline'] == deadline, (m['clock']['deadline'], deadline)
+
+
 def test_차례에_나가면_다음_남은_사람에게_간다():
     mid, users, _ = online.started(('h', 'h', 'h', 'h'), first=1, clockwise=False)
     # 차례 순서는 1·0·3·2이다.

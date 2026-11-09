@@ -99,7 +99,13 @@ final class SnakesPlayback {
                         waveWarning = false
                         emit(event,job.target)
                         try await animate(event,seconds: 1.2*job.speed)
+                        let before = Dictionary(uniqueKeysWithValues: model.seats.map { ($0.seat, $0.cell) })
                         for push in pushes { place(push.seat,push.to) }
+                        // 규칙 사건은 굴린 말이 내린 칸에서만 겹침을 내므로, 파도에 밀려 새로 겹친 말은 여기서 겹침을 낸다.
+                        for stack in Self.newStacks(after: pushes, before: before, seats: model.seats) {
+                            emit(stack,job.target)
+                            try await animate(stack,seconds: Self.duration(stack,map: job.target.map)*job.speed)
+                        }
                     case .roundEnded(let round): model.round = round+1
                     case .turn(let seat):
                         for i in model.seats.indices { model.seats[i].isTurn = model.seats[i].seat == seat }
@@ -135,6 +141,17 @@ final class SnakesPlayback {
 
     private func emit(_ event: Snakes.Event, _ target: SnakesTableModel) {
         for sound in SnakesSounds.sounds(for: event,map: target.map,mySeat: target.mySeat) { onSound(sound) }
+    }
+
+    /// 파도 뒤 밀린 말이 선 칸마다, 파도 전 서로 다른 칸에 있던 말이 함께 서게 되었으면 그 칸의 겹침(나간 좌석 빼고 오름차순).
+    static func newStacks(after pushes: [Snakes.Push], before: [Int: Int], seats: [SnakesTableModel.Seat]) -> [Snakes.Event] {
+        var cells: [Int] = []
+        for push in pushes where !cells.contains(push.to) { cells.append(push.to) }
+        return cells.compactMap { cell in
+            let together = seats.filter { $0.cell == cell && !$0.left }.map(\.seat).sorted()
+            guard together.count > 1, Set(together.compactMap { before[$0] }).count > 1 else { return nil }
+            return .stacked(cell: cell, seats: together)
+        }
     }
 
     private func place(_ seat: Int, _ cell: Int) {

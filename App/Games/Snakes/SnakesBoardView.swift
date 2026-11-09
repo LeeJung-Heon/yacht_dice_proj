@@ -23,7 +23,7 @@ struct SnakesBoardView: View {
                     stage.setCamera(top: top,aspect: aspect,view: camera)
                 } update: { _ in
                     stage.setCamera(top: top,aspect: aspect,view: camera)
-                    stage.update(model: playback.model,motion: playback.motion)
+                    stage.update(model: playback.model,motion: playback.motion,reduced: playback.reduceMotion)
                 }.backgroundStyle(.clear)
                 .contentShape(Rectangle())
                 // 핀치로 1–3배 확대하고, 두 손가락을 돌리면 판이 손가락을 따라 돈다.

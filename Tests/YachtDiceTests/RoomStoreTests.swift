@@ -79,6 +79,13 @@ struct RoomStoreTests {
         #expect(SupabaseService.myInvitesParameters == ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true)])
     }
 
+    @Test("푸시 토큰은 이 앱이 아는 게임 목록을 함께 올린다(그 게임을 모르는 앱에는 초대 푸시를 보내지 않는다)")
+    func 푸시_토큰은_아는_게임을_함께_올린다() throws {
+        let parameters = SupabaseService.deviceTokenParameters(token: "tok")
+        #expect(parameters.p_token == "tok" && parameters.p_platform == "ios")
+        #expect(parameters.p_games == SupabaseService.rulesVersions.keys.sorted() && parameters.p_games.contains(Snakes.id))
+    }
+
     @Test func 규칙_버전에_뱀주사위가_있다() throws {
         #expect(SupabaseService.rulesVersions[Snakes.id] == Snakes.rulesVersion && Snakes.rulesVersion == 1)
         #expect(try SupabaseService.initialLog(for: Snakes.id) == JSONDecoder().decode(JSONValue.self, from: Data(#"{"rulesVersion":1}"#.utf8)))
@@ -93,6 +100,15 @@ struct RoomStoreTests {
         #expect(!rooms.isEmpty && rooms.allSatisfy { $0.snakesMap != nil })
         if let open = rooms.first(where: { !$0.isFull && !$0.locked }) {
             #expect(try await fixture.joinRoom(open.id, password: nil).snakesMap == open.snakesMap)
+        }
+    }
+
+    @Test("고정 로비의 방 판돈은 게임마다 고를 수 있는 판돈 안에 있다(섯다에 50만 원 방이 없다)")
+    func 고정_로비의_판돈은_게임의_판돈_안이다() async throws {
+        let fixture = FixtureRoomBackend(arguments: ["-fakeRooms", "-fakeLobby"])
+        for game in GameID.allCases {
+            let rooms = try await fixture.lobby(game: game.rawValue, openSeat: false, noPassword: false, maxStake: nil)
+            #expect(!rooms.isEmpty && rooms.allSatisfy { StakeRules.options(for: game).contains($0.stake) }, "\(game)")
         }
     }
 

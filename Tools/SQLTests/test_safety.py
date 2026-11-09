@@ -185,5 +185,15 @@ def test_푸시_토큰은_RPC로_등록하면_이_기기의_새_주인에게_간
     assert err(b, "select public.register_device_token('', 'ios');") != 'OK'
 
 
+def test_푸시_토큰은_앱이_아는_게임을_함께_올리고_옛_앱은_비워_둔다():
+    a = account_user('게임토큰')
+    assert err(a, "select public.register_device_token('tok-g', 'ios', array['yacht', 'snakes']);") == 'OK'
+    assert row('device_tokens', "token = 'tok-g'")['games'] == ['yacht', 'snakes']
+    assert err(a, "select public.register_device_token('tok-g', 'ios');") == 'OK'
+    assert row('device_tokens', "token = 'tok-g'")['games'] is None
+    assert err(a, "select public.register_device_token('tok-h', 'ios', array[repeat('x', 21)]);") != 'OK'
+    assert err(a, "select public.register_device_token('tok-h', 'ios', array_fill('yacht'::text, array[40]));") != 'OK'
+
+
 if __name__ == '__main__':
     run_tests(globals())

@@ -211,6 +211,47 @@ struct SnakesOnlineMatchTests {
         #expect(match.model?.result?.won == false)
     }
 
+    /// 2좌석 판을 서버가 끝냈다(시간 초과·계정 삭제)는 시계 방송.
+    private func serverEnded(winner: Int) -> ClockUpdate {
+        var clock = MatchClock()
+        clock.phase = .play
+        clock.started = true
+        clock.end = .init(reason: .timeout, winner: winner)
+        return ClockUpdate(clock: clock, status: "finished", winnerSeat: winner, serverNow: Date(), endReason: .timeout)
+    }
+
+    @Test("서버가 끝낸 판에 엔진의 이긴 사람이 없으면 서버의 이긴 사람이 1등이다(계정 삭제)")
+    func 서버가_끝낸_판은_서버의_승자가_1등이다() async throws {
+        let (match, transport) = await session(await server())
+        await until { match.model != nil }
+        transport.emitClock(serverEnded(winner: 1))
+        await until { match.isFinished }
+        match.settledNet = -man
+        #expect(match.model?.result?.ranking.first == .init(seat: 1, rank: 1, cell: 1))
+        #expect(match.model?.result?.ranking.last?.seat == 0 && match.model?.result?.ranking.last?.rank == 2)
+    }
+
+    @Test("시계가 끝을 먼저 알리면 마지막 view를 다시 읽는다(행 방송을 놓쳐도)")
+    func 시계가_끝을_알리면_view를_다시_읽는다() async throws {
+        let server = await server()
+        let (match, transport) = await session(server, attach: false)
+        await until { match.model != nil }
+        await server.leave(seat: 1)
+        transport.emitClock(serverEnded(winner: 0))
+        await until { match.view?.left == [1] }
+        #expect(match.view?.left == [1])
+    }
+
+    @Test("끝났지만 정산을 기다리는 동안 모형은 끝남을 싣는다(뒤로 단추가 판돈 확인 없이 대기실로 간다)")
+    func 정산_전에도_모형은_끝남을_싣는다() async throws {
+        let (match, _) = await session(await server())
+        await until { match.model != nil }
+        #expect(match.model?.online?.isFinished == false)
+        await match.perform(.leave)
+        await until { match.isFinished }
+        #expect(match.model?.result == nil && match.model?.online?.isFinished == true)
+    }
+
     @Test func 나가기는_leave_match로_보낸다() async throws {
         let (match, transport) = await session(await server())
         await until { match.model != nil }

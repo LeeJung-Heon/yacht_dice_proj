@@ -120,6 +120,8 @@ struct SeotdaTableView: View {
         .confirmationDialog("나가기", isPresented: Binding(get: { confirmingLeave && model.online == nil }, set: { confirmingLeave = $0 }), titleVisibility: .visible) {
             Button("나가기", role: .destructive) { onAction(.leave) }.accessibilityIdentifier("seotda.leave.confirm")
             Button("취소", role: .cancel) {}
+        } message: {
+            Text("진 것으로 끝나고 이어 하기가 지워진다.")
         }
         .onAppear { receive() }
         .onChange(of: model) { old, new in
@@ -275,7 +277,9 @@ struct SeotdaTableView: View {
                 let card = seat.revealed.flatMap { $0.indices.contains(index) ? $0[index] : nil }
                 SeotdaCardFace(card: card, reveal: revealed ? 1 : 0).frame(width: width)
                     .accessibilityHidden(false).accessibilityElement(children: .ignore)
-                    .accessibilityLabel(revealed ? card?.spokenName ?? "덮인 패" : "덮인 패")
+                    .accessibilityLabel(seat.seat == shown.mySeat
+                        ? SeotdaStyle.myCardSpoken(revealed ? card : nil, index: index)
+                        : revealed ? card?.spokenName ?? "덮인 패" : "덮인 패")
                     .accessibilityIdentifier("seotda.seat.\(seat.seat).card.\(index)")
             }
         }
@@ -376,7 +380,7 @@ struct SeotdaTableView: View {
         .gesture(SeotdaRevealGesture(enabled: card != nil && !opened) {
             if let card { reveal(card) }
         })
-        .accessibilityLabel(opened ? card?.spokenName ?? "덮인 패" : "덮인 패")
+        .accessibilityLabel(SeotdaStyle.myCardSpoken(opened ? card : nil, index: index))
         .accessibilityHint(opened ? (index == 0 && firstOutcomeVisible ? "가능한 족보 목록을 연다" : "") : "누르거나 끌어 펼친다")
         .accessibilityIdentifier("seotda.myCard.\(index)")
         .accessibilityFocused($outcomeFocus, equals: .card(index))
@@ -415,7 +419,8 @@ struct SeotdaTableView: View {
         } label: {
             VStack(spacing: 4) {
                 Text(SeotdaStyle.title(button.move)).font(.headline)
-                Text(SeotdaStyle.money(button.amount)).font(.caption.weight(.bold).monospacedDigit())
+                Text(button.isEnabled ? SeotdaStyle.money(button.amount) : " ").font(.caption.weight(.bold).monospacedDigit())
+                    .accessibilityHidden(!button.isEnabled)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 44).padding(.vertical, 7).padding(.horizontal, 4)
@@ -424,7 +429,7 @@ struct SeotdaTableView: View {
             .opacity(button.isEnabled ? 1 : 0.45)
         }
         .buttonStyle(.plain).disabled(!button.isEnabled || playback.isPlaying)
-        .accessibilityLabel("\(SeotdaStyle.title(button.move)), \(SeotdaStyle.money(button.amount))")
+        .accessibilityLabel(SeotdaStyle.title(button.move) + (button.isEnabled ? ", \(SeotdaStyle.money(button.amount))" : ""))
         .accessibilityIdentifier("seotda.button.\(button.move.rawValue)")
     }
 
@@ -484,8 +489,13 @@ struct SeotdaTableView: View {
                 } else {
                     Text(result.won ? "이김" : "짐").font(.largeTitle.bold()).accessibilityIdentifier("seotda.result")
                     if result.won, let reward = result.reward {
-                        Text(SeotdaStyle.money(reward)).font(.title.bold())
-                            .accessibilityLabel("받은 보상 \(SeotdaStyle.money(reward))").accessibilityIdentifier("seotda.result.reward")
+                        if reward == 0, let limit = result.rewardLimit {
+                            RewardLimitView(limit: limit, ink: theme.inkSecondary, tint: theme.brass,
+                                            accessibilityPrefix: "seotda.result.rewardLimit")
+                        } else {
+                            Text(SeotdaStyle.money(reward)).font(.title.bold())
+                                .accessibilityLabel("받은 보상 \(SeotdaStyle.money(reward))").accessibilityIdentifier("seotda.result.reward")
+                        }
                     }
                     SeotdaButton(title: "한 판 더", id: "seotda.result.again", prominent: true, action: onAgain)
                     SeotdaButton(title: "나가기", id: "seotda.leave") { onAction(.leave) }

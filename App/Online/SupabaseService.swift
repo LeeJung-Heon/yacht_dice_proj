@@ -161,7 +161,18 @@ final class SupabaseService {
 
     /// 이 기기의 푸시 토큰을 지금 계정에 올린다. 다른 계정이 쓰던 토큰이면 서버가 주인을 바꾼다.
     func registerDeviceToken(_ token: String) async throws {
-        try await client.rpc("register_device_token", params: ["p_token": token, "p_platform": "ios"]).execute()
+        try await client.rpc("register_device_token", params: Self.deviceTokenParameters(token: token)).execute()
+    }
+
+    struct DeviceTokenParameters: Encodable {
+        let p_token: String
+        let p_platform: String
+        /// 이 앱이 아는 게임. 서버는 이 목록에 없는 게임의 초대 푸시를 이 기기에 보내지 않는다.
+        let p_games: [String]
+    }
+
+    static func deviceTokenParameters(token: String) -> DeviceTokenParameters {
+        DeviceTokenParameters(p_token: token, p_platform: "ios", p_games: rulesVersions.keys.sorted())
     }
 
     /// 닉네임을 정하거나 바꾼다. 번호는 서버가 처음 한 번 정한다.

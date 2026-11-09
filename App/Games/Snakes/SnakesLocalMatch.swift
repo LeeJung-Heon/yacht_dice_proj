@@ -6,10 +6,11 @@ import GameCore
 @MainActor
 protocol SnakesRewards: AnyObject {
     func begin(computers: Int) async
-    /// 경기가 끝나면 부른다. 이기면 청구해 받은 금액을, 지거나 받지 못하면 nil을 돌려준다.
-    func finish(won: Bool) async -> Int?
-    /// 받지 못한 청구를 다시 한다. 받은 금액이나 nil을 돌려준다.
-    func retry() async -> Int?
+    /// 경기가 끝나면 부른다. 이기면 청구해 받은 보상을, 지거나 받지 못하면 nil을 돌려준다.
+    func finish(won: Bool) async -> BotReward?
+    /// 받지 못한 이 판의 청구를 다시 한다. 받은 보상이나 nil을 돌려준다. `publish`가 거짓이면(판을 닫은 뒤)
+    /// 받아도 지갑의 마지막 보상으로 올리지 않는다(다른 판의 결과 카드에 끼지 않는다).
+    func retry(publish: Bool) async -> BotReward?
     /// 보상을 청구하는 판인가. 거짓이면(방의 컴퓨터 판) 이겨도 최소 시간을 기다려 다시 청구하지 않는다.
     var claims: Bool { get }
 }
@@ -22,8 +23,8 @@ extension SnakesRewards {
 @MainActor
 final class NoSnakesRewards: SnakesRewards {
     func begin(computers: Int) async {}
-    func finish(won: Bool) async -> Int? { nil }
-    func retry() async -> Int? { nil }
+    func finish(won: Bool) async -> BotReward? { nil }
+    func retry(publish: Bool) async -> BotReward? { nil }
     var claims: Bool { false }
 }
 
@@ -47,6 +48,9 @@ final class SnakesLocalMatch {
     var presentationTimeout: Duration = .seconds(12)
     /// 서버는 표를 받은 지 30초가 안 된 뱀주사위 청구를 거절하고 표를 남긴다(20261112). 그보다 빨리 이기면 이 시간이 지난 뒤 다시 청구한다.
     var minimumClaimAge: TimeInterval = 31
+    /// 재청구가 또 거절되면(표 받기가 늦어 서버의 30초가 아직이면) 이 간격으로 `retryCount`번까지 다시 청구한다.
+    var retryGap: TimeInterval = 3
+    var retryCount = 3
     let began: Date
 
     @ObservationIgnored private let store: SnakesSaveStore
@@ -55,6 +59,8 @@ final class SnakesLocalMatch {
     @ObservationIgnored private var awaitingPresentation = false
     @ObservationIgnored private var computerTask: Task<Void, Never>?
     @ObservationIgnored private var finishTask: Task<Void, Never>?
+    /// 판을 닫았다(`stop`). 이 판의 재청구는 끝까지 하되 결과를 바꾸거나 지갑의 마지막 보상으로 올리지 않는다.
+    @ObservationIgnored private var detached = false
     @ObservationIgnored private var rewardTask: Task<Void, Never>?
 
     var players: [SnakesSession.Seat] {
@@ -95,10 +101,20 @@ final class SnakesLocalMatch {
 
     /// 저장된 경기를 이어 한다. 보상 표는 처음 받은 것을 지갑이 들고 있다.
     convenience init?(resume store: SnakesSaveStore, rewards: SnakesRewards) {
-        guard let saved = store.load(), (2...4).contains(saved.state.players), saved.state.winner == nil,
-              Snakes.currentSeat(saved.state) != nil else { return nil }
+        guard let saved = store.load(), Self.canResume(saved.state) else { return nil }
         self.init(state: saved.state, computers: saved.state.players - 1, map: saved.state.map, introSeen: saved.introSeen,
                   began: saved.began ?? .distantPast, store: store, rewards: rewards)
+        // 화면은 저장된 마지막 굴림의 사건을 다시 재생하므로, 그 재생을 마칠 때까지 컴퓨터가 기다린다(소리가 겹치지 않는다).
+        awaitingPresentation = !saved.state.events.isEmpty
+    }
+
+    /// 이어 할 수 있는 저장인가: 좌석 2–4에 이긴 사람이 없고, 차례·선·나간 좌석이 좌석 안이며, 칸이 좌석 수만큼 있고 모두 1...100이다.
+    /// 깨진 저장으로 판을 열면 좌석이나 칸을 읽다 앱이 죽으므로 열지 않는다(메뉴가 저장을 지운다).
+    static func canResume(_ s: Snakes.State) -> Bool {
+        let seats = 0..<s.players
+        guard (2...4).contains(s.players), s.winner == nil, let turn = s.turn, seats.contains(turn), seats.contains(s.first),
+              s.positions.count == s.players else { return false }
+        return s.positions.allSatisfy { (1...100).contains($0) } && (s.left ?? []).allSatisfy(seats.contains)
     }
 
     init(state: Snakes.State?, computers: Int, map: Snakes.MapID, introSeen: Bool, began: Date = Date(), seed: UInt64 = 0,
@@ -122,6 +138,7 @@ final class SnakesLocalMatch {
 
     func stop() {
         computerTask?.cancel()
+        detached = true
         opening?.stop()
         multiOpening?.stop()
     }
@@ -179,7 +196,8 @@ final class SnakesLocalMatch {
     func waitForComputers() async {
         while true {
             if let task = rewardTask { await task.value; rewardTask = nil; continue }
-            if let task = computerTask { await task.value; if computerTask != nil { computerTask = nil }; continue }
+            // 기다린 과제가 끝난 뒤 새로 생긴 과제는 지우지 않고 이어서 기다린다(지우면 두 컴퓨터 과제가 함께 돌 수 있다).
+            if let task = computerTask { await task.value; if computerTask == task { computerTask = nil }; continue }
             if let task = finishTask { await task.value; finishTask = nil; continue }
             return
         }
@@ -203,16 +221,26 @@ final class SnakesLocalMatch {
         result = .init(won: won, reward: nil, ranking: state.map(SnakesSession.ranking) ?? [])
         computerTask?.cancel()
         store.clear()
-        let rewards = rewards
+        // 표 받기가 끝난 뒤 청구하고, 서버의 최소 시간 전에 이겼으면 그 시간 뒤 이 판의 표로 다시 청구한다.
+        // 표 받기가 늦어 또 거절되면 `retryGap` 간격으로 더 청구한다. 판을 닫아도(`stop`) 청구는 끝까지 하되(다음 판의 청구가 덮지 않는다)
+        // 받은 보상을 다른 판의 결과 카드에 올리지 않고 이 판의 결과도 바꾸지 않는다.
+        let rewards = rewards, ticketTask = rewardTask, gap = retryGap, count = retryCount
         let wait = began.addingTimeInterval(minimumClaimAge).timeIntervalSinceNow
         finishTask = Task { [weak self] in
-            var paid = await rewards.finish(won: won)
-            if won, paid == nil, wait > 0, rewards.claims {
+            await ticketTask?.value
+            var reward = await rewards.finish(won: won)
+            if won, reward == nil, wait > 0, rewards.claims {
                 try? await Task.sleep(for: .seconds(wait))
-                paid = await rewards.retry()
+                for attempt in 0..<count where reward == nil {
+                    if attempt > 0 { try? await Task.sleep(for: .seconds(gap)) }
+                    reward = await rewards.retry(publish: self.map { !$0.detached } ?? false)
+                }
             }
-            guard let self else { return }
-            if won { self.result?.reward = paid }
+            guard let self, !self.detached else { return }
+            if won {
+                self.result?.reward = reward?.paid
+                self.result?.rewardLimit = reward?.limit
+            }
             self.onFinished?(won)
         }
     }
@@ -250,16 +278,20 @@ final class SnakesLocalMatch {
 @MainActor
 final class WalletSnakesRewards: SnakesRewards {
     private let wallet: WalletStore
+    /// 이 판이 청구한 표. 재청구는 이 표가 남아 있을 때만 한다.
+    private var ticket: UUID?
     init(wallet: WalletStore) { self.wallet = wallet }
 
     func begin(computers: Int) async { await wallet.beginComputerGame(game: Snakes.id, computers: computers) }
 
     /// 이번 청구로 받은 금액만 돌려준다(지갑에 남은 앞선 경기의 보상을 쓰지 않는다).
-    func finish(won: Bool) async -> Int? {
-        await wallet.finishComputerGame(won: won)?.paid
+    func finish(won: Bool) async -> BotReward? {
+        ticket = wallet.computerTicket
+        return await wallet.finishComputerGame(won: won)
     }
 
-    func retry() async -> Int? {
-        await wallet.retryPendingReward()?.paid
+    func retry(publish: Bool) async -> BotReward? {
+        guard let ticket else { return nil }
+        return await wallet.retryPendingReward(ticket: ticket, publish: publish)
     }
 }

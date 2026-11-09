@@ -66,6 +66,8 @@ struct SnakesTableView: View {
         .alert("판에서 나가겠는가?", isPresented: Binding(get: { leaving && model.online == nil }, set: { leaving = $0 })) {
             Button("취소", role: .cancel) {}
             Button("나가기", role: .destructive) { onAction(.leave) }
+        } message: {
+            Text("진 것으로 끝나고 이어 하기가 지워진다.")
         }
         .onChange(of: model, initial: true) { _, target in playback.receive(target, reduced: reduced) }
         .onChange(of: reduced) { _, value in playback.setReduceMotion(value) }
@@ -74,7 +76,10 @@ struct SnakesTableView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Button { leaving = true } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+            // 끝난 온라인 판(정산을 기다리는 몇 초)은 잃을 판돈이 없으므로 확인 없이 대기실로 간다.
+            Button { if model.online?.isFinished == true { onAction(.leave) } else { leaving = true } } label: {
+                Image(systemName: "chevron.left").frame(width: 44, height: 44)
+            }
                 .accessibilityLabel("나가기").accessibilityIdentifier("snakes.leave")
             Spacer(minLength: 0)
             Text(SnakesGuide.title(model.map)).font(large ? .caption.bold() : .title3.bold())

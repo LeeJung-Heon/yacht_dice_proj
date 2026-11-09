@@ -115,6 +115,36 @@ struct SnakesPlaybackTests {
         #expect(playback.model.seats[0].cell == 27)
     }
 
+    /// 물놀이장 세 좌석 판에서 파도만 친 굴림의 모형. `positions`는 파도 뒤 칸이다.
+    private func waveModel(positions: [Int], pushes: [Snakes.Push]) -> SnakesTableModel {
+        var s = Snakes.start(map: .pool, players: 3, first: 0, clockwise: true, seed: 1)
+        s.positions = positions
+        s.events = [.wave(pushes: pushes)]
+        let players = (0..<3).map { SnakesSession.Seat(name: "\($0)", isComputer: $0 != 0) }
+        return SnakesSession.model(s, mySeat: 0, players: players, introSeen: true, result: nil)
+    }
+
+    @Test("파도에 밀려 다른 말과 새로 겹치면 겹침 소리를 낸다")
+    func 파도로_새로_겹치면_겹침_소리를_낸다() async {
+        var sounds: [SnakesSound] = []
+        let target = waveModel(positions: [25, 25, 40], pushes: [.init(seat: 0, from: 20, to: 25)])
+        let playback = SnakesPlayback(model: target, onSound: { sounds.append($0) })
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(sounds.filter { $0 == .stack }.count == 1)
+        #expect(playback.model.seats.map(\.cell) == [25, 25, 40])
+    }
+
+    @Test("이미 함께 서 있던 말들이 함께 밀리면 새 겹침이 아니다")
+    func 함께_밀린_말은_새_겹침이_아니다() async {
+        var sounds: [SnakesSound] = []
+        let target = waveModel(positions: [25, 25, 40], pushes: [.init(seat: 0, from: 20, to: 25), .init(seat: 1, from: 20, to: 25)])
+        let playback = SnakesPlayback(model: target, onSound: { sounds.append($0) })
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(!sounds.contains(.stack))
+    }
+
     @Test func 같은_결과의_연속_굴림도_두_번_재생한다() async {
         let players = SnakesFixtureScene.players(2)
         var s = Snakes.start(map: .gym, players: 2, first: 0, clockwise: true, seed: 1)

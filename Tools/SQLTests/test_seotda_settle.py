@@ -190,6 +190,41 @@ def test_둘째로_마지막인_사람이_나가면_그_판을_끝까지_치고_
     assert row('rooms', f"id = (select room_id from public.matches where id = '{mid}')")['status'] == 'waiting'
 
 
+def test_차례_밖에서_나가도_차례인_사람의_마감은_새로_차지_않는다():
+    mid, users = three()
+    turn = online.match(mid)['turn_seat']
+    leaver = (turn + 1) % 3
+    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() + interval '7 seconds') where id = '{mid}';")
+    deadline = online.match(mid)['clock']['deadline']
+    as_user(users[leaver], f"select public.leave_match('{mid}');")
+    m = online.match(mid)
+    assert m['status'] == 'playing' and m['turn_seat'] == turn and m['clock']['actors'] == [turn]
+    assert m['clock']['deadline'] == deadline, (m['clock']['deadline'], deadline)
+
+
+def test_차례_밖에서_나가_새_판이_열려도_차례인_사람은_새_30초를_받는다():
+    mid, users = three()
+    a = online.match(mid)['turn_seat']
+    # a는 체크하고 다음 사람은 다이, 그다음 사람은 하프로 올려 a 차례로 돌아오게 한다.
+    for mv in ('check', 'die', 'half'):
+        m = online.match(mid)
+        options = [o['move'] for o in view(mid)['options']]
+        got = online.move(users[m['turn_seat']], mid, mv if mv in options else 'call', rolls=[0.5] * 40)
+        assert isinstance(got, dict), got
+    m = online.match(mid)
+    alive = [s for s, x in enumerate(view(mid)['alive']) if x]
+    assert m['turn_seat'] == a and len(alive) == 2, (m['turn_seat'], a, alive)
+    other = next(s for s in alive if s != a)
+    hand_no = view(mid)['handNumber']
+    server(f"update public.matches set clock = clock || jsonb_build_object('deadline', now() + interval '3 seconds') where id = '{mid}';")
+    as_user(users[other], online.prefix(rolls=[0.5] * 40) + f"select public.leave_match('{mid}');")
+    m = online.match(mid)
+    assert m['status'] == 'playing' and view(mid)['handNumber'] == hand_no + 1
+    turn = m['turn_seat']
+    left = float(sql(f"select extract(epoch from ((clock ->> 'deadline')::timestamptz - now())) from public.matches where id = '{mid}'"))
+    assert m['clock']['actors'] == [turn] and 25 < left <= 30, (turn, a, left)
+
+
 def test_가위바위보_중에_나가면_무효로_돌려받는다():
     mid, users = online.open_room([300000, 300000], MAN)
     for u in users:

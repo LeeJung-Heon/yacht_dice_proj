@@ -32,6 +32,8 @@ struct SnakesTableModel: Equatable, Sendable {
         var ranking: [Place]
         /// 온라인만: 받은 돈 − 판돈.
         var net: Int? = nil
+        /// 컴퓨터 보상을 받았을 때 오늘의 합과 하루 상한(0원이면 결과가 상한 안내를 보인다).
+        var rewardLimit: RewardLimit? = nil
     }
 
     /// 온라인 판의 값. 컴퓨터 대전은 nil이다.
@@ -40,6 +42,8 @@ struct SnakesTableModel: Equatable, Sendable {
         var stake: Int
         /// 사람 좌석의 접속(컴퓨터 좌석은 없다).
         var present: [Int: Bool]
+        /// 판이 끝났거나 내가 나갔다(정산을 기다리는 동안에도 참). 뒤로 단추는 판돈 확인 없이 대기실로 간다.
+        var isFinished = false
     }
 
     var map: Snakes.MapID
