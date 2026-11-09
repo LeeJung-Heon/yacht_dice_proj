@@ -78,7 +78,11 @@ final class SnakesOnlineMatch {
             }
         }
         clockSession.onInputAvailability = { [weak self] value in self?.opening?.setOnlineActive(value) }
-        clockSession.onEnd = { [weak self] in self?.noteFinished() }
+        // 서버가 끝낸 판(시간 초과·자리 비움·계정 삭제)은 진 좌석을 내보낸 마지막 쓰기가 있을 수 있으므로 view도 다시 읽는다.
+        clockSession.onEnd = { [weak self] in
+            self?.noteFinished()
+            self?.refresh()
+        }
         // 시계가 바뀌면(차례가 넘어가거나 서버가 대신 굴리면) 행 방송을 놓쳤어도 다시 읽는다.
         clockSession.onClock = { [weak self] in self?.refresh() }
     }
@@ -87,9 +91,12 @@ final class SnakesOnlineMatch {
     var model: SnakesTableModel? {
         guard let view, let state = view.state() else { return nil }
         // 결과는 서버가 정산한 손익을 받은 뒤에만 보인다. 이김은 손익의 부호다.
+        // 서버가 엔진 밖에서 끝낸 판(2좌석 계정 삭제)은 엔진의 이긴 사람이 없으므로 서버의 이긴 사람을 1등으로 매긴다.
+        var ranked = state
+        if ranked.winner == nil, let winner = serverEnd?.winnerSeat, (0..<ranked.players).contains(winner) { ranked.winner = winner }
         let result: SnakesTableModel.Result? = isFinished
-            ? settledNet.map { .init(won: $0 > 0, reward: nil, ranking: SnakesSession.ranking(state), net: $0) } : nil
-        var online = SnakesTableModel.Online(stake: stake, present: [:])
+            ? settledNet.map { .init(won: $0 > 0, reward: nil, ranking: SnakesSession.ranking(ranked), net: $0) } : nil
+        var online = SnakesTableModel.Online(stake: stake, present: [:], isFinished: isFinished)
         for (seat, player) in players.enumerated() where !player.isComputer {
             online.present[seat] = seat == mySeat ? true : (clockSession.clock?.present[safe: seat] ?? true)
         }

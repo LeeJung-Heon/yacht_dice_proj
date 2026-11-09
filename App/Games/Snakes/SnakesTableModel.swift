@@ -42,6 +42,8 @@ struct SnakesTableModel: Equatable, Sendable {
         var stake: Int
         /// 사람 좌석의 접속(컴퓨터 좌석은 없다).
         var present: [Int: Bool]
+        /// 판이 끝났거나 내가 나갔다(정산을 기다리는 동안에도 참). 뒤로 단추는 판돈 확인 없이 대기실로 간다.
+        var isFinished = false
     }
 
     var map: Snakes.MapID
