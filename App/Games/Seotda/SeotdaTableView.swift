@@ -489,8 +489,13 @@ struct SeotdaTableView: View {
                 } else {
                     Text(result.won ? "이김" : "짐").font(.largeTitle.bold()).accessibilityIdentifier("seotda.result")
                     if result.won, let reward = result.reward {
-                        Text(SeotdaStyle.money(reward)).font(.title.bold())
-                            .accessibilityLabel("받은 보상 \(SeotdaStyle.money(reward))").accessibilityIdentifier("seotda.result.reward")
+                        if reward == 0, let limit = result.rewardLimit {
+                            RewardLimitView(limit: limit, ink: theme.inkSecondary, tint: theme.brass,
+                                            accessibilityPrefix: "seotda.result.rewardLimit")
+                        } else {
+                            Text(SeotdaStyle.money(reward)).font(.title.bold())
+                                .accessibilityLabel("받은 보상 \(SeotdaStyle.money(reward))").accessibilityIdentifier("seotda.result.reward")
+                        }
                     }
                     SeotdaButton(title: "한 판 더", id: "seotda.result.again", prominent: true, action: onAgain)
                     SeotdaButton(title: "나가기", id: "seotda.leave") { onAction(.leave) }

@@ -25,9 +25,14 @@ struct SnakesResultView: View {
                             .background(SnakesStyle.well, in: RoundedRectangle(cornerRadius: 28))
                     } else if model.online == nil, result.won,let reward = result.reward {
                         VStack(spacing: 6) {
-                            Text("받은 보상").font(.caption.bold()).foregroundStyle(SnakesStyle.secondary)
-                            Text(SnakesStyle.money(reward)).font(.title.bold().monospacedDigit())
-                                .accessibilityLabel("받은 보상 \(SnakesStyle.money(reward))").accessibilityIdentifier("snakes.result.reward")
+                            if reward == 0, let limit = result.rewardLimit {
+                                RewardLimitView(limit: limit, ink: SnakesStyle.secondary, tint: SnakesStyle.green,
+                                                accessibilityPrefix: "snakes.result.rewardLimit")
+                            } else {
+                                Text("받은 보상").font(.caption.bold()).foregroundStyle(SnakesStyle.secondary)
+                                Text(SnakesStyle.money(reward)).font(.title.bold().monospacedDigit())
+                                    .accessibilityLabel("받은 보상 \(SnakesStyle.money(reward))").accessibilityIdentifier("snakes.result.reward")
+                            }
                         }.frame(maxWidth: .infinity).padding(20)
                             .background(SnakesStyle.well,in: RoundedRectangle(cornerRadius: 28))
                     }

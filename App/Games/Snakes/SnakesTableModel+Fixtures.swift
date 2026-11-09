@@ -8,6 +8,7 @@ enum SnakesFixtureScene: String, CaseIterable {
     case twoMyTurn = "two-my-turn", threeMyTurn = "three-my-turn", fourMyTurn = "four-my-turn", opponentTurn = "opponent-turn"
     case climb, descend, double, bounce, stackFour = "stack-four", iceSlide = "ice-slide", wave, conveyor, crater
     case won, lost, wonFour = "won-four"
+    case rewardCapped = "reward-capped"
     /// 온라인(21b): 판돈 1만 원 4인 판. 내 차례(두 시계), 상대 자리 비움, 상대 나감, 나가기 확인, 이긴 결과, 내가 나간 결과, 혼자 남아 이김.
     case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeft = "online-left", onlineLeave = "online-leave"
     case onlineResultWin = "online-result-win", onlineResultLost = "online-result-lost", onlineLast = "online-last"
@@ -70,7 +71,7 @@ enum SnakesFixtureScene: String, CaseIterable {
         case .crater: return T.rolled(T.table(.moon, positions: [30, 1]), 1, 2)
         case .won: return T.rolled(T.table(.gym, positions: [98, 40]), 1, 1)
         case .lost: return T.rolled(T.table(.gym, positions: [40, 98], turn: 1), 1, 1)
-        case .wonFour: return T.rolled(T.table(.gym, players: 4, positions: [98, 40, 40, 12]), 1, 1)
+        case .wonFour, .rewardCapped: return T.rolled(T.table(.gym, players: 4, positions: [98, 40, 40, 12]), 1, 1)
         case .onlineMyTurn, .onlineAway, .onlineLeave:
             return T.rolled(T.table(.gym, players: 4, positions: [12, 20, 33, 45], turn: 3, bots: T.pairBots), 2, 3)
         case .onlineLeft:
@@ -91,6 +92,7 @@ enum SnakesFixtureScene: String, CaseIterable {
         case .won: return .init(won: true, reward: 5_000, ranking: SnakesSession.ranking(s))
         case .lost: return .init(won: false, reward: nil, ranking: SnakesSession.ranking(s))
         case .wonFour: return .init(won: true, reward: 15_000, ranking: SnakesSession.ranking(s))
+        case .rewardCapped: return .init(won: true, reward: 0, ranking: SnakesSession.ranking(s), rewardLimit: .init(today: 500_000, cap: 500_000))
         case .onlineResultWin: return .init(won: true, reward: nil, ranking: SnakesSession.ranking(s), net: 2 * Self.man)
         case .onlineResultLost: return .init(won: false, reward: nil, ranking: SnakesSession.ranking(s), net: -Self.man)
         case .onlineLast: return .init(won: true, reward: nil, ranking: SnakesSession.ranking(s), net: Self.man)

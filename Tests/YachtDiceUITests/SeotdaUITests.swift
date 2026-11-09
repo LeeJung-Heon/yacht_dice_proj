@@ -126,6 +126,36 @@ final class SeotdaUITests: XCTestCase {
         }
     }
 
+    @MainActor func test_보상_상한은_L과_AX5에서_오늘_합계와_재충전_시간을_보인다() {
+        for large in [false, true] {
+            let app = launch("reward-capped", large: large)
+            XCTAssertTrue(item(app, "seotda.result").waitForExistence(timeout: 12))
+            let title = item(app, "seotda.result.rewardLimit.title")
+            let amount = item(app, "seotda.result.rewardLimit.amount")
+            let reset = item(app, "seotda.result.rewardLimit.reset")
+            XCTAssertTrue(title.exists)
+            XCTAssertEqual(title.label, "오늘 받을 수 있는 보상을 다 받았다")
+            XCTAssertEqual(amount.label, "오늘 받은 보상 50만 원 / 50만 원")
+            XCTAssertEqual(reset.label, "내일 0시에 다시 채워진다")
+            XCTAssertFalse(item(app, "seotda.result.reward").exists)
+            for notice in [title, amount, reset] {
+                reveal(app, notice)
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(notice.frame))
+                for other in [title, amount, reset] where other.identifier != notice.identifier {
+                    XCTAssertFalse(notice.frame.intersects(other.frame))
+                }
+                XCTAssertFalse(notice.frame.intersects(app.buttons["seotda.result.again"].frame))
+                XCTAssertFalse(notice.frame.intersects(app.buttons["seotda.leave"].frame))
+            }
+            capture(app, "reward-capped-\(large ? "AX5" : "L")")
+            let again = app.buttons["seotda.result.again"]
+            reveal(app, again)
+            again.tap()
+            XCTAssertEqual(item(app, "seotda.fixture.choice").value as? String, "again")
+            app.terminate()
+        }
+    }
+
     @MainActor func test_배지와_편_패로_목록을_열고_순위와_장수를_읽고_닫는다() {
         let app = launch("two-my-turn")
         XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
