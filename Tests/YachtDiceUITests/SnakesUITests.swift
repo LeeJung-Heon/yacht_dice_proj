@@ -26,6 +26,21 @@ final class SnakesUITests: XCTestCase {
         shot.name = "snakes-\(name)"; shot.lifetime = .keepAlways; add(shot)
     }
 
+    @MainActor func test_컴퓨터_판_나가기는_패배와_이어하기_삭제를_알린다() {
+        for large in [false, true] {
+            let app = open("two-my-turn", large: large)
+            ready(app)
+            app.buttons["snakes.leave"].tap()
+            let message = app.alerts.staticTexts["진 것으로 끝나고 이어 하기가 지워진다."]
+            XCTAssertTrue(message.waitForExistence(timeout: 3))
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(message.frame))
+            XCTAssertFalse(message.frame.intersects(app.alerts.buttons["나가기"].frame))
+            XCTAssertTrue(app.alerts.buttons["나가기"].isHittable)
+            capture(app, "local-leave-\(large ? "AX5" : "L")")
+            app.terminate()
+        }
+    }
+
     @MainActor func test_온라인_차례와_자리비움의_시계와_접속점을_보인다() {
         for large in [false, true] {
             for scene in ["online-my-turn", "online-away"] {

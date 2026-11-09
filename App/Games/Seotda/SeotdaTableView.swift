@@ -120,6 +120,8 @@ struct SeotdaTableView: View {
         .confirmationDialog("나가기", isPresented: Binding(get: { confirmingLeave && model.online == nil }, set: { confirmingLeave = $0 }), titleVisibility: .visible) {
             Button("나가기", role: .destructive) { onAction(.leave) }.accessibilityIdentifier("seotda.leave.confirm")
             Button("취소", role: .cancel) {}
+        } message: {
+            Text("진 것으로 끝나고 이어 하기가 지워진다.")
         }
         .onAppear { receive() }
         .onChange(of: model) { old, new in

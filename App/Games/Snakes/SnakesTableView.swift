@@ -66,6 +66,8 @@ struct SnakesTableView: View {
         .alert("판에서 나가겠는가?", isPresented: Binding(get: { leaving && model.online == nil }, set: { leaving = $0 })) {
             Button("취소", role: .cancel) {}
             Button("나가기", role: .destructive) { onAction(.leave) }
+        } message: {
+            Text("진 것으로 끝나고 이어 하기가 지워진다.")
         }
         .onChange(of: model, initial: true) { _, target in playback.receive(target, reduced: reduced) }
         .onChange(of: reduced) { _, value in playback.setReduceMotion(value) }

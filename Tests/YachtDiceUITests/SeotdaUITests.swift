@@ -110,6 +110,22 @@ final class SeotdaUITests: XCTestCase {
         }
     }
 
+    @MainActor func test_컴퓨터_판_나가기는_패배와_이어하기_삭제를_알린다() {
+        for large in [false, true] {
+            let app = launch("two-my-turn", large: large)
+            XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
+            app.buttons["seotda.leave"].tap()
+            let message = app.staticTexts["진 것으로 끝나고 이어 하기가 지워진다."]
+            XCTAssertTrue(message.waitForExistence(timeout: 3))
+            let confirm = app.buttons["seotda.leave.confirm"].firstMatch
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(message.frame))
+            XCTAssertFalse(message.frame.intersects(confirm.frame))
+            XCTAssertTrue(confirm.isHittable)
+            capture(app, "local-leave-\(large ? "AX5" : "L")")
+            app.terminate()
+        }
+    }
+
     @MainActor func test_배지와_편_패로_목록을_열고_순위와_장수를_읽고_닫는다() {
         let app = launch("two-my-turn")
         XCTAssertTrue(item(app, "seotda.fixture.ready").waitForExistence(timeout: 8))
