@@ -11,6 +11,9 @@ final class SnakesBoardStage {
     private var motionID: Int?
     private var starts: [Int: SIMD3<Float>] = [:]
     private var subscription: EventSubscription?
+    private var activeLift: Int?
+    private var liftProgress: [Int: Float] = [:]
+    private var liftReturns: [Int: Task<Void, Never>] = [:]
 
     init(map: Snakes.MapID, seats: [SnakesTableModel.Seat]) {
         builder = SnakesBoardBuilder(map: map)
@@ -22,6 +25,8 @@ final class SnakesBoardStage {
         update(model: .init(map: map, seats: seats, mySeat: 0, order: seats.map(\.seat), dice: nil, canRoll: false,
                             showsIntro: false, wavesIn: nil, round: 1, events: [], result: nil), motion: nil)
     }
+
+    deinit { for task in liftReturns.values { task.cancel() } }
 
     func attach(to content: some RealityViewContentProtocol) { content.add(builder.root); content.add(camera) }
 
@@ -42,7 +47,15 @@ final class SnakesBoardStage {
         camera.look(at: pose.target, from: pose.eye, relativeTo: nil)
     }
 
-    func update(model: SnakesTableModel, motion: SnakesPlayback.Motion?) {
+    func update(model: SnakesTableModel, motion: SnakesPlayback.Motion?, reduced: Bool = false) {
+        let riding: Int? = if !reduced, model.map == .ice, let motion, case .climbed(_, let from, _) = motion.event { from } else { nil }
+        if reduced {
+            for from in builder.lifts.keys { returnLift(from, immediately: true) }
+        } else if let activeLift, activeLift != riding {
+            returnLift(activeLift, immediately: false)
+        }
+        if let riding { liftReturns.removeValue(forKey: riding)?.cancel() }
+        activeLift = riding
         let cells = Dictionary(uniqueKeysWithValues: model.seats.filter { !$0.left }.map { ($0.seat,$0.cell) })
         if let motion, motion.id != motionID {
             starts = tokens.mapValues(\.position); motionID = motion.id
@@ -55,7 +68,7 @@ final class SnakesBoardStage {
             token.position = SnakesGeometry.tokenPoint(seat: seat, cells: cells, map: model.map)
         }
         for wave in builder.waves { wave.isEnabled = false }
-        guard let motion else { motionID = nil; return }
+        guard !reduced, let motion else { motionID = nil; return }
         let u = motion.progress
         func move(_ seat: Int, path: [Int], hop: Float) {
             guard let token = tokens[seat], !path.isEmpty else { return }
@@ -72,7 +85,7 @@ final class SnakesBoardStage {
             tokens[seat]?.position = p + [0,lift ? 0.28 : 0.08,0]
             tokens[seat]?.scale = SIMD3(repeating: lift ? 0.55 : 1)
             tokens[seat]?.orientation = simd_quatf(angle: up ? 0 : sin(u * .pi)*0.12,axis: [0,0,1])
-            if lift { builder.lifts[from]?.position = p }
+            if lift { builder.lifts[from]?.position = p; liftProgress[from] = u }
             for (i,gear) in builder.gears.enumerated() { gear.orientation = simd_quatf(angle: u * .pi * (i.isMultiple(of: 2) ? 1 : -1),axis: [0,0,1]) }
         case .iceSlid(let seat, let path): move(seat,path: path,hop: 0)
         case .conveyed(let seat, let path):
@@ -91,6 +104,33 @@ final class SnakesBoardStage {
             tokens[seat]?.scale *= SIMD3(repeating: 1+0.25*sin(u * .pi))
             tokens[seat]?.position.y += 0.5*sin(u * .pi)
         default: break
+        }
+    }
+
+    private func returnLift(_ from: Int, immediately: Bool) {
+        liftReturns.removeValue(forKey: from)?.cancel()
+        guard let vehicle = builder.lifts[from], let to = builder.board.ups[from] else { return }
+        let curve = SnakesGeometry.route(from: from, to: to, map: .ice, up: true)
+        let rest: Float = 0.48
+        guard !immediately else {
+            vehicle.position = curve.point(rest); liftProgress[from] = rest
+            return
+        }
+        let start = liftProgress[from] ?? rest
+        liftReturns[from] = Task { [weak self, weak vehicle] in
+            let began = ContinuousClock.now
+            do {
+                while true {
+                    try Task.checkCancellation()
+                    guard let vehicle else { return }
+                    let elapsed = began.duration(to: .now)
+                    let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+                    let u = Float(min(1, seconds / 0.32))
+                    vehicle.position = curve.point(start + (rest - start) * u * u * (3 - 2 * u))
+                    if u >= 1 { self?.liftReturns[from] = nil; return }
+                    try await Task.sleep(for: .milliseconds(16))
+                }
+            } catch { }
         }
     }
 }
