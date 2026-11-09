@@ -79,6 +79,13 @@ struct RoomStoreTests {
         #expect(SupabaseService.myInvitesParameters == ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true)])
     }
 
+    @Test("푸시 토큰은 이 앱이 아는 게임 목록을 함께 올린다(그 게임을 모르는 앱에는 초대 푸시를 보내지 않는다)")
+    func 푸시_토큰은_아는_게임을_함께_올린다() throws {
+        let parameters = SupabaseService.deviceTokenParameters(token: "tok")
+        #expect(parameters.p_token == "tok" && parameters.p_platform == "ios")
+        #expect(parameters.p_games == SupabaseService.rulesVersions.keys.sorted() && parameters.p_games.contains(Snakes.id))
+    }
+
     @Test func 규칙_버전에_뱀주사위가_있다() throws {
         #expect(SupabaseService.rulesVersions[Snakes.id] == Snakes.rulesVersion && Snakes.rulesVersion == 1)
         #expect(try SupabaseService.initialLog(for: Snakes.id) == JSONDecoder().decode(JSONValue.self, from: Data(#"{"rulesVersion":1}"#.utf8)))

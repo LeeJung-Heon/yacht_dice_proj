@@ -103,6 +103,11 @@ export function planInviteNotification(hook: Webhook, fromName: string, game: st
   return { to: record.to_uid, title: "초대가 왔어요", body: `${fromName} 님이 ${title} 방에 초대했어요`, inviteID: record.id };
 }
 
+/** 초대 푸시를 받을 토큰. 앱이 아는 게임 목록을 올린 기기는 그 게임이 있을 때만 받고, 목록이 없는 옛 기기는 지금처럼 받는다. */
+export function invitableTokens(tokens: { token: string; games: string[] | null }[], game: string): string[] {
+  return tokens.filter((t) => t.games == null || t.games.includes(game)).map((t) => t.token);
+}
+
 export function invitePayload(plan: InviteNotification) {
   return { aps: { alert: { title: plan.title, body: plan.body }, sound: "default" }, inviteID: plan.inviteID };
 }
