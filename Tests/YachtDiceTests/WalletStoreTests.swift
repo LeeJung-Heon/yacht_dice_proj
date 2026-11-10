@@ -70,6 +70,19 @@ struct WalletStoreTests {
         #expect(WalletEntryRow.title(for: entries[2]) == "출석")
     }
 
+    @Test("관리자 지급 줄은 관리자 지급으로 읽힌다")
+    func 관리자_지급_내역() throws {
+        let json = #"""
+        [{"id":7,"amount":1000000,"balance_after":1581000,"kind":"grant","game":null,"opponent":null,"level":null,"created_at":"2026-11-10T06:30:14Z"}]
+        """#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let entry = try #require(try decoder.decode([WalletEntry].self, from: Data(json.utf8)).first)
+        #expect(entry.kind == .grant)
+        #expect(WalletEntryRow.title(for: entry) == "관리자 지급")
+        #expect(WalletEntryRow.icon(for: entry) == "sparkles")
+    }
+
     @Test func 계정이_아니면_지갑을_읽지_않는다() async {
         let backend = RecordingWalletBackend()
         let store = WalletStore(backend: backend, isAccount: { false })

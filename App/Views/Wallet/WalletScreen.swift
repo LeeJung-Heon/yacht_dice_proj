@@ -143,6 +143,7 @@ struct WalletEntryRow: View {
         case .win: "trophy.fill"
         case .loss: "arrow.down.circle.fill"
         case .mission: "checkmark.seal.fill"
+        case .grant: "sparkles"
         case .other: "ellipsis.circle.fill"
         }
     }
@@ -164,6 +165,7 @@ struct WalletEntryRow: View {
         case .win: return "\(game) 승리" + (entry.opponent.map { " · \($0)" } ?? "")
         case .loss: return "\(game) 패배" + (entry.opponent.map { " · \($0)" } ?? "")
         case .mission: return "미션 보상"
+        case .grant: return "관리자 지급"
         case .other: return "기타"
         }
     }
