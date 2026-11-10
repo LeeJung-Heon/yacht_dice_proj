@@ -45,6 +45,18 @@ final class LobbyUITests: XCTestCase {
     }
 
     @MainActor
+    func test_돈이_모자라면_방_만들기에서_필요한_돈을_읽는다() {
+        let app = launch(["-fakeLobby", "-fakeWalletBalance", "5000"])
+        openLobby(app, game: "matgo")
+        app.buttons["lobby.create"].tap()
+        let shortfall = element(app, "createRoom.shortfall")
+        XCTAssertTrue(shortfall.waitForExistence(timeout: 5))
+        XCTAssertTrue(shortfall.label.contains("필요한 돈") && shortfall.label.contains("10만 원"), shortfall.label)
+        XCTAssertFalse(app.buttons["create.submit"].isEnabled)
+        capture(app, "p22-create-shortfall")
+    }
+
+    @MainActor
     func test_맞고_온라인_카드가_맞고_로비를_연다() {
         let app = launch(["-fakeLobby"])
         openLobby(app, game: "matgo")
