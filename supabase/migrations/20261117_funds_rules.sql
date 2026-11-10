@@ -201,7 +201,9 @@ begin
             where r.current_match is null and r.current_tournament is null
               and s.uid is not null and s.seen_at < now() - interval '60 seconds' loop
     begin
-      perform 1 from public.rooms where id = v.room_id for update;
+      -- 사용자 쪽 함수가 잡고 있는 방은 기다리지 않고 다음 훑기에 맡긴다(서로 기다리는 교착을 만들지 않는다).
+      perform 1 from public.rooms where id = v.room_id for update skip locked;
+      continue when not found;
       perform public.room_remove_seat(v.room_id, v.uid);
     exception when others then
       raise warning 'room % sweep failed: %', v.room_id, sqlerrm;
@@ -212,6 +214,8 @@ begin
                  where r.status = 'waiting' and r.current_match is null and r.current_tournament is null
                    and s.uid is not null and coalesce(w.balance, 0) < public.stake_minimum(r.game, r.stake) loop
     begin
+      perform 1 from public.rooms where id = v_room for update skip locked;
+      continue when not found;
       perform public.room_enforce_funds(v_room);
     exception when others then
       raise warning 'room % funds check failed: %', v_room, sqlerrm;
@@ -282,7 +286,7 @@ revoke execute on function public.seotda_leave(jsonb, integer) from public, anon
 -- 그 판의 사람 좌석마다 보유금(쓸 수 있는 돈 + 묶인 돈)을 준다. 판 도중에는 판돈이 묶여 있어 쓸 수 있는 돈만 보이면 줄어 보인다.
 -- 부를 수 있는 사람은 그 판의 좌석에 앉은 사람과, 그 판이 토너먼트 대진이면 그 토너먼트의 사람 참가자뿐이다.
 -- 좌석 번호는 판 행의 좌석이다(2좌석은 방장 0·손님 1, N좌석은 seat_uids 순서). 컴퓨터 좌석과 지갑 없는 좌석(익명)은 뺀다.
--- 지갑 표의 RLS(자기 것만 읽는다)는 그대로 둔다.
+-- 서로 차단한 사이면 상대 좌석은 빠진다. 지갑 표의 RLS(자기 것만 읽는다)는 그대로 둔다.
 create or replace function public.match_balances(p_match uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare v_uid uuid := (select auth.uid()); m public.matches;
@@ -293,11 +297,16 @@ begin
                           or (m.tournament_id is not null and public.is_tournament_entrant(m.tournament_id, v_uid))) then
     raise exception 'not a member';
   end if;
+  -- 끝난 판은 정산을 다시 읽을 10분 동안만 준다(한 번 같이 둔 사람의 잔액을 기한 없이 엿보지 못하게).
+  if m.status not in ('waiting', 'playing') and m.updated_at < now() - interval '10 minutes' then
+    raise exception 'not a member';
+  end if;
   return coalesce((
     select jsonb_agg(jsonb_build_object('seat', x.seat, 'money', w.balance + w.held) order by x.seat)
       from (select (o - 1)::integer as seat, u as uid
               from unnest(case when m.seat_count > 2 then m.seat_uids else array[m.host_uid, m.guest_uid] end) with ordinality t(u, o)) x
-      join public.wallets w on w.uid = x.uid), '[]'::jsonb);
+      join public.wallets w on w.uid = x.uid
+     where x.uid = v_uid or not public.blocked_between(v_uid, x.uid)), '[]'::jsonb);
 end;
 $$;
 revoke execute on function public.match_balances(uuid) from public, anon;

@@ -62,7 +62,7 @@ end $$;
 --   matgo_settle(uuid)                                          0f79f850ddc3a231fb469ee97fa775f8   adb42fd16565cee588d838c21e0a0577
 --   room_reopen(uuid)                                           8253bcafc7dd4d08e3bf51b7b0a03d04   08403120c863e6a48745d3c950aea522
 --   room_take_seat(uuid,uuid,text,boolean,boolean,jsonb)        c4ca65b5a369189a0c5b97f7aa60d883   79c7667302b678773cdb00cd253f2e5c
---   rooms_sweep()                                               9643c8f652869157e953dea26ca03516   62171439e5093d2511692d5a08126de1
+--   rooms_sweep()                                               9643c8f652869157e953dea26ca03516   c4eb131381997e6e71b449a8e6a21017
 --   seotda_leave(jsonb,integer)                                 94bc52c414be0e345b7891f54dcefd79   944bd562206da1115de422e99e78b3a1
 --   set_room_stake(uuid,integer)                                076d5620ed0fb87b2d2dee0972e211f6   870f48a15344ee537ce72a19ff0a2612
 --   stake_minimum(text,integer)                                 092dbb94a0f0cd40848754911d5dcc68   7fdda9b06f738f7a27599e5cb4589701

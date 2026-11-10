@@ -433,6 +433,22 @@ def test_판의_두_사람은_서로의_보유금을_읽고_묶인_돈이_더해
     assert seats(rid) == [host] and balances(host, mid) == expected and balances(guest, mid) == expected
 
 
+def test_끝난_지_10분이_지난_판은_보유금을_주지_않는다():
+    rid, mid, host, guest = playing(10000)
+    server_finish(mid, 0)
+    sql(f"set session_replication_role = replica; update public.matches set updated_at = now() - interval '9 minutes' where id = '{mid}'; set session_replication_role = origin;")
+    assert len(balances(host, mid)) == 2
+    sql(f"set session_replication_role = replica; update public.matches set updated_at = now() - interval '11 minutes' where id = '{mid}'; set session_replication_role = origin;")
+    assert 'not a member' in err(host, f"select public.match_balances('{mid}');")
+
+
+def test_차단한_사이에는_서로의_보유금이_빠진다():
+    rid, mid, host, guest = playing(10000)
+    sql(f"insert into public.blocks(blocker, blocked) values ('{guest}', '{host}');")
+    assert [r['seat'] for r in balances(host, mid)] == [0]
+    assert [r['seat'] for r in balances(guest, mid)] == [1]
+
+
 def test_판의_멤버가_아니면_보유금을_읽지_못한다():
     rid, mid, host, guest = playing(10000)
     stranger = account_user('구경꾼')
