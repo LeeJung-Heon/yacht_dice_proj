@@ -50,6 +50,29 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_겹친_바닥의_맨_위_패가_박자마다_바뀐다() {
+        for reduced in [false, true] {
+            let app = launch("event-ppeok", reduced: reduced)
+            let slot = item(app, "matgo.floor.3")
+            XCTAssertTrue(slot.waitForExistence(timeout: 8))
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: item(app, "matgo.event"))
+            XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
+            let initial = slot.value as? String ?? ""
+            XCTAssertFalse(initial.isEmpty, "맨 위 패 이름을 접근성 값으로 읽는다")
+            let label = slot.label
+            let bounds = slot.frame
+            capture(app, reduced ? "floor-cycle-reduced-first" : "floor-cycle-first")
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", initial), object: slot)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            XCTAssertEqual(slot.label, label, "모든 패를 읽는 라벨은 순환 중에도 바뀌지 않는다")
+            XCTAssertEqual(slot.frame, bounds, "비행 도착 자리는 움직이지 않는다")
+            XCTAssertTrue(slot.label.contains("뻑"))
+            capture(app, reduced ? "floor-cycle-reduced-second" : "floor-cycle-second")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_AX5에서도_손패를_미끄러뜨려_들어_올린다() {
         let app = launch("my-turn", large: true)
         let first = app.buttons["matgo.hand.01-pi-1"]
