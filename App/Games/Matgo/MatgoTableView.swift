@@ -24,6 +24,7 @@ struct MatgoTableView: View {
     @State private var showingLeave = false
     @State private var showingGuide = false
     @State private var capturedOwner: MatgoCapturedOwner?
+    @State private var capturedGroup = MatgoCapturedGroup.gwang
     @Namespace private var cardMotion
 
     private var reduceMotion: Bool { systemReduceMotion || fixtureReduceMotion }
@@ -141,7 +142,7 @@ struct MatgoTableView: View {
         }
         .sheet(item: $capturedOwner) { owner in
             MatgoCapturedSheet(player: owner == .me ? model.me : model.opponent,
-                               opponentCaptured: owner == .me ? model.opponent.captured : model.me.captured, owner: owner,
+                               opponentCaptured: owner == .me ? model.opponent.captured : model.me.captured, owner: owner, group: $capturedGroup,
                                online: model.online != nil, secondsLeft: { clock?.turn(model.mySeat) })
         }
         .environment(\.theme, MatgoStyle.theme)
@@ -200,13 +201,10 @@ struct MatgoTableView: View {
 
     private func capturedRow(_ owner: MatgoCapturedOwner) -> some View {
         let player = owner == .me ? model.me : model.opponent
-        return Button { capturedOwner = owner } label: {
-            MatgoCapturedRow(captured: player.captured, owner: player.name, prefix: owner.rawValue, motion: cardMotion)
+        return MatgoCapturedRow(captured: player.captured, owner: player.name, prefix: owner.rawValue, motion: cardMotion) { group in
+            capturedGroup = group
+            capturedOwner = owner
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(player.name) 먹은 패 자세히 보기")
-        .accessibilityValue(player.captured.spokenSummary)
-        .accessibilityIdentifier("matgo.captured.\(owner.rawValue)")
     }
 
     private var opponentHand: some View {
@@ -568,12 +566,18 @@ struct MatgoCapturedRow: View {
     let owner: String
     let prefix: String
     let motion: Namespace.ID
+    let onSelect: (MatgoCapturedGroup) -> Void
 
     var body: some View {
         HStack(spacing: 6) {
             ForEach(MatgoCapturedGroup.allCases) { group in
                 let cards = group.cards(in: captured)
-                pile(cards, name: group.title, count: group == .pi ? captured.piCount : cards.count, index: group.id)
+                Button { onSelect(group) } label: {
+                    pile(cards, name: group.title, count: group == .pi ? captured.piCount : cards.count, index: group.id)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("자세히 보기")
+                .accessibilityIdentifier("matgo.captured.\(prefix).\(group.id)")
             }
         }
     }
@@ -609,7 +613,6 @@ struct MatgoCapturedRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(owner), \(name) \(count)\(index == 3 ? "피" : "장"), \(cards.map { $0.spokenName + ($0.isGukjin && captured.gukjinAsPi ? " 쌍피로 씀" : "") }.joined(separator: ", "))\(setNames(index))")
-        .accessibilityIdentifier("matgo.captured.\(prefix).\(index)")
         .matgoAnchor("pile.\(prefix).\(index)")
     }
 
