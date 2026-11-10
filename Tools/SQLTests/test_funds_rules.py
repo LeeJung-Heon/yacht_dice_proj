@@ -416,5 +416,79 @@ def test_판_끝의_추방이_실패해도_판은_끝나고_정산된다():
     assert seats(rid) == [host] and len(notices(guest)) == 1
 
 
+
+# --- 4. 판 멤버의 보유금 읽기 ---------------------------------------------------
+def balances(uid, mid, anonymous=False):
+    return json.loads(as_user(uid, f"select public.match_balances('{mid}')::text;", anonymous=anonymous))
+
+
+def test_판의_두_사람은_서로의_보유금을_읽고_묶인_돈이_더해져_있다():
+    rid, mid, host, guest = playing(500000, (1000000, 600000))
+    assert wallet(host) == (500000, 500000) and wallet(guest) == (100000, 500000)
+    expected = [{'seat': 0, 'money': 1000000}, {'seat': 1, 'money': 600000}]
+    assert balances(host, mid) == expected and balances(guest, mid) == expected
+    # 판이 끝나 정산된 뒤에도 그 판의 좌석 번호로 읽는다(진 손님은 방에서 빠졌어도 판의 멤버다).
+    server_finish(mid, 0)
+    expected = [{'seat': 0, 'money': 1500000}, {'seat': 1, 'money': 100000}]
+    assert seats(rid) == [host] and balances(host, mid) == expected and balances(guest, mid) == expected
+
+
+def test_판의_멤버가_아니면_보유금을_읽지_못한다():
+    rid, mid, host, guest = playing(10000)
+    stranger = account_user('구경꾼')
+    assert 'not a member' in err(stranger, f"select public.match_balances('{mid}');")
+    assert 'not a member' in err(host, "select public.match_balances('00000000-0000-0000-0000-000000000000');")
+    anon = sql(f"set role anon; select public.match_balances('{mid}');", ok=False)
+    assert anon.returncode and 'permission denied' in anon.stderr, anon.stderr
+    r = sql(f"set role authenticated; select public.match_balances('{mid}');", ok=False)
+    assert r.returncode and 'not signed in' in r.stderr, r.stderr
+    # 지갑 표는 지금처럼 자기 것만 읽는다.
+    assert as_user(host, "select count(*) from public.wallets;") == '1'
+
+
+def test_N좌석_판은_seat_uids_순서의_좌석_번호로_주고_컴퓨터_좌석은_뺀다():
+    host, guest, stranger = account_user('방장'), account_user('손님'), account_user('구경꾼')
+    rid = make(host, 'snakes', 50000, capacity=4)
+    as_user(host, f"select public.add_room_bot('{rid}', 'easy');")
+    assert join(guest, rid) == 'OK' and ready(guest, rid) == 'OK'
+    as_user(host, f"select public.add_room_bot('{rid}', 'hard');")
+    balance(guest, 70000)
+    m = start(host, rid, '{"rulesVersion":1}')['match']
+    assert m['seat_count'] == 4 and m['seat_uids'] == [host, None, guest, None]
+    assert wallet(guest) == (20000, 50000)
+    expected = [{'seat': 0, 'money': 1000000}, {'seat': 2, 'money': 70000}]
+    assert balances(host, m['id']) == expected and balances(guest, m['id']) == expected
+    assert 'not a member' in err(stranger, f"select public.match_balances('{m['id']}');")
+
+
+def test_토너먼트_대진_판은_그_판에_앉지_않은_참가자도_읽고_다른_사람은_못_읽는다():
+    import test_tournament as tour
+    rid, people, tid, t = tour.started4(stake=50000)
+    a = t['games'][0]['match']
+    m = tour.match(a)
+    assert [m['host_uid'], m['guest_uid']] == [people[2], people[3]]
+    sql(f"update public.wallets set balance = balance + 5000 where uid = '{people[3]}';")
+    # 판돈은 토너먼트에 묶여 있다(쓸 수 있는 돈 95만 + 묶인 돈 5만).
+    assert wallet(people[2]) == (950000, 50000)
+    expected = [{'seat': 0, 'money': 1000000}, {'seat': 1, 'money': 1005000}]
+    for uid in people:
+        assert balances(uid, a) == expected, uid
+    stranger = account_user('구경꾼')
+    assert 'not a member' in err(stranger, f"select public.match_balances('{a}');")
+    # 컴퓨터와 붙는 대진 판은 사람 좌석만 준다.
+    rid2, people2, tid2, t2 = tour.started4(humans=3, bots=1, draw='0,3,1,2')
+    bot_game = next(g['match'] for g in t2['games'] if g.get('match') and tour.match(g['match'])['guest_bot'])
+    assert balances(people2[1], bot_game) == [{'seat': 0, 'money': 1000000}]
+    assert 'not a member' in err(people[0], f"select public.match_balances('{bot_game}');")
+
+
+def test_지갑이_없는_익명_판은_빈_목록이다():
+    host, guest = new_user(anonymous=True), new_user(anonymous=True)
+    mid, room_code = open_room(host)
+    from harness import join as join_match
+    assert join_match(guest, room_code) == 'OK'
+    assert balances(host, mid, anonymous=True) == []
+
+
 if __name__ == '__main__':
     run_tests(globals())

@@ -278,4 +278,29 @@ end;
 $$;
 revoke execute on function public.seotda_leave(jsonb, integer) from public, anon, authenticated;
 
+-- ── 4부: 판 멤버의 보유금 읽기 ──────────────────────────────────────────────────
+-- 그 판의 사람 좌석마다 보유금(쓸 수 있는 돈 + 묶인 돈)을 준다. 판 도중에는 판돈이 묶여 있어 쓸 수 있는 돈만 보이면 줄어 보인다.
+-- 부를 수 있는 사람은 그 판의 좌석에 앉은 사람과, 그 판이 토너먼트 대진이면 그 토너먼트의 사람 참가자뿐이다.
+-- 좌석 번호는 판 행의 좌석이다(2좌석은 방장 0·손님 1, N좌석은 seat_uids 순서). 컴퓨터 좌석과 지갑 없는 좌석(익명)은 뺀다.
+-- 지갑 표의 RLS(자기 것만 읽는다)는 그대로 둔다.
+create or replace function public.match_balances(p_match uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); m public.matches;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select * into m from public.matches where id = p_match;
+  if m.id is null or not (public.seat_in(m, v_uid) is not null
+                          or (m.tournament_id is not null and public.is_tournament_entrant(m.tournament_id, v_uid))) then
+    raise exception 'not a member';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('seat', x.seat, 'money', w.balance + w.held) order by x.seat)
+      from (select (o - 1)::integer as seat, u as uid
+              from unnest(case when m.seat_count > 2 then m.seat_uids else array[m.host_uid, m.guest_uid] end) with ordinality t(u, o)) x
+      join public.wallets w on w.uid = x.uid), '[]'::jsonb);
+end;
+$$;
+revoke execute on function public.match_balances(uuid) from public, anon;
+grant execute on function public.match_balances(uuid) to authenticated;
+
 notify pgrst, 'reload schema';
