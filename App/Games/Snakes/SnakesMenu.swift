@@ -33,6 +33,7 @@ struct SnakesMenu: View {
                             ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다",
                                      identifier: "menu.snakes.online", action: onOnline)
                         }
+                        MissionMenuSection(game: .snakes)
                         ModeCard(icon: "book.closed", title: "규칙", subtitle: "",
                                  identifier: "snakes.menu.guide", action: onGuide)
                     }.padding(.horizontal, 16).padding(.bottom, 24)

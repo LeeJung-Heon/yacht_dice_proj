@@ -70,6 +70,13 @@ final class MultiOpeningUITests: XCTestCase {
             assertSeats(app, count: count)
             let message = element(app, "multi.message")
             XCTAssertTrue(message.exists)
+            if large {
+                for id in ["multi.title", "multi.message"] {
+                    let heading = element(app, id)
+                    XCTAssertTrue(app.windows.firstMatch.frame.contains(heading.frame),
+                                  "제목과 안내가 화면 안에서 모두 보인다: \(phase), \(id), \(heading.frame)")
+                }
+            }
             if large, app.windows.firstMatch.frame.width < 400 {
                 XCTAssertTrue(app.windows.firstMatch.frame.contains(message.frame),
                               "안내가 화면 안에서 모두 보인다: \(phase), \(message.frame), \(app.windows.firstMatch.frame)")

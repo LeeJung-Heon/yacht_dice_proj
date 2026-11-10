@@ -29,6 +29,7 @@ struct ArcheryMenu: View {
                         ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다", identifier: "menu.archery.online") {
                             container.showLobby(.archery)
                         }
+                        MissionMenuSection(game: .archery)
                     }.padding(.horizontal, 16).padding(.bottom, 24)
                 }
             }

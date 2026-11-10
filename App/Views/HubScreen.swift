@@ -36,7 +36,10 @@ struct HubScreen: View {
                         }
                         .padding(.vertical, 8)
 
-                        if container.wallet.status != nil { AttendanceCard(wallet: container.wallet) }
+                        if container.wallet.status != nil {
+                            AttendanceCard(wallet: container.wallet)
+                            MissionHubCard(store: container.missions)
+                        }
 
                         if let notice = container.account.notice {
                             Text(notice).font(.footnote.weight(.heavy)).foregroundStyle(theme.ink)
@@ -81,6 +84,7 @@ struct HubScreen: View {
             }
             .navigationDestination(for: RecordsRoute.self) { _ in RecordsScreen(container: container) }
             .navigationDestination(for: ProfileRoute.self) { _ in ProfileScreen(container: container) }
+            .navigationDestination(for: MissionsRoute.self) { _ in MissionsScreen(container: container) }
             .navigationDestination(for: WalletRoute.self) { _ in WalletScreen(wallet: container.wallet) }
             .navigationDestination(for: AdminRoute.self) { _ in AdminScreen(profiles: container.profiles) }
             .navigationDestination(isPresented: Binding(get: { container.showAdmin }, set: { container.showAdmin = $0 })) {

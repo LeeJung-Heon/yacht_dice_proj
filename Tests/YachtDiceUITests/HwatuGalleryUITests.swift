@@ -50,6 +50,7 @@ final class HwatuGalleryUITests: XCTestCase {
             for kind in month {
                 let id = String(format: "%02d-%@", index + 1, kind)
                 let card = app.images["hwatu.card.\(id)"]
+                reveal(card, in: app)
                 XCTAssertTrue(card.exists, id)
                 reveal(card, in: app)
                 let name = index == 11 && kind == "gwang" ? "비광" : names[kind]!
@@ -59,6 +60,7 @@ final class HwatuGalleryUITests: XCTestCase {
             }
         }
         let normal = app.buttons["hwatu.state.normal"]
+        reveal(normal, in: app)
         XCTAssertEqual(normal.label, "1월 광")
         XCTAssertEqual(app.images["hwatu.state.lifted"].value as? String, "선택됨")
         XCTAssertEqual(app.images["hwatu.state.playable"].value as? String, "낼 수 있음, 쌍피로 씀")

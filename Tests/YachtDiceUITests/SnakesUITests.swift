@@ -274,7 +274,10 @@ final class SnakesUITests: XCTestCase {
         app.buttons["snakes.leave"].tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
         app.alerts.buttons["나가기"].tap()
-        XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "leave")
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        let choice = element(app, "snakes.fixture.choice")
+        let left = expectation(for: NSPredicate(format: "value == %@", "leave"), evaluatedWith: choice)
+        XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 3), .completed)
     }
 
     @MainActor func test_메뉴는_컴퓨터와_맵을_고른다() {
