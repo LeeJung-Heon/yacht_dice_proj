@@ -77,13 +77,14 @@ struct SeotdaOnlineRulesTests {
                      deck: seotdaDeck([.m01Gwang, .m02Yeol, .m03Hongdan, .m05Yeol, .m06Yeol, .m07Yeol]))
     }
 
-    @Test("차례가 아닐 때 나가면 그 판을 다이하고 일어나며 차례는 그대로다")
-    func 차례_밖에서_나가면_다이하고_일어난다() {
+    @Test("차례가 아닐 때 나가면 그 판의 상한까지 채워 내고 다이하며 차례는 그대로다")
+    func 차례_밖에서_나가면_상한까지_내고_다이한다() {
         let s = Seotda.leave(2, from: three())
-        #expect(s.events == [.bet(seat: 2, move: .die, amount: 0), .stoodUp(seat: 2)])
+        // 상한 20만 원에서 앤티 1만 원을 뺀 19만 원을 더 낸다. 사건은 다이의 amount에 싣는다.
+        #expect(s.events == [.bet(seat: 2, move: .die, amount: 19 * man), .stoodUp(seat: 2)])
         #expect(!s.alive[2] && !s.seated[2])
         #expect(Seotda.currentSeat(s) == 0)
-        #expect(s.chips[2] == 19 * man && s.pot == 3 * man)
+        #expect(s.chips[2] == 0 && s.bets[2] == 20 * man && s.pot == 22 * man)
     }
 
     @Test("내 차례에 나가면 다음 살아 있는 사람에게 차례가 간다")
@@ -91,27 +92,121 @@ struct SeotdaOnlineRulesTests {
         let s = Seotda.leave(0, from: three())
         #expect(Seotda.currentSeat(s) == 1)
         #expect(!s.seated[0])
+        #expect(s.bets[0] == s.cap && s.pot == 22 * man)
     }
 
-    @Test("둘이서 한 사람이 나가면 공개 없이 남은 사람이 이기고 경기가 끝난다")
-    func 둘이서_나가면_공개_없이_끝난다() {
-        let start = Seotda.start(chips: [20 * man, 20 * man], ante: man, dealer: 0, clockwise: true,
+    @Test("둘이서 한 사람이 나가면 공개 없이 남은 사람이 상한까지 받고 경기가 끝난다")
+    func 둘이서_나가면_남은_사람이_상한까지_받는다() {
+        let start = Seotda.start(chips: [20 * man, 30 * man], ante: man, dealer: 0, clockwise: true,
                                  deck: seotdaDeck([.m01Gwang, .m02Yeol]))
         let s = Seotda.leave(1, from: start)
+        #expect(s.events.first == .bet(seat: 1, move: .die, amount: 19 * man))
         #expect(s.events.contains(.uncontested(seat: 0)))
-        #expect(s.events.contains(.won(seat: 0, pot: 2 * man)))
+        // 판돈은 남은 사람의 앤티 1만 원과 나간 사람의 상한 20만 원이다.
+        #expect(s.events.contains(.won(seat: 0, pot: 21 * man)))
         #expect(!s.events.contains { if case .showdown = $0 { true } else { false } })
         #expect(s.events.last == .matchOver(winner: 0))
         #expect(Seotda.currentSeat(s) == nil && Seotda.winner(s) == 0)
+        // 남은 사람은 상한(20만 원)만큼 벌고, 나간 사람은 상한을 넘는 판 칩 10만 원을 돌려받는다.
+        #expect(s.chips == [40 * man, 10 * man])
     }
 
-    @Test("나간 사람의 판 칩은 그대로이고 다음 판에는 앉지 않는다")
-    func 나간_사람의_칩은_그대로이고_다음_판에_앉지_않는다() {
+    @Test("셋이서 한 사람이 나가면 그 판의 승자가 나간 사람의 상한까지 받는다")
+    func 셋이서_나가면_그_판의_승자가_받는다() {
         var s = Seotda.leave(2, from: three())
         s = play(s, .check, .check, .check, .check)
-        #expect(s.chips[2] == 19 * man)
+        // 둘째 장은 남은 두 사람에게만 간다: 0은 1·5월 6끗, 1은 2·6월 8끗이라 1이 22만 원을 받는다.
+        #expect(s.events.contains(.won(seat: 1, pot: 22 * man)))
+        #expect(s.chips[2] == 0)
         #expect(s.events.contains(.ante(seats: [0, 1], amount: man)))
         #expect(!s.alive[2] && s.hands[2].isEmpty)
+        #expect(s.chips.reduce(0, +) + s.pot == 60 * man)
+    }
+
+    @Test("이미 다이한 판에서 나가면 더 내지 않는다")
+    func 이미_다이한_사람은_더_내지_않는다() {
+        let died = play(three(), .die)
+        let s = Seotda.leave(0, from: died)
+        #expect(s.events == [.stoodUp(seat: 0)])
+        #expect(s.chips[0] == 19 * man && s.bets[0] == man && s.pot == 3 * man)
+        #expect(Seotda.currentSeat(s) == 1)
+    }
+
+    @Test("이번 판에 낸 돈이 있으면 상한에서 모자란 만큼만 더 낸다")
+    func 낸_돈이_있으면_모자란_만큼만_더_낸다() {
+        // 0이 따당(2만 원)을 치고 1이 콜한 뒤 1이 나간다: 1은 앤티 1만 원과 콜 2만 원을 이미 냈으므로 17만 원을 더 낸다.
+        let s = Seotda.leave(1, from: play(three(), .ttadang, .call))
+        #expect(s.events.first == .bet(seat: 1, move: .die, amount: 17 * man))
+        #expect(s.bets[1] == 20 * man && s.chips[1] == 0)
+    }
+
+    @Test("경기가 끝났거나 앉지 않은 좌석의 나가기는 상태를 바꾸지 않는다")
+    func 끝난_뒤의_나가기는_상태를_바꾸지_않는다() {
+        let start = Seotda.start(chips: [20 * man, 20 * man], ante: man, dealer: 0, clockwise: true,
+                                 deck: seotdaDeck([.m01Gwang, .m02Yeol]))
+        let over = Seotda.leave(1, from: start)
+        #expect(Seotda.leave(0, from: over) == over && Seotda.leave(1, from: over) == over && Seotda.leave(5, from: over) == over)
+    }
+
+    @Test("집이 이기면 나간 사람도 상한까지 낸 돈을 돌려받는다")
+    func 집이_이기면_나간_사람도_낸_돈을_돌려받는다() {
+        // 사람 0·1과 집 2. 1이 나간 뒤 둘째 장은 0과 집에게만 간다: 0은 3·5월 8끗, 집은 장땡이다.
+        let start = Seotda.start(chips: [20 * man, 20 * man, 20 * man], ante: man, dealer: 0, clockwise: true,
+                                 deck: seotdaDeck([.m03Hongdan, .m02Yeol, .m10Yeol, .m05Chodan, .m10Cheongdan]),
+                                 house: [false, false, true])
+        var s = Seotda.leave(1, from: start)
+        #expect(s.bets[1] == 20 * man && s.chips[1] == 0)
+        s = play(s, .check, .check, .check, .check)
+        #expect(s.events.contains(.refunded(seat: 1, amount: 20 * man)))
+        #expect(s.events.contains(.refunded(seat: 0, amount: man)))
+        #expect(s.chips[0] == 20 * man && s.chips[1] == 20 * man)
+        #expect(Seotda.currentSeat(s) == nil)
+    }
+
+    @Test("사람이 이기면 나간 사람이 상한까지 낸 돈을 받는다(집이 낀 판)")
+    func 집이_낀_판에서_사람이_이기면_나간_사람의_돈을_받는다() {
+        // 0은 장땡, 집은 3·5월 8끗이다.
+        let start = Seotda.start(chips: [20 * man, 20 * man, 20 * man], ante: man, dealer: 0, clockwise: true,
+                                 deck: seotdaDeck([.m10Yeol, .m02Yeol, .m03Hongdan, .m10Cheongdan, .m05Chodan]),
+                                 house: [false, false, true])
+        let s = play(Seotda.leave(1, from: start), .check, .check, .check, .check)
+        #expect(s.events.contains(.won(seat: 0, pot: 21 * man)))
+        #expect(s.events.contains(.vanished(amount: man)))
+        #expect(s.chips[0] == 40 * man && s.chips[1] == 0)
+    }
+
+    @Test("나가기가 섞인 무작위 판에서 칩과 판돈의 합이 늘 같고 낸 돈이 상한을 넘지 않는다")
+    func 나가기가_섞인_무작위_판의_합() {
+        for seed in UInt64(1)...300 {
+            var rng = seed &* 0xD6E8_FEB8_6659_FD93
+            let players = 2 + Int(Seotda.next(&rng) % 3)
+            let chips = (0..<players).map { _ in (10 + Int(Seotda.next(&rng) % 41)) * man }
+            var s = Seotda.start(chips: chips, ante: man, dealer: Int(Seotda.next(&rng) % UInt64(players)),
+                                 clockwise: Seotda.next(&rng) % 2 == 0, seed: seed)
+            let total = chips.reduce(0, +)
+            var moves = 0
+            while Seotda.currentSeat(s) != nil, moves < 20_000 {
+                if Seotda.next(&rng) % 20 == 0 {
+                    let seat = Int(Seotda.next(&rng) % UInt64(players))
+                    let before = s
+                    s = Seotda.leave(seat, from: s)
+                    if before.seated[seat], before.alive[seat] {
+                        // 살아 있던 사람은 상한까지 채웠다(다음 판이 열렸으면 낸 돈이 비워졌다).
+                        let paid = before.chips[seat] - s.chips[seat]
+                        #expect(paid == before.cap - before.bets[seat], "씨앗 \(seed)")
+                    } else if before.seated[seat] {
+                        #expect(s.chips[seat] == before.chips[seat], "씨앗 \(seed)")
+                    }
+                } else {
+                    let legal = Seotda.legalMoves(s)
+                    s = Seotda.apply(legal[Int(Seotda.next(&rng) % UInt64(legal.count))], to: s)
+                }
+                #expect(s.chips.reduce(0, +) + s.pot == total, "씨앗 \(seed)")
+                #expect(s.chips.allSatisfy { $0 >= 0 } && (0..<players).allSatisfy { s.bets[$0] <= s.cap }, "씨앗 \(seed)")
+                moves += 1
+            }
+            #expect(Seotda.currentSeat(s) == nil, "씨앗 \(seed): 경기가 끝난다")
+        }
     }
 
     @Test("대신 고르기는 체크할 수 있으면 체크, 아니면 다이다")

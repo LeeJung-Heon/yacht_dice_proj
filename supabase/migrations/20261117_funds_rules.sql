@@ -248,4 +248,34 @@ end;
 $$;
 revoke execute on function public.matgo_settle(uuid) from public, anon, authenticated;
 
+-- 섯다: 그 좌석이 경기에서 나간다. 이번 판에 살아 있으면 그 판의 상한(cap)까지 채워 판돈에 넣고 다이한 뒤 일어난다.
+-- 더 낸 돈은 지금 있는 bet 사건(move die)의 amount에 싣는다(예전 앱이 모르는 사건 종류를 만들지 않는다). 이미 다이한
+-- 판이면 더 내지 않고, 남은 판 칩은 그대로 둔다. 앉지 않았거나 경기가 끝났으면 상태를 그대로 돌려준다.
+-- 집이 낀 판의 정산(seotda_settle)은 그대로라 집이 이기면 채워 낸 돈도 돌아온다. Swift 엔진 Seotda.leave와 같다.
+create or replace function public.seotda_leave(p_state jsonb, p_seat integer)
+returns jsonb language plpgsql volatile set search_path = '' as $$
+declare s jsonb := p_state; v_turn integer := (p_state ->> 'turn')::integer; v_extra bigint;
+begin
+  if p_seat is null or p_seat < 0 or p_seat >= public.seotda_n(p_state) or not public.seotda_flag(p_state, 'seated', p_seat)
+     or v_turn is null then
+    return p_state;
+  end if;
+  s := s || '{"events": []}'::jsonb;
+  if public.seotda_flag(s, 'alive', p_seat) then
+    v_extra := greatest(0, least((s ->> 'cap')::bigint - public.seotda_int(s, 'bets', p_seat), public.seotda_int(s, 'chips', p_seat)));
+    s := public.seotda_put(s, 'chips', p_seat, to_jsonb(public.seotda_int(s, 'chips', p_seat) - v_extra));
+    s := public.seotda_put(s, 'bets', p_seat, to_jsonb(public.seotda_int(s, 'bets', p_seat) + v_extra));
+    s := s || jsonb_build_object('pot', (s ->> 'pot')::bigint + v_extra);
+    s := public.seotda_put(public.seotda_put(s, 'alive', p_seat, 'false'), 'acted', p_seat, 'true');
+    s := public.seotda_event(s, jsonb_build_object('type', 'bet', 'seat', p_seat, 'move', 'die', 'amount', v_extra));
+  end if;
+  s := public.seotda_event(public.seotda_put(s, 'seated', p_seat, 'false'), jsonb_build_object('type', 'stoodUp', 'seat', p_seat));
+  if v_turn = p_seat or not public.seotda_needs_to_act(s, v_turn) or array_length(public.seotda_seats_where(s, 'alive'), 1) = 1 then
+    return public.seotda_advance(s, v_turn);
+  end if;
+  return s;
+end;
+$$;
+revoke execute on function public.seotda_leave(jsonb, integer) from public, anon, authenticated;
+
 notify pgrst, 'reload schema';

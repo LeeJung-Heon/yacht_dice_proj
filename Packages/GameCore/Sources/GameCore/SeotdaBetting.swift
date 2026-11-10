@@ -52,16 +52,22 @@ public extension Seotda {
         return s
     }
 
-    /// 그 좌석이 경기에서 나간다. 이번 판에 살아 있으면 다이하고(낸 돈은 판돈에 남는다) 일어나며, 판 칩은 그대로 둔다.
-    /// 차례였거나 나가서 지금 차례가 더 고를 일이 없어지면 다음 사람·다음 바퀴·공개로 가고, 혼자 남으면 공개 없이 끝난다.
+    /// 그 좌석이 경기에서 나간다. 이번 판에 살아 있으면 그 판의 상한(`cap`)까지 채워 판돈에 넣고 다이한 뒤 일어나며
+    /// (나간 사람은 그 판의 최대 금액을 낸다), 더 낸 돈은 다이 사건의 amount에 싣는다. 이미 다이한 판이면 더 내지 않고,
+    /// 남은 판 칩은 그대로 둔다. 차례였거나 나가서 지금 차례가 더 고를 일이 없어지면 다음 사람·다음 바퀴·공개로 가고,
+    /// 혼자 남으면 공개 없이 끝난다.
     static func leave(_ seat: Int, from state: State) -> State {
         guard state.seated.indices.contains(seat), state.seated[seat], let turn = state.turn else { return state }
         var s = state
         s.events = []
         if s.alive[seat] {
+            let extra = max(0, min(s.cap - s.bets[seat], s.chips[seat]))
+            s.chips[seat] -= extra
+            s.bets[seat] += extra
+            s.pot += extra
             s.alive[seat] = false
             s.acted[seat] = true
-            s.events.append(.bet(seat: seat, move: .die, amount: 0))
+            s.events.append(.bet(seat: seat, move: .die, amount: extra))
         }
         s.seated[seat] = false
         s.events.append(.stoodUp(seat: seat))
