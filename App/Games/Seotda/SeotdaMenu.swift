@@ -33,6 +33,7 @@ struct SeotdaMenu: View {
                             ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다",
                                      identifier: "menu.seotda.online", action: onOnline)
                         }
+                        MissionMenuSection(game: .seotda)
                         ModeCard(icon: "book.closed", title: "족보와 규칙", subtitle: "",
                                  identifier: "seotda.menu.guide", action: onGuide)
                         ModeCard(icon: "photo.on.rectangle", title: "화투 그림 출처", subtitle: "",
