@@ -174,7 +174,10 @@ struct SeotdaTableView: View {
                     Image(systemName: "chevron.left").font(.system(size: 20, weight: .bold)).frame(width: 44, height: 44)
                 }.accessibilityLabel("나가기").accessibilityIdentifier("seotda.leave")
                 Spacer(minLength: 0)
-                Text("섯다").font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier("seotda.table")
+                VStack(spacing: 2) {
+                    Text("섯다").font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier("seotda.table")
+                    if !large { MatchStakeChip(game: .seotda, stake: model.online?.stake) }
+                }
                 Spacer(minLength: 0)
                 if let reactions {
                     ReactionButton(canSend: reactions.board.canSend) { _ = reactions.send($0) }
@@ -183,7 +186,7 @@ struct SeotdaTableView: View {
                     .font(.headline).frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
                     .accessibilityIdentifier("seotda.guide")
             }.padding(.horizontal, 8)
-            MatchStakeChip(game: .seotda, stake: model.online?.stake)
+            if large { MatchStakeChip(game: .seotda, stake: model.online?.stake) }
         }
     }
 

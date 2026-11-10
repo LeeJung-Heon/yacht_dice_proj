@@ -34,13 +34,14 @@ final class SeotdaUITests: XCTestCase {
         for _ in 0..<24 {
             let visible = app.scrollViews.firstMatch.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: 0, dy: 10)
             if element.exists && element.isHittable && visible.contains(element.frame) { return }
-            if nested {
-                let down = element.exists && element.frame.minY < visible.minY
-                let scroll = app.scrollViews.firstMatch
-                scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: down ? 0.2 : 0.8))
-                    .press(forDuration: 0.01, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: down ? 0.8 : 0.2)))
-            } else if element.exists && element.frame.minY < visible.minY { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
-            else { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+            let scroll = app.scrollViews.firstMatch
+            let delta = element.exists && element.frame.minY < visible.minY
+                ? min(140, visible.minY - element.frame.minY + 12)
+                : -min(140, max(0, element.frame.maxY - visible.maxY + 12))
+            // 대상을 지나치지 않게 필요한 거리만 옮긴다. 안쪽 목록이 있으면 바깥 가장자리를 끈다.
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: nested ? 0.01 : 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
+                        withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTFail("요소를 화면 안에 펼치지 못했다: \(element.identifier)")
     }
@@ -293,7 +294,8 @@ final class SeotdaUITests: XCTestCase {
                         let button = app.buttons["seotda.button.\(move)"]
                         reveal(app, button, nested: true)
                         XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame))
-                        XCTAssertFalse(button.frame.intersects(list.frame))
+                        // 화면 밖의 안쪽 ScrollView는 접근성 트리에서 빠진다. 남아 있으면 조작과 겹치지 않아야 한다.
+                        if list.exists { XCTAssertFalse(button.frame.intersects(list.frame)) }
                     }
                     capture(app, "first-actions-\(suffix)")
                 }
