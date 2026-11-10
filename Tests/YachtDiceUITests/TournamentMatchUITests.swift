@@ -30,6 +30,8 @@ final class TournamentMatchUITests: XCTestCase {
                 let band = element(app, "tournament.band")
                 XCTAssertTrue(band.waitForExistence(timeout: 8))
                 XCTAssertEqual(band.label, label)
+                XCTAssertTrue(element(app, "players.seat.0").label.contains("보유금 125만 원"))
+                XCTAssertTrue(element(app, "players.seat.1").label.contains("보유금 30만 원"))
                 XCTAssertFalse(element(app, "spectator.banner").exists)
                 if stage == "final" { XCTAssertTrue(element(app, "reaction.badge.3").exists) }
                 if stage != "semiB" { capture(app, "match-\(game)-\(stage)-l") }

@@ -240,7 +240,7 @@ struct MatgoTableView: View {
         let seat = mine ? model.mySeat : 1 - model.mySeat
         let ink = player.isTurn ? MatgoStyle.theme.brassInk : Theme.felt.ink
         let stackedMoney = model.online != nil && typeSize.isAccessibilitySize
-        let stackedTotals = typeSize.isAccessibilitySize && !model.opponentShown.isEmpty
+        let stackedTotals = typeSize.isAccessibilitySize && (!model.opponentShown.isEmpty || player.name.count > 6)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 10) {
                 AvatarView(style: player.avatarStyle, photo: nil, size: 32)
@@ -253,7 +253,7 @@ struct MatgoTableView: View {
                 }
                 if player.isTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(player.name).font(.headline).lineLimit(2)
+                    Text(player.name).font(.headline).lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: stackedTotals)
                     if model.online != nil, let money = player.money, !stackedMoney {
                         Text("🪙 \(Won.text(money))").font(.caption)
@@ -284,6 +284,7 @@ struct MatgoTableView: View {
         .accessibilityIdentifier(mine ? "matgo.me" : "matgo.opponent")
         .clockRing(clock?.turn(seat), seat: seat, ink: ink)
         .reactionBadge(reactions?.board.badge(for: seat)?.emoji, seat: seat)
+        .dynamicTypeSize(...(player.name.count > 6 ? .accessibility1 : .accessibility5))
     }
 
     private func playerTotals(_ player: MatgoTableModel.Player) -> some View {
@@ -436,7 +437,7 @@ struct MatgoTableView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     if model.isMyTurn { Image(systemName: "arrowtriangle.right.fill").font(.caption).accessibilityHidden(true) }
-                    Text(model.me.name).font(.headline).lineLimit(1)
+                    Text(model.me.name).font(.headline).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(model.isMyTurn ? MatgoStyle.theme.brass : Theme.felt.ink)
                 .accessibilityElement(children: .ignore)
@@ -455,6 +456,7 @@ struct MatgoTableView: View {
             .accessibilityIdentifier("matgo.me")
             .clockRing(clock?.turn(model.mySeat), seat: model.mySeat, ink: Theme.felt.ink)
             .reactionBadge(reactions?.board.badge(for: model.mySeat)?.emoji, seat: model.mySeat)
+            .dynamicTypeSize(...(model.me.name.count > 6 ? .accessibility1 : .accessibility5))
             Spacer(minLength: 0)
         }
     }

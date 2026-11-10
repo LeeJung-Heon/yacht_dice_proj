@@ -114,6 +114,13 @@ enum SnakesFixtureScene: String, CaseIterable {
         for index in model.seats.indices where !model.seats[index].isComputer {
             model.seats[index].money = FixtureSeatMoneyBackend.money[model.seats[index].seat]
         }
+        if ProcessInfo.processInfo.arguments.contains("-p22LongNames") {
+            for index in model.seats.indices {
+                model.seats[index].name = "가나다라마바사아자차카타"
+                model.seats[index].isComputer = false
+                model.seats[index].money = FixtureSeatMoneyBackend.money[index]
+            }
+        }
         return model
     }
 

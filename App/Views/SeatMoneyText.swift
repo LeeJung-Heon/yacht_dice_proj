@@ -4,12 +4,15 @@ import SwiftUI
 struct SeatMoneyText: View {
     let money: Int?
     let seat: Int
+    var font: Font?
+    @ScaledMetric(relativeTo: .caption2) private var textSize: CGFloat = 11
 
     var body: some View {
         if let money {
             Text("🪙 \(Won.text(money))")
-                .font(.caption2.weight(.semibold)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.65)
+                .font(font ?? .system(size: min(textSize, 24), weight: .semibold)).monospacedDigit()
+                .lineLimit(2).minimumScaleFactor(0.65)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("보유금 \(Won.text(money))")
                 .accessibilityIdentifier("seat.money.\(seat)")
         }

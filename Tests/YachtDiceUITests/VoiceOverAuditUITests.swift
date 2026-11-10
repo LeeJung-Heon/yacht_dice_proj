@@ -38,6 +38,17 @@ final class VoiceOverAuditUITests: XCTestCase {
     }
 
     @MainActor
+    func test_대기실에서_추방되면_제목과_금액과_확인을_순서대로_읽는다() {
+        let app = launch(["-fakeRoom", "guest", "-fakeRoomNotice"])
+        XCTAssertTrue(app.buttons["room.notice.ok"].waitForExistence(timeout: 12))
+        audit(app, ids: ["room.notice.title", "room.notice.room", "room.notice.required", "room.notice.balance", "room.notice.ok"],
+              name: "p22-room-notice-voiceover")
+        XCTAssertFalse(element(app, "room.title").exists)
+        app.buttons["room.notice.ok"].tap()
+        XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func test_여럿_손_고르기는_제목_상태_좌석_단추_순서로_읽는다() {
         for large in [false, true] {
             let app = launch(["-fakeMultiOpening", "4", "throwing"], large: large)
