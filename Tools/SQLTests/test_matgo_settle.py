@@ -16,13 +16,15 @@ def wallet(uid):
     return rooms.wallet(uid)
 
 
-def play_until(g, stop, guest_balance=None, stake=1000):
-    """기준 판을 stop 수 앞까지 둔다(stop=None이면 끝까지)."""
+def play_until(g, stop, guest_hold=None, stake=1000):
+    """기준 판을 stop 수 앞까지 둔다(stop=None이면 끝까지). guest_hold가 있으면 손님의 묶음과 지갑을 그만큼으로 줄여 둔다
+    (기준이 점당 × 100이라 묶음은 늘 점당 × 100이고, 그보다 적은 묶음은 시험이 직접 만든다)."""
     rid, host, guest = rooms.pair(stake)
     assert rooms.ready(guest, rid) == 'OK'
-    if guest_balance is not None:
-        rooms.balance(guest, guest_balance)
     mid = json.loads(rooms.start(host, rid))['match']['id']
+    if guest_hold is not None:
+        sql(f"""update public.stake_holds set amount = {guest_hold} where match_id = '{mid}' and uid = '{guest}';
+                update public.wallets set balance = 0, held = {guest_hold} where uid = '{guest}';""")
     online.open_play(mid, host, guest, g['deck'], g['dealer'])
     users = [host, guest]
     for step in g['steps'][:stop]:
@@ -65,7 +67,7 @@ def test_끝난_판은_점수_곱하기_점당을_진_사람이_낸다():
 def test_settle_capped_by_hold():
     g = game('seed-4')
     assert g['result']['points'] * 1000 > 30000 and g['result']['winner'] == 0
-    rid, mid, host, guest = play_until(g, None, guest_balance=30000)
+    rid, mid, host, guest = play_until(g, None, guest_hold=30000)
     assert wallet(guest) == (0, 0) and wallet(host) == (1030000, 0)
 
 
