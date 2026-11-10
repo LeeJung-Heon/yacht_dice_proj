@@ -84,15 +84,18 @@ def assert_hidden(mid, before=None):
 
 
 def open_room(chips, stake, bots=()):
-    """좌석 0(방장)부터 사람 좌석에 chips 만큼의 잔액을 두고, 뒤 좌석에 컴퓨터를 넣어 시작한다."""
+    """좌석 0(방장)부터 사람 좌석이 chips 만큼의 판 칩으로 시작하게 하고, 뒤 좌석에 컴퓨터를 넣어 시작한다.
+    앉고 시작하려면 판돈 × 50이 있어야 해서(P22a) 그만큼 들고 시작한 뒤, 패를 나누기 전에 묶음과 지갑을 chips로 줄인다.
+    엔진은 판 칩이 서로 다른 판도 다루므로 기준 수열의 여러 칩을 그대로 재생한다."""
     capacity = len(chips) + len(bots)
+    need = stake * 50
     host = account_user('방장')
-    rooms.balance(host, chips[0])
+    rooms.balance(host, max(chips[0], need))
     rid = rooms.make(host, stake, capacity)
     users = [host]
     for i, amount in enumerate(chips[1:], start=1):
         u = account_user(f'손님{i}')
-        rooms.balance(u, amount)
+        rooms.balance(u, max(amount, need))
         assert rooms.join(u, rid) == 'OK'
         users.append(u)
     for level in bots:
@@ -102,6 +105,11 @@ def open_room(chips, stake, bots=()):
     hands = ','.join(f'{len(chips) + i}:2222' for i in range(len(bots)))
     m = json.loads(as_user(host, prefix(bot_hands=hands or None)
                            + f"""select public.start_room('{rid}', '{{"rulesVersion":1}}'::jsonb)::text;"""))['match']
+    for u, amount in zip(users, chips):
+        hold = min(amount, need) // 10000 * 10000
+        sql(f"""update public.stake_holds set amount = {hold} where match_id = '{m['id']}' and uid = '{u}';
+                update public.seotda_seats set held = {hold} where match_id = '{m['id']}' and uid = '{u}';
+                update public.wallets set balance = {amount - hold}, held = {hold} where uid = '{u}';""")
     return m['id'], users
 
 

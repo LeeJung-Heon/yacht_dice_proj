@@ -59,12 +59,14 @@ struct SeotdaVectorTests {
         "two_seats", "four_seats", "counterclockwise", "gusa_rematch", "meongteongguri_rematch", "tie_rematch", "double_rematch",
         "amhaeng_catch", "ttaengjabi_catch", "uncontested_round1", "uncontested_round2", "cap_clamp", "stood_up", "match_over",
         "house_human_win", "house_bot_win", "leave_on_turn", "leave_off_turn", "default_check", "default_die",
+        // 나간 사람은 그 판에 살아 있으면 상한까지 채워 내고, 이미 다이했으면 더 내지 않는다(P22a).
+        "leave_alive", "leave_folded",
     ]
 
     static let maxSeeds: UInt32 = 20_000
     static let maxGames = 24
     /// `search()`가 고른 씨앗. 엔진이 바뀌어 파일을 다시 쓸 때(`SEOTDA_WRITE_VECTORS=1`) 새로 찾고 출력된 목록으로 고친다.
-    static let seeds: [UInt32] = [1, 2, 3, 4, 5, 29, 465, 733]
+    static let seeds: [UInt32] = [1, 2, 3, 4, 5, 21, 29, 465, 733]
 
     /// `rng`로 차례대로 섞은 더미 `count`개.
     static func decks(from rng: UInt64, count: Int) -> [[HwatuCard]] {
@@ -125,6 +127,7 @@ struct SeotdaVectorTests {
             if roll < 2, !humans.isEmpty {
                 seat = humans[Int(coin.next() % UInt64(humans.count))]
                 features.insert(seat == turn ? "leave_on_turn" : "leave_off_turn")
+                features.insert(state.alive[seat] ? "leave_alive" : "leave_folded")
                 next = Seotda.leave(seat, from: state)
             } else {
                 if roll < 8, !house[turn] {

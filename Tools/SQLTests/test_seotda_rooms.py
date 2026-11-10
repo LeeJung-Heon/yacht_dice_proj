@@ -1,4 +1,4 @@
-"""P20b 섯다 방: 판돈 1·2·5·10만 원, 2–4인, 앉기·준비·시작에 판돈 × 10, 묶음 min(쓸 수 있는 돈, 판돈 × 50)의 만 원 아래 버림,
+"""P20b 섯다 방: 판돈 1·2·5·10만 원, 2–4인, 앉기·준비·시작에 판돈 × 50(P22a에서 × 10을 올렸다), 묶음 판돈 × 50,
 예전 앱(빌드 ≤26) 막기, 초대 목록, 사람 수에 따른 판 행 모양."""
 import json
 from harness import *
@@ -51,6 +51,7 @@ def seats(match):
 
 def test_섯다_방은_판돈_넷만_되고_인원은_2에서_4다():
     host = account_user('방장')
+    balance(host, 5000000)
     for stake in (10000, 20000, 50000, 100000):
         assert err(host, create(stake)) == 'OK', stake
     for stake in (500000, 1000, 30000):
@@ -64,28 +65,28 @@ def test_섯다_방은_판돈_넷만_되고_인원은_2에서_4다():
     assert err(host, f"select public.set_room_stake('{rid}', 100000);") == 'OK'
 
 
-def test_판돈_10배가_없으면_만들기_앉기_준비를_못한다():
+def test_판돈_50배가_없으면_만들기_앉기_준비를_못한다():
     host, guest = account_user('방장'), account_user('손님')
-    balance(host, 99999)
+    balance(host, 499999)
     assert 'insufficient funds' in err(host, create(10000))
-    balance(host, 100000)
+    balance(host, 500000)
     rid = make(host, 10000)
-    balance(guest, 99999)
+    balance(guest, 499999)
     assert 'insufficient funds' in join(guest, rid)
-    balance(guest, 100000)
+    balance(guest, 500000)
     assert join(guest, rid) == 'OK'
     assert ready(guest, rid) == 'OK'
-    balance(guest, 99999)
+    balance(guest, 499999)
     assert 'insufficient funds' in ready(guest, rid)
 
 
-def test_로비_거르기는_섯다에서_판돈_10배로_본다():
+def test_로비_거르기는_섯다에서_판돈_50배로_본다():
     a, b, viewer = account_user('작은방장'), account_user('큰방장'), account_user('구경꾼')
     small, big = make(a, 10000), make(b, 20000)
     def ids(max_stake):
         return [r['id'] for r in json.loads(as_user(viewer, f"select public.lobby_rooms('seotda', false, false, {max_stake});"))]
-    assert ids(100000) == [small]
-    assert sorted(ids(200000)) == sorted([small, big])
+    assert ids(499999) == [] and ids(500000) == [small]
+    assert sorted(ids(1000000)) == sorted([small, big])
 
 
 def test_섯다_규칙_버전이_없는_앱은_섯다_방에_앉지_못한다():
@@ -127,23 +128,23 @@ def two(stake=10000):
 def test_start_rechecks_balance():
     rid, host, guest = two(10000)
     assert ready(guest, rid) == 'OK'
-    balance(guest, 99000)
+    balance(guest, 499000)
     assert 'insufficient funds' in start_err(host, rid)
-    assert wallet(guest) == (99000, 0) and wallet(host) == (1000000, 0)
+    assert wallet(guest) == (499000, 0) and wallet(host) == (1000000, 0)
     assert row('rooms', f"id = '{rid}'")['status'] == 'waiting'
-    balance(guest, 235000)
+    balance(guest, 735000)
     started = json.loads(start(host, rid))
     m = started['match']
     assert started['kind'] == 'match' and m['game'] == 'seotda' and m['stake'] == 10000 and m['seat_count'] == 2
     assert m['log'] == {'rulesVersion': 1} and m['status'] == 'playing' and m['guest_uid'] == guest
-    # 손님은 23만 5천에서 만 원 아래를 버린 23만, 방장은 100만 가운데 판돈 × 50인 50만을 묶는다.
-    assert wallet(guest) == (5000, 230000) and wallet(host) == (500000, 500000)
-    assert seats(m['id']) == [('0', host, '500000', '0'), ('1', guest, '230000', '0')]
+    # 기준이 판돈 × 50이라 두 사람 모두 판돈 × 50인 50만을 묶고 나머지는 쓸 수 있는 돈으로 남는다.
+    assert wallet(guest) == (235000, 500000) and wallet(host) == (500000, 500000)
+    assert seats(m['id']) == [('0', host, '500000', '0'), ('1', guest, '500000', '0')]
 
 
 def test_방장이_1번_자리인_2좌석_방도_판_좌석은_방장_0_손님_1이다():
     a, b, c = account_user('처음방장'), account_user('이은방장'), account_user('새손님')
-    rooms_balance = {b: 300000, c: 200000}
+    rooms_balance = {b: 600000, c: 700000}
     rid = make(a, 10000)
     for u, amount in rooms_balance.items():
         balance(u, amount)
@@ -156,9 +157,10 @@ def test_방장이_1번_자리인_2좌석_방도_판_좌석은_방장_0_손님_1
     m = json.loads(start(b, rid))['match']
     assert m['host_uid'] == b and m['guest_uid'] == c
     # 판 좌석은 방장 0·손님 1이다(seat_in). 방 좌석 번호(방장 1·손님 0)를 그대로 쓰면 돈의 주인이 바뀐다.
-    assert seats(m['id']) == [('0', b, '300000', '0'), ('1', c, '200000', '0')]
+    assert seats(m['id']) == [('0', b, '500000', '0'), ('1', c, '500000', '0')]
     holds = sql(f"select seat, uid, amount from public.stake_holds where match_id = '{m['id']}' order by seat").splitlines()
-    assert holds == [f'0|{b}|300000', f'1|{c}|200000'], holds
+    assert holds == [f'0|{b}|500000', f'1|{c}|500000'], holds
+    assert wallet(b) == (100000, 500000) and wallet(c) == (200000, 500000)
 
 
 def test_사람_둘과_컴퓨터_둘은_N좌석_행이고_컴퓨터는_묶지_않는다():
