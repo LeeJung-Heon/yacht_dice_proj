@@ -8,6 +8,7 @@ struct SnakesTableView: View {
     let onAgain: () -> Void
     let clock: SnakesClockReading?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tableReactions) private var reactions
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var playback: SnakesPlayback
     @State private var guide = false
@@ -87,6 +88,9 @@ struct SnakesTableView: View {
                     .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.table")
                 Spacer(minLength: 0)
+                if let reactions {
+                    ReactionButton(canSend: reactions.board.canSend) { _ = reactions.send($0) }
+                }
                 Button { guide = true } label: { Image(systemName: "questionmark.circle").frame(width: 44, height: 44) }
                     .accessibilityLabel("규칙").accessibilityIdentifier("snakes.rules")
             }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
@@ -134,6 +138,7 @@ struct SnakesTableView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(SnakesStyle.tokenName(seat.token)), \(seat.isTurn ? "차례" : "")")
                 .clockRing(seat.left ? nil : clock?.turn(seat.seat), seat: seat.seat, ink: SnakesStyle.green)
+                .reactionBadge(reactions?.board.badge(for: seat.seat)?.emoji, seat: seat.seat)
                 .opacity(seat.left ? 0.45 : 1)
             }
         }

@@ -19,6 +19,7 @@ struct SeotdaTableView: View {
     private enum OutcomeFocus: Hashable { case card(Int), badge }
     @State private var outcomeOpener: OutcomeFocus = .badge
     @AccessibilityFocusState private var outcomeFocus: OutcomeFocus?
+    @Environment(\.tableReactions) private var reactions
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private let theme = SeotdaStyle.theme
@@ -175,6 +176,9 @@ struct SeotdaTableView: View {
                 Spacer(minLength: 0)
                 Text("섯다").font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier("seotda.table")
                 Spacer(minLength: 0)
+                if let reactions {
+                    ReactionButton(canSend: reactions.board.canSend) { _ = reactions.send($0) }
+                }
                 Button("족보") { showingGuide = true }
                     .font(.headline).frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
                     .accessibilityIdentifier("seotda.guide")
@@ -260,6 +264,7 @@ struct SeotdaTableView: View {
         // 시계가 있는 이름에만 고리 안쪽 여백을 준다. 작은 화면에서는 다른 좌석의 빈 높이를 늘리지 않는다.
         .padding(clock?.turn(seat.seat) != nil || clock?.away(seat.seat) != nil ? 10 : 0)
         .clockRing(seat.isTurn && !playback.isPlaying ? clock?.turn(seat.seat) : nil, seat: seat.seat, ink: theme.brass)
+        .reactionBadge(reactions?.board.badge(for: seat.seat)?.emoji, seat: seat.seat)
     }
 
     private func chips(_ seat: SeotdaTableModel.Seat) -> some View {

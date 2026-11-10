@@ -13,6 +13,7 @@ struct MatgoTableView: View {
     let onAgain: () -> Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.matgoReduceMotion) private var fixtureReduceMotion
+    @Environment(\.tableReactions) private var reactions
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.matgoHoldEvents) private var holdEvents
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -118,6 +119,10 @@ struct MatgoTableView: View {
                         }
                     } else {
                         Spacer(minLength: 0)
+                    }
+                    if let reactions {
+                        ReactionButton(canSend: reactions.board.canSend) { _ = reactions.send($0) }
+                            .disabled(blocked).accessibilityHidden(blocked)
                     }
                     Button { showingGuide = true } label: {
                         Text("족보").font(.subheadline.weight(.heavy))
@@ -250,7 +255,7 @@ struct MatgoTableView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(player.name).font(.headline).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: stackedTotals)
-                    if let money = player.money, !stackedMoney {
+                    if model.online != nil, let money = player.money, !stackedMoney {
                         Text("🪙 \(Won.text(money))").font(.caption)
                             .accessibilityLabel("보유금 \(Won.text(money))")
                     }
@@ -260,7 +265,7 @@ struct MatgoTableView: View {
                     playerTotals(player)
                 }
             }
-            if let money = player.money, stackedMoney {
+            if model.online != nil, let money = player.money, stackedMoney {
                 Text("🪙 \(Won.text(money))").font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("보유금 \(Won.text(money))")
@@ -278,6 +283,7 @@ struct MatgoTableView: View {
         .accessibilityValue((player.isTurn ? "차례" : "기다림") + (model.online.map { ", " + ($0.opponentPresent ? "접속 중" : "자리 비움") } ?? ""))
         .accessibilityIdentifier(mine ? "matgo.me" : "matgo.opponent")
         .clockRing(clock?.turn(seat), seat: seat, ink: ink)
+        .reactionBadge(reactions?.board.badge(for: seat)?.emoji, seat: seat)
     }
 
     private func playerTotals(_ player: MatgoTableModel.Player) -> some View {
@@ -435,7 +441,7 @@ struct MatgoTableView: View {
                 .foregroundStyle(model.isMyTurn ? MatgoStyle.theme.brass : Theme.felt.ink)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(model.me.name), \(model.isMyTurn ? "내 차례" : "기다림")")
-                if let money = model.me.money {
+                if model.online != nil, let money = model.me.money {
                     Text("🪙 \(Won.text(money))").font(.caption).lineLimit(1).minimumScaleFactor(0.75)
                         .accessibilityLabel("보유금 \(Won.text(money))")
                 }
@@ -448,6 +454,7 @@ struct MatgoTableView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("matgo.me")
             .clockRing(clock?.turn(model.mySeat), seat: model.mySeat, ink: Theme.felt.ink)
+            .reactionBadge(reactions?.board.badge(for: model.mySeat)?.emoji, seat: model.mySeat)
             Spacer(minLength: 0)
         }
     }
