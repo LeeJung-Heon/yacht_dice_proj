@@ -58,6 +58,10 @@ final class MissionStore {
 
     @ObservationIgnored private let backend: any MissionBackend
     @ObservationIgnored private let isAccount: () -> Bool
+    /// 지금 로그인한 계정(uid). 청구 대기를 계정마다 나눈다.
+    @ObservationIgnored private let owner: () -> String?
+    /// 받은 목록·달성 표시를 맞춘 계정. 바뀌면 비운다.
+    @ObservationIgnored private var syncedOwner: String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let retryWait: (GameID) -> Duration
@@ -72,11 +76,13 @@ final class MissionStore {
     @ObservationIgnored private var settled: Set<Key> = []
 
     private struct Key: Hashable { let mission: String; let evidence: MissionEvidence }
-    /// 청구를 기다리는 미션 하나. `day`는 이룬 날(한국 시간)이고 하루가 지나면 버린다.
+    /// 청구를 기다리는 미션 하나. `day`는 이룬 날(한국 시간)이고 하루가 지나면 버린다. `owner`는 이룬 계정이고,
+    /// 그 계정으로 로그인해 있을 때만 청구한다.
     private struct Pending: Codable, Equatable {
         let mission: String
         let evidence: MissionEvidence
         let day: String
+        var owner: String?
         var key: Key { Key(mission: mission, evidence: evidence) }
     }
     private static let pendingKey = "missions.pending"
@@ -92,14 +98,17 @@ final class MissionStore {
         }
     }
 
-    init(backend: any MissionBackend, isAccount: @escaping () -> Bool, defaults: UserDefaults = .standard,
+    init(backend: any MissionBackend, isAccount: @escaping () -> Bool, owner: @escaping () -> String? = { nil },
+         defaults: UserDefaults = .standard,
          now: @escaping @MainActor () -> Date = { Date() }, retryWait: @escaping (GameID) -> Duration = MissionStore.minimumWait) {
         self.backend = backend
         self.isAccount = isAccount
+        self.owner = owner
         self.defaults = defaults
         self.now = now
         self.retryWait = retryWait
-        pendingCount = pending().count
+        syncedOwner = owner()
+        pendingCount = mine().count
     }
 
     // MARK: 읽기
@@ -130,6 +139,7 @@ final class MissionStore {
 
     /// 오늘 받은 미션을 읽고 남은 청구(이른 청구 포함)를 다시 한다. 로그인하지 않았으면 받은 목록을 비운다.
     func refresh() async {
+        noteOwner()
         guard isAccount() else {
             claimed = []; syncedOn = nil; day = nil
             return
@@ -146,15 +156,16 @@ final class MissionStore {
     /// 나머지를 청구 대기에 남긴 뒤 바로 청구한다.
     func achieve(_ ids: Set<String>, evidence: MissionEvidence) {
         guard isAccount(), !ids.isEmpty else { return }
-        let day = today
+        noteOwner()
+        let day = today, me = owner()
         var list = pending().filter { $0.day == day }
         let received = done
         var added = false
         // 목록 순서대로 넣어 쉬움부터 청구한다.
         for mission in missions where ids.contains(mission.id) {
-            let item = Pending(mission: mission.id, evidence: evidence, day: day)
+            let item = Pending(mission: mission.id, evidence: evidence, day: day, owner: me)
             guard !received.contains(mission.id), !settled.contains(item.key),
-                  !list.contains(where: { $0.mission == mission.id }) else { continue }
+                  !list.contains(where: { $0.mission == mission.id && $0.owner == me }) else { continue }
             list.append(item)
             added = true
         }
@@ -199,14 +210,14 @@ final class MissionStore {
         let list = pending()
         // 하루(한국 시간)가 지난 청구는 근거가 그날의 미션이 아니므로 버린다.
         if list.contains(where: { $0.day != day }) { save(list.filter { $0.day == day }) }
-        for item in list where item.day == day {
+        for item in list where item.day == day && item.owner == owner() {
             if early.contains(item.key), !includingEarly { continue }
             await claim(item)
         }
     }
 
     private func claim(_ item: Pending) async {
-        guard isAccount() else { return }
+        guard isAccount(), item.owner == owner() else { return }
         do {
             let result = try await backend.claimMission(item.mission, ticket: item.evidence.ticket, match: item.evidence.match)
             finish(item)
@@ -250,14 +261,28 @@ final class MissionStore {
         }
     }
 
+    /// 로그인한 계정이 바뀌었으면 앞 계정의 받은 목록·달성 표시·이번 실행의 청구 기록을 비운다(대기 목록은 계정마다 남긴다).
+    private func noteOwner() {
+        let me = owner()
+        guard me != syncedOwner else { return }
+        syncedOwner = me
+        claimed = []; syncedOn = nil; day = nil
+        recent = []; settled = []; early = []; earlyTries = [:]
+        timers.values.forEach { $0.cancel() }; timers = [:]
+        pendingCount = mine().count
+    }
+
     // MARK: 대기 목록
+
+    /// 지금 계정의 청구 대기.
+    private func mine() -> [Pending] { pending().filter { $0.owner == owner() } }
 
     private func pending() -> [Pending] {
         defaults.data(forKey: Self.pendingKey).flatMap { try? JSONDecoder().decode([Pending].self, from: $0) } ?? []
     }
 
     private func save(_ list: [Pending]) {
-        pendingCount = list.count
+        pendingCount = list.filter { $0.owner == owner() }.count
         if list.isEmpty { defaults.removeObject(forKey: Self.pendingKey); return }
         defaults.set(try? JSONEncoder().encode(list), forKey: Self.pendingKey)
     }

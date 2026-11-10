@@ -120,6 +120,7 @@ final class AppContainer {
             backend: missionBackend ?? (fixtureMissions ? FixtureMissionBackend(arguments: arguments, wallet: fixtureWallet) : supabase),
             isAccount: missionBackend != nil ? { true } : fixtureMissions ? { !signedOutMissions }
                 : { [weak account] in account?.isSignedIn ?? false },
+            owner: missionBackend != nil || fixtureMissions ? { nil } : { [weak supabase] in supabase?.uid?.uuidString },
             defaults: missionDefaults)
         missions.onBalance = { [weak wallet] balance in wallet?.noteBalance(balance) }
         self.missions = missions

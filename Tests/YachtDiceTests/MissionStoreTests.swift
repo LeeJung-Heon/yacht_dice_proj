@@ -224,6 +224,29 @@ struct MissionStoreTests {
         #expect(backend.calls.count == 2 && store.pendingCount == 0 && store.recent.map(\.id) == ["archery.easy"])
     }
 
+    @Test("남은 청구는 이룬 계정으로만 청구하고 계정이 바뀌면 받은 목록과 달성 표시를 비운다")
+    func 계정별_청구() async {
+        let backend = RecordingMissionBackend()
+        backend.scripted["archery.easy"] = [.failure(URLError(.notConnectedToInternet))]
+        var owner = "A"
+        let store = MissionStore(backend: backend, isAccount: { true }, owner: { owner }, defaults: defaults(),
+                                 now: { Self.noon }, retryWait: { _ in .milliseconds(20) })
+        store.achieve(["omok.easy"], evidence: .ticket(ticket))
+        store.achieve(["archery.easy"], evidence: .ticket(ticket))
+        await store.settle()
+        #expect(store.pendingCount == 1 && store.recent.map(\.id) == ["omok.easy"])
+        // B로 바뀌면 A의 청구를 B로 부르지 않고, A가 받은 것도 B의 것으로 보이지 않는다.
+        owner = "B"
+        backend.today = MissionsToday(done: [], day: "2026-11-10")
+        await store.refresh()
+        #expect(backend.calls.filter { $0.mission == "archery.easy" }.count == 1)
+        #expect(store.recent.isEmpty && store.done.isEmpty && store.pendingCount == 0)
+        // A로 돌아오면 남은 청구를 이어 한다.
+        owner = "A"
+        await store.refresh()
+        #expect(backend.calls.filter { $0.mission == "archery.easy" }.count == 2 && store.pendingCount == 0)
+    }
+
     @Test("남은 청구는 기기에 저장해 앱을 다시 열어도 청구한다")
     func 저장() async {
         let defaults = defaults()
