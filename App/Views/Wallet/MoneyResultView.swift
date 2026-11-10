@@ -7,10 +7,13 @@ struct MoneyResultView: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        if case .online(let id) = mode, let match = UUID(uuidString: id), let money = wallet?.money(for: match) {
-            online(money)
-        } else if case .versusBot = mode, let reward = wallet?.lastReward {
-            computer(reward)
+        VStack(spacing: 8) {
+            if case .online(let id) = mode, let match = UUID(uuidString: id), let money = wallet?.money(for: match) {
+                online(money)
+            } else if case .versusBot = mode, let reward = wallet?.lastReward {
+                computer(reward)
+            }
+            MissionResultAwards()
         }
     }
 

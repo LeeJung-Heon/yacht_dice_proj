@@ -23,6 +23,25 @@ final class MissionsUITests: XCTestCase {
         add(shot)
     }
 
+    /// 내비게이션 막대 뒤의 요소를 보이는 것으로 세지 않는다.
+    @MainActor private func reveal(_ target: XCUIElement, in app: XCUIApplication) {
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.exists)
+        for _ in 0..<60 {
+            let window = app.windows.firstMatch.frame
+            let navigation = app.navigationBars.firstMatch
+            let top = navigation.exists ? navigation.frame.maxY + 8 : window.minY + 8
+            let visible = CGRect(x: window.minX, y: top, width: window.width, height: window.maxY - top - 36)
+                .intersection(scroll.frame)
+            if target.exists && target.isHittable && visible.contains(target.frame) { return }
+            let down = target.exists && target.frame.minY < visible.minY
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.35 : 0.7))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.65 : 0.4))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        XCTFail("미션 요소를 화면 안으로 옮기지 못했다: \(target.identifier), \(target.frame)")
+    }
+
     @MainActor func test_허브는_오늘_받은_수와_남은_돈을_보인다() {
         let app = launch(["-fakeWallet", "-fakeMissions"])
         let card = app.buttons["hub.missions"]
@@ -30,6 +49,9 @@ final class MissionsUITests: XCTestCase {
         XCTAssertEqual(card.label, "오늘의 미션, 24개 중 5개 받음")
         XCTAssertTrue((card.value as? String ?? "").contains("5/24"))
         XCTAssertTrue((card.value as? String ?? "").contains("56만 원"))
+        let attendance = element(app, "hub.attendance")
+        let attendanceHeight = max(attendance.frame.height, app.buttons["hub.attendance.claim"].frame.height) + 28
+        XCTAssertLessThanOrEqual(card.frame.height, attendanceHeight + 1)
     }
 
     @MainActor func test_목록은_24개_상태와_보상을_보이고_게임_메뉴로_간다() {
@@ -43,7 +65,7 @@ final class MissionsUITests: XCTestCase {
             for (tier, money) in [("easy", "5,000원"), ("medium", "2만 원"), ("hard", "5만 원")] {
                 let id = "mission.\(game).\(tier)"
                 let row = element(app, id)
-                app.revealMenuElement(row)
+                reveal(row, in: app)
                 XCTAssertTrue(row.label.contains(money), row.label)
                 seen.insert(id)
                 if id == "mission.yacht.easy" { XCTAssertEqual(row.value as? String, "받음") }
@@ -52,7 +74,7 @@ final class MissionsUITests: XCTestCase {
         }
         XCTAssertEqual(seen.count, 24)
         let header = app.buttons["missions.game.snakes"]
-        app.revealMenuElement(header); header.tap()
+        reveal(header, in: app); header.tap()
         XCTAssertTrue(app.buttons["menu.snakes.bot"].waitForExistence(timeout: 5))
     }
 
@@ -62,7 +84,7 @@ final class MissionsUITests: XCTestCase {
         app.buttons["hub.yacht"].tap()
         let all = app.buttons["menu.missions"]
         XCTAssertTrue(all.waitForExistence(timeout: 5))
-        app.revealMenuElement(all); all.tap()
+        reveal(all, in: app); all.tap()
         let login = app.buttons["missions.login"]
         XCTAssertTrue(login.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["로그인하면 보상을 받는다"].exists)
@@ -75,13 +97,13 @@ final class MissionsUITests: XCTestCase {
             let app = launch(["-fakeWallet", "-fakeMissions"])
             let tile = app.buttons["hub.\(game)"]
             XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 10))
-            app.revealMenuElement(tile); tile.tap()
+            reveal(tile, in: app); tile.tap()
             let header = app.buttons["menu.missions"]
             XCTAssertTrue(header.waitForExistence(timeout: 5))
-            app.revealMenuElement(header)
+            reveal(header, in: app)
             for tier in ["easy", "medium", "hard"] {
                 let row = element(app, "mission.\(game).\(tier)")
-                app.revealMenuElement(row)
+                reveal(row, in: app)
                 XCTAssertTrue(row.isHittable)
             }
             app.terminate()
@@ -91,8 +113,9 @@ final class MissionsUITests: XCTestCase {
     @MainActor func test_달성은_자동으로_닫히고_눌러서도_닫힌다() {
         for manual in [false, true] {
             let app = launch(["-fakeWallet", "-fakeMissionAward", "yacht.medium"])
-            let award = app.buttons["mission.award"]
-            XCTAssertTrue(award.waitForExistence(timeout: 8))
+            let award = element(app, "mission.award")
+            XCTAssertTrue(award.exists || award.waitForExistence(timeout: 8))
+            XCTAssertTrue(element(app, "mission.award.yacht.medium").exists)
             XCTAssertTrue(award.label.contains("요트 만들기"))
             XCTAssertTrue(award.label.contains("2만 원"))
             if manual { award.tap() }
@@ -108,8 +131,8 @@ final class MissionsUITests: XCTestCase {
         let cell = board.frame.width / 19
         board.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: cell * 4.5, dy: cell * 0.5)).tap()
         app.buttons["omok.place"].tap()
-        let award = app.buttons["mission.award"]
-        XCTAssertTrue(award.waitForExistence(timeout: 8))
+        let award = element(app, "mission.award")
+        XCTAssertTrue(award.exists || award.waitForExistence(timeout: 8))
         XCTAssertTrue(award.label.contains("오목 이기기"))
         award.tap()
         let next = expectation(for: NSPredicate(format: "label CONTAINS %@", "보통 컴퓨터 꺾기"), evaluatedWith: award)
@@ -138,31 +161,31 @@ final class MissionsUITests: XCTestCase {
             let app = launch(["-fakeWallet", "-fakeMissions"], large: large)
             let hub = app.buttons["hub.missions"]
             XCTAssertTrue(hub.waitForExistence(timeout: 10))
-            app.revealMenuElement(hub)
+            reveal(hub, in: app)
             XCTAssertTrue(app.windows.firstMatch.frame.contains(hub.frame))
             capture(app, "hub", large: large)
             hub.tap()
             XCTAssertTrue(element(app, "missions.screen").waitForExistence(timeout: 5))
             capture(app, "list-top", large: large)
             let first = element(app, "mission.yacht.easy")
-            app.revealMenuElement(first)
+            reveal(first, in: app)
             XCTAssertTrue(app.windows.firstMatch.frame.contains(first.frame))
             let last = element(app, "mission.snakes.hard")
             for _ in 0..<35 {
                 if last.exists && last.isHittable { break }
                 app.swipeUp(velocity: .fast)
             }
-            app.revealMenuElement(last)
+            reveal(last, in: app)
             XCTAssertTrue(app.windows.firstMatch.frame.contains(last.frame))
             capture(app, "list-bottom", large: large)
             let header = app.buttons["missions.game.snakes"]
-            app.revealMenuElement(header); header.tap()
+            reveal(header, in: app); header.tap()
             let missions = app.buttons["menu.missions"]
-            app.revealMenuElement(missions)
+            reveal(missions, in: app)
             capture(app, "menu", large: large)
             for tier in ["easy", "medium", "hard"] {
                 let row = element(app, "mission.snakes.\(tier)")
-                app.revealMenuElement(row)
+                reveal(row, in: app)
                 XCTAssertTrue(app.windows.firstMatch.frame.contains(row.frame))
                 if large { capture(app, "menu-\(tier)", large: large) }
             }
@@ -171,12 +194,12 @@ final class MissionsUITests: XCTestCase {
             let signedOut = launch(["-fakeMissionsSignedOut"], large: large)
             let yacht = signedOut.buttons["hub.yacht"]
             XCTAssertTrue(yacht.waitForExistence(timeout: 10))
-            signedOut.revealMenuElement(yacht); yacht.tap()
+            reveal(yacht, in: signedOut); yacht.tap()
             let link = signedOut.buttons["menu.missions"]
-            signedOut.revealMenuElement(link); link.tap()
+            reveal(link, in: signedOut); link.tap()
             let login = signedOut.buttons["missions.login"]
             XCTAssertTrue(login.waitForExistence(timeout: 5))
-            signedOut.revealMenuElement(login)
+            reveal(login, in: signedOut)
             capture(signedOut, "signed-out", large: large)
             XCTAssertTrue(signedOut.windows.firstMatch.frame.contains(login.frame))
             signedOut.terminate()
@@ -186,8 +209,8 @@ final class MissionsUITests: XCTestCase {
     @MainActor func test_큰_글자에서도_달성_조각이_화면_안에_있다() {
         for large in [false, true] {
             let app = launch(["-fakeWallet", "-fakeMissionAward", "yacht.medium"], large: large)
-            let award = app.buttons["mission.award"]
-            XCTAssertTrue(award.waitForExistence(timeout: 8))
+            let award = element(app, "mission.award")
+            XCTAssertTrue(award.exists || award.waitForExistence(timeout: 8))
             capture(app, "award", large: large)
             XCTAssertTrue(app.windows.firstMatch.frame.contains(award.frame))
             app.terminate()

@@ -158,6 +158,7 @@ struct AppRootContent: View {
         }
         // 다섯 게임의 결과 카드가 판돈 결과를 읽는다.
         .environment(container.wallet)
+        .missionAwards(container)
         .environment(\.isNarrowScreen, narrowScreen)
 #if DEBUG
         // 지정 시뮬레이터에서 맞고 로비도 375pt 너비로 점검한다.
