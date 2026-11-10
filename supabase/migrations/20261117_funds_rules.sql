@@ -223,4 +223,29 @@ end;
 $$;
 revoke execute on function public.rooms_sweep() from public, anon, authenticated;
 
+-- ── 3부: 나간 사람은 그 판의 최대 금액을 낸다 ──────────────────────────────────
+-- 스스로 나감·시간 초과(놓침 3번)·자리 비움(5분)을 모두 같게 다룬다. 패를 나누기 전의 무효와 환불은 그대로다.
+
+-- 맞고: 점수는 서버가 계산했으므로 결과 보고·다툼 없이 곧바로 정산한다. 서버가 끝낸 판(나가기·시간 초과·자리 비움)은
+-- 진 사람이 점당 × 100을 내고(나가리 배수와 상관없고, matgo_settle_pay가 진 사람 묶음까지로 자른다), 그 밖은 결과 점수 × 점당이다.
+create or replace function public.matgo_settle(p_match uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare m public.matches; s jsonb; v_amount bigint;
+begin
+  select * into m from public.matches where id = p_match;
+  if m.status = 'abandoned' or m.winner_seat is null then
+    perform public.stake_release(p_match);
+    return 'refunded';
+  end if;
+  select state into s from public.matgo_secrets where match_id = p_match;
+  if m.end_reason in ('timeout', 'away', 'last') then
+    v_amount := m.stake::bigint * 100;
+  else
+    v_amount := (s -> 'result' ->> 'points')::bigint * m.stake;
+  end if;
+  return public.matgo_settle_pay(p_match, m.winner_seat, v_amount);
+end;
+$$;
+revoke execute on function public.matgo_settle(uuid) from public, anon, authenticated;
+
 notify pgrst, 'reload schema';
