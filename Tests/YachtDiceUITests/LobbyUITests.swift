@@ -276,7 +276,7 @@ final class LobbyUITests: XCTestCase {
             let sizeArguments = size == "17e" ? ["-matgo17e"] : size == "375pt" ? ["-matgoOnlineNarrow"] : []
             for large in [false, true] {
                 let suffix = (large ? "-ax5" : "-l") + (size == "default" ? "" : size == "17e" ? "-17e-390x844" : "-375pt")
-                let app = launch(["-fakeLobby"] + sizeArguments, large: large)
+                let app = launch(["-fakeLobby", "-fakeWalletBalance", "1200000"] + sizeArguments, large: large)
                 openLobby(app, game: "matgo")
                 let room = app.buttons["lobby.room.\(Self.roomIDs[0])"]
                 XCTAssertTrue(room.waitForExistence(timeout: 5))
@@ -355,7 +355,7 @@ final class LobbyUITests: XCTestCase {
 
     @MainActor
     func test_맞고는_점당_네_금액과_최대를_보이고_최소_잔액으로_선택을_막는다() {
-        let app = launch(["-fakeLobby"])
+        let app = launch(["-fakeLobby", "-fakeWalletBalance", "1200000"])
         openLobby(app, game: "matgo")
         app.buttons["lobby.create"].tap()
         let first = app.buttons["create.stake.1000"]
