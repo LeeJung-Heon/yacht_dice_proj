@@ -95,7 +95,69 @@ end;
 $$;
 revoke execute on function public.room_take_seat(uuid, uuid, text, boolean, boolean, jsonb) from public, anon, authenticated;
 
--- 판돈이 바뀌면 모두가 바뀐 판돈을 보고 다시 준비하도록 준비를 푼다. 방장은 자기 돈이 새 판돈의 기준보다 적으면 바꾸지 못한다.
+-- ── 2부: 추방과 이유 알림 ───────────────────────────────────────────────────────
+-- 방에서 빠진 까닭을 그 사람의 앱이 한 번 읽어 팝업으로 보인다. 방이 지워진 뒤에도 남도록 방의 제목·게임·판돈을 함께 적는다.
+-- 표는 앱에 닫혀 있고 take_room_notice()만 자기 것을 읽어 지운다.
+create table public.room_notices (
+  id bigint generated always as identity primary key,
+  uid uuid not null references public.accounts(uid) on delete cascade,
+  room_id uuid,
+  reason text not null,
+  game text,
+  title text,
+  stake integer,
+  required bigint,
+  balance bigint,
+  created_at timestamptz not null default now()
+);
+create index room_notices_uid on public.room_notices(uid, id desc);
+alter table public.room_notices enable row level security;
+revoke all on public.room_notices from public, anon, authenticated;
+
+-- 대기 중인 방(판·토너먼트·컴퓨터 판이 돌고 있지 않은 방)에서 쓸 수 있는 돈이 그 방의 기준보다 적은 사람을 알림 한 줄과 함께 뺀다.
+-- 그 사람의 돈이 이 방의 판이나 토너먼트에 아직 묶여 있으면(정산 대기) 건너뛴다: 이긴 사람이 받을 돈 때문에 빠지면 안 되므로
+-- 정산이 끝난 뒤의 훑기가 본다. 컴퓨터 좌석은 보지 않고, 방장이 빠지면 room_remove_seat가 다음 좌석을 방장으로 삼는다.
+create or replace function public.room_enforce_funds(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare r public.rooms; v record; v_need bigint;
+begin
+  select * into r from public.rooms where id = p_room for update;
+  if r.id is null or r.status <> 'waiting' or r.current_match is not null or r.current_tournament is not null then return; end if;
+  v_need := public.stake_minimum(r.game, r.stake);
+  for v in select s.uid, coalesce(w.balance, 0) as balance
+             from public.room_seats s left join public.wallets w on w.uid = s.uid
+            where s.room_id = p_room and s.uid is not null and coalesce(w.balance, 0) < v_need
+              and not exists (select 1 from public.stake_holds h join public.matches m on m.id = h.match_id
+                               where m.room_id = p_room and h.uid = s.uid)
+              and not exists (select 1 from public.tournament_holds h join public.tournaments t on t.id = h.tournament_id
+                               where t.room_id = p_room and h.uid = s.uid)
+            order by s.seat loop
+    insert into public.room_notices(uid, room_id, reason, game, title, stake, required, balance)
+    values (v.uid, p_room, 'funds', r.game, r.title, r.stake, v_need, v.balance);
+    perform public.room_remove_seat(p_room, v.uid);
+  end loop;
+end;
+$$;
+revoke execute on function public.room_enforce_funds(uuid) from public, anon, authenticated;
+
+-- 부른 사람의 가장 새 알림을 돌려주고 그 사람의 알림을 모두 지운다. 없으면 null이다.
+create or replace function public.take_room_notice()
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_uid uuid := (select auth.uid()); v jsonb;
+begin
+  if v_uid is null then raise exception 'not signed in'; end if;
+  select jsonb_build_object('reason', n.reason, 'game', n.game, 'title', n.title, 'stake', n.stake,
+                            'required', n.required, 'balance', n.balance)
+    into v from public.room_notices n where n.uid = v_uid order by n.id desc limit 1;
+  delete from public.room_notices where uid = v_uid;
+  return v;
+end;
+$$;
+revoke execute on function public.take_room_notice() from public, anon;
+grant execute on function public.take_room_notice() to authenticated;
+
+-- 판돈이 바뀌면 모두가 바뀐 판돈을 보고 다시 준비하도록 준비를 풀고, 새 기준보다 적은 손님을 뺀다. 방장은 자기 돈이 새 판돈의
+-- 기준보다 적으면 바꾸지 못한다.
 create or replace function public.set_room_stake(p_room uuid, p_stake integer)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare r public.rooms := public.require_room_host(p_room);
@@ -106,10 +168,59 @@ begin
   end if;
   update public.rooms set stake = p_stake where id = p_room;
   update public.room_seats set ready = false where room_id = p_room and uid is not null;
+  perform public.room_enforce_funds(p_room);
   return public.room_state(p_room);
 end;
 $$;
 revoke execute on function public.set_room_stake(uuid, integer) from public, anon;
 grant execute on function public.set_room_stake(uuid, integer) to authenticated;
+
+-- 판이 끝나면 방을 대기로 되돌리고 모두의 준비를 푼 뒤, 기준보다 적은 사람을 뺀다. 이 함수는 판 끝 트리거 안에서 불리므로
+-- 빼기가 실패해도 판의 끝과 정산을 막지 않게 감싼다(못 뺀 사람은 다음 훑기가 본다).
+create or replace function public.room_reopen(p_room uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.rooms set status = 'waiting', current_match = null, current_tournament = null where id = p_room;
+  update public.room_seats set ready = false, seen_at = now() where room_id = p_room and uid is not null;
+  begin
+    perform public.room_enforce_funds(p_room);
+  exception when others then
+    raise warning 'room % funds check failed: %', p_room, sqlerrm;
+  end;
+end;
+$$;
+revoke execute on function public.room_reopen(uuid) from public, anon, authenticated;
+
+-- 끊긴 사람을 빼는 지금의 훑기에 더해, 대기 중인 방에서 기준보다 적은 사람을 빼고 하루 지난 알림을 지운다.
+-- 한 방의 실패가 다른 방을 막지 않게 방마다 따로 감싼다.
+create or replace function public.rooms_sweep()
+returns void language plpgsql security definer set search_path = '' as $$
+declare v record; v_room uuid;
+begin
+  for v in select s.room_id, s.uid from public.room_seats s join public.rooms r on r.id = s.room_id
+            where r.current_match is null and r.current_tournament is null
+              and s.uid is not null and s.seen_at < now() - interval '60 seconds' loop
+    begin
+      perform 1 from public.rooms where id = v.room_id for update;
+      perform public.room_remove_seat(v.room_id, v.uid);
+    exception when others then
+      raise warning 'room % sweep failed: %', v.room_id, sqlerrm;
+    end;
+  end loop;
+  for v_room in select distinct s.room_id
+                  from public.room_seats s join public.rooms r on r.id = s.room_id left join public.wallets w on w.uid = s.uid
+                 where r.status = 'waiting' and r.current_match is null and r.current_tournament is null
+                   and s.uid is not null and coalesce(w.balance, 0) < public.stake_minimum(r.game, r.stake) loop
+    begin
+      perform public.room_enforce_funds(v_room);
+    exception when others then
+      raise warning 'room % funds check failed: %', v_room, sqlerrm;
+    end;
+  end loop;
+  delete from public.rooms r where not exists (select 1 from public.room_seats s where s.room_id = r.id and s.uid is not null);
+  delete from public.room_notices where created_at < now() - interval '1 day';
+end;
+$$;
+revoke execute on function public.rooms_sweep() from public, anon, authenticated;
 
 notify pgrst, 'reload schema';

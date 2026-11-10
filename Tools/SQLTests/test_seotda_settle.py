@@ -187,7 +187,11 @@ def test_둘째로_마지막인_사람이_나가면_그_판을_끝까지_치고_
     assert m['status'] == 'finished' and m['turn_seat'] is None
     assert all(rooms.wallet(u)[1] == 0 for u in users)
     assert sum(sum(rooms.wallet(u)) for u in users) == 600000
-    assert row('rooms', f"id = (select room_id from public.matches where id = '{mid}')")['status'] == 'waiting'
+    # 방은 대기로 돌아온다. 이 시험의 두 사람은 판돈 × 50보다 적게 들고 있어 곧바로 까닭 알림과 함께 방에서 빠지고(P22a)
+    # 사람이 없어진 방도 사라진다.
+    rid = sql(f"select room_id from public.matches where id = '{mid}'")
+    assert row('rooms', f"id = '{rid}'") is None
+    assert sql(f"select count(*) from public.room_notices where room_id = '{rid}' and reason = 'funds'") == '2'
 
 
 def test_차례_밖에서_나가도_차례인_사람의_마감은_새로_차지_않는다():
