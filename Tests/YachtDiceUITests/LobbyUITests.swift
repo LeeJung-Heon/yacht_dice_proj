@@ -57,6 +57,29 @@ final class LobbyUITests: XCTestCase {
     }
 
     @MainActor
+    func test_추방_팝업에서_두_금액을_읽고_확인으로_닫는다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby", "-fakeRoomNotice"], large: large)
+            app.openYachtMenu()
+            app.buttons["menu.online"].tap()
+            let title = element(app, "room.notice.title")
+            XCTAssertTrue(title.waitForExistence(timeout: 8))
+            XCTAssertEqual(title.label, "방에서 나왔다")
+            XCTAssertTrue(element(app, "room.notice.required").label.contains("10만 원"))
+            XCTAssertTrue(element(app, "room.notice.balance").label.contains("3만 5천 원"))
+            XCTAssertTrue(element(app, "room.notice.room").label.contains("맞고"))
+            let ok = app.buttons["room.notice.ok"]
+            reveal(app, ok)
+            XCTAssertTrue(ok.isHittable)
+            capture(app, "p22-room-notice" + (large ? "-ax5" : "-l"))
+            ok.tap()
+            XCTAssertFalse(title.exists)
+            XCTAssertTrue(element(app, "lobby.heading").exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_맞고_온라인_카드가_맞고_로비를_연다() {
         let app = launch(["-fakeLobby"])
         openLobby(app, game: "matgo")

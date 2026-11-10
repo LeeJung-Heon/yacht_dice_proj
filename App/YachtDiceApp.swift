@@ -149,12 +149,12 @@ struct AppRootContent: View {
             }
         }
         // 서버가 나를 대기실에서 뺀 까닭은 로비로 돌아간 뒤에도 보이도록 화면들의 공통 부모에 붙인다.
-        .alert(RoomNotice.alertTitle,
-               isPresented: Binding(get: { container.rooms.notice != nil }, set: { if !$0 { container.rooms.dismissNotice() } }),
-               presenting: container.rooms.notice) { _ in
-            Button("확인") { container.rooms.dismissNotice() }.accessibilityIdentifier("room.notice.ok")
-        } message: { notice in
-            Text(notice.message)
+        .accessibilityHidden(container.rooms.notice != nil)
+        .overlay {
+            if let notice = container.rooms.notice {
+                RoomNoticePopup(notice: notice) { container.rooms.dismissNotice() }
+                    .environment(\.theme, Theme.felt)
+            }
         }
         // 다섯 게임의 결과 카드가 판돈 결과를 읽는다.
         .environment(container.wallet)
