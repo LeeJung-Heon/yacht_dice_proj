@@ -3,6 +3,19 @@ import XCTest
 final class SeotdaUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    @MainActor func test_나갈_때_추가로_내는_돈과_돌려받을_돈을_구별한다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-seotdaFixture", "online-leave", "-seotdaReduceMotion"]
+        app.launch()
+        XCTAssertTrue(app.buttons["seotda.leave"].waitForExistence(timeout: 10))
+        app.buttons["seotda.leave"].tap()
+        let cost = item(app, "seotda.leave.cost")
+        XCTAssertTrue(cost.waitForExistence(timeout: 3))
+        XCTAssertTrue(cost.label.contains("19만 원") && cost.label.contains("더 낸다"), cost.label)
+        XCTAssertEqual(item(app, "seotda.leave.returned").label, "돌려받을 판 칩 30만 원")
+        capture(app, "p22-seotda-leave")
+    }
+
     @MainActor private func launch(_ scene: String, large: Bool = false, reduced: Bool = true, hold: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-seotdaFixture", scene,
@@ -346,7 +359,7 @@ final class SeotdaUITests: XCTestCase {
                     app.buttons["seotda.leave"].tap()
                     let returned = item(app, "seotda.leave.returned")
                     XCTAssertTrue(returned.waitForExistence(timeout: 3))
-                    XCTAssertEqual(returned.label, "돌려받을 판 칩 49만 원")
+                    XCTAssertEqual(returned.label, "돌려받을 판 칩 30만 원")
                     let confirm = app.buttons["seotda.leave.confirm"].firstMatch
                     XCTAssertTrue(confirm.isHittable)
                     XCTAssertTrue(app.buttons["계속"].exists)

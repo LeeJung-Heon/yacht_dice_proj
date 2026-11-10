@@ -92,12 +92,17 @@ struct SeotdaTableView: View {
                 }
             }
             if let result = shown.result { resultView(result) }
-            if confirmingLeave, model.online != nil {
+            if confirmingLeave, let online = model.online {
                 DimmedPopup(onDismiss: { confirmingLeave = false }) {
                     VStack(spacing: 16) {
-                        Text("🪙 \(SeotdaStyle.money(model.seats.first { $0.seat == model.mySeat }?.chips ?? 0))")
+                        if let text = online.leaveText {
+                            Text(text).font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("seotda.leave.cost")
+                        }
+                        Text("🪙 \(Won.text(online.leaveReturn))")
                             .font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel("돌려받을 판 칩 \(SeotdaStyle.money(model.seats.first { $0.seat == model.mySeat }?.chips ?? 0))")
+                            .accessibilityLabel("돌려받을 판 칩 \(Won.text(online.leaveReturn))")
                             .accessibilityIdentifier("seotda.leave.returned")
                         SeotdaButton(title: "나가기", id: "seotda.leave.confirm", prominent: true) {
                             confirmingLeave = false
