@@ -365,6 +365,7 @@ struct AlkkagiScreen: View {
             }
             .lineLimit(1)
             if tournament != nil && typeSize.isAccessibilitySize { headerTurn }
+            MatchStakeChip(game: .alkkagi, stake: tournament == nil ? match.stake : nil)
         }
         .padding(.horizontal, 16).padding(.top, 8)
     }

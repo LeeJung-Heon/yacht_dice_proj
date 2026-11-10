@@ -162,17 +162,20 @@ struct SeotdaTableView: View {
     }
 
     private var header: some View {
-        HStack {
-            Button { confirmingLeave = true } label: {
-                Image(systemName: "chevron.left").font(.system(size: 20, weight: .bold)).frame(width: 44, height: 44)
-            }.accessibilityLabel("나가기").accessibilityIdentifier("seotda.leave")
-            Spacer(minLength: 0)
-            Text("섯다").font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier("seotda.table")
-            Spacer(minLength: 0)
-            Button("족보") { showingGuide = true }
-                .font(.headline).frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
-                .accessibilityIdentifier("seotda.guide")
-        }.padding(.horizontal, 8)
+        VStack(spacing: 4) {
+            HStack {
+                Button { confirmingLeave = true } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 20, weight: .bold)).frame(width: 44, height: 44)
+                }.accessibilityLabel("나가기").accessibilityIdentifier("seotda.leave")
+                Spacer(minLength: 0)
+                Text("섯다").font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier("seotda.table")
+                Spacer(minLength: 0)
+                Button("족보") { showingGuide = true }
+                    .font(.headline).frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
+                    .accessibilityIdentifier("seotda.guide")
+            }.padding(.horizontal, 8)
+            MatchStakeChip(game: .seotda, stake: model.online?.stake)
+        }
     }
 
     @ViewBuilder private var ring: some View {

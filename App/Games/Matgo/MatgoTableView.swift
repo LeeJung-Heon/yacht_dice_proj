@@ -127,6 +127,8 @@ struct MatgoTableView: View {
                     }
                     .buttonStyle(.plain).accessibilityLabel("족보와 규칙").accessibilityIdentifier("matgo.guide")
                 }
+                MatchStakeChip(game: .matgo, stake: model.online?.pointValue)
+                    .accessibilityHidden(blocked)
                 if !typeSize.isAccessibilitySize && !model.opponentShown.isEmpty {
                     opponentHand.fixedSize()
                         .opacity(blocked ? 0.38 : 1).accessibilityHidden(blocked)

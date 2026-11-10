@@ -75,20 +75,23 @@ struct SnakesTableView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            // 끝난 온라인 판(정산을 기다리는 몇 초)은 잃을 판돈이 없으므로 확인 없이 대기실로 간다.
-            Button { if model.online?.isFinished == true { onAction(.leave) } else { leaving = true } } label: {
-                Image(systemName: "chevron.left").frame(width: 44, height: 44)
-            }
-                .accessibilityLabel("나가기").accessibilityIdentifier("snakes.leave")
-            Spacer(minLength: 0)
-            Text(SnakesGuide.title(model.map)).font(large ? .caption.bold() : .title3.bold())
-                .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.table")
-            Spacer(minLength: 0)
-            Button { guide = true } label: { Image(systemName: "questionmark.circle").frame(width: 44, height: 44) }
-                .accessibilityLabel("규칙").accessibilityIdentifier("snakes.rules")
-        }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                // 끝난 온라인 판(정산을 기다리는 몇 초)은 잃을 판돈이 없으므로 확인 없이 대기실로 간다.
+                Button { if model.online?.isFinished == true { onAction(.leave) } else { leaving = true } } label: {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                }
+                    .accessibilityLabel("나가기").accessibilityIdentifier("snakes.leave")
+                Spacer(minLength: 0)
+                Text(SnakesGuide.title(model.map)).font(large ? .caption.bold() : .title3.bold())
+                    .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.table")
+                Spacer(minLength: 0)
+                Button { guide = true } label: { Image(systemName: "questionmark.circle").frame(width: 44, height: 44) }
+                    .accessibilityLabel("규칙").accessibilityIdentifier("snakes.rules")
+            }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
+            MatchStakeChip(game: .snakes, stake: model.online?.stake)
+        }
     }
 
     private var seats: some View {

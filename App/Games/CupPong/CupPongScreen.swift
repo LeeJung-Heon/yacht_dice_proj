@@ -230,22 +230,25 @@ struct CupPongScreen: View {
     }
 
     private var header: some View {
-        HStack {
-            Button(action: onReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
-                .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
-            Spacer()
-            VStack(spacing: 2) {
-                Text("컵퐁").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-                Text("내 컵 \(remaining(mySeat)) · 상대 컵 \(remaining(1 - mySeat))")
-                    .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+        VStack(spacing: 4) {
+            HStack {
+                Button(action: onReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
+                    .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
+                Spacer()
+                VStack(spacing: 2) {
+                    Text("컵퐁").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
+                    Text("내 컵 \(remaining(mySeat)) · 상대 컵 \(remaining(1 - mySeat))")
+                        .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                }
+                Spacer()
+                Text(match.opening != nil ? "가위바위보" : displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
+                    .font(.caption).foregroundStyle(theme.ivory).lineLimit(1).minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("header.turn")
+                if let reactions = match.reactions {
+                    ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
+                }
             }
-            Spacer()
-            Text(match.opening != nil ? "가위바위보" : displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
-                .font(.caption).foregroundStyle(theme.ivory).lineLimit(1).minimumScaleFactor(0.8)
-                .accessibilityIdentifier("header.turn")
-            if let reactions = match.reactions {
-                ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
-            }
+            MatchStakeChip(game: .cuppong, stake: match.stake)
         }
         .padding(.horizontal, 16).padding(.top, 8)
     }

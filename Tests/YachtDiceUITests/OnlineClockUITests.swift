@@ -28,6 +28,16 @@ final class OnlineClockUITests: XCTestCase {
         XCTAssertTrue(parent.frame.insetBy(dx: -1, dy: -1).contains(child.frame), "\(child.identifier): \(child.frame) / \(parent.frame)")
     }
 
+    @MainActor func test_온라인_머리에_지금_판돈이_있다() {
+        for game in games {
+            let app = open(game)
+            let stake = element(app, "match.stake")
+            XCTAssertTrue(stake.waitForExistence(timeout: 8), game)
+            XCTAssertTrue(stake.label.contains("판돈"), stake.label)
+            app.terminate()
+        }
+    }
+
     @MainActor func test_온라인_명패에서_내_돈과_상대_돈을_읽는다() {
         for game in games {
             let app = open(game)

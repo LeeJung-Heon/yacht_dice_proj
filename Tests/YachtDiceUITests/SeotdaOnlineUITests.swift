@@ -57,4 +57,11 @@ final class SeotdaOnlineUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "seat.money.1").firstMatch.exists)
     }
 
+    @MainActor func test_머리에_지금_판돈이_있다() {
+        let app = launch()
+        let stake = app.descendants(matching: .any).matching(identifier: "match.stake").firstMatch
+        XCTAssertTrue(stake.waitForExistence(timeout: 10))
+        XCTAssertTrue(stake.label.contains("최대 50만 원"), stake.label)
+    }
+
 }

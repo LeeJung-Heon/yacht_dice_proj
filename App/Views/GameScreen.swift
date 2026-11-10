@@ -278,6 +278,7 @@ struct GameScreen: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             headerRow
+            MatchStakeChip(game: .yacht, stake: session.stake)
             if stackedHeader { headerStatus.frame(maxWidth: .infinity, alignment: .trailing) }
         }
         .padding(.horizontal, 12)

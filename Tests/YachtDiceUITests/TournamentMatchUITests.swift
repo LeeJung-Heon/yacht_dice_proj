@@ -25,7 +25,7 @@ final class TournamentMatchUITests: XCTestCase {
 
     @MainActor func test_세_게임의_준결승과_결승_머리띠() {
         for game in ["archery", "omok", "alkkagi"] {
-            for (stage, label) in [("semiA", "준결승 A"), ("semiB", "준결승 B"), ("final", "결승, 상금 40만 원")] {
+            for (stage, label) in [("semiA", "준결승 A, 상금 40만 원"), ("semiB", "준결승 B, 상금 40만 원"), ("final", "결승, 상금 40만 원")] {
                 let app = launch(game, stage)
                 let band = element(app, "tournament.band")
                 XCTAssertTrue(band.waitForExistence(timeout: 8))

@@ -63,4 +63,11 @@ final class MatgoOnlineUITests: XCTestCase {
         XCTAssertTrue((seat.label + " " + (seat.value as? String ?? "")).contains("보유금 30만 원"), seat.debugDescription)
     }
 
+    @MainActor func test_머리에_지금_판돈이_있다() {
+        let app = launch()
+        let stake = app.descendants(matching: .any).matching(identifier: "match.stake").firstMatch
+        XCTAssertTrue(stake.waitForExistence(timeout: 10))
+        XCTAssertTrue(stake.label.contains("점당 1,000원"), stake.label)
+    }
+
 }

@@ -122,6 +122,7 @@ struct ArcheryScreen: View {
                 }
             }
             if typeSize.isAccessibilitySize { headerStatus.frame(maxWidth: .infinity, alignment: .leading) }
+            MatchStakeChip(game: .archery, stake: tournament == nil ? match.stake : nil)
         }
         .foregroundStyle(theme.ink).padding(.horizontal, 12).padding(.top, 4)
         .accessibilityElement(children: .contain).accessibilityIdentifier("archery.header")
