@@ -266,6 +266,7 @@ extension SupabaseService: WalletBackend {
 
 /// UI 시험의 고정 지갑. `-fakeWallet`은 잔액 32만 원·출석 전, `-fakeWalletClaimed`는 출석 후,
 /// `-fakeWalletCap`은 오늘 컴퓨터 보상이 다 찬 지갑, `-fakeMatchMoney <win|loss|pending|refunded>`는 판돈 판 결과를 준다.
+/// `-fakeWalletBalance <원>`은 잔액을 바꾼다(맞고·섯다는 앉는 기준이 한 판 최대 금액이라 32만 원으로는 고를 판돈이 적다).
 @MainActor
 final class FixtureWalletBackend: WalletBackend {
     private var status: WalletStatus
@@ -277,7 +278,9 @@ final class FixtureWalletBackend: WalletBackend {
     }
 
     init(arguments: [String]) {
-        status = WalletStatus(balance: 320_000, held: 0, attendanceToday: arguments.contains("-fakeWalletClaimed"),
+        let balance = arguments.firstIndex(of: "-fakeWalletBalance")
+            .flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil } ?? 320_000
+        status = WalletStatus(balance: balance, held: 0, attendanceToday: arguments.contains("-fakeWalletClaimed"),
                               botToday: arguments.contains("-fakeWalletCap") ? 500_000 : 120_000, botCap: 500_000)
         money = arguments.firstIndex(of: "-fakeMatchMoney").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
     }

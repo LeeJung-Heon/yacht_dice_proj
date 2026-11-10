@@ -22,6 +22,9 @@ struct SeotdaTableModel: Equatable, Sendable {
         /// 마지막 공개에서 편 두 장. 공개하지 않은 사람(다이·혼자 남음)은 nil이다.
         var revealed: [HwatuCard]?
         var hand: SeotdaHand?
+        /// 보유금(쓸 수 있는 돈 + 묶인 돈). 온라인 판의 사람 좌석에만 있고 컴퓨터 좌석과 컴퓨터 대전은 nil이다.
+        /// 판 칩(`chips`)과 따로 보인다.
+        var money: Int? = nil
         var id: Int { seat }
     }
 
@@ -59,6 +62,14 @@ struct SeotdaTableModel: Equatable, Sendable {
         var present: [Int: Bool]
         /// 내가 묶은 돈(시작할 때의 판 칩).
         var held: Int
+        /// 지금 나가면 이번 손의 베팅 상한까지 더 내는 돈(`cap − 이번 손에 낸 내 돈`). 이미 다이했거나 일어났으면 0이다.
+        var leaveCost = 0
+        /// 지금 나가면 돌려받을 판 칩(지금 판 칩 − 더 내는 돈).
+        var leaveReturn = 0
+        /// 나가기 확인 팝업에 적을 말. 더 낼 돈이 없으면 nil이다.
+        var leaveText: String? {
+            leaveCost > 0 ? "지금 나가면 이번 판 상한까지 🪙 \(Won.text(leaveCost))을 더 낸다" : nil
+        }
     }
 
     var seats: [Seat]

@@ -4,10 +4,12 @@ import GameCore
 /// 맞고 판 화면이 그리는 값. 컴퓨터 대전은 엔진 상태에서, 온라인(19b)은 서버 공개 상태와 내 손패에서 만들고,
 /// 화면은 이 값만 보고 그리며 사람의 선택은 `MatgoTableActions`로 돌려준다.
 struct MatgoTableModel: Equatable, Sendable {
-    /// 온라인 판에서만 필요한 나가기 금액과 상대 접속 상태다.
+    /// 온라인 판에서만 필요한 나가기 금액과 상대 접속 상태, 점당이다.
     struct Online: Equatable, Sendable {
         var leavePenalty: Int
         var opponentPresent: Bool
+        /// 점당 금액. 화면 머리의 글자는 `StakeRules.label(for: .matgo, stake:)`가 만든다.
+        var pointValue = 0
     }
     /// 먹은 패를 광·열끗·띠·피 네 칸으로 나눈 것. 국진을 쌍피로 쓰면 피 칸에 들고 `gukjinAsPi`가 참이다.
     struct Captured: Equatable, Sendable {

@@ -143,6 +143,18 @@ struct ReactionBoardTests {
         #expect(a.badges[0] == nil)
     }
 
+    @Test("손 단위로 지우는 게임(섯다)은 수가 늘어도 같은 손이면 배지가 남고 손이 바뀌면 사라진다")
+    func 손_단위_배지() {
+        let (a, _, _, _) = makePair()
+        a.noteHand(1, eventCount: 1)
+        a.send("🔥", eventCount: 1)
+        a.noteHand(1, eventCount: 2)
+        a.noteHand(1, eventCount: 3)
+        #expect(a.badges[0]?.emoji == "🔥")
+        a.noteHand(2, eventCount: 4)
+        #expect(a.badges[0] == nil)
+    }
+
     @Test("차례가 바뀐 그 수에서 보낸 배지는 다음 차례가 바뀔 때까지 남는다")
     func 바뀐_수의_배지() {
         let (a, _, _, _) = makePair()

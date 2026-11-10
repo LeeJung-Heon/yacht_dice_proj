@@ -77,8 +77,9 @@ final class SeotdaPlayback {
     private static func identity(_ model: SeotdaTableModel) -> SeotdaTableModel {
         var value = model
         value.result = nil
-        // 접속과 정산 정보만 새로 와도 지난 사건을 다시 재생하지 않는다.
+        // 접속과 정산 정보, 좌석 보유금만 새로 와도 지난 사건을 다시 재생하지 않는다.
         value.online = nil
+        for index in value.seats.indices { value.seats[index].money = nil }
         return value
     }
 

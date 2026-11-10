@@ -45,6 +45,16 @@ final class OnlineMatch<G: Game> {
     private(set) var lastRemoteMove: RemoteMove?
     /// 이모지 반응. 온라인이고 원격 좌석이 있을 때만 있다.
     let reactions: ReactionBoard?
+    /// 이 판의 판돈. 판돈 없는 판과 로컬 판은 nil이다. 화면 머리의 글자는 `StakeRules.label(for:stake:)`가 만들고,
+    /// 토너먼트 대진 판은 화면이 `TournamentMatchContext.pot`(모인 돈)을 대신 보인다.
+    let stake: Int?
+    /// 좌석 보유금을 읽는 저장소. 서버 판에만 있다(컴퓨터 대전·같은 기기 대전은 nil).
+    private let balances: SeatMoney?
+    /// 좌석 → 보유금(쓸 수 있는 돈 + 묶인 돈). 사람 좌석만 있고, 아직 읽지 못했거나 서버 판이 아니면 비어 있다.
+    /// 화면은 이름 옆에 `🪙 금액`으로 보인다(내 좌석 포함).
+    var seatMoney: [Int: Int] {
+        (balances?.money ?? [:]).filter { participants.indices.contains($0.key) && !participants[$0.key].isBot }
+    }
 
     /// 컴퓨터 상대. 앉은 좌석, 생각하는 척하는 시간(초), 지금 상태에서 수를 고르는 함수를 든다.
     /// 수 고르기는 메인 액터 밖에서 돌므로 상태만 받아 수를 돌려주는 순수 함수여야 한다.
@@ -118,9 +128,11 @@ final class OnlineMatch<G: Game> {
          computer: Computer? = nil, openingTiming: OpeningTiming = .standard,
          forcedHand: Hand? = nil, forcedChoice: Bool? = nil,
          substitute: (@Sendable (G.State) -> G.Move)? = nil, clockTiming: ClockTiming = .init(),
-         spectating: Bool = false) {
+         spectating: Bool = false, stake: Int? = nil, balances: SeatMoney? = nil) {
         precondition(participants.count == G.seatCount)
         self.mode = mode
+        self.stake = stake
+        self.balances = transport == nil ? nil : balances
         self.participants = participants
         self.log = log
         self.transport = transport
@@ -170,6 +182,7 @@ final class OnlineMatch<G: Game> {
             try? await Task.sleep(for: grace)
             guard let self, self.outcome == nil, !self.didNotifyFinished else { return }
             self.didNotifyFinished = true
+            self.balances?.noteFinished()
             self.onFinished?()
         }
     }
@@ -231,6 +244,7 @@ final class OnlineMatch<G: Game> {
     /// 반응 배지가 차례를 따라 사라지도록 지금 차례와 수를 알린다. 로그가 바뀔 때마다 부른다.
     private func noteTurn() {
         reactions?.noteTurn(currentSeat, eventCount: log.moves.count)
+        balances?.noteTurn(currentSeat)
         clockSession.noteTurn(eventCount: log.moves.count, seat: currentSeat, turnID: log.moves.count)
     }
 
@@ -322,6 +336,7 @@ final class OnlineMatch<G: Game> {
     private func notifyFinishedIfNeeded() {
         guard outcome != nil, !didNotifyFinished else { return }
         didNotifyFinished = true
+        balances?.noteFinished()
         onFinished?()
     }
 
@@ -418,6 +433,7 @@ final class OnlineMatch<G: Game> {
         guard let transport, listenTask == nil else { return }
         clockSession.start()
         reactions?.start()
+        balances?.start()
         opening?.start()
         openingTask = Task { [weak self] in
             for await status in transport.openingStatus {
@@ -478,6 +494,7 @@ final class OnlineMatch<G: Game> {
         // 끌던 손놀림이 상대 화면에 멈춰 남지 않게 먼저 거둔다. 보내기 사슬은 끊지 않는다.
         withdrawLive()
         reactions?.stop()
+        balances?.stop()
         computerTask?.cancel(); computerTask = nil
         isComputerThinking = false
         listenTask?.cancel(); listenTask = nil

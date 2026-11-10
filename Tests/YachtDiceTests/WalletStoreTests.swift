@@ -45,6 +45,31 @@ final class RecordingWalletBackend: WalletBackend {
 
 @Suite("지갑 저장소") @MainActor
 struct WalletStoreTests {
+    @Test("고정 지갑의 잔액은 32만 원이고 -fakeWalletBalance로 바꾼다")
+    func 고정_지갑_잔액() async throws {
+        #expect(try await FixtureWalletBackend(arguments: ["-fakeWallet"]).walletStatus().balance == 320_000)
+        let rich = FixtureWalletBackend(arguments: ["-fakeWallet", "-fakeWalletBalance", "1200000"])
+        #expect(try await rich.walletStatus().balance == 1_200_000)
+        #expect(FixtureWalletBackend.wanted(["-fakeWalletBalance", "1200000"]))
+    }
+
+    @Test("지갑 내역은 미션 보상과 아직 모르는 종류의 줄이 섞여도 읽힌다")
+    func 모르는_내역_종류() throws {
+        let json = #"""
+        [{"id":3,"amount":20000,"balance_after":140000,"kind":"mission","game":"omok","opponent":null,"level":null,"created_at":"2026-11-10T01:02:03Z"},
+         {"id":2,"amount":-500,"balance_after":120000,"kind":"tax","game":null,"opponent":null,"level":null,"created_at":"2026-11-10T01:02:03Z"},
+         {"id":1,"amount":100000,"balance_after":120500,"kind":"attendance","game":null,"opponent":null,"level":null,"created_at":"2026-11-10T01:02:03Z"}]
+        """#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let entries = try decoder.decode([WalletEntry].self, from: Data(json.utf8))
+        #expect(entries.map(\.kind) == [.mission, .other, .attendance])
+        #expect(WalletEntryRow.title(for: entries[0]) == "미션 보상")
+        #expect(WalletEntryRow.icon(for: entries[0]) == "checkmark.seal.fill" && !WalletEntryRow.icon(for: entries[1]).isEmpty)
+        #expect(WalletEntryRow.title(for: entries[1]) == "기타")
+        #expect(WalletEntryRow.title(for: entries[2]) == "출석")
+    }
+
     @Test func 계정이_아니면_지갑을_읽지_않는다() async {
         let backend = RecordingWalletBackend()
         let store = WalletStore(backend: backend, isAccount: { false })

@@ -49,6 +49,16 @@ enum SeotdaSession {
                                 firstOutcomes: hand.first.map(SeotdaGuide.outcomes(first:)) ?? [])
     }
 
+    /// 지금 나가면 더 내는 돈과 돌려받을 판 칩. 이번 손에 살아 있으면 그 손의 베팅 상한(`cap`)까지 채워 내고(서버 `seotda_leave`),
+    /// 이미 다이했거나 일어났으면 더 내지 않는다. 남은 판 칩은 돌려받는다.
+    static func leaveTerms(_ v: SeotdaWire.View, seat: Int) -> (cost: Int, returned: Int) {
+        guard v.chips.indices.contains(seat), v.seated.indices.contains(seat), v.alive.indices.contains(seat),
+              v.bets.indices.contains(seat) else { return (0, 0) }
+        let chips = v.chips[seat]
+        let cost = v.seated[seat] && v.alive[seat] ? min(chips, max(0, v.cap - v.bets[seat])) : 0
+        return (cost, chips - cost)
+    }
+
     static func move(for action: SeotdaTableAction) -> Seotda.Move? {
         if case .bet(let move) = action { return move }
         return nil

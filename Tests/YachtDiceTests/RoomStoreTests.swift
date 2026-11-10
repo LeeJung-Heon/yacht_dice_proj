@@ -27,7 +27,23 @@ final class RecordingRoomBackend: RoomBackend {
     }
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState { current }
     func leaveRoom(_ id: UUID) async throws {}
-    func roomState(_ id: UUID) async throws -> RoomState { stateCalls += 1; return current }
+    /// 있으면 방 상태 읽기가 이 오류로 실패한다(내 자리가 사라졌다).
+    var stateError: (any Error)?
+    func roomState(_ id: UUID) async throws -> RoomState {
+        stateCalls += 1
+        if let stateError { throw stateError }
+        return current
+    }
+    /// 서버에 남은 추방 알림. 받으면 서버처럼 지운다.
+    var pendingNotice: RoomNotice?
+    var noticeCalls = 0
+    var noticeError: (any Error)?
+    func takeRoomNotice() async throws -> RoomNotice? {
+        noticeCalls += 1
+        if let noticeError { throw noticeError }
+        defer { pendingNotice = nil }
+        return pendingNotice
+    }
     func setReady(_ id: UUID, ready: Bool) async throws -> RoomState { current }
     func setStake(_ id: UUID, stake: Int) async throws -> RoomState { current }
     func heartbeat(_ id: UUID) async throws { heartbeats += 1 }

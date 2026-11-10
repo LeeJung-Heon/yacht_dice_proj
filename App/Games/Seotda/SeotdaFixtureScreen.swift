@@ -16,8 +16,11 @@ struct SeotdaFixtureScreen: View {
     init(scene: String) {
         self.scene = scene
         clock = SeotdaFixtureScene(rawValue: scene)?.clock
-        _lobby = State(initialValue: scene == "menu" && ProcessInfo.processInfo.arguments.contains("-fakeLobby")
-                       ? AppContainer(arguments: ProcessInfo.processInfo.arguments) : nil)
+        // 섯다는 판돈 × 50이 있어야 앉으므로, 로비 장면의 고정 지갑은 1만·2만 원 판을 고를 수 있는 120만 원으로 둔다
+        // (`-fakeWalletBalance`를 따로 주면 그 값을 쓴다).
+        let arguments = ProcessInfo.processInfo.arguments
+        let lobbyArguments = arguments.contains("-fakeWalletBalance") ? arguments : arguments + ["-fakeWalletBalance", "1200000"]
+        _lobby = State(initialValue: scene == "menu" && arguments.contains("-fakeLobby") ? AppContainer(arguments: lobbyArguments) : nil)
         let pair = Self.makeModels(scene)
         _model = State(initialValue: pair.initial)
         _pendingModel = State(initialValue: pair.target)
@@ -60,7 +63,8 @@ struct SeotdaFixtureScreen: View {
                     DimmedPopup(onDismiss: { choice = "close" }) {
                         RoomInviteCard(invite: RoomInvite(id: UUID(), roomId: FixtureRoomBackend.roomID, fromName: "하늘",
                                                          title: "섯다 한 판", game: "seotda", seated: 1, capacity: 2, stake: 10_000),
-                                       available: scene == "invite-short" ? 99_999 : 100_000,
+                                       // 판돈 1만 원 방에 앉는 데 필요한 50만 원을 경계로 수락할 수 있는 장면과 없는 장면을 가른다.
+                                       available: StakeRules.minimumBalance(for: .seotda, stake: 10_000) - (scene == "invite-short" ? 1 : 0),
                                        onDecline: { choice = "decline" }, onAccept: { choice = "accept" })
                     }
                 }

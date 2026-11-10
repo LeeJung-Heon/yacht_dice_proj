@@ -132,14 +132,18 @@ struct WalletEntryRow: View {
         .accessibilityIdentifier("wallet.entry.\(entry.id)")
     }
 
-    private var icon: String {
-        if Self.groupOpponent(for: entry) != nil { return "person.3.fill" }
+    private var icon: String { Self.icon(for: entry) }
+
+    static func icon(for entry: WalletEntry) -> String {
+        if groupOpponent(for: entry) != nil { return "person.3.fill" }
         return switch entry.kind {
         case .start: "gift.fill"
         case .attendance: "calendar.badge.checkmark"
         case .bot: "cpu"
         case .win: "trophy.fill"
         case .loss: "arrow.down.circle.fill"
+        case .mission: "checkmark.seal.fill"
+        case .other: "ellipsis.circle.fill"
         }
     }
 
@@ -159,6 +163,8 @@ struct WalletEntryRow: View {
             return "\(game) 컴퓨터(\(level)) 승리"
         case .win: return "\(game) 승리" + (entry.opponent.map { " · \($0)" } ?? "")
         case .loss: return "\(game) 패배" + (entry.opponent.map { " · \($0)" } ?? "")
+        case .mission: return "미션 보상"
+        case .other: return "기타"
         }
     }
 
