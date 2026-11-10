@@ -22,6 +22,9 @@ struct SeotdaTableModel: Equatable, Sendable {
         /// 마지막 공개에서 편 두 장. 공개하지 않은 사람(다이·혼자 남음)은 nil이다.
         var revealed: [HwatuCard]?
         var hand: SeotdaHand?
+        /// 보유금(쓸 수 있는 돈 + 묶인 돈). 온라인 판의 사람 좌석에만 있고 컴퓨터 좌석과 컴퓨터 대전은 nil이다.
+        /// 판 칩(`chips`)과 따로 보인다.
+        var money: Int? = nil
         var id: Int { seat }
     }
 

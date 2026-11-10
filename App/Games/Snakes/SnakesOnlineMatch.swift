@@ -28,6 +28,8 @@ final class SnakesOnlineMatch {
     let clockSession: MatchClockSession
     private let transport: any TurnTransport
     private let backend: any SnakesBackend
+    /// 사람 좌석의 보유금을 읽는 저장소.
+    private let balances: SeatMoney?
     private var tasks: [Task<Void, Never>] = []
     private var refreshTask: Task<Void, Never>?
     private var refreshAgain = false
@@ -52,7 +54,8 @@ final class SnakesOnlineMatch {
     init(matchID: UUID, mySeat: Int, players: [SnakesSession.Seat], stake: Int,
          transport: any TurnTransport, backend: any SnakesBackend, groupSeats: [GroupSeat]?, needsOpening: Bool,
          groupOpening: OpeningStatus? = nil, openingTiming: OpeningTiming = .standard, clockTiming: ClockTiming = .init(),
-         pollInterval: Duration = .seconds(3)) {
+         pollInterval: Duration = .seconds(3), balances: SeatMoney? = nil) {
+        self.balances = balances
         self.matchID = matchID
         self.mySeat = mySeat
         self.players = players
@@ -102,6 +105,10 @@ final class SnakesOnlineMatch {
         }
         guard var model = SnakesSession.model(view: view, mySeat: mySeat, players: players, introSeen: introSeen, result: result,
                                               online: online) else { return nil }
+        // 사람 좌석의 보유금. 컴퓨터 좌석과 아직 읽지 못한 좌석은 비어 있다.
+        if let money = balances?.money {
+            for index in model.seats.indices where !model.seats[index].isComputer { model.seats[index].money = money[model.seats[index].seat] }
+        }
         // 온라인의 시작 팝업은 남이 굴려도 닫을 때까지 남는다.
         model.showsIntro = !introSeen
         if currentSeat != mySeat || isSending || !clockSession.acceptsInput || isFinished || !introSeen { model.canRoll = false }
@@ -112,6 +119,7 @@ final class SnakesOnlineMatch {
         clockSession.start()
         opening?.start()
         multiOpening?.start()
+        balances?.start()
         let transport = transport
         tasks.append(Task { [weak self] in
             for await status in transport.openingStatus {
@@ -143,6 +151,7 @@ final class SnakesOnlineMatch {
         clockSession.stop()
         opening?.stop()
         multiOpening?.stop()
+        balances?.stop()
     }
 
     func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
@@ -190,6 +199,7 @@ final class SnakesOnlineMatch {
         if view != nil, snapshot.revision == revision || frozen {
             revision = snapshot.revision
             clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+            balances?.noteTurn(currentSeat)
             if isFinished { noteFinished() }
             return
         }
@@ -218,12 +228,14 @@ final class SnakesOnlineMatch {
             if let session = multiOpening { session.stop(); multiOpening = nil }
         }
         clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+        balances?.noteTurn(currentSeat)
         if isFinished { noteFinished() }
     }
 
     private func noteFinished() {
         guard isFinished, !didFinish else { return }
         didFinish = true
+        balances?.noteFinished()
         onFinished?()
     }
 

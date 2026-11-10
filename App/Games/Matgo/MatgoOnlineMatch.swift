@@ -26,6 +26,8 @@ final class MatgoOnlineMatch {
     let clockSession: MatchClockSession
     private let transport: any TurnTransport
     private let backend: any MatgoBackend
+    /// 두 좌석의 보유금을 읽는 저장소.
+    private let balances: SeatMoney?
     private var tasks: [Task<Void, Never>] = []
     private var refreshTask: Task<Void, Never>?
     private var refreshAgain = false
@@ -42,8 +44,10 @@ final class MatgoOnlineMatch {
 
     init(matchID: UUID, mySeat: Int, players: [MatgoSession.Seat], pointValue: Int, needsOpening: Bool,
          transport: any TurnTransport, backend: any MatgoBackend,
-         openingTiming: OpeningTiming = .standard, clockTiming: ClockTiming = .init(), pollInterval: Duration = .seconds(3)) {
+         openingTiming: OpeningTiming = .standard, clockTiming: ClockTiming = .init(), pollInterval: Duration = .seconds(3),
+         balances: SeatMoney? = nil) {
         self.pollInterval = pollInterval
+        self.balances = balances
         self.matchID = matchID
         self.mySeat = mySeat
         self.players = players
@@ -68,6 +72,11 @@ final class MatgoOnlineMatch {
     var model: MatgoTableModel? {
         guard let state else { return nil }
         var model = MatgoSession.model(state, mySeat: mySeat, players: players, pointValue: pointValue)
+        // 두 좌석의 보유금(쓸 수 있는 돈 + 묶인 돈)은 서버에서 읽은 값으로 채운다. 아직 읽지 못한 좌석은 받은 값 그대로다.
+        if let money = balances?.money {
+            model.me.money = money[mySeat] ?? model.me.money
+            model.opponent.money = money[1 - mySeat] ?? model.opponent.money
+        }
         if currentSeat != mySeat || isSending || !clockSession.acceptsInput { model.isMyTurn = false }
         if let end = serverEnd, end.reason != .void, model.result == nil {
             model.result = MatgoTableModel.Result(winner: end.winnerSeat, points: 7, multipliers: state.nagari > 1 ? [.nagari] : [],
@@ -90,6 +99,7 @@ final class MatgoOnlineMatch {
     func start() {
         clockSession.start()
         opening?.start()
+        balances?.start()
         let transport = transport
         tasks.append(Task { [weak self] in
             for await status in transport.openingStatus {
@@ -127,6 +137,7 @@ final class MatgoOnlineMatch {
         refreshTask?.cancel()
         clockSession.stop()
         opening?.stop()
+        balances?.stop()
     }
 
     func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
@@ -175,12 +186,14 @@ final class MatgoOnlineMatch {
         // 다시 연 판은 선공이 이미 정해졌다.
         if view != nil, let session = opening { session.stop(); opening = nil }
         clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+        balances?.noteTurn(currentSeat)
         if view?.result != nil { noteFinished() }
     }
 
     private func noteFinished() {
         guard isFinished, !didFinish else { return }
         didFinish = true
+        balances?.noteFinished()
         onFinished?()
     }
 

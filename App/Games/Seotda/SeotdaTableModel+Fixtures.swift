@@ -40,8 +40,13 @@ enum SeotdaFixtureScene: String, CaseIterable {
         let house = s.house ?? Array(repeating: false, count: s.players)
         var present: [Int: Bool] = [:]
         for seat in 0..<s.players where !house[seat] { present[seat] = !(self == .onlineAway && seat == 2) }
-        return SeotdaSession.model(view: SeotdaWire.view(s), hand: s.hands[0], mySeat: 0, players: Self.onlinePlayers(house),
-                                   result: result, online: .init(stake: Self.man, present: present, held: 50 * Self.man))
+        var model = SeotdaSession.model(view: SeotdaWire.view(s), hand: s.hands[0], mySeat: 0, players: Self.onlinePlayers(house),
+                                        result: result, online: .init(stake: Self.man, present: present, held: 50 * Self.man))
+        // 사람 좌석에는 자릿수가 다른 눈에 띄는 보유금을 싣는다.
+        for index in model.seats.indices where !model.seats[index].isComputer {
+            model.seats[index].money = FixtureSeatMoneyBackend.money[model.seats[index].seat]
+        }
+        return model
     }
 
     var result: SeotdaTableModel.Result? {

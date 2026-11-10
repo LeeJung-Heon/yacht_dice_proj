@@ -29,6 +29,8 @@ final class SeotdaOnlineMatch {
     let clockSession: MatchClockSession
     private let transport: any TurnTransport
     private let backend: any SeotdaBackend
+    /// 사람 좌석의 보유금을 읽는 저장소.
+    private let balances: SeatMoney?
     private var tasks: [Task<Void, Never>] = []
     private var refreshTask: Task<Void, Never>?
     private var refreshAgain = false
@@ -52,7 +54,8 @@ final class SeotdaOnlineMatch {
     init(matchID: UUID, mySeat: Int, players: [SeotdaSession.Seat], stake: Int, held: Int,
          transport: any TurnTransport, backend: any SeotdaBackend, groupSeats: [GroupSeat]?, needsOpening: Bool,
          groupOpening: OpeningStatus? = nil, openingTiming: OpeningTiming = .standard, clockTiming: ClockTiming = .init(),
-         pollInterval: Duration = .seconds(3)) {
+         pollInterval: Duration = .seconds(3), balances: SeatMoney? = nil) {
+        self.balances = balances
         self.matchID = matchID
         self.mySeat = mySeat
         self.players = players
@@ -94,6 +97,10 @@ final class SeotdaOnlineMatch {
             online.present[seat] = seat == mySeat ? true : (matchClock?.present[safe: seat] ?? present[seat] ?? true)
         }
         var model = SeotdaSession.model(view: view, hand: hand, mySeat: mySeat, players: players, result: result, online: online)
+        // 사람 좌석의 보유금(판 칩과 따로 보인다). 컴퓨터 좌석과 아직 읽지 못한 좌석은 비어 있다.
+        if let money = balances?.money {
+            for index in model.seats.indices where !model.seats[index].isComputer { model.seats[index].money = money[model.seats[index].seat] }
+        }
         if currentSeat != mySeat || isSending || !clockSession.acceptsInput {
             model.buttons = model.buttons.map { var b = $0; b.isEnabled = false; return b }
         }
@@ -106,6 +113,7 @@ final class SeotdaOnlineMatch {
         clockSession.start()
         opening?.start()
         multiOpening?.start()
+        balances?.start()
         let transport = transport
         tasks.append(Task { [weak self] in
             for await status in transport.openingStatus {
@@ -139,6 +147,7 @@ final class SeotdaOnlineMatch {
         clockSession.stop()
         opening?.stop()
         multiOpening?.stop()
+        balances?.stop()
     }
 
     func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
@@ -184,6 +193,7 @@ final class SeotdaOnlineMatch {
         // 덮어 한 번 더 재생하지 않게 한다.
         if view != nil, snapshot.revision == revision {
             clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+            balances?.noteTurn(currentSeat)
             if isFinished { noteFinished() }
             return
         }
@@ -206,12 +216,14 @@ final class SeotdaOnlineMatch {
             if let session = multiOpening { session.stop(); multiOpening = nil }
         }
         clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+        balances?.noteTurn(currentSeat)
         if isFinished { noteFinished() }
     }
 
     private func noteFinished() {
         guard isFinished, !didFinish else { return }
         didFinish = true
+        balances?.noteFinished()
         onFinished?()
     }
 

@@ -53,8 +53,9 @@ final class SnakesPlayback {
 
     private static func identity(_ value: SnakesTableModel) -> SnakesTableModel {
         var copy = value
-        // 접속·정산·입력 잠금은 같은 사건의 새 굴림이 아니다. 최신 값은 완료할 때도 반영한다.
+        // 접속·정산·입력 잠금·좌석 보유금은 같은 사건의 새 굴림이 아니다. 최신 값은 완료할 때도 반영한다.
         copy.result = nil; copy.online = nil; copy.canRoll = false; copy.showsIntro = false
+        for index in copy.seats.indices { copy.seats[index].money = nil }
         return copy
     }
 
