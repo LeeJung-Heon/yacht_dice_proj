@@ -50,6 +50,7 @@ struct MultiOpeningView: View {
                             // 큰 글자에서 제목을 그리지 않을 때도 VoiceOver는 화면 이름 "가위바위보"를 안내보다 먼저 읽는다.
                             // 안내 자리를 위아래로 나눠 두 요소를 두므로 초점 틀이 좌석으로 넘치지 않고 읽는 순서도 위에서 아래다.
                             messageText(compact: compact)
+                                .frame(maxWidth: .infinity)
                                 .accessibilityRepresentation {
                                     VStack(spacing: 0) {
                                         accessibilityHeader("가위바위보", id: "multi.title")
