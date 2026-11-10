@@ -128,7 +128,7 @@ struct MatgoOnlineMatchTests {
         next.events = []
         let (match, _, _) = await session(next)
         await until { match.model != nil }
-        #expect(match.model?.online == MatgoTableModel.Online(leavePenalty: 28_000, opponentPresent: true))
+        #expect(match.model?.online == MatgoTableModel.Online(leavePenalty: 28_000, opponentPresent: true, pointValue: 1_000))
     }
 
     @Test("행 갱신이 오지 않아도(위조 방송으로 거르기가 막혀도) 주기적으로 읽어 따라잡는다")

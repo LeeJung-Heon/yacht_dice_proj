@@ -83,7 +83,7 @@ final class MatgoOnlineMatch {
         // 나가면 남은 사람이 이기고 나는 점당 × 7 × 쌓인 나가리 배수를 낸다(묶음이 그보다 적으면 묶음만큼).
         let other = 1 - mySeat
         let present = clock.flatMap { $0.present.indices.contains(other) ? $0.present[other] : nil } ?? opponentPresent
-        model.online = MatgoTableModel.Online(leavePenalty: pointValue * 7 * state.nagari, opponentPresent: present)
+        model.online = MatgoTableModel.Online(leavePenalty: pointValue * 7 * state.nagari, opponentPresent: present, pointValue: pointValue)
         return model
     }
 

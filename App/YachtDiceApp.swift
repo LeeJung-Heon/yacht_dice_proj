@@ -131,7 +131,8 @@ struct AppRootContent: View {
                 case .playing(let session):
                     if let stage = container.currentStage {
                         GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() },
-                                   groupMatchInProgress: container.groupMatchInProgress, groupStake: container.rooms.room?.stake ?? 0)
+                                   groupMatchInProgress: container.groupMatchInProgress,
+                                   groupStake: session.stake ?? container.rooms.room?.stake ?? 0)
                             .id(ObjectIdentifier(session))
                     }
                 case .failed(let message):

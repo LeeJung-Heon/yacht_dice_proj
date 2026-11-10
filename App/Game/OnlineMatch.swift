@@ -45,6 +45,9 @@ final class OnlineMatch<G: Game> {
     private(set) var lastRemoteMove: RemoteMove?
     /// 이모지 반응. 온라인이고 원격 좌석이 있을 때만 있다.
     let reactions: ReactionBoard?
+    /// 이 판의 판돈. 판돈 없는 판과 로컬 판은 nil이다. 화면 머리의 글자는 `StakeRules.label(for:stake:)`가 만들고,
+    /// 토너먼트 대진 판은 화면이 `TournamentMatchContext.pot`(모인 돈)을 대신 보인다.
+    let stake: Int?
 
     /// 컴퓨터 상대. 앉은 좌석, 생각하는 척하는 시간(초), 지금 상태에서 수를 고르는 함수를 든다.
     /// 수 고르기는 메인 액터 밖에서 돌므로 상태만 받아 수를 돌려주는 순수 함수여야 한다.
@@ -118,9 +121,10 @@ final class OnlineMatch<G: Game> {
          computer: Computer? = nil, openingTiming: OpeningTiming = .standard,
          forcedHand: Hand? = nil, forcedChoice: Bool? = nil,
          substitute: (@Sendable (G.State) -> G.Move)? = nil, clockTiming: ClockTiming = .init(),
-         spectating: Bool = false) {
+         spectating: Bool = false, stake: Int? = nil) {
         precondition(participants.count == G.seatCount)
         self.mode = mode
+        self.stake = stake
         self.participants = participants
         self.log = log
         self.transport = transport

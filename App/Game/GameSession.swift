@@ -72,6 +72,8 @@ final class GameSession {
     private(set) var lastOpponentCommit: OpponentCommit?
     /// 이모지 반응. 온라인이고 원격 좌석이 있을 때만 있다.
     let reactions: ReactionBoard?
+    /// 이 판의 판돈(2인 판과 3–4인 판 모두). 판돈 없는 판과 로컬 판은 nil이다.
+    let stake: Int?
 
     // MARK: 온라인
     private let transport: (any TurnTransport)?
@@ -119,7 +121,7 @@ final class GameSession {
     init(driver: any MatchDriver, stage: DiceStage, record: MatchRecord,
          transport: (any TurnTransport)? = nil, openingTiming: OpeningTiming = .standard,
          forcedHand: Hand? = nil, forcedChoice: Bool? = nil, clockTiming: ClockTiming = .init(),
-         groupSeats: [GroupSeat] = [], groupOpening: OpeningStatus? = nil) {
+         groupSeats: [GroupSeat] = [], groupOpening: OpeningStatus? = nil, stake: Int? = nil) {
         precondition(record.participants.count == record.log.playerCount,
                      "참가자 \(record.participants.count)명과 로그의 \(record.log.playerCount)명이 다르다")
         self.openingTiming = openingTiming; self.forcedHand = forcedHand; self.forcedChoice = forcedChoice
@@ -127,6 +129,7 @@ final class GameSession {
         self.stage = stage
         self.record = record
         self.transport = transport
+        self.stake = stake
         self.clockTiming = clockTiming
         let participants = record.participants
         let group = transport != nil && participants.count > 2
