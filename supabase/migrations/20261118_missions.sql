@@ -6,9 +6,10 @@
 
 -- ── 지갑 내역의 종류 ─────────────────────────────────────────────────────────
 -- 예전 앱(빌드 31 이하)은 모르는 종류가 든 내역을 읽지 못할 수 있고, 설계가 이것을 받아들였다.
+-- 관리자 지급(20261119)이 먼저 운영에 반영되었으므로 'grant'도 함께 둔다(빼면 이미 있는 관리자 지급 줄 때문에 실패한다).
 alter table public.wallet_entries drop constraint wallet_entries_kind_check;
 alter table public.wallet_entries add constraint wallet_entries_kind_check
-  check (kind in ('start', 'attendance', 'bot', 'win', 'loss', 'mission'));
+  check (kind in ('start', 'attendance', 'bot', 'win', 'loss', 'mission', 'grant'));
 
 -- ── 목록 ─────────────────────────────────────────────────────────────────────
 -- id는 <game>.<easy|medium|hard>다. 이름과 조건 문구는 앱이 가지고, 서버는 id와 보상만 안다.
