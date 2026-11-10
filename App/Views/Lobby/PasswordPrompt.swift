@@ -10,6 +10,7 @@ struct PasswordPrompt: View {
     @State private var password = ""
     @State private var message: String?
     @State private var busy = false
+    @FocusState private var passwordFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -17,6 +18,7 @@ struct PasswordPrompt: View {
                 .accessibilityLabel("\(title), 비밀번호 방").accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("password.heading")
             SecureField("비밀번호", text: $password)
+                .focused($passwordFocused)
                 .keyboardType(.numberPad).textFieldStyle(.plain).font(.title3.weight(.semibold)).foregroundStyle(theme.ink)
                 .padding(10).background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: 10))
                 .onChange(of: password) { _, v in password = String(v.filter(\.isNumber).prefix(8)) }
@@ -33,6 +35,14 @@ struct PasswordPrompt: View {
                 } label: { Text("들어가기").frame(maxWidth: .infinity).brassButton(prominent: true) }
                     .buttonStyle(.plain).disabled(busy || password.count < 4).accessibilityIdentifier("password.submit")
                     .accessibilityHint("비밀번호를 확인하고 대기실로 들어간다")
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("완료") { passwordFocused = false }
+                    .accessibilityIdentifier("password.done")
+                    .accessibilityLabel("비밀번호 입력 완료")
             }
         }
     }

@@ -422,15 +422,25 @@ final class LobbyUITests: XCTestCase {
     @MainActor
     func test_비밀번호_방은_입력_팝업이_뜨고_틀리면_알린다() {
         let app = launch(["-fakeLobby"])
+        @MainActor func submitPassword() {
+            // 숫자 키보드의 입력 완료를 눌러 팝업 위치가 돌아온 뒤 확인한다.
+            let done = app.buttons["password.done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 3))
+            done.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
+            let button = app.buttons["password.submit"]
+            XCTAssertTrue(button.waitForHittable(timeout: 5))
+            button.tap()
+        }
         openLobby(app)
         app.buttons["lobby.room.\(Self.roomIDs[1])"].tap()
         let field = app.secureTextFields["password.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("0000")
-        app.buttons["password.submit"].tap()
+        submitPassword()
         XCTAssertTrue(app.staticTexts["비밀번호가 맞지 않다"].waitForExistence(timeout: 5))
         field.tap(); field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "1234")
-        app.buttons["password.submit"].tap()
+        submitPassword()
         XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
     }
 
