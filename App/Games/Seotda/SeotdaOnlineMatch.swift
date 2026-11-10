@@ -25,6 +25,8 @@ final class SeotdaOnlineMatch {
     var settledNet: Int?
     private(set) var present: [Int: Bool] = [:]
     var onFinished: (@MainActor () -> Void)?
+    /// 새 상태의 사건에서 이룬 미션 id를 알린다(공개에서 이김, 땡으로 이김, 큰 판). 같은 상태를 다시 읽을 때는 부르지 않는다.
+    var onMissions: (@MainActor (Set<String>) -> Void)?
     /// 이모지 반응. 컴퓨터가 아닌 다른 좌석이 하나라도 있을 때만 있다. 베팅마다 차례가 바뀌므로 배지는 손이 바뀔 때 지운다.
     let reactions: ReactionBoard?
 
@@ -219,6 +221,11 @@ final class SeotdaOnlineMatch {
         }
         view = next
         hand = snapshot.hand
+        // 이 쓰기(이어 붙였으면 놓친 쓰기들)의 사건만 훑으므로 같은 손을 두 번 세지 않는다.
+        if let next {
+            let ids = MissionJudge.seotda(events: next.events.compactMap(\.event), seat: mySeat, ante: next.ante)
+            if !ids.isEmpty { onMissions?(ids) }
+        }
         // 다시 연 판은 선이 이미 정해졌다.
         if view != nil {
             if let session = opening { session.stop(); opening = nil }

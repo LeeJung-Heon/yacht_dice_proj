@@ -49,6 +49,13 @@ final class AppContainer {
     let account: AccountSession
     let profiles: ProfileStore
     let wallet: WalletStore
+    /// 오늘의 미션. 화면은 목록(`missions`)·오늘 받은 것(`done`)·방금 받은 것(`recent`)을 읽는다.
+    let missions: MissionStore
+    /// 미션 서버가 고정 대역인가(`-fake…` 인자). 고정 판은 표가 없어도 컴퓨터 판의 미션을 청구한다.
+    private let fixtureMissions: Bool
+    /// `-fakeMissionAward <id>`가 달성을 띄우기까지의 시간. 시험이 줄인다.
+    @ObservationIgnored var fixtureAwardDelay: Duration = .seconds(2)
+    @ObservationIgnored private let fixtureMissionAward: String?
     let rooms: RoomStore
     /// 토너먼트 상태·대진 판·응원 채널. 고정 대기실이면 고정 토너먼트다.
     let tournaments: any TournamentBackend
@@ -82,12 +89,13 @@ final class AppContainer {
 
     var currentStage: DiceStage? { stage }
 
-    /// `roomBackend`·`seatMoneyBackend`는 시험이 대기실 서버와 보유금 서버를 바꿔 끼우는 자리다. 없으면 인자에 따라 고정 값이나
-    /// Supabase를 쓴다.
+    /// `roomBackend`·`seatMoneyBackend`·`missionBackend`는 시험이 대기실 서버, 보유금 서버, 미션 서버를 바꿔 끼우는 자리다.
+    /// 없으면 인자에 따라 고정 값이나 Supabase를 쓴다. `missionDefaults`는 미션 청구 대기를 남기는 곳이다.
     init(store: MatchStore = .default, seotdaStore: SeotdaSaveStore = SeotdaSaveStore(),
          snakesStore: SnakesSaveStore = SnakesSaveStore(),
          arguments: [String] = ProcessInfo.processInfo.arguments,
-         roomBackend: (any RoomBackend)? = nil, seatMoneyBackend: (any SeatMoneyBackend)? = nil) {
+         roomBackend: (any RoomBackend)? = nil, seatMoneyBackend: (any SeatMoneyBackend)? = nil,
+         missionBackend: (any MissionBackend)? = nil, missionDefaults: UserDefaults = .standard) {
         self.store = store
         self.seotdaStore = seotdaStore
         self.snakesStore = snakesStore
@@ -99,9 +107,22 @@ final class AppContainer {
         let account = AccountSession(service: supabase, arguments: arguments)
         self.account = account
         // 고정 지갑은 계정이 있는 것으로 보고 그린다.
-        let fixtureWallet = FixtureWalletBackend.wanted(arguments)
-        self.wallet = WalletStore(backend: fixtureWallet ? FixtureWalletBackend(arguments: arguments) : supabase,
-                                  isAccount: fixtureWallet ? { true } : { [weak account] in account?.isSignedIn ?? false })
+        let fixtureWallet = FixtureWalletBackend.wanted(arguments) ? FixtureWalletBackend(arguments: arguments) : nil
+        let wallet = WalletStore(backend: fixtureWallet ?? supabase,
+                                 isAccount: fixtureWallet != nil ? { true } : { [weak account] in account?.isSignedIn ?? false })
+        self.wallet = wallet
+        // 고정 화면(`-fake…`)은 미션도 고정 서버로 돌아 계정이 있는 것으로 보고, `-fakeMissionsSignedOut`만 로그인 전이다.
+        let fixtureMissions = missionBackend == nil && FixtureMissionBackend.wanted(arguments)
+        self.fixtureMissions = fixtureMissions
+        self.fixtureMissionAward = fixtureMissions ? FixtureMissionBackend.award(arguments) : nil
+        let signedOutMissions = FixtureMissionBackend.signedOut(arguments)
+        let missions = MissionStore(
+            backend: missionBackend ?? (fixtureMissions ? FixtureMissionBackend(arguments: arguments, wallet: fixtureWallet) : supabase),
+            isAccount: missionBackend != nil ? { true } : fixtureMissions ? { !signedOutMissions }
+                : { [weak account] in account?.isSignedIn ?? false },
+            defaults: missionDefaults)
+        missions.onBalance = { [weak wallet] balance in wallet?.noteBalance(balance) }
+        self.missions = missions
         self.fixtureRooms = roomBackend == nil && FixtureRoomBackend.wanted(arguments)
         self.rooms = RoomStore(backend: roomBackend ?? (fixtureRooms ? FixtureRoomBackend(arguments: arguments) : supabase))
         self.tournaments = fixtureRooms ? FixtureTournamentBackend(arguments: arguments) : supabase
@@ -186,6 +207,17 @@ final class AppContainer {
             Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
         }
         if let raw = argument("-openCodeMenu"), let game = GameID(rawValue: raw) { status = .codeMenu(game) }
+        if fixtureMissionAward != nil { showFixtureMissionAward() }
+    }
+
+    /// UI 시험 전용(`-fakeMissionAward <id>`): 잠시 뒤 그 미션을 이룬 것으로 청구해 `missions.recent`에 달성이 들어오게 한다.
+    func showFixtureMissionAward() {
+        guard let id = fixtureMissionAward else { return }
+        Task { [weak self] in
+            guard let delay = self?.fixtureAwardDelay else { return }
+            try? await Task.sleep(for: delay)
+            self?.missions.achieve([id], evidence: .ticket(UUID()))
+        }
     }
 
     /// 허브가 뜰 때마다 부른다. 로그인과 신원 잇기는 처음 한 번뿐이고, 전적만 매번 다시 읽는다.
@@ -199,6 +231,7 @@ final class AppContainer {
         }
         await records.reload()
         await wallet.refresh()
+        await missions.refresh()
         // 앱을 다시 열었을 때 앉아 있던 대기실을 찾아 허브에서 돌아갈 수 있게 한다.
         if account.isSignedIn { await rooms.loadMine() }
     }
@@ -215,19 +248,41 @@ final class AppContainer {
         await linkGameCenterIfAccount()
         await records.reload()
         await wallet.refresh()
+        await missions.refresh()
+    }
+
+    // MARK: 미션
+
+    /// 메뉴에서 연 컴퓨터 판이 이룬 미션을 그 판의 컴퓨터 표를 근거로 알린다. 표가 없는 판(로그인하지 않았거나 표를 받지 못한 판)은
+    /// 세지 않는다. `WalletStore.finishComputerGame`이 표를 지우기 전에 불러야 한다. 고정 판은 표가 없어도 청구한다.
+    private func achieveComputerMissions(_ ids: Set<String>, game: String) {
+        guard !ids.isEmpty else { return }
+        if let ticket = wallet.computerTicket(game: game) { missions.achieve(ids, evidence: .ticket(ticket)) }
+        else if fixtureMissions { missions.achieve(ids, evidence: .ticket(UUID())) }
+    }
+
+    /// 새 판을 열 때 앞 판을 접고 앞 판의 달성 표시를 치운다.
+    private func openGame() {
+        stopCurrentGame()
+        missions.clearRecent()
     }
 
     /// 끝난 온라인 판의 결과를 지갑에 보고하고 결과 카드가 볼 돈을 읽는다. 로컬 판은 그냥 지나간다.
-    func trackMoney<G: Game>(_ match: OnlineMatch<G>) async {
+    /// 메뉴에서 연 컴퓨터 판과 온라인 판은 그 판이 이룬 미션도 알린다(대기실의 컴퓨터 판·관전·같은 기기 대전은 세지 않는다).
+    func trackMoney<G: MissionGame>(_ match: OnlineMatch<G>) async {
         // 관전한 남의 대진 판은 보고하지 않는다(서버도 대국자의 보고만 받는다).
         if match.isSpectating { return }
         if case .versusBot = match.mode, roomGame != nil { await rooms.finishBot(); return }
         if case .versusBot = match.mode {
             let human = match.participants.firstIndex(where: \.isHuman) ?? 0
+            // 표 받기가 끝난 뒤, 컴퓨터 보상 청구가 표를 지우기 전에 미션의 근거로 잡는다.
+            await ticketTask?.value
+            achieveComputerMissions(MissionReport.finished(match), game: G.id)
             await wallet.finishComputerGame(won: match.outcome == .win(seat: human))
             return
         }
         guard case .online(let id) = match.mode, let uuid = UUID(uuidString: id) else { return }
+        missions.achieve(MissionReport.finished(match), evidence: .match(uuid))
         let outcome: LocalOutcome = switch match.outcome {
         case .win(let seat)?: .win(seat: seat)
         case .draw?: .draw
@@ -240,10 +295,13 @@ final class AppContainer {
         if case .versusBot = session.record.mode, roomGame != nil { await rooms.finishBot(); return }
         if case .versusBot = session.record.mode {
             let human = session.participants.firstIndex(where: \.isHuman) ?? 0
+            await ticketTask?.value
+            achieveComputerMissions(MissionReport.finished(session), game: GameID.yacht.rawValue)
             await wallet.finishComputerGame(won: session.visibleState.phase == .finished && session.winnerSeat == human)
             return
         }
         guard case .online(let id) = session.record.mode, let uuid = UUID(uuidString: id) else { return }
+        missions.achieve(MissionReport.finished(session), evidence: .match(uuid))
         let outcome: LocalOutcome
         if let end = session.serverEnd { outcome = end.winnerSeat.map { .win(seat: $0) } ?? .draw }
         else if session.visibleState.phase == .finished {
@@ -674,8 +732,11 @@ final class AppContainer {
         savedSeotda = nil
         snakesStore.clear()
         savedSnakes = nil
-        Task { await wallet.beginComputerGame(game: game, level: level) }
+        ticketTask = Task { await wallet.beginComputerGame(game: game, level: level) }
     }
+
+    /// 지금 받고 있는 컴퓨터 표. 판이 끝났을 때 이 일이 끝난 뒤에 표를 읽는다.
+    @ObservationIgnored private var ticketTask: Task<Void, Never>?
 
     /// 저장된 섯다 경기. 메뉴의 이어 하기 카드에 쓰고, 저장이 바뀌는 곳(새 경기·이어 하기 실패·메뉴로 돌아옴)마다 다시 읽는다.
     private(set) var savedSeotda: SeotdaSave?
@@ -694,7 +755,13 @@ final class AppContainer {
         let match = SeotdaLocalMatch(computers: Array(repeating: level, count: max(1, min(3, computers))),
                                      seed: UInt64.random(in: 1...UInt64.max), store: seotdaStore,
                                      rewards: WalletSeotdaRewards(wallet: wallet), hands: seotdaHands, openingTiming: openingTiming)
+        countMissions(match)
         launchSeotda(match)
+    }
+
+    /// 메뉴에서 연 섯다 컴퓨터 판은 손마다 이룬 미션을 그 판의 표로 알린다(방의 컴퓨터 판에는 잇지 않는다).
+    private func countMissions(_ match: SeotdaLocalMatch) {
+        match.onMissions = { [weak self] ids in self?.achieveComputerMissions(ids, game: Seotda.id) }
     }
 
     /// 섯다 방에서 사람 하나와 컴퓨터(좌석마다의 단계)로 여는 기기 안 판. 보상이 없고 이어 하기로 남기지 않는다.
@@ -725,11 +792,12 @@ final class AppContainer {
             savedSeotda = nil
             return
         }
+        countMissions(match)
         launchSeotda(match)
     }
 
     private func launchSeotda(_ match: SeotdaLocalMatch) {
-        stopCurrentGame()
+        openGame()
         if instantComputer { match.thinking = 0...0 }
         status = .playingSeotda(match)
         match.start()
@@ -761,7 +829,13 @@ final class AppContainer {
         let match = SnakesLocalMatch(computers: computers, map: chosen, seed: snakesSeed ?? UInt64.random(in: 1...UInt64.max),
                                      store: snakesStore, rewards: WalletSnakesRewards(wallet: wallet), hands: seotdaHands,
                                      openingTiming: openingTiming)
+        countMissions(match)
         launchSnakes(match)
+    }
+
+    /// 메뉴에서 연 뱀주사위 컴퓨터 판은 굴림마다 이룬 미션을 그 판의 표로 알린다(방의 컴퓨터 판에는 잇지 않는다).
+    private func countMissions(_ match: SnakesLocalMatch) {
+        match.onMissions = { [weak self] ids in self?.achieveComputerMissions(ids, game: Snakes.id) }
     }
 
     /// 결과의 "한 판 더": 같은 컴퓨터 수·같은 맵으로 새 경기를 연다.
@@ -798,11 +872,12 @@ final class AppContainer {
             savedSnakes = nil
             return
         }
+        countMissions(match)
         launchSnakes(match)
     }
 
     private func launchSnakes(_ match: SnakesLocalMatch) {
-        stopCurrentGame()
+        openGame()
         if instantComputer { match.rollDelay = 0...0 }
         status = .playingSnakes(match)
         match.start()
@@ -840,7 +915,7 @@ final class AppContainer {
         match.onLogChanged = { data in
             if let data { saved.moveLog = data; try? store.save(saved) } else { try? store.clear() }
         }
-        stopCurrentGame()
+        openGame()
         status = .playingMatgo(match)
         match.startComputer()
         return true
@@ -900,7 +975,7 @@ final class AppContainer {
         } else {
             match.startListening()
         }
-        stopCurrentGame()
+        openGame()
         status = .playingOmok(match)
         match.startComputer()
         return true
@@ -954,7 +1029,7 @@ final class AppContainer {
         } else {
             match.startListening()
         }
-        stopCurrentGame()
+        openGame()
         status = .playingCupPong(match)
         match.startComputer()
         return true
@@ -1017,7 +1092,7 @@ final class AppContainer {
         } else {
             match.startListening()
         }
-        stopCurrentGame()
+        openGame()
         status = .playingArchery(match)
         match.startComputer()
         return true
@@ -1072,7 +1147,7 @@ final class AppContainer {
         } else {
             match.startListening()
         }
-        stopCurrentGame()
+        openGame()
         status = .playingAlkkagi(match)
         match.startComputer()
         return true
@@ -1238,6 +1313,9 @@ final class AppContainer {
 
     /// 온라인 뱀주사위 판을 연다. 끝나거나 내가 나가면 서버가 정산한 손익을 읽어 결과에 넣는다.
     func launchSnakesOnline(_ match: SnakesOnlineMatch) {
+        match.onMissions = { [weak self, weak match] ids in
+            if let match { self?.missions.achieve(ids, evidence: .match(match.matchID)) }
+        }
         match.onFinished = { [weak self, weak match] in
             guard let self, let match else { return }
             Task {
@@ -1246,13 +1324,16 @@ final class AppContainer {
                 if let money = self.wallet.money(for: match.matchID), money.state != .pending { match.settledNet = money.amount }
             }
         }
-        stopCurrentGame()
+        openGame()
         status = .playingSnakesOnline(match)
         match.start()
     }
 
     /// 온라인 섯다 판을 연다. 끝나거나 내가 일어나면 서버가 정산한 손익을 읽어 결과에 넣는다.
     func launchSeotdaOnline(_ match: SeotdaOnlineMatch) {
+        match.onMissions = { [weak self, weak match] ids in
+            if let match { self?.missions.achieve(ids, evidence: .match(match.matchID)) }
+        }
         match.onFinished = { [weak self, weak match] in
             guard let self, let match else { return }
             Task {
@@ -1261,13 +1342,16 @@ final class AppContainer {
                 if let money = self.wallet.money(for: match.matchID), money.state != .pending { match.settledNet = money.amount }
             }
         }
-        stopCurrentGame()
+        openGame()
         status = .playingSeotdaOnline(match)
         match.start()
     }
 
     /// 온라인 맞고 판을 연다. 끝나면 서버가 곧바로 정산한 돈을 읽어 결과에 넣는다.
     func launchMatgoOnline(_ match: MatgoOnlineMatch) {
+        match.onMissions = { [weak self, weak match] ids in
+            if let match { self?.missions.achieve(ids, evidence: .match(match.matchID)) }
+        }
         match.onFinished = { [weak self, weak match] in
             guard let self, let match else { return }
             Task {
@@ -1278,7 +1362,7 @@ final class AppContainer {
                 if let money = self.wallet.money(for: match.matchID), money.state == .settled { match.settledMoney = money.amount }
             }
         }
-        stopCurrentGame()
+        openGame()
         status = .playingMatgoOnline(match)
         match.start()
     }
@@ -1364,7 +1448,7 @@ final class AppContainer {
         } else {
             session.resumeTurnOwner()
         }
-        stopCurrentGame()
+        openGame()
         status = .playing(session)
     }
 
