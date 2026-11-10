@@ -95,6 +95,13 @@ final class P22ScreenLayoutUITests: XCTestCase {
                 XCTAssertTrue(roll.isHittable)
                 for id in seats { XCTAssertFalse(item(app, id).frame.intersects(roll.frame)) }
             }
+            if game == "yacht" && large {
+                let roll = app.buttons["action.roll"]
+                reveal(app, roll)
+                XCTAssertTrue(roll.isHittable)
+                XCTAssertTrue(screen.contains(roll.frame), "큰 글자에서도 주사위를 굴릴 수 있어야 한다")
+                capture(app, suffix + "-controls")
+            }
             if game == "matgo" && long && large {
                 let viewport = app.scrollViews.firstMatch.frame.intersection(screen)
                 XCTAssertGreaterThanOrEqual(viewport.height, 280, "명패가 패를 조작할 영역을 가린다")

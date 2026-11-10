@@ -249,8 +249,12 @@ final class WalletUITests: XCTestCase {
         let line = element(app, "result.money")
         XCTAssertTrue(line.waitForExistence(timeout: 20))
         XCTAssertTrue(line.label.contains("−10만 원"), line.label)
-        capture(app, "wallet-result-ax5")
+        capture(app, "p22-yacht-result-ax5")
         XCTAssertTrue(onScreen(app, line), "\(line.frame)")
+        let menu = app.buttons["result.menu"]
+        revealEntry(app, menu)
+        XCTAssertTrue(onScreen(app, menu) && menu.isHittable)
+        capture(app, "p22-yacht-result-ax5-controls")
     }
 
 
