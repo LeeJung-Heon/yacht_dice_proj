@@ -133,13 +133,13 @@ enum MatgoGuide {
                 Item(id: "point", title: "점당", value: points.map(Won.text).joined(separator: " · "),
                      detail: "방장이 고르고, 이긴 사람이 받는 돈은 (먹은 패 점수 + 고 가산) × 모든 배수 × 점당이다."),
                 Item(id: "seat", title: "앉기", value: "점당 × \(seatRatio)",
-                     detail: "쓸 수 있는 돈이 점당의 \(seatRatio)배 이상이어야 앉고 준비할 수 있다."),
+                     detail: "쓸 수 있는 돈이 한 판 최대 금액인 점당의 \(seatRatio)배 이상이어야 방을 만들고 앉고 준비할 수 있으며, 모자라면 대기실에서 나오게 된다."),
                 Item(id: "hold", title: "한 판 최대", value: "점당 × \(holdRatio)",
-                     detail: "시작할 때 각자 쓸 수 있는 돈과 점당의 \(holdRatio)배 가운데 작은 쪽을 묶고, 진 사람은 묶은 만큼까지만 내며, \(Won.text(smallest)) 방이면 최대 \(Won.text(StakeRules.maxHold(for: .matgo, stake: smallest) ?? 0))이다."),
+                     detail: "시작할 때 각자 점당의 \(holdRatio)배를 묶고, 진 사람은 묶은 만큼까지만 내며, \(Won.text(smallest)) 방이면 최대 \(Won.text(StakeRules.maxHold(for: .matgo, stake: smallest) ?? 0))이다."),
                 Item(id: "clock", title: "한 차례", value: "90초",
                      detail: "시간이 넘으면 서버가 가장 낮은 월의 패를 내는 식으로 대신 두고 고·스톱은 스톱하며, 세 번 이어 넘기면 점수와 상관없이 지고 나가기와 같은 돈을 낸다."),
-                Item(id: "leave", title: "나가기", value: "점당 × 7 × 나가리",
-                     detail: "패를 받은 뒤 나가거나 자리를 오래 비우면 지고 점당의 7배에 쌓인 나가리 배수를 곱해 내며, 가위바위보 중에 나가면 무효로 모두 돌려받는다."),
+                Item(id: "leave", title: "나가기", value: "점당 × \(holdRatio)",
+                     detail: "패를 받은 뒤 나가거나 자리를 오래 비우면 지고 한 판 최대 금액인 점당의 \(holdRatio)배를 내며, 가위바위보 중에 나가면 무효로 모두 돌려받는다."),
             ]))
         }
         return sections

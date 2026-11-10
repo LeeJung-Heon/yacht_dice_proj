@@ -127,7 +127,11 @@ final class FixtureRoomBackend: RoomBackend {
         lobbyGame = game
         let candidates = lobbyScenario == "empty" ? [] : lobbyScenario == "filtered" ? lobbyRooms.filter(\.locked) : lobbyRooms
         return candidates.map { configured($0, game: game) }
-            .filter { room in (!openSeat || !room.isFull) && (!noPassword || !room.locked) && (maxStake.map { room.stake <= $0 } ?? true) }
+            // 서버처럼 "갈 수 있는 판돈"은 그 방에 앉는 데 필요한 돈(`stake_minimum`)이 내 돈 안인 방이다.
+            .filter { room in
+                (!openSeat || !room.isFull) && (!noPassword || !room.locked)
+                    && (maxStake.map { StakeRules.minimumBalance(for: GameID(rawValue: game), stake: room.stake) <= $0 } ?? true)
+            }
     }
 
     /// 각 게임의 로비에 허용된 인원만 놓는다. 다섯째 4인 방은 활쏘기·오목·알까기에서 토너먼트다.
