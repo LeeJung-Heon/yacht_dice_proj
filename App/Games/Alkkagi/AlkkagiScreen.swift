@@ -356,15 +356,27 @@ struct AlkkagiScreen: View {
                     .accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu").accessibilityLabel(returnLabel)
                 Text("알까기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                 Spacer(minLength: 4)
-                Text(statusText)
-                    .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
-                if tournament == nil || !typeSize.isAccessibilitySize { headerTurn }
+                if !typeSize.isAccessibilitySize {
+                    Text(statusText)
+                        .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                    headerTurn
+                }
                 if !spectating, let reactions = match.reactions {
                     ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
                 }
             }
             .lineLimit(1)
-            if tournament != nil && typeSize.isAccessibilitySize { headerTurn }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            if typeSize.isAccessibilitySize {
+                HStack(spacing: 8) {
+                    Text(statusText)
+                        .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                    Spacer(minLength: 4)
+                    headerTurn
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
             MatchStakeChip(game: .alkkagi, stake: tournament == nil ? match.stake : nil)
         }
         .padding(.horizontal, 16).padding(.top, 8)

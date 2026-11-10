@@ -69,6 +69,14 @@ final class P22ScreenLayoutUITests: XCTestCase {
             XCTAssertTrue(stake.waitForExistence(timeout: 10))
             let screen = app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1)
             XCTAssertTrue(screen.contains(stake.frame), stake.debugDescription)
+            if game == "alkkagi" && large {
+                let title = app.staticTexts["알까기"]
+                let status = item(app, "header.status")
+                let turn = item(app, "header.turn")
+                XCTAssertGreaterThanOrEqual(status.frame.minY, title.frame.maxY, "큰 글자의 상태는 제목 아래에서 읽는다")
+                XCTAssertFalse(status.frame.intersects(turn.frame))
+                for label in [title, status, turn] { XCTAssertTrue(screen.contains(label.frame)) }
+            }
             let suffix = "\(game)\(long ? "-long" : "")-\(large ? "ax5" : "l")"
             capture(app, suffix)
             for id in seats {
