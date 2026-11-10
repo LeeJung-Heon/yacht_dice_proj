@@ -1,0 +1,64 @@
+Attributes: Application, 0x11c36a1c0, pid: 65920, label: '요트 다이스'
+Element subtree:
+ →Application, 0x11c36a1c0, pid: 65920, label: '요트 다이스'
+    Window (Main), 0x11c3692c0, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x11c368640, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x11c36bd40, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x11c36af80, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x11c36b200, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x11c369b80, {{0.0, 0.0}, {402.0, 874.0}}
+                NavigationBar, 0x11c369400, {{0.0, 62.0}, {402.0, 54.0}}, identifier: '요트 다이스 로비'
+                  Other, 0x11c36ae40, {{20.0, 66.0}, {36.0, 36.0}}, identifier: 'lobby.back', label: '게임 메뉴로'
+                    Other, 0x11c36b340, {{20.0, 66.0}, {36.0, 36.0}}
+                      Button, 0x11c36b0c0, {{28.0, 66.0}, {20.0, 36.0}}, identifier: 'lobby.back', label: '게임 메뉴로'
+                  StaticText, 0x113e32a80, {{145.3, 73.7}, {111.3, 20.7}}, label: '요트 다이스 로비'
+                Other, 0x11c33c000, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x11c33c140, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x11c33c280, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x11c33c3c0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Image, 0x11c33c500, {{-128.7, -515.7}, {659.3, 1389.7}}
+                        ScrollView, 0x11c33c640, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x11c33c780, {{0.0, 0.0}, {402.0, 874.0}}
+                            Other, 0x11c33c8c0, {{0.0, 0.0}, {402.0, 170.8}}
+                          Other, 0x11c33ca00, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x11c33cb40, {{0.0, 116.0}, {402.0, 319.3}}
+                            StaticText, 0x11c33cc80, {{16.0, 132.2}, {56.3, 24.0}}, identifier: 'lobby.heading', label: '열린 방'
+                            Button, 0x11c33cdc0, {{303.0, 132.0}, {83.0, 24.3}}, identifier: 'hub.balance', label: '잔액 32만 원'
+                              Button, 0x11c33cf00, {{303.0, 132.0}, {83.0, 24.3}}, label: '32만 원'
+                                StaticText, 0x11c33d040, {{313.0, 137.0}, {17.0, 14.3}}, label: '🪙'
+                                StaticText, 0x11c33d180, {{335.0, 137.0}, {41.0, 14.3}}, label: '32만 원'
+                            Button, 0x11c33d2c0, {{16.0, 168.3}, {44.0, 38.0}}, identifier: 'lobby.filter.openSeat', label: '빈자리 있는 방', value: 켜짐, Selected
+                            Button, 0x11c33d400, {{68.0, 168.3}, {44.0, 38.0}}, identifier: 'lobby.filter.noPassword', label: '비밀번호 없는 방', value: 꺼짐
+                            Button, 0x11c33d540, {{120.0, 168.3}, {44.0, 38.0}}, identifier: 'lobby.filter.affordable', label: '내 잔액으로 갈 수 있는 판돈', value: 꺼짐
+                            Image, 0x11c33d680, {{186.3, 257.3}, {29.7, 29.7}}, identifier: 'lobby.empty.art', label: '빈 탁자'
+                            StaticText, 0x11c33d7c0, {{153.2, 322.3}, {95.7, 20.3}}, identifier: 'lobby.empty', label: '열린 방이 없다'
+                            Button, 0x11c33d900, {{32.0, 358.7}, {338.0, 48.7}}, identifier: 'lobby.create', label: '방 만들기'
+                              Image, 0x11c33da40, {{156.7, 372.0}, {18.0, 18.0}}, identifier: 'plus.circle.fill', label: '추가'
+                              StaticText, 0x11c33db80, {{156.7, 370.7}, {90.0, 20.3}}, label: '방 만들기'
+                          Other, 0x11c33dcc0, {{369.0, 116.0}, {30.0, 696.0}}, label: '수직 스크롤 막대, 1페이지', value: 0%
+                            Other, 0x11c33de00, {{396.0, 523.7}, {3.0, 285.3}}
+                          Other, 0x11c33df40, {{369.0, 116.0}, {30.0, 696.0}}, label: '수직 스크롤 막대, 1페이지', value: 0%
+                            Other, 0x11c33e080, {{396.0, 523.7}, {3.0, 285.3}}
+                Other, 0x11c33e1c0, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x11c33e300, {{0.0, 0.0}, {402.0, 874.0}}
+              Alert, 0x11c33e440, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x11c33e580, {{0.0, 0.0}, {402.0, 874.0}}
+                ScrollView, 0x11c33e6c0, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x11c33e800, {{0.0, 62.0}, {402.0, 778.0}}
+                    StaticText, 0x11c33e940, {{32.0, 322.7}, {108.3, 24.0}}, identifier: 'room.notice.title', label: '방에서 나왔다'
+                    StaticText, 0x11c33ea80, {{32.0, 360.7}, {214.7, 18.0}}, label: '보유금이 이 방의 최대 판돈보다 적다'
+                    StaticText, 0x11c33ebc0, {{32.0, 392.7}, {338.0, 44.3}}, identifier: 'room.notice.room', label: '친구끼리 한 판 · 요트 다이스'
+                    StaticText, 0x11c33ed00, {{44.0, 463.0}, {133.3, 18.0}}, identifier: 'room.notice.required', label: '필요한 돈 🪙 10만 원'
+                    StaticText, 0x11c33ee40, {{44.0, 491.0}, {124.0, 18.0}}, identifier: 'room.notice.balance', label: '내 돈 🪙 3만 5천 원'
+                    Button, 0x11c33ef80, {{32.0, 535.0}, {338.0, 48.3}}, identifier: 'room.notice.ok', label: '확인'
+                  Other, 0x11c33f0c0, {{369.0, 62.0}, {30.0, 750.0}}, label: '수직 스크롤 막대, 1페이지', value: 0%
+                    Other, 0x11c33f200, {{396.0, 65.0}, {3.0, 744.0}}
+                  Other, 0x11c33f340, {{369.0, 62.0}, {30.0, 750.0}}, label: '수직 스크롤 막대, 1페이지', value: 0%
+                    Other, 0x11c33f480, {{396.0, 65.0}, {3.0, 744.0}}
+Path to element:
+ →Application, 0x11c36a1c0, pid: 65920, label: '요트 다이스'
+Query chain:
+ →Find: Target Application 'com.leejungheon.yachtdice.YachtDice'
+  Output: {
+    Application, 0x11c33f5c0, pid: 65920, label: '요트 다이스'
+  }
