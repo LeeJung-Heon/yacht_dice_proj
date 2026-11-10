@@ -14,7 +14,7 @@ struct WalletStatus: Decodable, Equatable, Sendable {
 struct WalletEntry: Decodable, Identifiable, Equatable, Sendable {
     /// 서버 `wallet_entries.kind`. 이 앱이 모르는 값(나중에 생기는 종류)은 `other`로 읽어 내역 목록 전체가 깨지지 않게 한다.
     enum Kind: String, Decodable, Sendable {
-        case start, attendance, bot, win, loss, mission, other
+        case start, attendance, bot, win, loss, mission, grant, other
 
         init(from decoder: any Decoder) throws {
             self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
