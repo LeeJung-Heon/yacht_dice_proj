@@ -50,13 +50,16 @@ final class TournamentMatchUITests: XCTestCase {
             capture(app, "leave-\(game)")
             // 모달 속성은 VoiceOver 탐색을 제한하고, 덮개는 뒤 판의 터치를 막는다.
             XCTAssertTrue(app.alerts.containing(.button, identifier: "tournament.leave.stay").firstMatch.exists)
-            XCTAssertFalse(back.isHittable)
+            // XCTest는 숨긴 SwiftUI 단추도 조회하므로 실제 조작 불가 상태를 확인한다.
+            XCTAssertFalse(back.isEnabled)
             app.buttons["tournament.leave.stay"].tap()
             XCTAssertTrue(element(app, "tournament.band").exists)
-            XCTAssertTrue(back.exists)
+            XCTAssertTrue(back.waitForExistence(timeout: 3))
+            XCTAssertTrue(back.isEnabled)
             back.tap()
             app.buttons["tournament.leave.confirm"].tap()
-            XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
+            // AX5의 아래쪽 게임 타일은 아직 생성되지 않을 수 있으므로 허브 상단으로 복귀를 확인한다.
+            XCTAssertTrue(app.buttons["hub.profile"].waitForExistence(timeout: 5))
             app.terminate()
         }
     }
@@ -112,7 +115,7 @@ final class TournamentMatchUITests: XCTestCase {
                 XCTAssertFalse(element(app, "reaction.burst").exists)
                 capture(app, "match-\(game)-spectate-\(large ? "ax5" : "l")")
                 leave.tap()
-                XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["hub.profile"].waitForExistence(timeout: 5))
                 app.terminate()
             }
         }

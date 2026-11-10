@@ -9,7 +9,7 @@ private struct TournamentLeaveConfirmation: ViewModifier {
         ZStack {
             content
                 .allowsHitTesting(!isPresented)
-                .accessibilityElement(children: isPresented ? .ignore : .contain)
+                .disabled(isPresented)
                 .accessibilityHidden(isPresented)
             if isPresented {
                 LeaveTournamentMatchPopup(onStay: { isPresented = false }, onLeave: {
