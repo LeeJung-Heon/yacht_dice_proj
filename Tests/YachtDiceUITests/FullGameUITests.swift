@@ -168,11 +168,12 @@ extension XCUIElement {
             if exists && isEnabled && isHittable { return true }
             if exists {
                 let scrollView = app.scrollViews.firstMatch
-                if scrollView.exists, frame.maxY > scrollView.frame.maxY {
-                    scrollView.swipeUp()
-                } else if scrollView.exists, frame.minY < scrollView.frame.minY {
-                    // 위로 벗어났으면(앞선 스와이프가 지나쳤을 때) 되돌린다
-                    scrollView.swipeDown()
+                if scrollView.exists, frame.maxY > scrollView.frame.maxY || frame.minY < scrollView.frame.minY {
+                    // 짧은 점수판에서 관성 스와이프로 목표 행을 지나치지 않게 조금씩 옮긴다.
+                    let down = frame.minY < scrollView.frame.minY
+                    let start = scrollView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.35 : 0.7))
+                    let end = scrollView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.65 : 0.4))
+                    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
                 }
             }
             _ = app.wait(for: .runningForeground, timeout: 0.2)

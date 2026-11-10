@@ -110,7 +110,8 @@ final class TournamentMatchUITests: XCTestCase {
                 XCTAssertFalse(element(app, "reaction.burst").exists)
                 capture(app, "match-\(game)-spectate-\(large ? "ax5" : "l")")
                 leave.tap()
-                XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
+                // 큰 글자의 허브에서는 아래 게임 타일이 지연 생성되므로 위쪽 계정 단추로 복귀를 확인한다.
+                XCTAssertTrue(app.buttons["hub.profile"].waitForExistence(timeout: 5))
                 app.terminate()
             }
         }

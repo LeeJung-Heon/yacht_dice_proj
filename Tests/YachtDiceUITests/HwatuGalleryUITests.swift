@@ -13,6 +13,22 @@ final class HwatuGalleryUITests: XCTestCase {
         return app
     }
 
+    /// 좁은 화면의 여섯 열은 스크롤하며 각 패를 확인한다.
+    @MainActor private func reveal(_ card: XCUIElement, in app: XCUIApplication) {
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<20 {
+            let window = app.windows.firstMatch.frame
+            let top = app.navigationBars.firstMatch.frame.maxY + 8
+            let visible = CGRect(x: window.minX, y: top, width: window.width, height: window.maxY - top - 36)
+            if card.exists && visible.contains(card.frame) { return }
+            let down = card.exists && card.frame.minY < visible.minY
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.35 : 0.7))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.65 : 0.4))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        XCTFail("화투 패를 화면 안으로 옮기지 못했다: \(card.identifier)")
+    }
+
     @MainActor
     private func checkGallery(large: Bool, reducedMotion: Bool = false) {
         let app = launch(large: large, reducedMotion: reducedMotion)
@@ -33,6 +49,7 @@ final class HwatuGalleryUITests: XCTestCase {
             for kind in month {
                 let id = String(format: "%02d-%@", index + 1, kind)
                 let card = app.images["hwatu.card.\(id)"]
+                reveal(card, in: app)
                 XCTAssertTrue(card.exists, id)
                 let name = index == 11 && kind == "gwang" ? "비광" : names[kind]!
                 XCTAssertEqual(card.label, "\(index + 1)월 \(name)")
@@ -41,6 +58,7 @@ final class HwatuGalleryUITests: XCTestCase {
             }
         }
         let normal = app.buttons["hwatu.state.normal"]
+        reveal(normal, in: app)
         XCTAssertEqual(normal.label, "1월 광")
         XCTAssertEqual(app.images["hwatu.state.lifted"].value as? String, "선택됨")
         XCTAssertEqual(app.images["hwatu.state.playable"].value as? String, "낼 수 있음, 쌍피로 씀")

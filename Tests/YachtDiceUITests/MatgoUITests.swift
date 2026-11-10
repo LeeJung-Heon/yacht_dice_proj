@@ -463,7 +463,7 @@ final class MatgoUITests: XCTestCase {
                 let app = launch("online-leave", large: large, narrow: narrow, reduced: true, phone17e: phone17e)
                 let warning = item(app, "matgo.leave.warning")
                 XCTAssertTrue(warning.waitForExistence(timeout: 8))
-                XCTAssertEqual(warning.label, "잃을 돈 7,000원")
+                XCTAssertEqual(warning.label, "잃을 돈 10만 원")
                 XCTAssertFalse(app.buttons["matgo.play"].isHittable)
                 let confirm = app.buttons["matgo.leave.confirm"]
                 reveal(app, confirm)

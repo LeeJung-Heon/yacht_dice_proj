@@ -241,7 +241,8 @@ final class LobbyUITests: XCTestCase {
             let sizeArguments = size == "17e" ? ["-matgo17e"] : size == "375pt" ? ["-matgoOnlineNarrow"] : []
             for large in [false, true] {
                 let suffix = (large ? "-ax5" : "-l") + (size == "default" ? "" : size == "17e" ? "-17e-390x844" : "-375pt")
-                let app = launch(["-fakeLobby"] + sizeArguments, large: large)
+                // 점당 5,000원을 고르려면 최대 손실 50만 원 이상의 잔액이 필요하다.
+                let app = launch(["-fakeLobby", "-fakeWalletBalance", "1000000"] + sizeArguments, large: large)
                 openLobby(app, game: "matgo")
                 let room = app.buttons["lobby.room.\(Self.roomIDs[0])"]
                 XCTAssertTrue(room.waitForExistence(timeout: 5))
@@ -329,7 +330,9 @@ final class LobbyUITests: XCTestCase {
             let chip = app.buttons["create.stake.\(amount)"]
             XCTAssertTrue(chip.exists)
             XCTAssertTrue(chip.label.contains("점당") && chip.label.contains("최대 \(maximum)"), chip.label)
-            XCTAssertEqual(chip.isEnabled, amount != 50000)
+            // 기본 잔액 32만 원에서는 최대 손실이 10만 원인 첫 금액만 고른다.
+            XCTAssertEqual(chip.isEnabled, amount == 1000)
+            if amount > 1000 { XCTAssertTrue(chip.label.contains("잔액 부족"), chip.label) }
         }
         XCTAssertFalse(app.buttons["create.stake.100000"].exists)
         XCTAssertTrue(app.buttons["create.stake.50000"].label.contains("잔액 부족"))

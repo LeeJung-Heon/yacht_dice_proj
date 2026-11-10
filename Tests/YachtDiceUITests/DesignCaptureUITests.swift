@@ -63,11 +63,19 @@ extension DesignCaptureUITests {
 
     @MainActor private func auditReveal(_ element: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), element.identifier)
-        for _ in 0..<6 {
-            if element.isHittable && app.frame.insetBy(dx: 0, dy: 70).contains(element.frame) { break }
-            app.swipeUp()
+        for _ in 0..<20 {
+            let window = app.windows.firstMatch.frame
+            let navigation = app.navigationBars.firstMatch
+            let top = navigation.exists ? navigation.frame.maxY + 8 : window.minY + 70
+            let visible = CGRect(x: window.minX, y: top, width: window.width, height: window.maxY - top - 36)
+            if element.isHittable && visible.contains(element.frame) { return }
+            // 큰 글자에서 목표를 지나쳤으면 반대 방향으로 조금 되돌린다.
+            let down = element.frame.minY < visible.minY
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.35 : 0.7))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.65 : 0.4))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
         }
-        XCTAssertTrue(element.isHittable, element.identifier)
+        XCTFail("캡처할 요소를 화면 안으로 옮기지 못했다: \(element.identifier), \(element.frame)")
     }
 
     @MainActor func test_곡률_허브와_메뉴와_가위바위보() {

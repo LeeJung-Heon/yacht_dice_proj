@@ -51,8 +51,9 @@ final class MatgoOnlineUITests: XCTestCase {
         app.buttons["matgo.back"].tap()
         let confirm = app.buttons["matgo.leave.confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 3))
-        let money = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7,000'")).firstMatch
-        XCTAssertTrue(money.exists, "나가면 잃을 돈 7,000원")
+        let money = app.descendants(matching: .any).matching(identifier: "matgo.leave.warning").firstMatch
+        // P22에서는 점당 1,000원의 최대 손실인 100배를 낸다.
+        XCTAssertEqual(money.label, "잃을 돈 10만 원")
         confirm.tap()
         XCTAssertTrue(app.buttons["menu.back"].waitForExistence(timeout: 5), "판을 닫고 맞고 메뉴로 돌아간다")
     }
