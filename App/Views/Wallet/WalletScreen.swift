@@ -69,6 +69,7 @@ struct WalletScreen: View {
             .accessibilityIdentifier("wallet.held")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .walletMissionSummary()
         .paperCard(padding: 16)
     }
 
