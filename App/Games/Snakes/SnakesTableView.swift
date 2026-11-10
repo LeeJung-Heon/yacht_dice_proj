@@ -98,7 +98,9 @@ struct SnakesTableView: View {
                     HStack(spacing: 5) {
                         Image(systemName: SnakesStyle.symbol(seat.token)).font(.system(size: 16, weight: .bold))
                             .foregroundStyle(SnakesStyle.color(seat.seat)).accessibilityHidden(true)
-                        if large { Text(seat.name).font(.caption2.bold()).fixedSize(horizontal: false, vertical: true)
+                        if large { SeatNameMoney(name: seat.name, money: seat.money, seat: seat.seat).font(.caption2.bold()).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(seat.name + SeatMoneyText.reading(seat.money))
                             .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
                         else { Spacer(minLength: 0) }
                         if seat.isTurn { Image(systemName: "smallcircle.filled.circle").font(.system(size: 12)).accessibilityHidden(true) }
@@ -113,8 +115,10 @@ struct SnakesTableView: View {
                                 .accessibilityIdentifier("snakes.seat.\(seat.seat).present")
                         }
                     }
-                    if !large { Text(seat.name).font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
+                    if !large { SeatNameMoney(name: seat.name, money: seat.money, seat: seat.seat).font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(seat.name + SeatMoneyText.reading(seat.money))
+                            .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
                     Text("\(seat.cell)칸").font(.caption2.monospacedDigit()).foregroundStyle(SnakesStyle.secondary)
                         .accessibilityIdentifier("snakes.seat.\(seat.seat).cell")
                     if !seat.left, let away = clock?.away(seat.seat) {

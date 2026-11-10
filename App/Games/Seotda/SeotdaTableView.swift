@@ -226,9 +226,11 @@ struct SeotdaTableView: View {
                     .frame(width: large ? 28 : 24, height: large ? 28 : 24)
                     .background(seat.isTurn ? theme.brass : theme.raised, in: Circle())
                     .accessibilityHidden(true)
-                Text(seat.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                SeatNameMoney(name: seat.name, money: seat.money, seat: seat.seat)
+                    .font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("seotda.seat.\(seat.seat)")
-                    .accessibilityLabel("\(seat.name)\(seat.isComputer ? ", 컴퓨터" : "")")
+                    .accessibilityLabel("\(seat.name)\(seat.isComputer ? ", 컴퓨터" : "")\(SeatMoneyText.reading(seat.money))")
                     .accessibilityValue([seat.isDealer ? "선" : "", seat.isTurn ? "차례" : "", seat.isAlive ? "살아 있음" : "다이", seat.isSeated ? "" : "일어남"].filter { !$0.isEmpty }.joined(separator: ", "))
                 if let online = shown.online, !seat.isComputer {
                     let present = online.present[seat.seat] == true

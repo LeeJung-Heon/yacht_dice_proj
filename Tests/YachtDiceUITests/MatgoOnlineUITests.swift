@@ -56,4 +56,11 @@ final class MatgoOnlineUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.buttons["menu.back"].waitForExistence(timeout: 5), "판을 닫고 맞고 메뉴로 돌아간다")
     }
+    @MainActor func test_사람_명패에_보유금이_있다() {
+        let app = launch()
+        let seat = app.descendants(matching: .any).matching(identifier: "matgo.opponent").firstMatch
+        XCTAssertTrue(seat.waitForExistence(timeout: 10))
+        XCTAssertTrue((seat.label + " " + (seat.value as? String ?? "")).contains("보유금 30만 원"), seat.debugDescription)
+    }
+
 }

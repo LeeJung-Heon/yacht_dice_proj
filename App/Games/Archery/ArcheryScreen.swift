@@ -152,7 +152,7 @@ struct ArcheryScreen: View {
                             .awayBadge(match.awayCountdown(for: seat), seat: seat)
                         }
                         SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
-                        Text(names[seat]).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        SeatNameMoney(name: names[seat], money: match.seatMoney[seat], seat: seat).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(display.totals[seat])").font(.system(.title, design: .rounded, weight: .heavy)).monospacedDigit()
@@ -167,7 +167,7 @@ struct ArcheryScreen: View {
                 .paperCard(padding: typeSize.isAccessibilitySize ? 10 : 12, cornerRadius: 18,
                            fill: highlighted ? theme.brass : theme.leather, bottom: highlighted ? theme.brassDeep : theme.cardBottom)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(names[seat]), \(display.totals[seat])점, 남은 \(remaining)발\(current ? ", 현재 차례" : "")")
+                .accessibilityLabel("\(names[seat]), \(display.totals[seat])점, 남은 \(remaining)발\(current ? ", 현재 차례" : "")\(SeatMoneyText.reading(match.seatMoney[seat]))")
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .safetyMenu(match.participants[seat], online: match.mode.isOnline)
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)

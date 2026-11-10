@@ -69,6 +69,7 @@ struct PlayerStrip: View {
                                     .multilineTextAlignment(.center)
                                     .fixedSize(horizontal: false, vertical: isGroup)
                             }
+                            SeatMoneyText(money: session.seatMoney[index], seat: index)
                             Text("\(total)")
                                 .font(.system(.subheadline, design: .rounded).weight(.heavy))
                                 .monospacedDigit()
@@ -98,7 +99,7 @@ struct PlayerStrip: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("players.seat.\(index)")
             .safetyMenu(participant, online: session.record.mode.isOnline)
-            .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))\(isDropped ? ", 빠짐" : "")")
+            .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))\(isDropped ? ", 빠짐" : "")\(SeatMoneyText.reading(session.seatMoney[index]))")
             .accessibilityHint("탭하면 이 사람의 점수판을 본다")
             .accessibilityAddTraits(isViewed ? .isSelected : [])
             .clockRing(isDropped ? nil : session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)
@@ -132,6 +133,7 @@ struct PlayerStrip: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("players.name.\(index)")
+                SeatMoneyText(money: session.seatMoney[index], seat: index)
                 if dropped {
                     Text("빠짐").font(.caption2.weight(.bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)

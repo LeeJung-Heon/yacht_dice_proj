@@ -154,7 +154,7 @@ struct OmokScreen: View {
                             .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
                     SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
-                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
+                    SeatNameMoney(name: seatNames[seat], money: match.seatMoney[seat], seat: seat).font(.caption.weight(.semibold)).lineLimit(1)
                 }
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
@@ -165,7 +165,7 @@ struct OmokScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .safetyMenu(match.participants[seat], online: match.mode.isOnline)
-                .accessibilityLabel("\(seatNames[seat])\(current ? ", 현재 차례" : "")")
+                .accessibilityLabel("\(seatNames[seat])\(current ? ", 현재 차례" : "")\(SeatMoneyText.reading(match.seatMoney[seat]))")
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)

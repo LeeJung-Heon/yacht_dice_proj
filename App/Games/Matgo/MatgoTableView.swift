@@ -434,8 +434,8 @@ struct MatgoTableView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(model.me.name), \(model.isMyTurn ? "내 차례" : "기다림")")
                 if let money = model.me.money {
-                    Text("🪙 \(MatgoStyle.money(money))").font(.caption).lineLimit(1).minimumScaleFactor(0.75)
-                        .accessibilityLabel("보유금 \(MatgoStyle.money(money))")
+                    Text("🪙 \(Won.text(money))").font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityLabel("보유금 \(Won.text(money))")
                 }
                 if let away = clock?.away(model.mySeat) {
                     Color.clear.awayBadge(away, seat: model.mySeat, name: model.me.name)
