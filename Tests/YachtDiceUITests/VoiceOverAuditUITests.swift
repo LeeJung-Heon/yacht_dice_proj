@@ -142,6 +142,9 @@ final class VoiceOverAuditUITests: XCTestCase {
             XCTAssertEqual(away.label, "주사위#0042, 자리 비움 남은 시간")
             XCTAssertTrue((away.value as? String)?.hasSuffix("초") == true)
             XCTAssertTrue(app.buttons["players.seat.1"].frame.contains(away.frame))
+            let money = element(app, "seat.money.1")
+            XCTAssertTrue(app.buttons["players.seat.1"].frame.contains(money.frame), "자리비움 시계가 있어도 보유금은 명패 안에 있어야 한다")
+            XCTAssertFalse(away.frame.intersects(money.frame))
             audit(app, ids: ["players.seat.0", "players.seat.1", "clock.away.1", "players.seat.2", "players.seat.3"],
                   name: "voiceover-presence" + (large ? "-ax5" : ""))
             app.terminate()

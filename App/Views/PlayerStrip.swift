@@ -56,10 +56,14 @@ struct PlayerStrip: View {
                                 } else {
                                     AvatarView(style: index, photo: nil, size: 24)
                                 }
+                                if case .remote = participant, session.awayCountdown(for: index) != nil {
+                                    // 네 명패의 좁은 이름 줄을 자리비움 시계가 밀지 않도록 별도 줄에 둔다.
+                                    presenceIndicator(participant, index: index, isCurrent: isCurrent)
+                                }
                             }
                             HStack(spacing: 4) {
                                 if case .bot = participant, !isGroup { Image(systemName: "cpu.fill").font(.caption2) }
-                                if case .remote = participant {
+                                if case .remote = participant, !isGroup || session.awayCountdown(for: index) == nil {
                                     presenceIndicator(participant, index: index, isCurrent: isCurrent)
                                 }
                                 if !isGroup { SeatAvatar(participant: participant, online: session.record.mode.isOnline) }
@@ -83,6 +87,7 @@ struct PlayerStrip: View {
                     }
                 }
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
+                .fixedSize(horizontal: false, vertical: isGroup)
                 .frame(maxWidth: .infinity, minHeight: isGroup ? 108 : nil)
                 .padding(.horizontal, isGroup ? 6 : 0)
                 .padding(.vertical, 6)
