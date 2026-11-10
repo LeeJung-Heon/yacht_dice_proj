@@ -50,6 +50,100 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
+    func test_겹친_바닥의_맨_위_패가_박자마다_바뀐다() {
+        for reduced in [false, true] {
+            let app = launch("event-ppeok", reduced: reduced)
+            let slot = item(app, "matgo.floor.3")
+            XCTAssertTrue(slot.waitForExistence(timeout: 8))
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: item(app, "matgo.event"))
+            XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
+            let initial = slot.value as? String ?? ""
+            XCTAssertFalse(initial.isEmpty, "맨 위 패 이름을 접근성 값으로 읽는다")
+            let label = slot.label
+            let bounds = slot.frame
+            capture(app, reduced ? "floor-cycle-reduced-first" : "floor-cycle-first")
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", initial), object: slot)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            XCTAssertEqual(slot.label, label, "모든 패를 읽는 라벨은 순환 중에도 바뀌지 않는다")
+            XCTAssertEqual(slot.frame, bounds, "비행 도착 자리는 움직이지 않는다")
+            XCTAssertTrue(slot.label.contains("뻑"))
+            capture(app, reduced ? "floor-cycle-reduced-second" : "floor-cycle-second")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_피_묶음에서_가로_팝업을_열고_광으로_바꾼다() {
+        let app = launch("captured-many", reduced: true)
+        let entry = app.buttons["matgo.captured.me.3"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        XCTAssertTrue(item(app, "matgo.capturedSheet.me.3.count").waitForExistence(timeout: 5))
+        XCTAssertFalse(item(app, "matgo.capturedSheet.me.0.count").exists)
+        let first = item(app, "matgo.capturedSheet.me.card.09-yeol")
+        let lastVisible = item(app, "matgo.capturedSheet.me.card.01-pi-2")
+        XCTAssertEqual(first.frame.midY, lastVisible.frame.midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(first.frame.width, 60)
+        XCTAssertLessThanOrEqual(first.frame.width, 68)
+        XCTAssertTrue(first.label.contains("쌍피로 씀"))
+        app.buttons["matgo.capturedSheet.tab.0"].tap()
+        XCTAssertTrue(item(app, "matgo.capturedSheet.me.0.count").exists)
+        XCTAssertFalse(item(app, "matgo.capturedSheet.me.3.count").exists)
+        XCTAssertTrue(app.buttons["matgo.capturedSheet.tab.0"].isSelected)
+    }
+
+    @MainActor
+    func test_스무_장이_넘는_피도_끝까지_가로로_민다() {
+        for large in [false, true] {
+            let app = launch("captured-pi-many", large: large, reduced: true)
+            let entry = app.buttons["matgo.captured.me.3"]
+            XCTAssertTrue(entry.waitForExistence(timeout: 8))
+            reveal(app, entry)
+            entry.tap()
+            let first = item(app, "matgo.capturedSheet.me.card.09-yeol")
+            XCTAssertTrue(first.waitForExistence(timeout: 5))
+            let heading = item(app, "matgo.capturedSheet.me")
+            let count = item(app, "matgo.capturedSheet.me.3.count")
+            XCTAssertGreaterThan(first.frame.minY, heading.frame.maxY)
+            XCTAssertGreaterThan(first.frame.minY, count.frame.maxY)
+            XCTAssertTrue(first.isHittable)
+            let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'matgo.capturedSheet.me.card.'"))
+            XCTAssertGreaterThan(cards.count, 20)
+            let scroll = app.scrollViews.containing(.any, identifier: first.identifier).allElementsBoundByIndex.min { $0.frame.height < $1.frame.height }!
+            let initialY = first.frame.midY
+            let last = item(app, "matgo.capturedSheet.me.card.11-pi-2")
+            // 접근성 좌표의 Float·Double 변환 오차만 0.001pt 안으로 허용한다.
+            for _ in 0..<12 {
+                if last.isHittable && scroll.frame.insetBy(dx: -0.001, dy: -0.001).contains(last.frame) { break }
+                scroll.swipeLeft(velocity: .fast)
+            }
+            capture(app, "captured-pi-many-end", large: large)
+            XCTAssertTrue(last.isHittable)
+            XCTAssertTrue(scroll.frame.insetBy(dx: -0.001, dy: -0.001).contains(last.frame), "스크롤 영역 \(scroll.frame), 마지막 패 \(last.frame)")
+            XCTAssertEqual(last.frame.midY, initialY, accuracy: 1)
+            app.buttons["matgo.capturedSheet.tab.0"].tap()
+            XCTAssertEqual(item(app, "matgo.capturedSheet.me.0.count").label, "0장 · 0점")
+            XCTAssertTrue(app.buttons["matgo.capturedSheet.close"].isHittable)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func test_빈_묶음도_열리고_다음_점수까지_남은_수를_읽는다() {
+        let app = launch("my-turn", reduced: true)
+        XCTAssertTrue(app.buttons["matgo.captured.me.3"].waitForExistence(timeout: 8))
+        app.buttons["matgo.captured.me.3"].tap()
+        XCTAssertTrue(item(app, "matgo.capturedSheet.me.3.next").waitForExistence(timeout: 5))
+        XCTAssertEqual(item(app, "matgo.capturedSheet.me.3.next").label, "다음 점수까지 10피 더")
+        app.buttons["matgo.capturedSheet.tab.0"].tap()
+        XCTAssertEqual(item(app, "matgo.capturedSheet.me.0.next").label, "다음 점수까지 3장 더")
+        app.buttons["matgo.capturedSheet.close"].tap()
+        app.buttons["matgo.captured.opponent.1"].tap()
+        XCTAssertTrue(item(app, "matgo.capturedSheet.opponent.1.next").waitForExistence(timeout: 5))
+        XCTAssertEqual(item(app, "matgo.capturedSheet.opponent.1.next").label, "다음 점수까지 5장 더")
+    }
+
+    @MainActor
     func test_AX5에서도_손패를_미끄러뜨려_들어_올린다() {
         let app = launch("my-turn", large: true)
         let first = app.buttons["matgo.hand.01-pi-1"]
@@ -84,7 +178,7 @@ final class MatgoUITests: XCTestCase {
     @MainActor
     func test_팝업에는_패_이름_캡션과_빈_묶음_설명이_없다() {
         let app = launch("my-turn", reduced: true)
-        let entry = app.buttons["matgo.captured.me"]
+        let entry = app.buttons["matgo.captured.me.0"]
         XCTAssertTrue(entry.waitForExistence(timeout: 8))
         entry.tap()
         XCTAssertTrue(item(app, "matgo.capturedSheet.me").waitForExistence(timeout: 5))
@@ -94,8 +188,8 @@ final class MatgoUITests: XCTestCase {
         app.buttons["matgo.capturedSheet.close"].tap()
         app.terminate()
         let filled = launch("captured-many", reduced: true)
-        XCTAssertTrue(filled.buttons["matgo.captured.opponent"].waitForExistence(timeout: 8))
-        filled.buttons["matgo.captured.opponent"].tap()
+        XCTAssertTrue(filled.buttons["matgo.captured.opponent.0"].waitForExistence(timeout: 8))
+        filled.buttons["matgo.captured.opponent.0"].tap()
         let card = item(filled, "matgo.capturedSheet.opponent.card.01-gwang")
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(card.label.contains("1월 광"))
@@ -111,7 +205,9 @@ final class MatgoUITests: XCTestCase {
             .withOffset(CGVector(dx: card.frame.midX, dy: card.frame.minY - 13))
         card.tap()
         XCTAssertEqual(card.value as? String, "들어 올림")
-        XCTAssertFalse(card.frame.intersects(app.buttons["matgo.captured.me"].frame))
+        for group in 0...3 {
+            XCTAssertFalse(card.frame.intersects(app.buttons["matgo.captured.me.\(group)"].frame))
+        }
         capture(app, "raised-card-top")
         visibleTop.tap()
         choice(app, "play:01-pi-1:false")
@@ -125,7 +221,7 @@ final class MatgoUITests: XCTestCase {
         XCTAssertTrue(replay.waitForExistence(timeout: 8))
         replay.tap()
         XCTAssertTrue(item(app, "matgo.flight.01-hongdan").exists)
-        let entry = app.buttons["matgo.captured.opponent"]
+        let entry = app.buttons["matgo.captured.opponent.0"]
         XCTAssertTrue(entry.isEnabled)
         entry.tap()
         XCTAssertTrue(item(app, "matgo.capturedSheet.opponent").waitForExistence(timeout: 3))
@@ -133,13 +229,13 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
-    func test_먹은_패_줄_하나에서_네_묶음과_족보를_읽는다() {
+    func test_먹은_패_묶음의_단추에서_장수와_족보를_읽는다() {
         let app = launch("captured-many", reduced: true)
-        let entry = app.buttons["matgo.captured.opponent"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 8))
-        let summary = entry.value as? String ?? ""
-        for text in ["광 3장", "열끗 4장", "띠 7장", "피 3장", "4피", "고도리", "청단", "초단"] {
-            XCTAssertTrue(summary.contains(text), "먹은 패 줄에서 \(text)를 읽을 수 없다: \(summary)")
+        XCTAssertTrue(app.buttons["matgo.captured.opponent.0"].waitForExistence(timeout: 8))
+        for (group, words) in [["광 3장"], ["열끗 4장", "고도리"], ["띠 7장", "청단", "초단"], ["피 4피"]].enumerated() {
+            let entry = app.buttons["matgo.captured.opponent.\(group)"]
+            XCTAssertTrue(entry.isEnabled)
+            for word in words { XCTAssertTrue(entry.label.contains(word), entry.label) }
         }
     }
 
@@ -147,7 +243,7 @@ final class MatgoUITests: XCTestCase {
     func test_먹은_패_팝업을_보는_동안에도_내_차례_시계가_흐른다() {
         for large in [false, true] {
             let app = launch("online-my-turn", large: large, reduced: true)
-            let entry = app.buttons["matgo.captured.opponent"]
+            let entry = app.buttons["matgo.captured.opponent.0"]
             XCTAssertTrue(entry.waitForExistence(timeout: 8))
             reveal(app, entry)
             entry.tap()
@@ -254,39 +350,55 @@ final class MatgoUITests: XCTestCase {
         for large in [false, true] {
             for owner in ["me", "opponent"] {
                 let app = launch("captured-many", large: large, reduced: true)
-                let entry = app.buttons["matgo.captured.\(owner)"]
+                let entry = app.buttons["matgo.captured.\(owner).3"]
                 XCTAssertTrue(entry.waitForExistence(timeout: 8))
                 reveal(app, entry)
                 entry.tap()
-                XCTAssertTrue(item(app, "matgo.capturedSheet.\(owner)").waitForExistence(timeout: 5))
-                XCTAssertEqual(item(app, "matgo.capturedSheet.score").label, owner == "me" ? "3점" : "16점")
-                for group in 0...2 {
-                    XCTAssertFalse(item(app, "matgo.capturedSheet.\(owner).\(group).next").exists,
-                                   "두 사람이 먹은 패를 빼면 다음 장수 점수에 닿을 수 없다")
-                }
+                let heading = item(app, "matgo.capturedSheet.\(owner)")
+                XCTAssertTrue(heading.waitForExistence(timeout: 5))
                 let counts = owner == "me" ? ["2장 · 0점", "4장 · 0점", "3장 · 3점", "6장 · 8피 · 0점"]
                     : ["3장 · 2점", "4장 · 5점", "7장 · 9점", "3장 · 4피 · 0점"]
-                let scroll = app.scrollViews.containing(.staticText, identifier: "matgo.capturedSheet.\(owner).0.count").firstMatch
                 for (group, expected) in counts.enumerated() {
+                    let tab = app.buttons["matgo.capturedSheet.tab.\(group)"]
+                    XCTAssertTrue(tab.isHittable)
+                    tab.tap()
+                    XCTAssertTrue(tab.isSelected)
                     let count = item(app, "matgo.capturedSheet.\(owner).\(group).count")
-                    reveal(app, count)
                     XCTAssertTrue(count.isHittable)
                     XCTAssertEqual(count.label, expected)
+                    for other in 0...3 where other != group {
+                        XCTAssertFalse(item(app, "matgo.capturedSheet.\(owner).\(other).count").exists)
+                    }
+                    if group < 3 {
+                        XCTAssertFalse(item(app, "matgo.capturedSheet.\(owner).\(group).next").exists,
+                                       "두 사람이 먹은 패를 빼면 다음 장수 점수에 닿을 수 없다")
+                    }
+                    if group == 1 && owner == "opponent" {
+                        XCTAssertEqual(item(app, "matgo.capturedSheet.opponent.1.sets").label, "고도리")
+                    }
+                    if group == 2 {
+                        XCTAssertEqual(item(app, "matgo.capturedSheet.\(owner).2.sets").label, owner == "me" ? "홍단" : "청단 · 초단")
+                    }
+                    let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "matgo.capturedSheet.\(owner).card.")).allElementsBoundByIndex
+                    let visible = cards.filter { $0.isHittable && app.windows.firstMatch.frame.contains($0.frame) }
+                    XCTAssertGreaterThanOrEqual(visible.count, 2)
+                    for card in visible {
+                        XCTAssertEqual(card.frame.midY, visible[0].frame.midY, accuracy: 1)
+                        XCTAssertGreaterThan(card.frame.minY, heading.frame.maxY)
+                        XCTAssertGreaterThan(card.frame.minY, count.frame.maxY)
+                        XCTAssertGreaterThan(card.frame.minY, tab.frame.maxY)
+                    }
+                    XCTAssertTrue(app.buttons["matgo.capturedSheet.close"].isHittable)
                     capture(app, "captured-\(owner)-\(group)", large: large)
                 }
                 if owner == "me" {
                     XCTAssertEqual(item(app, "matgo.capturedSheet.me.3.next").label, "다음 점수까지 2피 더")
-                    let gukjin = item(app, "matgo.capturedSheet.me.card.09-yeol")
-                    for _ in 0..<10 {
-                        if gukjin.exists && gukjin.isHittable { break }
-                        scroll.swipeUp(velocity: .slow)
-                    }
-                    XCTAssertTrue(gukjin.label.contains("쌍피로 씀"))
+                    XCTAssertTrue(item(app, "matgo.capturedSheet.me.card.09-yeol").label.contains("쌍피로 씀"))
                 } else {
                     XCTAssertFalse(item(app, "matgo.capturedSheet.opponent.card.09-yeol").exists)
                 }
                 app.buttons["matgo.capturedSheet.close"].tap()
-                XCTAssertFalse(item(app, "matgo.capturedSheet.\(owner)").exists)
+                XCTAssertFalse(heading.exists)
                 app.terminate()
             }
         }
@@ -295,7 +407,7 @@ final class MatgoUITests: XCTestCase {
     @MainActor
     func test_상대_먹은_패의_식별자_순서는_족보를_따른다() {
         let app = launch("captured-many", reduced: true)
-        XCTAssertTrue(app.buttons["matgo.captured.opponent"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["matgo.captured.opponent.0"].waitForExistence(timeout: 8))
         let expected = [["01-gwang", "03-gwang", "12-gwang"], ["02-yeol", "04-yeol", "08-yeol", "10-yeol"],
                         ["06-cheongdan", "09-cheongdan", "10-cheongdan", "04-chodan", "05-chodan", "07-chodan", "12-tti"],
                         ["11-ssangpi", "01-pi-1", "03-pi-2"]]
