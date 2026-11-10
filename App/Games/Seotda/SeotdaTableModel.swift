@@ -62,6 +62,14 @@ struct SeotdaTableModel: Equatable, Sendable {
         var present: [Int: Bool]
         /// 내가 묶은 돈(시작할 때의 판 칩).
         var held: Int
+        /// 지금 나가면 이번 손의 베팅 상한까지 더 내는 돈(`cap − 이번 손에 낸 내 돈`). 이미 다이했거나 일어났으면 0이다.
+        var leaveCost = 0
+        /// 지금 나가면 돌려받을 판 칩(지금 판 칩 − 더 내는 돈).
+        var leaveReturn = 0
+        /// 나가기 확인 팝업에 적을 말. 더 낼 돈이 없으면 nil이다.
+        var leaveText: String? {
+            leaveCost > 0 ? "지금 나가면 이번 판 상한까지 🪙 \(Won.text(leaveCost))을 더 낸다" : nil
+        }
     }
 
     var seats: [Seat]

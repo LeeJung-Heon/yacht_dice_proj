@@ -119,16 +119,20 @@ struct MatgoOnlineMatchTests {
         clock.end = .init(reason: .timeout, winner: 1)
         transport.emitClock(ClockUpdate(clock: clock, status: "finished", winnerSeat: 1, serverNow: Date(), endReason: .timeout))
         await until { finished }
-        #expect(match.serverEnd?.winnerSeat == 1 && match.model?.result?.winner == 1 && match.model?.result?.points == 7)
+        // 시간 초과로 진 사람은 그 판의 최대 금액인 점당 × 100을 낸다.
+        #expect(match.serverEnd?.winnerSeat == 1 && match.model?.result?.winner == 1)
+        #expect(match.model?.result?.points == 100 && match.model?.result?.totalMultiplier == 1 && match.model?.result?.multipliers == [])
     }
 
-    @Test("온라인 판 모형은 나가면 잃을 돈(점당 × 7 × 나가리)과 상대 접속을 든다")
+    @Test("온라인 판 모형은 나가면 잃을 돈(쌓인 나가리와 상관없이 점당 × 100)과 상대 접속, 점당을 든다")
     func 온라인_값() async throws {
         var next = Matgo.deal(deck: HwatuCard.allCases, dealer: 0, nagari: 4, rng: 3)
         next.events = []
         let (match, _, _) = await session(next)
         await until { match.model != nil }
-        #expect(match.model?.online == MatgoTableModel.Online(leavePenalty: 28_000, opponentPresent: true, pointValue: 1_000))
+        #expect(match.model?.online == MatgoTableModel.Online(leavePenalty: 100_000, opponentPresent: true, pointValue: 1_000))
+        #expect(match.model?.online?.leavePenalty == StakeRules.maxHold(for: .matgo, stake: match.pointValue))
+        #expect(MatgoFixtureScene.onlineLeave.deal.model.online?.leavePenalty == 100_000)
     }
 
     @Test("행 갱신이 오지 않아도(위조 방송으로 거르기가 막혀도) 주기적으로 읽어 따라잡는다")

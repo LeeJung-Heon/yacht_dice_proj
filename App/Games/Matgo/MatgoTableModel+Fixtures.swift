@@ -132,7 +132,7 @@ enum MatgoFixtureScene: String, CaseIterable {
                                            canShake: self == .shake && card.month == 1, canBomb: self == .bomb && card.month == 1) },
             isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
             events: events, secondsLeft: isOnline ? 18 : nil, nagariMultiplier: self == .winFactors ? 4 : self == .nagari ? 2 : 1, result: result,
-            online: isOnline ? .init(leavePenalty: 7_000, opponentPresent: self != .onlineAway, pointValue: 1_000) : nil)
+            online: isOnline ? .init(leavePenalty: 100_000, opponentPresent: self != .onlineAway, pointValue: 1_000) : nil)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
     }
 

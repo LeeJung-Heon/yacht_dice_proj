@@ -37,6 +37,9 @@ final class MatgoOnlineMatch {
     var serverEnd: ServerEnd? { clockSession.serverEnd }
     var clock: MatchClock? { clockSession.clock }
 
+    /// 나가거나 시간 초과·자리 비움으로 진 사람이 내는 점수. 한 판 최대 금액(`StakeRules.maxHold`)과 같은 점당 × 100이다.
+    static let leavePoints = 100
+
     /// 그리기 전용 엔진 상태(상대 손패·더미는 장수만 맞춘 자리표). 나누기 전이면 nil.
     var state: Matgo.State? { view.map { Matgo.State(view: $0, hand: hand, seat: mySeat) } }
     var currentSeat: Int? { serverEnd == nil ? state.flatMap(Matgo.currentSeat) : nil }
@@ -68,7 +71,7 @@ final class MatgoOnlineMatch {
         clockSession.onClock = { [weak self] in self?.refresh() }
     }
 
-    /// 화면 모형. 서버가 끝낸 판(시간 초과·나감)은 엔진 결과가 없으므로 이긴 좌석과 7점 판의 배수로 결과를 만든다.
+    /// 화면 모형. 서버가 끝낸 판(시간 초과·자리 비움·나감)은 엔진 결과가 없으므로 이긴 좌석과 그 판의 최대 금액(100점)으로 결과를 만든다.
     var model: MatgoTableModel? {
         guard let state else { return nil }
         var model = MatgoSession.model(state, mySeat: mySeat, players: players, pointValue: pointValue)
@@ -79,9 +82,9 @@ final class MatgoOnlineMatch {
         }
         if currentSeat != mySeat || isSending || !clockSession.acceptsInput { model.isMyTurn = false }
         if let end = serverEnd, end.reason != .void, model.result == nil {
-            model.result = MatgoTableModel.Result(winner: end.winnerSeat, points: 7, multipliers: state.nagari > 1 ? [.nagari] : [],
-                                                  totalMultiplier: state.nagari, money: nil, isChongtong: false,
-                                                  goFactor: 1, nagariFactor: state.nagari)
+            // 진 사람은 쌓인 나가리와 상관없이 점당 × 100을 낸다.
+            model.result = MatgoTableModel.Result(winner: end.winnerSeat, points: Self.leavePoints, multipliers: [],
+                                                  totalMultiplier: 1, money: nil, isChongtong: false, goFactor: 1, nagariFactor: 1)
             model.prompt = .none
         }
         // 서버는 진 사람 묶음(최대 점당 × 100)까지만 옮기므로 받을 돈을 그 한도로 자르고, 결과 돈은 정산을 받은 뒤에만 보인다.
@@ -89,10 +92,10 @@ final class MatgoOnlineMatch {
             model.prompt = .goStop(score: score, stopPoints: points, stopAmount: min(amount, pointValue * 100), goCount: goCount)
         }
         model.result?.money = settledMoney
-        // 나가면 남은 사람이 이기고 나는 점당 × 7 × 쌓인 나가리 배수를 낸다(묶음이 그보다 적으면 묶음만큼).
+        // 나가면(시간 초과·자리 비움 포함) 남은 사람이 이기고 나는 그 판의 최대 금액인 점당 × 100을 낸다.
         let other = 1 - mySeat
         let present = clock.flatMap { $0.present.indices.contains(other) ? $0.present[other] : nil } ?? opponentPresent
-        model.online = MatgoTableModel.Online(leavePenalty: pointValue * 7 * state.nagari, opponentPresent: present, pointValue: pointValue)
+        model.online = MatgoTableModel.Online(leavePenalty: pointValue * Self.leavePoints, opponentPresent: present, pointValue: pointValue)
         return model
     }
 

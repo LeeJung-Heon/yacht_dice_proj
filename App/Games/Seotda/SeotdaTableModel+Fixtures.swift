@@ -40,8 +40,11 @@ enum SeotdaFixtureScene: String, CaseIterable {
         let house = s.house ?? Array(repeating: false, count: s.players)
         var present: [Int: Bool] = [:]
         for seat in 0..<s.players where !house[seat] { present[seat] = !(self == .onlineAway && seat == 2) }
-        var model = SeotdaSession.model(view: SeotdaWire.view(s), hand: s.hands[0], mySeat: 0, players: Self.onlinePlayers(house),
-                                        result: result, online: .init(stake: Self.man, present: present, held: 50 * Self.man))
+        let view = SeotdaWire.view(s)
+        let leave = SeotdaSession.leaveTerms(view, seat: 0)
+        var model = SeotdaSession.model(view: view, hand: s.hands[0], mySeat: 0, players: Self.onlinePlayers(house), result: result,
+                                        online: .init(stake: Self.man, present: present, held: 50 * Self.man,
+                                                      leaveCost: leave.cost, leaveReturn: leave.returned))
         // 사람 좌석에는 자릿수가 다른 눈에 띄는 보유금을 싣는다.
         for index in model.seats.indices where !model.seats[index].isComputer {
             model.seats[index].money = FixtureSeatMoneyBackend.money[model.seats[index].seat]
@@ -117,8 +120,12 @@ enum SeotdaFixtureScene: String, CaseIterable {
             return table([full, man], [.m10Yeol, .m02Hongdan, .m10Cheongdan, .m08Pi1], [.check, .check, .check, .check])
         case .matchLost:
             return table([man, full], [.m02Hongdan, .m10Yeol, .m08Pi1, .m10Cheongdan], [.check, .check, .check, .check])
-        case .onlineMyTurn, .onlineLeave:
+        case .onlineMyTurn:
             return table([50 * man, 50 * man, 50 * man, 50 * man], [.m03Gwang, .m05Yeol, .m06Yeol, .m09Yeol],
+                         house: [false, true, false, true])
+        case .onlineLeave:
+            // 하늘의 판 칩이 20만 원이라 이번 손의 상한이 20만 원이다: 지금 나가면 19만 원을 더 내고 30만 원을 돌려받는다.
+            return table([50 * man, 50 * man, 20 * man, 50 * man], [.m03Gwang, .m05Yeol, .m06Yeol, .m09Yeol],
                          house: [false, true, false, true])
         case .onlineAway:
             return table([50 * man, 50 * man, 50 * man, 50 * man], dealer: 2, [.m03Gwang, .m05Yeol, .m06Yeol, .m09Yeol],

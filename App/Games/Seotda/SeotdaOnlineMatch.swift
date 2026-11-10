@@ -92,7 +92,8 @@ final class SeotdaOnlineMatch {
         guard let view else { return nil }
         // 결과는 서버가 정산한 손익을 받은 뒤에만 보인다(그 전에 "짐"·"한 판 더"를 보이지 않는다). 이김은 손익의 부호다.
         let result: SeotdaTableModel.Result? = isFinished ? settledNet.map { .init(won: $0 > 0, reward: nil, net: $0) } : nil
-        var online = SeotdaTableModel.Online(stake: stake, present: [:], held: held)
+        let leave = SeotdaSession.leaveTerms(view, seat: mySeat)
+        var online = SeotdaTableModel.Online(stake: stake, present: [:], held: held, leaveCost: leave.cost, leaveReturn: leave.returned)
         for (seat, player) in players.enumerated() where !player.isComputer {
             online.present[seat] = seat == mySeat ? true : (matchClock?.present[safe: seat] ?? present[seat] ?? true)
         }
