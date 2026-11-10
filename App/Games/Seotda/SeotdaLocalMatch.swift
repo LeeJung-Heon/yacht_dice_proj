@@ -29,6 +29,9 @@ final class SeotdaLocalMatch {
     let levels: [BotDifficulty?]
     private(set) var result: SeotdaTableModel.Result?
     var onFinished: ((Bool) -> Void)?
+    /// 손에서 이룬 미션 id를 알린다(공개에서 이김, 땡으로 이김, 큰 판). 메뉴에서 연 판에만 잇고 방의 컴퓨터 판은 비워 둔다.
+    /// 표 받기가 끝난 뒤, 컴퓨터 보상 청구가 표를 지우기 전에 부른다.
+    @ObservationIgnored var onMissions: (@MainActor (Set<String>) -> Void)?
     var thinking: ClosedRange<Double> = 0.7...1.3
     var presentationTimeout: Duration = .seconds(8)
     /// 서버는 표를 받은 지 60초가 안 된 섯다 청구를 거절하고 표를 남긴다(20261109). 그보다 빨리 이기면 이 시간이 지난 뒤 다시 청구한다.
@@ -47,6 +50,9 @@ final class SeotdaLocalMatch {
     /// 판을 닫았다(`stop`). 이 판의 재청구는 끝까지 하되 결과를 바꾸거나 지갑의 마지막 보상으로 올리지 않는다.
     @ObservationIgnored private var detached = false
     @ObservationIgnored private var rewardTask: Task<Void, Never>?
+    /// 표를 받기를 기다리는 미션과 그 기다림.
+    @ObservationIgnored private var pendingMissions: Set<String> = []
+    @ObservationIgnored private var missionTask: Task<Void, Never>?
 
     static let ante = 10_000
     static let startingChips = 200_000
@@ -174,14 +180,35 @@ final class SeotdaLocalMatch {
             // 기다린 과제가 끝난 뒤 새로 생긴 과제는 지우지 않고 이어서 기다린다(지우면 두 컴퓨터 과제가 함께 돌 수 있다).
             if let task = computerTask { await task.value; if computerTask == task { computerTask = nil }; continue }
             if let task = finishTask { await task.value; finishTask = nil; continue }
+            if let task = missionTask { await task.value; if missionTask == task { missionTask = nil }; continue }
             return
         }
     }
 
     // MARK: 내부
 
+    /// 이번 수의 사건에서 이룬 미션을 모아, 표를 받은 뒤 알린다(이어 한 판은 표가 이미 있어 바로 알린다).
+    private func noteMissions() {
+        guard onMissions != nil else { return }
+        pendingMissions.formUnion(MissionJudge.seotda(events: state.events, seat: 0, ante: state.ante))
+        guard !pendingMissions.isEmpty else { return }
+        guard let ticketTask = rewardTask else { flushMissions(); return }
+        missionTask = Task { [weak self] in
+            await ticketTask.value
+            self?.flushMissions()
+        }
+    }
+
+    private func flushMissions() {
+        guard !pendingMissions.isEmpty else { return }
+        let ids = pendingMissions
+        pendingMissions = []
+        onMissions?(ids)
+    }
+
     private func afterChange() {
         awaitingPresentation = true
+        noteMissions()
         if !state.seated[0] { finish(won: false); return }
         if Seotda.winner(state) == 0 { finish(won: true); return }
         store.save(SeotdaSave(state: state, levels: levels, began: began))
@@ -199,6 +226,8 @@ final class SeotdaLocalMatch {
         let wait = began.addingTimeInterval(minimumClaimAge).timeIntervalSinceNow
         finishTask = Task { [weak self] in
             await ticketTask?.value
+            // 청구가 표를 지우기 전에 남은 미션을 그 표로 알린다.
+            self?.flushMissions()
             var reward = await rewards.finish(won: won)
             if won, reward == nil, wait > 0 {
                 try? await Task.sleep(for: .seconds(wait))

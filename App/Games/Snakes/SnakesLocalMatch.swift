@@ -44,6 +44,9 @@ final class SnakesLocalMatch {
     private(set) var introSeen: Bool
     private(set) var result: SnakesTableModel.Result?
     var onFinished: ((Bool) -> Void)?
+    /// 굴림에서 이룬 미션 id를 알린다(오르는 길, 더블 둘, 내려가는 길 없이 이김). 메뉴에서 연 판에만 잇고 방의 컴퓨터 판은 비워 둔다.
+    /// 표 받기가 끝난 뒤, 컴퓨터 보상 청구가 표를 지우기 전에 부른다.
+    @ObservationIgnored var onMissions: (@MainActor (Set<String>) -> Void)?
     var rollDelay: ClosedRange<Double> = 0.4...0.8
     var presentationTimeout: Duration = .seconds(12)
     /// 서버는 표를 받은 지 30초가 안 된 뱀주사위 청구를 거절하고 표를 남긴다(20261112). 그보다 빨리 이기면 이 시간이 지난 뒤 다시 청구한다.
@@ -62,6 +65,11 @@ final class SnakesLocalMatch {
     /// 판을 닫았다(`stop`). 이 판의 재청구는 끝까지 하되 결과를 바꾸거나 지갑의 마지막 보상으로 올리지 않는다.
     @ObservationIgnored private var detached = false
     @ObservationIgnored private var rewardTask: Task<Void, Never>?
+    /// 미션 기록기. 이어 하기 저장에 함께 두어 직전 더블과 내려감을 잃지 않는다.
+    @ObservationIgnored private var missionTracker = SnakesMissionTracker()
+    /// 표를 받기를 기다리는 미션과 그 기다림.
+    @ObservationIgnored private var pendingMissions: Set<String> = []
+    @ObservationIgnored private var missionTask: Task<Void, Never>?
 
     var players: [SnakesSession.Seat] {
         (0...computers).map { seat in
@@ -103,7 +111,7 @@ final class SnakesLocalMatch {
     convenience init?(resume store: SnakesSaveStore, rewards: SnakesRewards) {
         guard let saved = store.load(), Self.canResume(saved.state) else { return nil }
         self.init(state: saved.state, computers: saved.state.players - 1, map: saved.state.map, introSeen: saved.introSeen,
-                  began: saved.began ?? .distantPast, store: store, rewards: rewards)
+                  began: saved.began ?? .distantPast, missions: saved.missions, store: store, rewards: rewards)
         // 화면은 저장된 마지막 굴림의 사건을 다시 재생하므로, 그 재생을 마칠 때까지 컴퓨터가 기다린다(소리가 겹치지 않는다).
         awaitingPresentation = !saved.state.events.isEmpty
     }
@@ -117,8 +125,10 @@ final class SnakesLocalMatch {
         return s.positions.allSatisfy { (1...100).contains($0) } && (s.left ?? []).allSatisfy(seats.contains)
     }
 
+    /// `missions`는 이어 하는 판의 미션 기록이다. 기록이 없는 예전 저장은 굴림이 있었으면 처음부터 받지 못한 판으로 본다.
     init(state: Snakes.State?, computers: Int, map: Snakes.MapID, introSeen: Bool, began: Date = Date(), seed: UInt64 = 0,
-         store: SnakesSaveStore, rewards: SnakesRewards) {
+         missions: SnakesMissionTracker? = nil, store: SnakesSaveStore, rewards: SnakesRewards) {
+        if let missions { missionTracker = missions }
         self.state = state
         self.computers = computers
         self.map = map
@@ -199,6 +209,7 @@ final class SnakesLocalMatch {
             // 기다린 과제가 끝난 뒤 새로 생긴 과제는 지우지 않고 이어서 기다린다(지우면 두 컴퓨터 과제가 함께 돌 수 있다).
             if let task = computerTask { await task.value; if computerTask == task { computerTask = nil }; continue }
             if let task = finishTask { await task.value; finishTask = nil; continue }
+            if let task = missionTask { await task.value; if missionTask == task { missionTask = nil }; continue }
             return
         }
     }
@@ -207,11 +218,34 @@ final class SnakesLocalMatch {
 
     private func save() {
         guard let state, result == nil else { return }
-        store.save(SnakesSave(state: state, introSeen: introSeen, began: began))
+        store.save(SnakesSave(state: state, introSeen: introSeen, began: began, missions: missionTracker))
+    }
+
+    /// 이번 굴림을 기록기에 먹이고, 이룬 미션을 표를 받은 뒤 알린다(이어 한 판은 표가 이미 있어 바로 알린다).
+    /// 미션을 잇지 않은 판도 기록은 남긴다.
+    private func noteMissions() {
+        guard let state else { return }
+        let ids = missionTracker.feed(state, seat: 0)
+        guard onMissions != nil else { return }
+        pendingMissions.formUnion(ids)
+        guard !pendingMissions.isEmpty else { return }
+        guard let ticketTask = rewardTask else { flushMissions(); return }
+        missionTask = Task { [weak self] in
+            await ticketTask.value
+            self?.flushMissions()
+        }
+    }
+
+    private func flushMissions() {
+        guard !pendingMissions.isEmpty else { return }
+        let ids = pendingMissions
+        pendingMissions = []
+        onMissions?(ids)
     }
 
     private func afterChange() {
         awaitingPresentation = true
+        noteMissions()
         guard let winner = state?.winner else { save(); return }
         finish(won: winner == 0)
     }
@@ -228,6 +262,8 @@ final class SnakesLocalMatch {
         let wait = began.addingTimeInterval(minimumClaimAge).timeIntervalSinceNow
         finishTask = Task { [weak self] in
             await ticketTask?.value
+            // 청구가 표를 지우기 전에 남은 미션을 그 표로 알린다.
+            self?.flushMissions()
             var reward = await rewards.finish(won: won)
             if won, reward == nil, wait > 0, rewards.claims {
                 try? await Task.sleep(for: .seconds(wait))

@@ -22,6 +22,9 @@ final class MatgoOnlineMatch {
     var settledMoney: Int?
     private(set) var opponentPresent = true
     var onFinished: (@MainActor () -> Void)?
+    /// 판이 끝났을 때 이룬 미션 id를 한 번 알린다. 서버가 끝낸 판(시간 초과·자리 비움·나감)은 이겨야 하는 미션을 주지 않고,
+    /// 내가 진 쪽이면 아무것도 알리지 않는다.
+    var onMissions: (@MainActor (Set<String>) -> Void)?
     /// 이모지 반응. 상대 좌석(`1 − mySeat`)과 주고받는다.
     let reactions: ReactionBoard?
 
@@ -205,7 +208,16 @@ final class MatgoOnlineMatch {
         guard isFinished, !didFinish else { return }
         didFinish = true
         balances?.noteFinished()
+        reportMissions()
         onFinished?()
+    }
+
+    /// 끝난 판의 공개 투영으로 미션을 판정한다. 화면 모형은 서버가 끝낸 판에 100점짜리 결과를 싣지만, 판정은 엔진 결과(`view.result`)만
+    /// 보고 서버가 끝낸 판에서는 그것도 보지 않는다. 온라인 맞고의 상대는 늘 사람이다.
+    private func reportMissions() {
+        guard let view, MissionReport.serverEndCounts(serverEnd, mySeat: mySeat) else { return }
+        let ids = MissionJudge.matgo(view: view, seat: mySeat, rivals: [.person], engineEnded: serverEnd == nil)
+        if !ids.isEmpty { onMissions?(ids) }
     }
 
     /// 내 수를 보낸다. 낡은 상태 번호로 거절되면 오류 없이 최신 상태를 다시 읽는다.

@@ -80,6 +80,9 @@ final class SeotdaPlayback {
         // 접속과 정산 정보, 좌석 보유금만 새로 와도 지난 사건을 다시 재생하지 않는다.
         value.online = nil
         for index in value.seats.indices { value.seats[index].money = nil }
+        // 입력 잠금(서버 시각 맞추기, 수를 보내는 중)이 풀리거나 걸려 단추만 켜지고 꺼진 것도 같은 판이다.
+        // 온라인 판을 열면 잠긴 모형이 먼저 오므로, 이것을 다른 판으로 보면 나누기를 두 번 재생한다.
+        for index in value.buttons.indices { value.buttons[index].isEnabled = false }
         return value
     }
 

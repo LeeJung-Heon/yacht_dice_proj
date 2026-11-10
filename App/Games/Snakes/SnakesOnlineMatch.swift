@@ -24,6 +24,10 @@ final class SnakesOnlineMatch {
     /// 서버가 정산한 내 손익(받은 돈 − 판돈). 정산을 받기 전에는 nil.
     var settledNet: Int?
     var onFinished: (@MainActor () -> Void)?
+    /// 새 상태의 굴림에서 이룬 미션 id를 알린다(오르는 길, 더블 둘, 내려가는 길 없이 이김). 어려움은 굴림 0부터 끊김 없이 받은 판만 준다.
+    var onMissions: (@MainActor (Set<String>) -> Void)?
+    /// 받은 굴림을 훑는 미션 기록기. 다시 연 판이나 못 메운 틈은 굴림 수가 맞지 않아 끊긴 것으로 남는다.
+    private var missionTracker = SnakesMissionTracker()
     /// 이모지 반응. 컴퓨터가 아닌 다른 좌석이 하나라도 있을 때만 있다.
     let reactions: ReactionBoard?
 
@@ -230,6 +234,15 @@ final class SnakesOnlineMatch {
             introSeen = next.rolls > 0 && snapshot.revision > 1
         }
         view = next
+        if let next {
+            if let state = next.state() {
+                let ids = missionTracker.feed(state, seat: mySeat)
+                if !ids.isEmpty { onMissions?(ids) }
+            } else {
+                // 읽지 못한 사건이 있으면 그 굴림을 놓친 것이다.
+                missionTracker.breakChain()
+            }
+        }
         // 다시 연 판은 선이 이미 정해졌다.
         if view != nil {
             if let session = opening { session.stop(); opening = nil }
