@@ -76,6 +76,8 @@ struct SeotdaOnlineScreen: View {
                 FeltBackground().accessibilityHidden(true)
             }
         }
+        // 표 화면이 보내기 단추와 명패 배지를 그릴 수 있게 반응을 환경값으로 내려 준다(`@Environment(\.tableReactions)`).
+        .environment(\.tableReactions, match.reactions.map { board in TableReactions(board: board, send: { match.sendReaction($0) }) })
         .openingLayer(match.opening, seatNames: match.players.map(\.name), firstLabels: ("선", "후"))
         .overlay {
             if let multi = match.multiOpening {
@@ -84,6 +86,7 @@ struct SeotdaOnlineScreen: View {
                                  onChoose: { clockwise in Task { await multi.choose(clockwise: clockwise) } })
             }
         }
+        .overlay { if let reactions = match.reactions { ReactionOverlay(board: reactions) } }
         .clockScreenPresence(match.setOnScreen)
     }
 }

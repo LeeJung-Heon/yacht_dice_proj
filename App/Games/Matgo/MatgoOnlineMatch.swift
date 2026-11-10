@@ -22,6 +22,8 @@ final class MatgoOnlineMatch {
     var settledMoney: Int?
     private(set) var opponentPresent = true
     var onFinished: (@MainActor () -> Void)?
+    /// 이모지 반응. 상대 좌석(`1 − mySeat`)과 주고받는다.
+    let reactions: ReactionBoard?
 
     let clockSession: MatchClockSession
     private let transport: any TurnTransport
@@ -57,6 +59,9 @@ final class MatgoOnlineMatch {
         self.pointValue = pointValue
         self.transport = transport
         self.backend = backend
+        let other = 1 - mySeat
+        reactions = players.indices.contains(other)
+            ? ReactionBoard(localSeat: mySeat, remoteSeat: other, remoteName: players[other].name, transport: transport) : nil
         clockSession = MatchClockSession(transport: transport, localSeat: mySeat, timing: clockTiming)
         if needsOpening {
             let session = OpeningSession(seatNames: players.map(\.name), mode: .online(localSeat: mySeat, transport: transport),
@@ -103,6 +108,7 @@ final class MatgoOnlineMatch {
         clockSession.start()
         opening?.start()
         balances?.start()
+        reactions?.start()
         let transport = transport
         tasks.append(Task { [weak self] in
             for await status in transport.openingStatus {
@@ -141,6 +147,7 @@ final class MatgoOnlineMatch {
         clockSession.stop()
         opening?.stop()
         balances?.stop()
+        reactions?.stop()
     }
 
     func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
@@ -190,6 +197,7 @@ final class MatgoOnlineMatch {
         if view != nil, let session = opening { session.stop(); opening = nil }
         clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
         balances?.noteTurn(currentSeat)
+        reactions?.noteTurn(currentSeat, eventCount: revision)
         if view?.result != nil { noteFinished() }
     }
 
@@ -216,6 +224,12 @@ final class MatgoOnlineMatch {
             }
             if let snapshot = try? await backend.hand(match: matchID) { apply(snapshot) }
         }
+    }
+
+    /// 이모지를 보낸다. 판정·간격에 걸리면 거짓이다. 차례 기준 수는 서버 상태 번호다.
+    @discardableResult
+    func sendReaction(_ text: String) -> Bool {
+        reactions?.send(text, eventCount: revision) ?? false
     }
 
     /// 판을 나간다. 첫 수 전이면 무효, 그 뒤면 남은 사람이 이긴다(서버 `leave_match`).

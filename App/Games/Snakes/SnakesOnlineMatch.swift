@@ -24,6 +24,8 @@ final class SnakesOnlineMatch {
     /// 서버가 정산한 내 손익(받은 돈 − 판돈). 정산을 받기 전에는 nil.
     var settledNet: Int?
     var onFinished: (@MainActor () -> Void)?
+    /// 이모지 반응. 컴퓨터가 아닌 다른 좌석이 하나라도 있을 때만 있다.
+    let reactions: ReactionBoard?
 
     let clockSession: MatchClockSession
     private let transport: any TurnTransport
@@ -63,6 +65,9 @@ final class SnakesOnlineMatch {
         self.transport = transport
         self.backend = backend
         self.pollInterval = pollInterval
+        let remotes = Dictionary(uniqueKeysWithValues: players.indices.filter { $0 != mySeat && !players[$0].isComputer }
+            .map { ($0, players[$0].name) })
+        reactions = remotes.isEmpty ? nil : ReactionBoard(localSeat: mySeat, remoteSeats: remotes, transport: transport)
         clockSession = MatchClockSession(transport: transport, localSeat: mySeat, timing: clockTiming)
         if needsOpening {
             if let groupSeats, groupSeats.count > 2 {
@@ -120,6 +125,7 @@ final class SnakesOnlineMatch {
         opening?.start()
         multiOpening?.start()
         balances?.start()
+        reactions?.start()
         let transport = transport
         tasks.append(Task { [weak self] in
             for await status in transport.openingStatus {
@@ -152,6 +158,7 @@ final class SnakesOnlineMatch {
         opening?.stop()
         multiOpening?.stop()
         balances?.stop()
+        reactions?.stop()
     }
 
     func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
@@ -200,6 +207,7 @@ final class SnakesOnlineMatch {
             revision = snapshot.revision
             clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
             balances?.noteTurn(currentSeat)
+            reactions?.noteTurn(currentSeat, eventCount: revision)
             if isFinished { noteFinished() }
             return
         }
@@ -229,6 +237,7 @@ final class SnakesOnlineMatch {
         }
         clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
         balances?.noteTurn(currentSeat)
+        reactions?.noteTurn(currentSeat, eventCount: revision)
         if isFinished { noteFinished() }
     }
 
@@ -237,6 +246,13 @@ final class SnakesOnlineMatch {
         didFinish = true
         balances?.noteFinished()
         onFinished?()
+    }
+
+    /// 이모지를 보낸다. 판정·간격에 걸리거나 내가 판에서 나갔으면 거짓이다.
+    @discardableResult
+    func sendReaction(_ text: String) -> Bool {
+        guard !(view?.left ?? []).contains(mySeat) else { return false }
+        return reactions?.send(text, eventCount: revision) ?? false
     }
 
     /// 화면의 굴리기·팝업 닫기·나가기. 낡은 상태 번호로 거절되면 오류 없이 최신 상태를 다시 읽는다. 나가기는 서버 `leave_match`이고

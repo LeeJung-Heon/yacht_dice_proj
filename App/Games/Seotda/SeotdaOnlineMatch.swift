@@ -25,6 +25,8 @@ final class SeotdaOnlineMatch {
     var settledNet: Int?
     private(set) var present: [Int: Bool] = [:]
     var onFinished: (@MainActor () -> Void)?
+    /// 이모지 반응. 컴퓨터가 아닌 다른 좌석이 하나라도 있을 때만 있다. 베팅마다 차례가 바뀌므로 배지는 손이 바뀔 때 지운다.
+    let reactions: ReactionBoard?
 
     let clockSession: MatchClockSession
     private let transport: any TurnTransport
@@ -64,6 +66,9 @@ final class SeotdaOnlineMatch {
         self.transport = transport
         self.backend = backend
         self.pollInterval = pollInterval
+        let remotes = Dictionary(uniqueKeysWithValues: players.indices.filter { $0 != mySeat && !players[$0].isComputer }
+            .map { ($0, players[$0].name) })
+        reactions = remotes.isEmpty ? nil : ReactionBoard(localSeat: mySeat, remoteSeats: remotes, transport: transport)
         clockSession = MatchClockSession(transport: transport, localSeat: mySeat, timing: clockTiming)
         if needsOpening {
             if let groupSeats, groupSeats.count > 2 {
@@ -115,6 +120,7 @@ final class SeotdaOnlineMatch {
         opening?.start()
         multiOpening?.start()
         balances?.start()
+        reactions?.start()
         let transport = transport
         tasks.append(Task { [weak self] in
             for await status in transport.openingStatus {
@@ -149,6 +155,7 @@ final class SeotdaOnlineMatch {
         opening?.stop()
         multiOpening?.stop()
         balances?.stop()
+        reactions?.stop()
     }
 
     func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
@@ -195,6 +202,7 @@ final class SeotdaOnlineMatch {
         if view != nil, snapshot.revision == revision {
             clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
             balances?.noteTurn(currentSeat)
+            reactions?.noteHand(view?.handNumber, eventCount: revision)
             if isFinished { noteFinished() }
             return
         }
@@ -218,6 +226,7 @@ final class SeotdaOnlineMatch {
         }
         clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
         balances?.noteTurn(currentSeat)
+        reactions?.noteHand(view?.handNumber, eventCount: revision)
         if isFinished { noteFinished() }
     }
 
@@ -226,6 +235,13 @@ final class SeotdaOnlineMatch {
         didFinish = true
         balances?.noteFinished()
         onFinished?()
+    }
+
+    /// 이모지를 보낸다. 판정·간격에 걸리거나 내가 자리에서 일어났으면(나갔거나 판 칩이 떨어졌으면) 거짓이다.
+    @discardableResult
+    func sendReaction(_ text: String) -> Bool {
+        if let view, !(view.seated.indices.contains(mySeat) && view.seated[mySeat]) { return false }
+        return reactions?.send(text, eventCount: revision) ?? false
     }
 
     /// 화면의 고르기. 낡은 상태 번호로 거절되면 오류 없이 최신 상태를 다시 읽는다. 나가기는 서버 `leave_match`다.
