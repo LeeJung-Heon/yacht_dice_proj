@@ -106,6 +106,8 @@ struct PlayerStrip: View {
             .reactionBadge(session.reactions?.badge(for: index)?.emoji, seat: index)
             .openingBubble(session.opening, seat: index)
             .opacity(isDropped ? 0.48 : 1)
+            // 같은 줄의 다른 명패보다 먼저 이 좌석의 시계와 반응을 이어서 읽는다.
+            .accessibilityElement(children: .contain)
         }
     }
 
