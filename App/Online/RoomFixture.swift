@@ -24,7 +24,9 @@ final class FixtureRoomBackend: RoomBackend {
     private var lobbyReads = 0
     /// 서버에 남은 추방 알림(`-fakeRoomNotice`). 한 번 받으면 사라진다.
     private var notice: RoomNotice?
-    /// 대기실에 앉은 채 시작한 장면이면 이때 서버가 나를 뺀 것처럼 방이 사라진다.
+    /// 대기실에 앉은 채 시작한 장면이면 방을 처음 읽은 뒤 이만큼 지나 서버가 나를 뺀 것처럼 방이 사라진다. 대역을 만든 때가 아니라
+    /// 첫 읽기부터 재야 앱이 늦게 떠도 대기실이 먼저 보인다.
+    private var evictDelay: TimeInterval?
     private var evictAt: Date?
 
     private static func argument(after flag: String, in arguments: [String]) -> String? {
@@ -91,7 +93,7 @@ final class FixtureRoomBackend: RoomBackend {
             let game = state?.game ?? "matgo", stake = state?.stake ?? 1_000
             notice = RoomNotice(reason: "funds", game: game, title: state?.title ?? "친구끼리 한 판", stake: stake,
                                 required: StakeRules.minimumBalance(for: GameID(rawValue: game), stake: stake), balance: 35_000)
-            if state != nil { evictAt = Date().addingTimeInterval(2) }
+            if state != nil { evictDelay = 2 }
         }
     }
 
@@ -195,7 +197,9 @@ final class FixtureRoomBackend: RoomBackend {
             delayedRoom = true
             try await Task.sleep(for: .seconds(15))
         }
-        return try current()
+        let state = try current()
+        if let delay = evictDelay { evictDelay = nil; evictAt = Date().addingTimeInterval(delay) }
+        return state
     }
 
     func setReady(_ id: UUID, ready: Bool) async throws -> RoomState {
@@ -270,7 +274,7 @@ final class FixtureRoomBackend: RoomBackend {
 
     func takeRoomNotice() async throws -> RoomNotice? {
         // 앉아 있는 장면에서는 방에서 빠진 뒤에야 알림이 생긴다.
-        guard evictAt == nil else { return nil }
+        guard evictAt == nil, evictDelay == nil else { return nil }
         defer { notice = nil }
         return notice
     }

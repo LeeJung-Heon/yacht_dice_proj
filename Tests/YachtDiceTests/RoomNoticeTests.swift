@@ -113,4 +113,21 @@ struct RoomNoticeTests {
         #expect(first.required == StakeRules.minimumBalance(for: GameID(rawValue: first.game), stake: first.stake))
         #expect(try await fixture.takeRoomNotice() == nil)
     }
+
+    @Test("대기실에 앉은 고정 장면은 방을 처음 읽은 지 2초 뒤 방이 사라지고 그때부터 알림이 있다")
+    func 고정_대기실_장면() async throws {
+        let fixture = FixtureRoomBackend(arguments: ["-fakeRoom", "guest", "-fakeRoomNotice"])
+        let store = RoomStore(backend: fixture)
+        // 대역을 만든 뒤 늦게 읽어도(앱이 늦게 떠도) 대기실이 먼저 보인다.
+        try await Task.sleep(for: .milliseconds(300))
+        await store.resume(FixtureRoomBackend.roomID)
+        #expect(store.room != nil)
+        #expect(try await fixture.takeRoomNotice() == nil)
+        await store.refreshRoom()
+        #expect(store.room != nil && store.notice == nil)
+        try await Task.sleep(for: .milliseconds(2_100))
+        await store.refreshRoom()
+        #expect(store.room == nil)
+        #expect(store.notice?.game == "yacht" && store.notice?.required == 100_000 && store.notice?.balance == 35_000)
+    }
 }
