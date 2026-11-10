@@ -79,9 +79,12 @@ final class AccountUITests: XCTestCase {
     @MainActor
     func test_큰_글자에서도_번호는_남는다() {
         let app = launch(["-fakeAccount", "가나다라마바사아자차#0042"], large: true)
-        let tag = app.staticTexts["hub.profile.tag"]
+        XCTAssertTrue(app.buttons["hub.profile"].waitForExistence(timeout: 10))
+        // 작은 화면은 이름과 번호를 두 줄짜리 한 요소로 읽는다.
+        let compactName = app.staticTexts["hub.profile.name"]
+        let tag = compactName.exists ? compactName : app.staticTexts["hub.profile.tag"]
         XCTAssertTrue(tag.waitForExistence(timeout: 10))
-        XCTAssertEqual(tag.label, "#0042")
+        XCTAssertEqual(tag.label.components(separatedBy: "\n").last, "#0042")
         XCTAssertTrue(app.windows.firstMatch.frame.contains(tag.frame), "번호가 화면 밖으로 밀렸다")
         capture(app, "account-hub-ax5")
     }
