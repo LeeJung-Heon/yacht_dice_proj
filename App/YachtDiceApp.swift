@@ -22,7 +22,9 @@ struct AppRootContent: View {
 
     var body: some View {
         ThemedRoot {
-            if ProcessInfo.processInfo.arguments.contains("-fakeHwatuGallery") {
+            if ProcessInfo.processInfo.arguments.contains("-walletEntryFixture") {
+                WalletEntryFixtureScreen()
+            } else if ProcessInfo.processInfo.arguments.contains("-fakeHwatuGallery") {
                 HwatuGalleryScreen()
             } else if let scene = SnakesFixtureScreen.requested(ProcessInfo.processInfo.arguments) { SnakesFixtureScreen(scene: scene)
             } else if let scene = SeotdaFixtureScreen.requested(ProcessInfo.processInfo.arguments) {

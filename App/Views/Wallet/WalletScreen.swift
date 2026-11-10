@@ -117,8 +117,13 @@ struct WalletEntryRow: View {
                 Image(systemName: icon).font((narrowScreen || group) && large ? .system(size: 20, weight: .bold) : .body.weight(.bold))
                     .foregroundStyle(theme.brass).frame(width: 24)
                     .accessibilityHidden(true)
-                Text(Self.title(for: entry)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Self.title(for: entry)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
+                    if let subtitle = Self.subtitle(for: entry) {
+                        Text(subtitle).font(.caption).foregroundStyle(theme.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: large ? .leading : .trailing, spacing: 2) {
                 Text((group ? "🪙 " : "") + Won.signed(entry.amount)).font(.subheadline.weight(.heavy)).monospacedDigit()
@@ -128,8 +133,16 @@ struct WalletEntryRow: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(Self.title(for: entry)), \(Won.signed(entry.amount)) \(entry.amount >= 0 ? "받음" : "잃음"), 잔액 \(Won.text(entry.balanceAfter))")
+        .accessibilityLabel("\(Self.title(for: entry))\(Self.subtitle(for: entry).map { ", " + $0 } ?? ""), \(Won.signed(entry.amount)) \(entry.amount >= 0 ? "받음" : "잃음"), 잔액 \(Won.text(entry.balanceAfter))")
         .accessibilityIdentifier("wallet.entry.\(entry.id)")
+    }
+
+    static func subtitle(for entry: WalletEntry) -> String? {
+        guard entry.kind == .mission else { return nil }
+        let game = entry.game.flatMap(GameID.init(rawValue:))?.title
+        let level = entry.level.flatMap { ["easy": "쉬움", "medium": "보통", "hard": "어려움"][$0] }
+        let parts = [game, level].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var icon: String { Self.icon(for: entry) }
