@@ -51,9 +51,23 @@ final class MatgoOnlineUITests: XCTestCase {
         app.buttons["matgo.back"].tap()
         let confirm = app.buttons["matgo.leave.confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 3))
-        let money = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7,000'")).firstMatch
-        XCTAssertTrue(money.exists, "나가면 잃을 돈 7,000원")
+        let money = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '10만 원'")).firstMatch
+        XCTAssertTrue(money.exists, "나가면 잃을 돈 10만 원")
         confirm.tap()
         XCTAssertTrue(app.buttons["menu.back"].waitForExistence(timeout: 5), "판을 닫고 맞고 메뉴로 돌아간다")
     }
+    @MainActor func test_사람_명패에_보유금이_있다() {
+        let app = launch()
+        let seat = app.descendants(matching: .any).matching(identifier: "matgo.opponent").firstMatch
+        XCTAssertTrue(seat.waitForExistence(timeout: 10))
+        XCTAssertTrue((seat.label + " " + (seat.value as? String ?? "")).contains("보유금 30만 원"), seat.debugDescription)
+    }
+
+    @MainActor func test_머리에_지금_판돈이_있다() {
+        let app = launch()
+        let stake = app.descendants(matching: .any).matching(identifier: "match.stake").firstMatch
+        XCTAssertTrue(stake.waitForExistence(timeout: 10))
+        XCTAssertTrue(stake.label.contains("점당 1,000원"), stake.label)
+    }
+
 }

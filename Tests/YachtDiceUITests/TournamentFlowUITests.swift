@@ -110,7 +110,7 @@ final class TournamentFlowUITests: XCTestCase {
         XCTAssertTrue(element(app, "tournament.slot.0").waitForExistence(timeout: 5))
         let band = element(app, "tournament.band")
         XCTAssertTrue(band.waitForExistence(timeout: 25))
-        XCTAssertEqual(band.label, "준결승 B")
+        XCTAssertEqual(band.label, "준결승 B, 상금 20만 원")
         XCTAssertFalse(element(app, "spectator.banner").exists)
     }
 

@@ -38,6 +38,17 @@ final class VoiceOverAuditUITests: XCTestCase {
     }
 
     @MainActor
+    func test_대기실에서_추방되면_제목과_금액과_확인을_순서대로_읽는다() {
+        let app = launch(["-fakeRoom", "guest", "-fakeRoomNotice"])
+        XCTAssertTrue(app.buttons["room.notice.ok"].waitForExistence(timeout: 12))
+        audit(app, ids: ["room.notice.title", "room.notice.room", "room.notice.required", "room.notice.balance", "room.notice.ok"],
+              name: "p22-room-notice-voiceover")
+        XCTAssertFalse(element(app, "room.title").exists)
+        app.buttons["room.notice.ok"].tap()
+        XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func test_여럿_손_고르기는_제목_상태_좌석_단추_순서로_읽는다() {
         for large in [false, true] {
             let app = launch(["-fakeMultiOpening", "4", "throwing"], large: large)
@@ -131,6 +142,9 @@ final class VoiceOverAuditUITests: XCTestCase {
             XCTAssertEqual(away.label, "주사위#0042, 자리 비움 남은 시간")
             XCTAssertTrue((away.value as? String)?.hasSuffix("초") == true)
             XCTAssertTrue(app.buttons["players.seat.1"].frame.contains(away.frame))
+            let money = element(app, "seat.money.1")
+            XCTAssertTrue(app.buttons["players.seat.1"].frame.contains(money.frame), "자리비움 시계가 있어도 보유금은 명패 안에 있어야 한다")
+            XCTAssertFalse(away.frame.intersects(money.frame))
             audit(app, ids: ["players.seat.0", "players.seat.1", "clock.away.1", "players.seat.2", "players.seat.3"],
                   name: "voiceover-presence" + (large ? "-ax5" : ""))
             app.terminate()

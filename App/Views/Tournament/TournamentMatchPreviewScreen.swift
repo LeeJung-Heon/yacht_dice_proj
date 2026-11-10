@@ -93,8 +93,15 @@ private struct TournamentBotMatch<G: Game, Content: View>: View {
 
     init(log: MoveLog<G>, choose: @escaping @Sendable (G.State, UInt64) -> G.Move,
          @ViewBuilder content: @escaping (OnlineMatch<G>) -> Content) {
-        _match = State(initialValue: OnlineMatch(game: G.self, mode: .passAndPlay(names: []),
-                                               participants: [.bot(.normal), .bot(.hard)], log: log, transport: nil))
+        let paused = ProcessInfo.processInfo.arguments.contains("-tournamentMatchPaused")
+        let id = UUID()
+        let (transport, _) = InMemoryTurnTransport.pair()
+        _match = State(initialValue: OnlineMatch(game: G.self,
+                                               mode: paused ? .online(matchID: id.uuidString) : .passAndPlay(names: []),
+                                               participants: paused ? [.human(name: "나"), .remote(playerID: "rival", name: "상대")]
+                                                   : [.bot(.normal), .bot(.hard)],
+                                               log: log, transport: paused ? transport : nil,
+                                               balances: paused ? SeatMoney(matchID: id, backend: FixtureSeatMoneyBackend()) : nil))
         self.choose = choose; self.content = content
     }
 
@@ -109,6 +116,7 @@ private struct TournamentBotMatch<G: Game, Content: View>: View {
                     .allowsHitTesting(false)
             }
             .task {
+                match.startListening()
                 guard !ProcessInfo.processInfo.arguments.contains("-tournamentMatchPaused") else { return }
                 while !Task.isCancelled, match.outcome == nil {
                     // 각 판이 재생 훅을 설치한 다음 시작한다. 고르는 동안 메인 액터를 막지 않는다.

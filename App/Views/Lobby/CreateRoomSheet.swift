@@ -38,6 +38,14 @@ struct CreateRoomSheet: View {
             field(game == .matgo ? "점당" : "판돈") {
                 StakePicker(available: available, selection: $stake, idPrefix: "create.stake", game: game)
             }
+            if let available, let required = StakeRules.shortfall(for: game, available: available) {
+                Text("보유금이 가장 낮은 판돈의 최대 금액보다 적다\n필요한 돈 🪙 \(Won.text(required))")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LobbyPalette.well, in: RoundedRectangle(cornerRadius: fieldMetrics.innerRadius))
+                    .accessibilityIdentifier("createRoom.shortfall")
+            }
             if game == .snakes { field("맵") { mapPicker } }
             field("인원 수") {
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {

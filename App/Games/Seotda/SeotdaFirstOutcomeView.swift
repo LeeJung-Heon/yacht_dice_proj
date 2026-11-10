@@ -85,7 +85,7 @@ struct SeotdaFirstOutcomeList: View {
     private let theme = SeotdaStyle.theme
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: typeSize.isAccessibilitySize ? 4 : 0) {
             HStack {
                 Text("\(outcomes.count) · \(outcomes.map(\.count).reduce(0, +))")
                     .font(.subheadline.bold())
@@ -111,8 +111,8 @@ struct SeotdaFirstOutcomeList: View {
             }
             .accessibilityIdentifier("seotda.firstOutcome.list")
         }
-        .padding(8)
-        .background(theme.raised, in: RoundedRectangle(cornerRadius: 22))
+        .padding(typeSize.isAccessibilitySize ? 8 : 4)
+        .background(theme.raised, in: RoundedRectangle(cornerRadius: typeSize.isAccessibilitySize ? 22 : 18))
         .accessibilityAction(.escape, onClose)
         .onAppear { titleFocused = true }
     }

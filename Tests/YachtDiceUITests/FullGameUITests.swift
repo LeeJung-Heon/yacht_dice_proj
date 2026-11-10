@@ -168,11 +168,21 @@ extension XCUIElement {
             if exists && isEnabled && isHittable { return true }
             if exists {
                 let scrollView = app.scrollViews.firstMatch
-                if scrollView.exists, frame.maxY > scrollView.frame.maxY {
-                    scrollView.swipeUp()
-                } else if scrollView.exists, frame.minY < scrollView.frame.minY {
-                    // 위로 벗어났으면(앞선 스와이프가 지나쳤을 때) 되돌린다
-                    scrollView.swipeDown()
+                if scrollView.exists {
+                    let visible = scrollView.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: 0, dy: 8)
+                    let delta: CGFloat
+                    if frame.minY < visible.minY {
+                        delta = min(100, visible.minY - frame.minY + 8)
+                    } else if frame.maxY > visible.maxY {
+                        delta = -min(100, frame.maxY - visible.maxY + 8)
+                    } else { delta = 0 }
+                    if delta != 0 {
+                        // 짧은 점수판에서도 목표 행을 지나치지 않도록 필요한 거리만 옮긴다.
+                        let start = app.coordinate(withNormalizedOffset: .zero)
+                            .withOffset(CGVector(dx: visible.midX, dy: visible.midY))
+                        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
+                                    withVelocity: .slow, thenHoldForDuration: 0.1)
+                    }
                 }
             }
             _ = app.wait(for: .runningForeground, timeout: 0.2)

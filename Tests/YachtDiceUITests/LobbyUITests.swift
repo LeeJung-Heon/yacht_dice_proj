@@ -45,6 +45,41 @@ final class LobbyUITests: XCTestCase {
     }
 
     @MainActor
+    func test_돈이_모자라면_방_만들기에서_필요한_돈을_읽는다() {
+        let app = launch(["-fakeLobby", "-fakeWalletBalance", "5000"])
+        openLobby(app, game: "matgo")
+        app.buttons["lobby.create"].tap()
+        let shortfall = element(app, "createRoom.shortfall")
+        XCTAssertTrue(shortfall.waitForExistence(timeout: 5))
+        XCTAssertTrue(shortfall.label.contains("필요한 돈") && shortfall.label.contains("10만 원"), shortfall.label)
+        XCTAssertFalse(app.buttons["create.submit"].isEnabled)
+        capture(app, "p22-create-shortfall")
+    }
+
+    @MainActor
+    func test_추방_팝업에서_두_금액을_읽고_확인으로_닫는다() {
+        for large in [false, true] {
+            let app = launch(["-fakeLobby", "-fakeRoomNotice"], large: large)
+            app.openYachtMenu()
+            app.buttons["menu.online"].tap()
+            let title = element(app, "room.notice.title")
+            XCTAssertTrue(title.waitForExistence(timeout: 8))
+            XCTAssertEqual(title.label, "방에서 나왔다")
+            XCTAssertTrue(element(app, "room.notice.required").label.contains("10만 원"))
+            XCTAssertTrue(element(app, "room.notice.balance").label.contains("3만 5천 원"))
+            XCTAssertTrue(element(app, "room.notice.room").label.contains("맞고"))
+            let ok = app.buttons["room.notice.ok"]
+            reveal(app, ok)
+            XCTAssertTrue(ok.isHittable)
+            capture(app, "p22-room-notice" + (large ? "-ax5" : "-l"))
+            ok.tap()
+            XCTAssertFalse(title.exists)
+            XCTAssertTrue(element(app, "lobby.heading").exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func test_맞고_온라인_카드가_맞고_로비를_연다() {
         let app = launch(["-fakeLobby"])
         openLobby(app, game: "matgo")
@@ -241,7 +276,7 @@ final class LobbyUITests: XCTestCase {
             let sizeArguments = size == "17e" ? ["-matgo17e"] : size == "375pt" ? ["-matgoOnlineNarrow"] : []
             for large in [false, true] {
                 let suffix = (large ? "-ax5" : "-l") + (size == "default" ? "" : size == "17e" ? "-17e-390x844" : "-375pt")
-                let app = launch(["-fakeLobby"] + sizeArguments, large: large)
+                let app = launch(["-fakeLobby", "-fakeWalletBalance", "1200000"] + sizeArguments, large: large)
                 openLobby(app, game: "matgo")
                 let room = app.buttons["lobby.room.\(Self.roomIDs[0])"]
                 XCTAssertTrue(room.waitForExistence(timeout: 5))
@@ -320,7 +355,7 @@ final class LobbyUITests: XCTestCase {
 
     @MainActor
     func test_맞고는_점당_네_금액과_최대를_보이고_최소_잔액으로_선택을_막는다() {
-        let app = launch(["-fakeLobby"])
+        let app = launch(["-fakeLobby", "-fakeWalletBalance", "1200000"])
         openLobby(app, game: "matgo")
         app.buttons["lobby.create"].tap()
         let first = app.buttons["create.stake.1000"]
@@ -387,15 +422,25 @@ final class LobbyUITests: XCTestCase {
     @MainActor
     func test_비밀번호_방은_입력_팝업이_뜨고_틀리면_알린다() {
         let app = launch(["-fakeLobby"])
+        @MainActor func submitPassword() {
+            // 숫자 키보드의 입력 완료를 눌러 팝업 위치가 돌아온 뒤 확인한다.
+            let done = app.buttons["password.done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 3))
+            done.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
+            let button = app.buttons["password.submit"]
+            XCTAssertTrue(button.waitForHittable(timeout: 5))
+            button.tap()
+        }
         openLobby(app)
         app.buttons["lobby.room.\(Self.roomIDs[1])"].tap()
         let field = app.secureTextFields["password.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("0000")
-        app.buttons["password.submit"].tap()
+        submitPassword()
         XCTAssertTrue(app.staticTexts["비밀번호가 맞지 않다"].waitForExistence(timeout: 5))
         field.tap(); field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "1234")
-        app.buttons["password.submit"].tap()
+        submitPassword()
         XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
     }
 

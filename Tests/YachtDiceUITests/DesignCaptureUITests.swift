@@ -63,9 +63,19 @@ extension DesignCaptureUITests {
 
     @MainActor private func auditReveal(_ element: XCUIElement, in app: XCUIApplication) {
         XCTAssertTrue(element.waitForExistence(timeout: 10), element.identifier)
-        for _ in 0..<6 {
-            if element.isHittable && app.frame.insetBy(dx: 0, dy: 70).contains(element.frame) { break }
-            app.swipeUp()
+        let containing = app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
+        let scroll = containing.exists ? containing : app.scrollViews.firstMatch
+        let viewport = (scroll.exists ? scroll.frame : app.frame).intersection(app.frame).insetBy(dx: 1, dy: 8)
+        for _ in 0..<16 {
+            if element.isHittable && (viewport.contains(element.frame)
+                || (element.frame.height > viewport.height && viewport.contains(CGPoint(x: element.frame.midX, y: element.frame.midY)))) { return }
+            guard scroll.exists else { break }
+            // 지나친 타일은 아래로 되돌리고, 작은 드래그로 실제 스크롤 경계 안에 놓는다.
+            let delta = element.frame.minY < viewport.minY
+                ? min(140, viewport.minY - element.frame.minY + 12)
+                : -min(140, element.frame.maxY - viewport.maxY + 12)
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)), withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(element.isHittable, element.identifier)
     }

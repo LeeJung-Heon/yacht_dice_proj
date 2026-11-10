@@ -148,6 +148,7 @@ private struct ReactionBadge: ViewModifier {
     let emoji: String?
     let seat: Int
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -157,13 +158,13 @@ private struct ReactionBadge: ViewModifier {
                         .frame(width: 28, height: 28)
                         .background(Circle().fill(theme.paper).shadow(color: .black.opacity(0.35), radius: 3, y: 1))
                         .offset(x: 6, y: -10)
-                        .transition(.scale.combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                         .allowsHitTesting(false)
                         .accessibilityIdentifier("reaction.badge.\(seat)")
                         .accessibilityLabel("반응 \(emoji)")
                 }
             }
-            .animation(.spring(duration: 0.3), value: emoji)
+            .animation(reduceMotion ? nil : .spring(duration: 0.3), value: emoji)
     }
 }
 

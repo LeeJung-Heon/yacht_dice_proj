@@ -25,11 +25,13 @@ final class TournamentMatchUITests: XCTestCase {
 
     @MainActor func test_세_게임의_준결승과_결승_머리띠() {
         for game in ["archery", "omok", "alkkagi"] {
-            for (stage, label) in [("semiA", "준결승 A"), ("semiB", "준결승 B"), ("final", "결승, 상금 40만 원")] {
+            for (stage, label) in [("semiA", "준결승 A, 상금 40만 원"), ("semiB", "준결승 B, 상금 40만 원"), ("final", "결승, 상금 40만 원")] {
                 let app = launch(game, stage)
                 let band = element(app, "tournament.band")
                 XCTAssertTrue(band.waitForExistence(timeout: 8))
                 XCTAssertEqual(band.label, label)
+                XCTAssertTrue(element(app, "players.seat.0").label.contains("보유금 125만 원"))
+                XCTAssertTrue(element(app, "players.seat.1").label.contains("보유금 30만 원"))
                 XCTAssertFalse(element(app, "spectator.banner").exists)
                 if stage == "final" { XCTAssertTrue(element(app, "reaction.badge.3").exists) }
                 if stage != "semiB" { capture(app, "match-\(game)-\(stage)-l") }
@@ -48,13 +50,16 @@ final class TournamentMatchUITests: XCTestCase {
             capture(app, "leave-\(game)")
             // 모달 속성은 VoiceOver 탐색을 제한하고, 덮개는 뒤 판의 터치를 막는다.
             XCTAssertTrue(app.alerts.containing(.button, identifier: "tournament.leave.stay").firstMatch.exists)
-            XCTAssertFalse(back.isHittable)
+            // XCTest는 숨긴 SwiftUI 단추도 조회하므로 실제 조작 불가 상태를 확인한다.
+            XCTAssertFalse(back.isEnabled)
             app.buttons["tournament.leave.stay"].tap()
             XCTAssertTrue(element(app, "tournament.band").exists)
-            XCTAssertTrue(back.exists)
+            XCTAssertTrue(back.waitForExistence(timeout: 3))
+            XCTAssertTrue(back.isEnabled)
             back.tap()
             app.buttons["tournament.leave.confirm"].tap()
-            XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
+            // AX5의 아래쪽 게임 타일은 아직 생성되지 않을 수 있으므로 허브 상단으로 복귀를 확인한다.
+            XCTAssertTrue(app.buttons["hub.profile"].waitForExistence(timeout: 5))
             app.terminate()
         }
     }
@@ -110,7 +115,7 @@ final class TournamentMatchUITests: XCTestCase {
                 XCTAssertFalse(element(app, "reaction.burst").exists)
                 capture(app, "match-\(game)-spectate-\(large ? "ax5" : "l")")
                 leave.tap()
-                XCTAssertTrue(app.buttons["hub.archery"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["hub.profile"].waitForExistence(timeout: 5))
                 app.terminate()
             }
         }

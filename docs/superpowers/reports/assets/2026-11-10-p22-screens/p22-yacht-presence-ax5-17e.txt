@@ -1,0 +1,119 @@
+Attributes: Application, 0x111483d40, pid: 77052, label: '요트 다이스'
+Element subtree:
+ →Application, 0x111483d40, pid: 77052, label: '요트 다이스'
+    Window (Main), 0x111483c00, {{0.0, 0.0}, {390.0, 844.0}}
+      Other, 0x111480780, {{0.0, 0.0}, {390.0, 844.0}}
+        Other, 0x1114812c0, {{0.0, 0.0}, {390.0, 844.0}}
+          Other, 0x111483ac0, {{0.0, 0.0}, {390.0, 844.0}}
+            Other, 0x111480640, {{0.0, 0.0}, {390.0, 844.0}}
+              Image, 0x111483340, {{-126.0, -497.8}, {646.0, 1341.8}}
+              Button, 0x111480c80, {{12.0, 60.0}, {32.0, 32.0}}, identifier: 'header.menu', label: '메뉴로'
+              Other, 0x111483480, {{56.0, 55.0}, {137.3, 33.7}}, identifier: 'header.turn', label: 'Turn 1/12'
+              Button, 0x111481900, {{350.0, 60.0}, {32.0, 36.0}}, identifier: 'reaction.button', label: '이모지 보내기'
+              TextField, 0x111483700, {{363.7, 65.0}, {5.0, 22.0}}
+              Other, 0x1114835c0, {{56.0, 92.7}, {120.0, 4.0}}
+              StaticText, 0x111481040, {{12.0, 102.7}, {201.0, 56.0}}, identifier: 'match.stake', label: '판돈 1만 원'
+              ScrollView, 0x111482940, {{0.0, 166.7}, {394.0, 677.3}}
+                Other, 0x1057f2a80, {{0.0, 166.7}, {394.0, 2665.7}}
+                  Other, 0x1057f1a40, {{16.0, 174.7}, {362.0, 325.0}}
+                    Other, 0x1057f2580, {{16.0, 174.7}, {177.0, 140.7}}
+                      Button, 0x1057f2bc0, {{16.0, 174.7}, {177.0, 140.7}}, identifier: 'players.seat.0', label: '나#0001, 총점 0점, 보유금 125만 원'
+                        StaticText, 0x1057f2440, {{59.5, 180.7}, {122.0, 96.0}}, identifier: 'players.name.0', label: '나
+#0001'
+                        Image, 0x1057f2e40, {{22.0, 217.0}, {24.0, 24.0}}, identifier: 'die.face.5.fill', label: '채워진 주사위 눈 5'
+                        StaticText, 0x1057f2f80, {{26.3, 246.8}, {15.3, 26.3}}, identifier: 'players.score.0', label: '0'
+                        StaticText, 0x1142b4000, {{57.7, 280.7}, {125.7, 28.7}}, identifier: 'seat.money.0', label: '보유금 125만 원'
+                    Other, 0x1142b4140, {{201.0, 174.7}, {177.0, 147.7}}
+                      Button, 0x1142b4280, {{201.0, 174.7}, {177.0, 147.7}}, identifier: 'players.seat.1', label: '주사위#0042, 총점 0점, 현재 차례, 자리 비움, 보유금 30만 원', Selected
+                        StaticText, 0x1142b43c0, {{273.2, 180.7}, {98.7, 74.3}}, identifier: 'players.name.1', label: '주사위
+#0042'
+                        Image, 0x1142b4500, {{224.0, 204.3}, {24.0, 24.0}}, identifier: 'die.face.5.fill', label: '채워진 주사위 눈 5'
+                        StaticText, 0x1142b4640, {{228.3, 234.3}, {15.3, 26.3}}, identifier: 'players.score.1', label: '0'
+                        Other, 0x1142b4780, {{207.0, 266.7}, {58.0, 26.0}}
+                        StaticText, 0x1142b48c0, {{290.8, 259.0}, {63.3, 57.3}}, identifier: 'seat.money.1', label: '보유금 30만 원'
+                      Other, 0x1142b4a00, {{207.0, 268.7}, {57.0, 22.0}}, identifier: 'clock.away.1', label: '주사위#0042, 자리 비움 남은 시간', value: 55초
+                        StaticText, 0x1142b4b40, {{234.0, 272.5}, {30.0, 14.3}}, label: '0:55'
+                    Other, 0x1142b4c80, {{16.0, 330.3}, {177.0, 169.3}}
+                      Button, 0x1142b4dc0, {{16.0, 330.3}, {177.0, 169.3}}, identifier: 'players.seat.2', label: '상대#0007, 총점 0점, 접속 중, 보유금 8만 5천 원'
+                        StaticText, 0x1142b4f00, {{57.8, 336.3}, {125.3, 96.0}}, identifier: 'players.name.2', label: '상대
+#0007'
+                        Image, 0x1142b5040, {{22.0, 380.3}, {24.0, 24.0}}, identifier: 'die.face.5.fill', label: '채워진 주사위 눈 5'
+                        StaticText, 0x1142b5180, {{26.3, 410.3}, {15.3, 26.3}}, identifier: 'players.score.2', label: '0'
+                        Other, 0x1142b52c0, {{30.7, 442.7}, {7.0, 7.0}}, identifier: 'players.presence.2', label: '접속 중'
+                        StaticText, 0x1142b5400, {{75.8, 436.3}, {89.3, 57.3}}, identifier: 'seat.money.2', label: '보유금 8만 5천 원'
+                    Other, 0x1142b5540, {{201.0, 330.3}, {177.0, 120.0}}
+                      Button, 0x1142b5680, {{201.0, 330.3}, {177.0, 120.0}}, identifier: 'players.seat.3', label: '컴퓨터 (보통), 총점 0점'
+                        StaticText, 0x1142b57c0, {{249.2, 342.3}, {104.0, 96.0}}, identifier: 'players.name.3', label: '컴퓨터
+(보통)'
+                        StaticText, 0x1142b5900, {{207.0, 377.2}, {15.3, 26.3}}, identifier: 'players.score.3', label: '0'
+                  StaticText, 0x1142b5a40, {{71.7, 507.7}, {250.7, 96.0}}, identifier: 'group.scoreboard.hint', label: '명패를 누르면 점수판을 바꾼다'
+                  StaticText, 0x1142b5b80, {{27.5, 611.7}, {339.0, 51.3}}, identifier: 'group.turn.current', label: '주사위#0042 차례'
+                  Button, 0x1142b5cc0, {{16.0, 834.0}, {66.0, 90.0}}, identifier: 'action.die.0', label: '주사위 1, 아직 안 굴림', value: 고정 안 됨, Disabled
+                    StaticText, 0x1142b5e00, {{46.7, 893.9}, {4.7, 24.0}}, label: ' ', Disabled
+                  Button, 0x1142b5f40, {{90.0, 834.0}, {66.0, 90.0}}, identifier: 'action.die.1', label: '주사위 2, 아직 안 굴림', value: 고정 안 됨, Disabled
+                    StaticText, 0x1142b6080, {{120.7, 893.9}, {4.7, 24.0}}, label: ' ', Disabled
+                  Button, 0x1142b61c0, {{164.0, 834.0}, {66.0, 90.0}}, identifier: 'action.die.2', label: '주사위 3, 아직 안 굴림', value: 고정 안 됨, Disabled
+                    StaticText, 0x1142b6300, {{194.7, 893.9}, {4.7, 24.0}}, label: ' ', Disabled
+                  Button, 0x1142b6440, {{238.0, 834.0}, {66.0, 90.0}}, identifier: 'action.die.3', label: '주사위 4, 아직 안 굴림', value: 고정 안 됨, Disabled
+                    StaticText, 0x1142b6580, {{268.7, 893.9}, {4.7, 24.0}}, label: ' ', Disabled
+                  Button, 0x1142b66c0, {{312.0, 834.0}, {66.0, 90.0}}, identifier: 'action.die.4', label: '주사위 5, 아직 안 굴림', value: 고정 안 됨, Disabled
+                    StaticText, 0x1142b6800, {{342.7, 893.9}, {4.7, 24.0}}, label: ' ', Disabled
+                  Button, 0x1142b6940, {{16.0, 927.0}, {162.0, 80.7}}, identifier: 'action.assist', label: '예상 점수 표시', value: 켜짐, Selected
+                  Button, 0x1142b6a80, {{16.0, 1013.7}, {300.3, 103.3}}, identifier: 'action.roll', label: '주사위 굴리기, 3회 남음', Disabled
+                    Image, 0x1142b6bc0, {{42.7, 1031.0}, {65.0, 64.3}}, identifier: 'dice.fill', label: '채워진 6면체 주사위', Disabled
+                    StaticText, 0x1142b6d00, {{117.7, 1031.5}, {95.3, 63.3}}, label: 'Roll', Disabled
+                    StaticText, 0x1142b6e40, {{221.0, 1025.7}, {75.3, 75.3}}, label: '3', Disabled
+                  StaticText, 0x1142b6f80, {{64.7, 1144.9}, {264.7, 102.3}}, identifier: 'group.scoreboard.title', label: '주사위#0042 점수판'
+                  Button, 0x1142b70c0, {{24.0, 1260.3}, {346.0, 58.7}}, identifier: 'scoreboard.row.aces', label: 'Aces, 비어 있음', Disabled
+                    StaticText, 0x1142b7200, {{24.0, 1260.2}, {107.7, 58.7}}, label: 'Aces', Disabled
+                    StaticText, 0x1142b7340, {{345.0, 1260.2}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1142b7480, {{24.0, 1329.0}, {346.0, 116.7}}, identifier: 'scoreboard.row.deuces', label: 'Deuces, 비어 있음', Disabled
+                    StaticText, 0x1142b75c0, {{24.0, 1328.9}, {139.0, 116.7}}, label: 'Deuces', Disabled
+                    StaticText, 0x1142b7700, {{345.0, 1357.9}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1142b7840, {{24.0, 1455.7}, {346.0, 116.7}}, identifier: 'scoreboard.row.threes', label: 'Threes, 비어 있음', Disabled
+                    StaticText, 0x1142b7980, {{24.0, 1455.5}, {124.7, 116.7}}, label: 'Threes', Disabled
+                    StaticText, 0x1142b7ac0, {{345.0, 1484.5}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1142b7c00, {{24.0, 1582.3}, {346.0, 58.7}}, identifier: 'scoreboard.row.fours', label: 'Fours, 비어 있음', Disabled
+                    StaticText, 0x1142b7d40, {{24.0, 1582.2}, {120.3, 58.7}}, label: 'Fours', Disabled
+                    StaticText, 0x1142b7e80, {{345.0, 1582.2}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1172c4000, {{24.0, 1651.0}, {346.0, 58.7}}, identifier: 'scoreboard.row.fives', label: 'Fives, 비어 있음', Disabled
+                    StaticText, 0x1172c4140, {{24.0, 1650.9}, {112.0, 58.7}}, label: 'Fives', Disabled
+                    StaticText, 0x1172c4280, {{345.0, 1650.9}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1172c43c0, {{24.0, 1719.7}, {346.0, 58.7}}, identifier: 'scoreboard.row.sixes', label: 'Sixes, 비어 있음', Disabled
+                    StaticText, 0x1172c4500, {{24.0, 1719.5}, {115.3, 58.7}}, label: 'Sixes', Disabled
+                    StaticText, 0x1172c4640, {{345.0, 1719.5}, {25.0, 58.7}}, label: '–', Disabled
+                  StaticText, 0x1172c4780, {{24.0, 1789.2}, {346.0, 102.3}}, identifier: 'scoreboard.subtotal', label: '상단 소계 0점, 보너스까지 63점 남음'
+                    StaticText, 0x1172c48c0, {{24.0, 1789.2}, {111.7, 102.3}}, label: '보너스까지'
+                    StaticText, 0x1172c4a00, {{273.7, 1814.7}, {96.3, 51.3}}, label: '0/63'
+                  Button, 0x1172c4b40, {{24.0, 1911.7}, {346.0, 116.7}}, identifier: 'scoreboard.row.choice', label: 'Choice, 비어 있음', Disabled
+                    StaticText, 0x1172c4c80, {{24.0, 1911.5}, {125.7, 116.7}}, label: 'Choice', Disabled
+                    StaticText, 0x1172c4dc0, {{345.0, 1940.5}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1172c4f00, {{24.0, 2038.3}, {346.0, 116.7}}, identifier: 'scoreboard.row.fourOfAKind', label: '4 of a Kind, 비어 있음', Disabled
+                    StaticText, 0x1172c5040, {{24.0, 2038.2}, {130.7, 116.7}}, label: '4 of a Kind', Disabled
+                    StaticText, 0x1172c5180, {{345.0, 2067.2}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1172c52c0, {{24.0, 2165.0}, {346.0, 116.7}}, identifier: 'scoreboard.row.fullHouse', label: 'Full House, 비어 있음', Disabled
+                    StaticText, 0x1172c5400, {{24.0, 2164.9}, {139.7, 116.7}}, label: 'Full House', Disabled
+                    StaticText, 0x1172c5540, {{345.0, 2193.9}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1172c5680, {{24.0, 2291.7}, {346.0, 174.7}}, identifier: 'scoreboard.row.smallStraight', label: 'S. Straight, 비어 있음', Disabled
+                    StaticText, 0x1172c57c0, {{24.0, 2291.5}, {127.0, 174.7}}, label: 'S. Straight', Disabled
+                    StaticText, 0x1172c5900, {{345.0, 2349.5}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1172c5a40, {{24.0, 2476.3}, {346.0, 174.7}}, identifier: 'scoreboard.row.largeStraight', label: 'L. Straight, 비어 있음', Disabled
+                    StaticText, 0x1172c5b80, {{24.0, 2476.2}, {127.0, 174.7}}, label: 'L. Straight', Disabled
+                    StaticText, 0x1172c5cc0, {{345.0, 2534.2}, {25.0, 58.7}}, label: '–', Disabled
+                  Button, 0x1172c5e00, {{24.0, 2661.0}, {346.0, 58.7}}, identifier: 'scoreboard.row.yacht', label: 'Yacht, 비어 있음', Disabled
+                    StaticText, 0x1172c5f40, {{24.0, 2660.9}, {121.3, 58.7}}, label: 'Yacht', Disabled
+                    StaticText, 0x1172c6080, {{345.0, 2660.9}, {25.0, 58.7}}, label: '–', Disabled
+                  StaticText, 0x1172c61c0, {{24.0, 2740.5}, {346.0, 65.7}}, identifier: 'scoreboard.total', label: '총점 0점'
+                    StaticText, 0x1172c6300, {{24.0, 2741.7}, {124.3, 63.3}}, label: 'Total'
+                    StaticText, 0x1172c6440, {{332.7, 2740.5}, {37.3, 65.7}}, label: '0'
+                Other, 0x1172c6580, {{361.0, 166.7}, {30.0, 630.0}}, label: '수직 스크롤 막대, 5페이지', value: 0%
+                  Other, 0x1172c66c0, {{388.0, 169.7}, {3.0, 161.0}}
+                Other, 0x1172c6800, {{361.0, 166.7}, {30.0, 630.0}}, label: '수직 스크롤 막대, 5페이지', value: 0%
+                  Other, 0x1172c6940, {{388.0, 169.7}, {3.0, 161.0}}
+Path to element:
+ →Application, 0x111483d40, pid: 77052, label: '요트 다이스'
+Query chain:
+ →Find: Target Application 'com.leejungheon.yachtdice.YachtDice'
+  Output: {
+    Application, 0x1172c6a80, pid: 77052, label: '요트 다이스'
+  }

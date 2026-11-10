@@ -229,7 +229,14 @@ struct MatgoFixtureScreen: View {
 
     init(scene: MatgoFixtureScene) {
         self.scene = scene
-        _model = State(initialValue: scene.deal.model)
+        var model = scene.deal.model
+        if ProcessInfo.processInfo.arguments.contains("-p22LongNames"), model.online != nil {
+            model.me.name = "가나다라마바사아자차카타"
+            model.opponent.name = "가나다라마바사아자차카타"
+            model.me.money = 1_250_000
+            model.opponent.money = 24_000_000
+        }
+        _model = State(initialValue: model)
         if scene.deal.model.online != nil {
             let ownSeat = scene.deal.model.mySeat
             let turn = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(18)), total: .seconds(60))
