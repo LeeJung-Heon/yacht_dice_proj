@@ -45,6 +45,14 @@ final class RecordingWalletBackend: WalletBackend {
 
 @Suite("지갑 저장소") @MainActor
 struct WalletStoreTests {
+    @Test("고정 지갑의 잔액은 32만 원이고 -fakeWalletBalance로 바꾼다")
+    func 고정_지갑_잔액() async throws {
+        #expect(try await FixtureWalletBackend(arguments: ["-fakeWallet"]).walletStatus().balance == 320_000)
+        let rich = FixtureWalletBackend(arguments: ["-fakeWallet", "-fakeWalletBalance", "1200000"])
+        #expect(try await rich.walletStatus().balance == 1_200_000)
+        #expect(FixtureWalletBackend.wanted(["-fakeWalletBalance", "1200000"]))
+    }
+
     @Test("지갑 내역은 미션 보상과 아직 모르는 종류의 줄이 섞여도 읽힌다")
     func 모르는_내역_종류() throws {
         let json = #"""
