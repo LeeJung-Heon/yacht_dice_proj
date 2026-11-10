@@ -45,6 +45,23 @@ final class RecordingWalletBackend: WalletBackend {
 
 @Suite("지갑 저장소") @MainActor
 struct WalletStoreTests {
+    @Test("지갑 내역은 미션 보상과 아직 모르는 종류의 줄이 섞여도 읽힌다")
+    func 모르는_내역_종류() throws {
+        let json = #"""
+        [{"id":3,"amount":20000,"balance_after":140000,"kind":"mission","game":"omok","opponent":null,"level":null,"created_at":"2026-11-10T01:02:03Z"},
+         {"id":2,"amount":-500,"balance_after":120000,"kind":"tax","game":null,"opponent":null,"level":null,"created_at":"2026-11-10T01:02:03Z"},
+         {"id":1,"amount":100000,"balance_after":120500,"kind":"attendance","game":null,"opponent":null,"level":null,"created_at":"2026-11-10T01:02:03Z"}]
+        """#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let entries = try decoder.decode([WalletEntry].self, from: Data(json.utf8))
+        #expect(entries.map(\.kind) == [.mission, .other, .attendance])
+        #expect(WalletEntryRow.title(for: entries[0]) == "미션 보상")
+        #expect(WalletEntryRow.icon(for: entries[0]) == "checkmark.seal.fill" && !WalletEntryRow.icon(for: entries[1]).isEmpty)
+        #expect(WalletEntryRow.title(for: entries[1]) == "기타")
+        #expect(WalletEntryRow.title(for: entries[2]) == "출석")
+    }
+
     @Test func 계정이_아니면_지갑을_읽지_않는다() async {
         let backend = RecordingWalletBackend()
         let store = WalletStore(backend: backend, isAccount: { false })
