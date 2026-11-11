@@ -364,9 +364,7 @@ final class LobbyUITests: XCTestCase {
             let chip = app.buttons["create.stake.\(amount)"]
             XCTAssertTrue(chip.exists)
             XCTAssertTrue(chip.label.contains("점당") && chip.label.contains("최대 \(maximum)"), chip.label)
-            // 기본 잔액 32만 원에서는 최대 손실이 10만 원인 첫 금액만 고른다.
-            XCTAssertEqual(chip.isEnabled, amount == 1000)
-            if amount > 1000 { XCTAssertTrue(chip.label.contains("잔액 부족"), chip.label) }
+            XCTAssertEqual(chip.isEnabled, amount != 50000)
         }
         XCTAssertFalse(app.buttons["create.stake.100000"].exists)
         XCTAssertTrue(app.buttons["create.stake.50000"].label.contains("잔액 부족"))

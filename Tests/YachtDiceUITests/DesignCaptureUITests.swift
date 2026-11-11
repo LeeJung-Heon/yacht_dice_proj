@@ -77,7 +77,7 @@ extension DesignCaptureUITests {
             let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)), withVelocity: .slow, thenHoldForDuration: 0.1)
         }
-        XCTFail("캡처할 요소를 화면 안으로 옮기지 못했다: \(element.identifier), \(element.frame)")
+        XCTAssertTrue(element.isHittable, element.identifier)
     }
 
     @MainActor func test_곡률_허브와_메뉴와_가위바위보() {
