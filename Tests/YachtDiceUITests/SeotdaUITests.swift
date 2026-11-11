@@ -31,13 +31,18 @@ final class SeotdaUITests: XCTestCase {
     }
 
     @MainActor private func reveal(_ app: XCUIApplication, _ element: XCUIElement, nested: Bool = false) {
-        for _ in 0..<24 {
+        for _ in 0..<40 {
             let visible = app.scrollViews.firstMatch.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: 0, dy: 10)
             if element.exists && element.isHittable && visible.contains(element.frame) { return }
             let scroll = app.scrollViews.firstMatch
-            let delta = element.exists && element.frame.minY < visible.minY
-                ? min(140, visible.minY - element.frame.minY + 12)
-                : -min(140, max(0, element.frame.maxY - visible.maxY + 12))
+            // 화면 밖이라 아직 접근성에 잡히지 않은 아래쪽 요소는 위치를 모르므로 화면 절반씩 아래로 넘긴다.
+            // 멀리 있는 요소(큰 글자의 긴 족보)는 화면 높이의 60%까지 한 번에 옮기고, 가까우면 남은 거리만 옮긴다.
+            let step = max(140, visible.height * 0.6)
+            let delta = !element.exists
+                ? -min(300, visible.height / 2)
+                : element.frame.minY < visible.minY
+                    ? min(step, visible.minY - element.frame.minY + 12)
+                    : -min(step, max(0, element.frame.maxY - visible.maxY + 12))
             // 대상을 지나치지 않게 필요한 거리만 옮긴다. 안쪽 목록이 있으면 바깥 가장자리를 끈다.
             let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: nested ? 0.01 : 0.5, dy: 0.5))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
@@ -371,6 +376,20 @@ final class SeotdaUITests: XCTestCase {
                     XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 3), .completed)
                 } else {
                     let count = scene.contains("house") ? 3 : 4
+                    if scene == "online-my-turn" || scene == "online-away" {
+                        // 고정 장면의 차례 시계는 띄운 뒤 18초면 다 줄어든다. 좌석을 하나씩 펼치기 전에 먼저 확인한다.
+                        let seat = scene == "online-my-turn" ? 0 : 2
+                        let turn = item(app, "clock.turn.\(seat)")
+                        if large { reveal(app, turn) }
+                        XCTAssertTrue(turn.exists)
+                        XCTAssertTrue(app.windows.firstMatch.frame.contains(turn.frame))
+                        XCTAssertFalse(turn.frame.intersects(item(app, "seotda.seat.\(seat).chips").frame))
+                        if scene == "online-away" {
+                            let away = item(app, "clock.away.2")
+                            XCTAssertTrue(away.exists)
+                            XCTAssertFalse(away.frame.intersects(item(app, "seotda.seat.2").frame))
+                        }
+                    }
                     for seat in 0..<count {
                         let name = item(app, "seotda.seat.\(seat)")
                         if large { reveal(app, name) }
@@ -389,19 +408,7 @@ final class SeotdaUITests: XCTestCase {
                             XCTAssertEqual(item(app, "seotda.seat.\(seat).chips").label, "판 칩 " + amounts[seat])
                         }
                     }
-                    if scene == "online-my-turn" || scene == "online-away" {
-                        let seat = scene == "online-my-turn" ? 0 : 2
-                        let turn = item(app, "clock.turn.\(seat)")
-                        if large { reveal(app, turn) }
-                        XCTAssertTrue(turn.exists)
-                        XCTAssertTrue(app.windows.firstMatch.frame.contains(turn.frame))
-                        XCTAssertFalse(turn.frame.intersects(item(app, "seotda.seat.\(seat).chips").frame))
-                        if scene == "online-away" {
-                            let away = item(app, "clock.away.2")
-                            XCTAssertTrue(away.exists)
-                            XCTAssertFalse(away.frame.intersects(item(app, "seotda.seat.2").frame))
-                        }
-                    } else { XCTAssertEqual(item(app, "seotda.pot").label, "판돈 3만 원") }
+                    if scene != "online-my-turn" && scene != "online-away" { XCTAssertEqual(item(app, "seotda.pot").label, "판돈 3만 원") }
                     if scene != "online-my-turn" && scene != "online-away" { capture(app, scene + suffix) }
                     for move in ["die", "check", "call", "ttadang", "half"] {
                         let button = app.buttons["seotda.button.\(move)"]
