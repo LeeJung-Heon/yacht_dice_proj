@@ -24,10 +24,18 @@ final class SnakesOnlineMatch {
     /// 서버가 정산한 내 손익(받은 돈 − 판돈). 정산을 받기 전에는 nil.
     var settledNet: Int?
     var onFinished: (@MainActor () -> Void)?
+    /// 새 상태의 굴림에서 이룬 미션 id를 알린다(오르는 길, 더블 둘, 내려가는 길 없이 이김). 어려움은 굴림 0부터 끊김 없이 받은 판만 준다.
+    var onMissions: (@MainActor (Set<String>) -> Void)?
+    /// 받은 굴림을 훑는 미션 기록기. 다시 연 판이나 못 메운 틈은 굴림 수가 맞지 않아 끊긴 것으로 남는다.
+    private var missionTracker = SnakesMissionTracker()
+    /// 이모지 반응. 컴퓨터가 아닌 다른 좌석이 하나라도 있을 때만 있다.
+    let reactions: ReactionBoard?
 
     let clockSession: MatchClockSession
     private let transport: any TurnTransport
     private let backend: any SnakesBackend
+    /// 사람 좌석의 보유금을 읽는 저장소.
+    private let balances: SeatMoney?
     private var tasks: [Task<Void, Never>] = []
     private var refreshTask: Task<Void, Never>?
     private var refreshAgain = false
@@ -52,7 +60,8 @@ final class SnakesOnlineMatch {
     init(matchID: UUID, mySeat: Int, players: [SnakesSession.Seat], stake: Int,
          transport: any TurnTransport, backend: any SnakesBackend, groupSeats: [GroupSeat]?, needsOpening: Bool,
          groupOpening: OpeningStatus? = nil, openingTiming: OpeningTiming = .standard, clockTiming: ClockTiming = .init(),
-         pollInterval: Duration = .seconds(3)) {
+         pollInterval: Duration = .seconds(3), balances: SeatMoney? = nil) {
+        self.balances = balances
         self.matchID = matchID
         self.mySeat = mySeat
         self.players = players
@@ -60,6 +69,9 @@ final class SnakesOnlineMatch {
         self.transport = transport
         self.backend = backend
         self.pollInterval = pollInterval
+        let remotes = Dictionary(uniqueKeysWithValues: players.indices.filter { $0 != mySeat && !players[$0].isComputer }
+            .map { ($0, players[$0].name) })
+        reactions = remotes.isEmpty ? nil : ReactionBoard(localSeat: mySeat, remoteSeats: remotes, transport: transport)
         clockSession = MatchClockSession(transport: transport, localSeat: mySeat, timing: clockTiming)
         if needsOpening {
             if let groupSeats, groupSeats.count > 2 {
@@ -102,6 +114,10 @@ final class SnakesOnlineMatch {
         }
         guard var model = SnakesSession.model(view: view, mySeat: mySeat, players: players, introSeen: introSeen, result: result,
                                               online: online) else { return nil }
+        // 사람 좌석의 보유금. 컴퓨터 좌석과 아직 읽지 못한 좌석은 비어 있다.
+        if let money = balances?.money {
+            for index in model.seats.indices where !model.seats[index].isComputer { model.seats[index].money = money[model.seats[index].seat] }
+        }
         // 온라인의 시작 팝업은 남이 굴려도 닫을 때까지 남는다.
         model.showsIntro = !introSeen
         if currentSeat != mySeat || isSending || !clockSession.acceptsInput || isFinished || !introSeen { model.canRoll = false }
@@ -112,6 +128,8 @@ final class SnakesOnlineMatch {
         clockSession.start()
         opening?.start()
         multiOpening?.start()
+        balances?.start()
+        reactions?.start()
         let transport = transport
         tasks.append(Task { [weak self] in
             for await status in transport.openingStatus {
@@ -143,6 +161,8 @@ final class SnakesOnlineMatch {
         clockSession.stop()
         opening?.stop()
         multiOpening?.stop()
+        balances?.stop()
+        reactions?.stop()
     }
 
     func setOnScreen(_ value: Bool) { clockSession.setOnScreen(value) }
@@ -190,6 +210,8 @@ final class SnakesOnlineMatch {
         if view != nil, snapshot.revision == revision || frozen {
             revision = snapshot.revision
             clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+            balances?.noteTurn(currentSeat)
+            reactions?.noteTurn(currentSeat, eventCount: revision)
             if isFinished { noteFinished() }
             return
         }
@@ -212,19 +234,38 @@ final class SnakesOnlineMatch {
             introSeen = next.rolls > 0 && snapshot.revision > 1
         }
         view = next
+        if let next {
+            if let state = next.state() {
+                let ids = missionTracker.feed(state, seat: mySeat)
+                if !ids.isEmpty { onMissions?(ids) }
+            } else {
+                // 읽지 못한 사건이 있으면 그 굴림을 놓친 것이다.
+                missionTracker.breakChain()
+            }
+        }
         // 다시 연 판은 선이 이미 정해졌다.
         if view != nil {
             if let session = opening { session.stop(); opening = nil }
             if let session = multiOpening { session.stop(); multiOpening = nil }
         }
         clockSession.noteTurn(eventCount: revision, seat: currentSeat, turnID: revision)
+        balances?.noteTurn(currentSeat)
+        reactions?.noteTurn(currentSeat, eventCount: revision)
         if isFinished { noteFinished() }
     }
 
     private func noteFinished() {
         guard isFinished, !didFinish else { return }
         didFinish = true
+        balances?.noteFinished()
         onFinished?()
+    }
+
+    /// 이모지를 보낸다. 판정·간격에 걸리거나 내가 판에서 나갔으면 거짓이다.
+    @discardableResult
+    func sendReaction(_ text: String) -> Bool {
+        guard !(view?.left ?? []).contains(mySeat) else { return false }
+        return reactions?.send(text, eventCount: revision) ?? false
     }
 
     /// 화면의 굴리기·팝업 닫기·나가기. 낡은 상태 번호로 거절되면 오류 없이 최신 상태를 다시 읽는다. 나가기는 서버 `leave_match`이고

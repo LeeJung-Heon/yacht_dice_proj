@@ -123,18 +123,21 @@ struct OmokScreen: View {
     }
 
     private var header: some View {
-        HStack {
-            Button(action: requestReturn) {
-                Image(systemName: "chevron.left").foregroundStyle(theme.ivory).frame(width: 44, height: 44)
+        VStack(spacing: 4) {
+            HStack {
+                Button(action: requestReturn) {
+                    Image(systemName: "chevron.left").foregroundStyle(theme.ivory).frame(width: 44, height: 44)
+                }
+                    .accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu").accessibilityLabel(returnLabel)
+                Spacer()
+                Text("오목").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
+                Spacer()
+                Text("\(match.log.moves.count)수").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                if !spectating, let reactions = match.reactions {
+                    ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
+                }
             }
-                .accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu").accessibilityLabel(returnLabel)
-            Spacer()
-            Text("오목").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-            Spacer()
-            Text("\(match.log.moves.count)수").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
-            if !spectating, let reactions = match.reactions {
-                ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
-            }
+            MatchStakeChip(game: .omok, stake: tournament == nil ? match.stake : nil)
         }
         .padding(.leading, 4).padding(.trailing, 16)
     }
@@ -154,7 +157,7 @@ struct OmokScreen: View {
                             .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
                     SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
-                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
+                    SeatNameMoney(name: seatNames[seat], money: match.seatMoney[seat], seat: seat).font(.caption.weight(.semibold)).lineLimit(1)
                 }
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
@@ -165,7 +168,7 @@ struct OmokScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .safetyMenu(match.participants[seat], online: match.mode.isOnline)
-                .accessibilityLabel("\(seatNames[seat])\(current ? ", 현재 차례" : "")")
+                .accessibilityLabel("\(seatNames[seat])\(current ? ", 현재 차례" : "")\(SeatMoneyText.reading(match.seatMoney[seat]))")
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)

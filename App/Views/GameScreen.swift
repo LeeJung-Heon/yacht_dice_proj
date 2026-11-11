@@ -80,8 +80,15 @@ struct GameScreen: View {
     }
 
     private var scrollsGroup: Bool { session.participants.count > 2 && dynamicTypeSize.isAccessibilitySize }
+    private var scrollsMatch: Bool {
+        scrollsGroup || (dynamicTypeSize.isAccessibilitySize && session.record.mode.isOnline)
+    }
     private var groupFinished: Bool {
         session.participants.count > 2 && (session.visibleState.phase == .finished || session.serverEnd != nil)
+    }
+    private var showsClassicOnlineResult: Bool {
+        dynamicTypeSize.isAccessibilitySize && session.participants.count <= 2 && session.record.mode.isOnline
+            && (session.visibleState.phase == .finished || session.serverEnd != nil)
     }
 
     private var layout: some View {
@@ -93,7 +100,13 @@ struct GameScreen: View {
                 } else {
                     VStack(spacing: 0) {
                         header
-                        if scrollsGroup {
+                        if showsClassicOnlineResult {
+                            // 끝난 판에서는 결과를 먼저 읽고 넘긴다. 진행 중 주사위 무대의 크기는 그대로 둔다.
+                            ScrollView {
+                                GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
+                                    .padding(.vertical, 12)
+                            }
+                        } else if scrollsMatch {
                             // 큰 글자에서는 머리말을 남기고 명패부터 점수판까지 이어서 넘겨 모든 조작에 닿게 한다.
                             ScrollView {
                                 matchContents(height: geometry.size.height)
@@ -222,7 +235,7 @@ struct GameScreen: View {
             .frame(height: height * stageFraction)
             .contentShape(Rectangle())
             // 큰 글자의 세로 넘김이 던지기로 해석되지 않게 한다. 굴리기 단추는 그대로 쓴다.
-            .gesture(throwGesture, including: scrollsGroup ? .subviews : .all)
+            .gesture(throwGesture, including: scrollsMatch ? .subviews : .all)
             Group {
                 if session.visibleState.phase == .finished || session.serverEnd != nil {
                     GameOverBar(session: session, onReturnToMenu: onReturnToMenu)
@@ -231,7 +244,7 @@ struct GameScreen: View {
                 }
             }
             .padding(.vertical, 12)
-            if scrollsGroup {
+            if scrollsMatch {
                 ScoreboardView(session: session, seat: viewedSeat)
             } else {
                 ScrollView { ScoreboardView(session: session, seat: viewedSeat) }
@@ -273,12 +286,16 @@ struct GameScreen: View {
         }
     }
 
-    private var stackedHeader: Bool { session.isGroup && dynamicTypeSize.isAccessibilitySize }
+    private var stackedHeader: Bool { dynamicTypeSize.isAccessibilitySize }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            headerRow
-            if stackedHeader { headerStatus.frame(maxWidth: .infinity, alignment: .trailing) }
+            headerRow.dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            MatchStakeChip(game: .yacht, stake: session.stake)
+            if stackedHeader {
+                headerStatus.frame(maxWidth: .infinity, alignment: .trailing)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

@@ -70,8 +70,16 @@ final class MultiOpeningUITests: XCTestCase {
             assertSeats(app, count: count)
             let message = element(app, "multi.message")
             XCTAssertTrue(message.exists)
+            if large {
+                for id in ["multi.title", "multi.message"] {
+                    let heading = element(app, id)
+                    XCTAssertTrue(app.windows.firstMatch.frame.contains(heading.frame),
+                                  "제목과 안내가 화면 안에서 모두 보인다: \(phase), \(id), \(heading.frame)")
+                }
+            }
             if large, app.windows.firstMatch.frame.width < 400 {
-                XCTAssertTrue(app.windows.firstMatch.frame.contains(message.frame), "안내가 화면 안에서 모두 보인다")
+                XCTAssertTrue(app.windows.firstMatch.frame.contains(message.frame),
+                              "안내가 화면 안에서 모두 보인다: \(phase), \(message.frame), \(app.windows.firstMatch.frame)")
                 for seat in 0..<count {
                     // 번호의 마지막 한 글자가 셋째 줄로 넘어가면 좌석이 이 높이를 넘는다.
                     XCTAssertLessThanOrEqual(element(app, "multi.seat.\(seat)").frame.height, 120,

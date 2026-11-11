@@ -53,4 +53,23 @@ final class SnakesOnlineUITests: XCTestCase {
         XCTAssertTrue(wait(app.buttons["snakes.roll"], enabled: false, timeout: 10))
         XCTAssertTrue(item(app, "snakes.table").exists)
     }
+    @MainActor func test_사람_명패에_보유금이_있다() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["snakes.intro.start"].waitForExistence(timeout: 10))
+        app.buttons["snakes.intro.start"].tap()
+        let seat = app.descendants(matching: .any).matching(identifier: "snakes.seat.2").firstMatch
+        XCTAssertTrue(seat.waitForExistence(timeout: 10))
+        XCTAssertTrue((seat.label + " " + (seat.value as? String ?? "")).contains("보유금 8만 5천 원"), seat.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "seat.money.1").firstMatch.exists)
+    }
+
+    @MainActor func test_머리에_지금_판돈이_있다() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["snakes.intro.start"].waitForExistence(timeout: 10))
+        app.buttons["snakes.intro.start"].tap()
+        let stake = app.descendants(matching: .any).matching(identifier: "match.stake").firstMatch
+        XCTAssertTrue(stake.waitForExistence(timeout: 10))
+        XCTAssertTrue(stake.label.contains("판돈 1만 원"), stake.label)
+    }
+
 }

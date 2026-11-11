@@ -31,6 +31,7 @@ struct MatgoResultView: View {
                         badge(name(multiplier)).accessibilityIdentifier("matgo.result.multiplier.\(index)")
                     }
                 }
+                MissionResultAwards()
                 VStack(spacing: 10) {
                     MatgoButton(title: "다시 하기", id: "matgo.result.again", prominent: true, action: onAgain)
                     MatgoButton(title: "나가기", id: "matgo.result.leave", action: onLeave)

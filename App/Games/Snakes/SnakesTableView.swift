@@ -8,7 +8,9 @@ struct SnakesTableView: View {
     let onAgain: () -> Void
     let clock: SnakesClockReading?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tableReactions) private var reactions
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption2) private var seatTextSize: CGFloat = 11
     @State private var playback: SnakesPlayback
     @State private var guide = false
     @State private var leaving = false
@@ -75,60 +77,92 @@ struct SnakesTableView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            // 끝난 온라인 판(정산을 기다리는 몇 초)은 잃을 판돈이 없으므로 확인 없이 대기실로 간다.
-            Button { if model.online?.isFinished == true { onAction(.leave) } else { leaving = true } } label: {
-                Image(systemName: "chevron.left").frame(width: 44, height: 44)
-            }
-                .accessibilityLabel("나가기").accessibilityIdentifier("snakes.leave")
-            Spacer(minLength: 0)
-            Text(SnakesGuide.title(model.map)).font(large ? .caption.bold() : .title3.bold())
-                .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.table")
-            Spacer(minLength: 0)
-            Button { guide = true } label: { Image(systemName: "questionmark.circle").frame(width: 44, height: 44) }
-                .accessibilityLabel("규칙").accessibilityIdentifier("snakes.rules")
-        }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                // 끝난 온라인 판(정산을 기다리는 몇 초)은 잃을 판돈이 없으므로 확인 없이 대기실로 간다.
+                Button { if model.online?.isFinished == true { onAction(.leave) } else { leaving = true } } label: {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                }
+                    .accessibilityLabel("나가기").accessibilityIdentifier("snakes.leave")
+                Spacer(minLength: 0)
+                Text(SnakesGuide.title(model.map)).font(large ? .caption.bold() : .title3.bold())
+                    .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.table")
+                Spacer(minLength: 0)
+                if let reactions {
+                    ReactionButton(canSend: reactions.board.canSend) { _ = reactions.send($0) }
+                }
+                Button { guide = true } label: { Image(systemName: "questionmark.circle").frame(width: 44, height: 44) }
+                    .accessibilityLabel("규칙").accessibilityIdentifier("snakes.rules")
+            }.buttonStyle(.plain).font(.system(size: 21,weight: .semibold))
+            MatchStakeChip(game: .snakes, stake: model.online?.stake)
+        }
     }
 
-    private var seats: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: large ? 2 : shown.seats.count), spacing: 8) {
-            ForEach(shown.seats) { seat in
-                VStack(spacing: 4) {
-                    HStack(spacing: 5) {
-                        Image(systemName: SnakesStyle.symbol(seat.token)).font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(SnakesStyle.color(seat.seat)).accessibilityHidden(true)
-                        if large { Text(seat.name).font(.caption2.bold()).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
-                        else { Spacer(minLength: 0) }
-                        if seat.isTurn { Image(systemName: "smallcircle.filled.circle").font(.system(size: 12)).accessibilityHidden(true) }
-                        if seat.left {
-                            Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 13, weight: .bold))
-                                .accessibilityLabel("\(seat.name), 나감").accessibilityIdentifier("snakes.seat.\(seat.seat).left")
-                        } else if !seat.isComputer, let online = model.online {
-                            let present = online.present[seat.seat] == true
-                            Image(systemName: present ? "circle.fill" : "circle")
-                                .font(.system(size: 8, weight: .bold)).foregroundStyle(present ? SnakesStyle.green : SnakesStyle.secondary)
-                                .accessibilityLabel("\(seat.name), 접속 상태").accessibilityValue(present ? "접속 중" : "접속 끊김")
-                                .accessibilityIdentifier("snakes.seat.\(seat.seat).present")
-                        }
-                    }
-                    if !large { Text(seat.name).font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
+    private var scrollsSeats: Bool { large && shown.seats.contains { $0.name.count > 8 } }
+
+    @ViewBuilder private var seats: some View {
+        if scrollsSeats {
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 8) { seatCards }
+                    .padding(.top, 10)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: 164)
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: large ? 2 : shown.seats.count), spacing: 8) {
+                seatCards
+            }
+        }
+    }
+
+    private var seatCards: some View {
+        ForEach(shown.seats) { seat in
+            VStack(spacing: 4) {
+                HStack(spacing: 5) {
+                    Image(systemName: SnakesStyle.symbol(seat.token)).font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(SnakesStyle.color(seat.seat)).accessibilityHidden(true)
+                    if large { Text(seat.name).font(.system(size: min(seatTextSize, 28), weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(seat.name + SeatMoneyText.reading(seat.money))
                         .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
-                    Text("\(seat.cell)칸").font(.caption2.monospacedDigit()).foregroundStyle(SnakesStyle.secondary)
-                        .accessibilityIdentifier("snakes.seat.\(seat.seat).cell")
-                    if !seat.left, let away = clock?.away(seat.seat) {
-                        Color.clear.awayBadge(away, seat: seat.seat, name: seat.name)
+                    else { Spacer(minLength: 0) }
+                    if seat.isTurn { Image(systemName: "smallcircle.filled.circle").font(.system(size: 12)).accessibilityHidden(true) }
+                    if seat.left {
+                        Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 13, weight: .bold))
+                            .accessibilityLabel("\(seat.name), 나감").accessibilityIdentifier("snakes.seat.\(seat.seat).left")
+                    } else if !seat.isComputer, let online = model.online {
+                        let present = online.present[seat.seat] == true
+                        Image(systemName: present ? "circle.fill" : "circle")
+                            .font(.system(size: 8, weight: .bold)).foregroundStyle(present ? SnakesStyle.green : SnakesStyle.secondary)
+                            .accessibilityLabel("\(seat.name), 접속 상태").accessibilityValue(present ? "접속 중" : "접속 끊김")
+                            .accessibilityIdentifier("snakes.seat.\(seat.seat).present")
                     }
                 }
-                .frame(maxWidth: .infinity).padding(large ? 8 : 10)
-                .background(seat.isTurn ? Color(red: 1, green: 0.95, blue: 0.82) : SnakesStyle.well.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(seat.isTurn ? SnakesStyle.gold : .clear, lineWidth: 2) }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("\(SnakesStyle.tokenName(seat.token)), \(seat.isTurn ? "차례" : "")")
-                .clockRing(seat.left ? nil : clock?.turn(seat.seat), seat: seat.seat, ink: SnakesStyle.green)
-                .opacity(seat.left ? 0.45 : 1)
+                if !large { Text(seat.name).font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(seat.name + SeatMoneyText.reading(seat.money))
+                        .accessibilityIdentifier("snakes.seat.\(seat.seat)") }
+                SeatMoneyText(money: seat.money, seat: seat.seat,
+                              font: large ? .system(size: min(seatTextSize, 24), weight: .semibold) : .caption2.weight(.semibold))
+                    .accessibilityHidden(true)
+                Text("\(seat.cell)칸")
+                    .font(large ? .system(size: min(seatTextSize, 24)).monospacedDigit() : .caption2.monospacedDigit())
+                    .foregroundStyle(SnakesStyle.secondary)
+                    .accessibilityIdentifier("snakes.seat.\(seat.seat).cell")
+                if !seat.left, let away = clock?.away(seat.seat) {
+                    Color.clear.awayBadge(away, seat: seat.seat, name: seat.name)
+                }
             }
+            .frame(maxWidth: .infinity).padding(large ? 8 : 10)
+            .background(seat.isTurn ? Color(red: 1, green: 0.95, blue: 0.82) : SnakesStyle.well.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(seat.isTurn ? SnakesStyle.gold : .clear, lineWidth: 2) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(SnakesStyle.tokenName(seat.token)), \(seat.isTurn ? "차례" : "")")
+            .clockRing(seat.left ? nil : clock?.turn(seat.seat), seat: seat.seat, ink: SnakesStyle.green)
+            .reactionBadge(reactions?.board.badge(for: seat.seat)?.emoji, seat: seat.seat)
+            .opacity(seat.left ? 0.45 : 1)
+            .frame(width: scrollsSeats ? 320 : nil)
         }
     }
 

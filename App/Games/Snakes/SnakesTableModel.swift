@@ -15,6 +15,8 @@ struct SnakesTableModel: Equatable, Sendable {
         var isTurn: Bool
         /// 판에서 나간 좌석(말이 빠지고 차례를 받지 않는다).
         var left: Bool = false
+        /// 보유금(쓸 수 있는 돈 + 묶인 돈). 온라인 판의 사람 좌석에만 있고 컴퓨터 좌석과 컴퓨터 대전은 nil이다.
+        var money: Int? = nil
         var id: Int { seat }
     }
 

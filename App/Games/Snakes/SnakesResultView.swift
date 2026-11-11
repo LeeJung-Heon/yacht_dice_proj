@@ -15,6 +15,7 @@ struct SnakesResultView: View {
                         .font(.title2.bold()).multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("snakes.result")
                         .padding(.top,24)
+                    MissionResultAwards()
                     ForEach(result.ranking,id: \.seat) { place in row(place) }
                     if model.online != nil, let net = result.net {
                         Text("\(net > 0 ? "+" : net < 0 ? "−" : "")\(SnakesStyle.money(abs(net)))")

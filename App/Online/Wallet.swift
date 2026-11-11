@@ -12,7 +12,14 @@ struct WalletStatus: Decodable, Equatable, Sendable {
 
 /// 지갑 내역 한 줄(`wallet_entries`).
 struct WalletEntry: Decodable, Identifiable, Equatable, Sendable {
-    enum Kind: String, Decodable, Sendable { case start, attendance, bot, win, loss }
+    /// 서버 `wallet_entries.kind`. 이 앱이 모르는 값(나중에 생기는 종류)은 `other`로 읽어 내역 목록 전체가 깨지지 않게 한다.
+    enum Kind: String, Decodable, Sendable {
+        case start, attendance, bot, win, loss, mission, grant, other
+
+        init(from decoder: any Decoder) throws {
+            self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+        }
+    }
     let id: Int
     let amount: Int
     let balanceAfter: Int

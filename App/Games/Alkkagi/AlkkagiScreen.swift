@@ -356,15 +356,28 @@ struct AlkkagiScreen: View {
                     .accessibilityIdentifier(spectating ? "tournament.match.leave" : "header.menu").accessibilityLabel(returnLabel)
                 Text("알까기").font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                 Spacer(minLength: 4)
-                Text(statusText)
-                    .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
-                if tournament == nil || !typeSize.isAccessibilitySize { headerTurn }
+                if !typeSize.isAccessibilitySize {
+                    Text(statusText)
+                        .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                    headerTurn
+                }
                 if !spectating, let reactions = match.reactions {
                     ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
                 }
             }
             .lineLimit(1)
-            if tournament != nil && typeSize.isAccessibilitySize { headerTurn }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            if typeSize.isAccessibilitySize {
+                HStack(spacing: 8) {
+                    Text(statusText)
+                        .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                    Spacer(minLength: 4)
+                    headerTurn
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+            MatchStakeChip(game: .alkkagi, stake: tournament == nil ? match.stake : nil)
         }
         .padding(.horizontal, 16).padding(.top, 8)
     }
@@ -401,7 +414,7 @@ struct AlkkagiScreen: View {
                             .awayBadge(match.awayCountdown(for: seat), seat: seat)
                     }
                     SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
-                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
+                    SeatNameMoney(name: seatNames[seat], money: match.seatMoney[seat], seat: seat).font(.caption.weight(.semibold)).lineLimit(1)
                     }
                     HStack(spacing: 3) {
                     Text("\(match.state.roundWins[seat])승").font(.caption.weight(.heavy)).monospacedDigit()
@@ -420,7 +433,7 @@ struct AlkkagiScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .safetyMenu(match.participants[seat], online: match.mode.isOnline)
-                .accessibilityLabel("\(seatNames[seat]), \(match.state.roundWins[seat])승, 돌 \(displayedRemaining(seat: seat))개\(current ? ", 현재 차례" : "")")
+                .accessibilityLabel("\(seatNames[seat]), \(match.state.roundWins[seat])승, 돌 \(displayedRemaining(seat: seat))개\(current ? ", 현재 차례" : "")\(SeatMoneyText.reading(match.seatMoney[seat]))")
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)

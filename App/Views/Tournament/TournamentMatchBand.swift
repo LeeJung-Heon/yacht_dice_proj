@@ -16,8 +16,8 @@ struct TournamentMatchBand: View {
 
     private var title: String {
         switch stage {
-        case .semifinalA: "준결승 A"
-        case .semifinalB: "준결승 B"
+        case .semifinalA: "준결승 A · 🪙 \(Won.text(pot))"
+        case .semifinalB: "준결승 B · 🪙 \(Won.text(pot))"
         case .final: "결승 · 🪙 \(Won.text(pot))"
         }
     }
@@ -37,7 +37,7 @@ struct TournamentMatchBand: View {
             .padding(.horizontal, 12).padding(.vertical, 7)
             .background(color, in: RoundedRectangle(cornerRadius: 14))
             .accessibilityIdentifier("tournament.band")
-            .accessibilityLabel(stage == .final ? "결승, 상금 \(Won.text(pot))" : title)
+            .accessibilityLabel(title.replacingOccurrences(of: " · 🪙 ", with: ", 상금 "))
     }
 }
 

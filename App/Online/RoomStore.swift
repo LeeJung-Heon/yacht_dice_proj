@@ -22,6 +22,8 @@ protocol RoomBackend: AnyObject {
     func myInvites() async throws -> [RoomInvite]
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState?
     func myRoom() async throws -> RoomState?
+    /// 서버가 나를 대기실에서 뺀 까닭 가운데 가장 새 것(`take_room_notice`). 받으면 서버가 내 알림을 모두 지운다. 없으면 nil.
+    func takeRoomNotice() async throws -> RoomNotice?
 }
 
 /// 로비 목록, 앉아 있는 대기실, 받은 초대. 대기실이 보이는 동안 상태를 짧게 다시 읽고, 앉아 있는 동안은 화면과 상관없이
@@ -41,6 +43,9 @@ final class RoomStore {
     /// 앱이 앞에 있는가. 루트 화면이 scenePhase로 고친다.
     @ObservationIgnored var foreground = true { didSet { updateKeepAlive() } }
     private(set) var invites: [RoomInvite] = []
+    /// 서버가 나를 대기실에서 뺀 까닭. 보고 있던 내 방이 사라졌을 때와 로비 목록을 읽을 때 받아 두고, 화면이 알림으로 보인 뒤
+    /// `dismissNotice()`로 지운다.
+    private(set) var notice: RoomNotice?
     var filters = LobbyFilters()
     @ObservationIgnored private let backend: RoomBackend
     @ObservationIgnored private let pollInterval: Duration
@@ -84,6 +89,8 @@ final class RoomStore {
             }
             guard lobbyRequest == request, !Task.isCancelled else { return }
             lobby = list; lobbyIsFilteredEmpty = filteredEmpty; lobbyPhase = .loaded
+            // 앱을 닫은 사이나 로비를 보는 사이에 대기실에서 빠졌으면 까닭을 받고, 앉아 있다고 알던 방은 다시 읽어 치운다.
+            if await takeNotice(), room != nil { await refreshRoom() }
         } catch {
             guard lobbyRequest == request, !Task.isCancelled else { return }
             // 읽던 목록을 지우지 않고 오류를 남겨 재시도할 수 있게 한다.
@@ -117,9 +124,30 @@ final class RoomStore {
 
     func refreshRoom() async {
         guard let id = room?.id else { return }
-        do { room = try await backend.roomState(id) }
-        catch { if SupabaseService.ServiceError.roomNotFound.matches(error) { room = nil; stopPolling() } }
+        do {
+            let state = try await backend.roomState(id)
+            // 읽는 사이 나갔거나 다른 방으로 옮겼으면 늦게 닿은 상태로 덮지 않는다.
+            if room?.id == id { room = state }
+        } catch {
+            // 읽는 사이 스스로 나갔으면(`leave`) 방은 이미 비었고 알림도 묻지 않는다.
+            guard SupabaseService.ServiceError.roomNotFound.matches(error), room?.id == id else { return }
+            room = nil
+            stopPolling()
+            // 방이 닫혔거나 서버가 나를 뺐다. 뺀 것이면 까닭이 남아 있다.
+            await takeNotice()
+        }
     }
+
+    /// 서버에 남은 추방 알림을 받는다. 없거나 읽지 못하면 아직 닫지 않은 알림을 그대로 둔다. 새로 받았으면 참이다.
+    @discardableResult
+    private func takeNotice() async -> Bool {
+        guard let fresh = try? await backend.takeRoomNotice() else { return false }
+        notice = fresh
+        return true
+    }
+
+    /// 알림을 보았다.
+    func dismissNotice() { notice = nil }
 
     func setReady(_ ready: Bool) async throws { if let id = room?.id { room = try await backend.setReady(id, ready: ready) } }
     func setStake(_ stake: Int) async throws { if let id = room?.id { room = try await backend.setStake(id, stake: stake) } }
@@ -249,4 +277,5 @@ extension SupabaseService: RoomBackend {
                                           "p_rules_versions": rulesVersionsParameter])
     }
     func myRoom() async throws -> RoomState? { try await call("my_room", [:]) }
+    func takeRoomNotice() async throws -> RoomNotice? { try await call("take_room_notice", [:]) }
 }

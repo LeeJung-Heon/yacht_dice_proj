@@ -56,10 +56,14 @@ struct PlayerStrip: View {
                                 } else {
                                     AvatarView(style: index, photo: nil, size: 24)
                                 }
+                                if case .remote = participant, session.awayCountdown(for: index) != nil {
+                                    // 네 명패의 좁은 이름 줄을 자리비움 시계가 밀지 않도록 별도 줄에 둔다.
+                                    presenceIndicator(participant, index: index, isCurrent: isCurrent)
+                                }
                             }
                             HStack(spacing: 4) {
                                 if case .bot = participant, !isGroup { Image(systemName: "cpu.fill").font(.caption2) }
-                                if case .remote = participant {
+                                if case .remote = participant, !isGroup || session.awayCountdown(for: index) == nil {
                                     presenceIndicator(participant, index: index, isCurrent: isCurrent)
                                 }
                                 if !isGroup { SeatAvatar(participant: participant, online: session.record.mode.isOnline) }
@@ -69,6 +73,7 @@ struct PlayerStrip: View {
                                     .multilineTextAlignment(.center)
                                     .fixedSize(horizontal: false, vertical: isGroup)
                             }
+                            SeatMoneyText(money: session.seatMoney[index], seat: index)
                             Text("\(total)")
                                 .font(.system(.subheadline, design: .rounded).weight(.heavy))
                                 .monospacedDigit()
@@ -82,6 +87,7 @@ struct PlayerStrip: View {
                     }
                 }
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
+                .fixedSize(horizontal: false, vertical: isGroup)
                 .frame(maxWidth: .infinity, minHeight: isGroup ? 108 : nil)
                 .padding(.horizontal, isGroup ? 6 : 0)
                 .padding(.vertical, 6)
@@ -98,13 +104,15 @@ struct PlayerStrip: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("players.seat.\(index)")
             .safetyMenu(participant, online: session.record.mode.isOnline)
-            .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))\(isDropped ? ", 빠짐" : "")")
+            .accessibilityLabel("\(participant.displayName), 총점 \(total)점\(isCurrent ? ", 현재 차례" : "")\(presenceLabel(for: participant, seat: index))\(isDropped ? ", 빠짐" : "")\(SeatMoneyText.reading(session.seatMoney[index]))")
             .accessibilityHint("탭하면 이 사람의 점수판을 본다")
             .accessibilityAddTraits(isViewed ? .isSelected : [])
             .clockRing(isDropped ? nil : session.turnCountdown(for: index), seat: index, ink: highlighted ? theme.brassInk : theme.ink)
             .reactionBadge(session.reactions?.badge(for: index)?.emoji, seat: index)
             .openingBubble(session.opening, seat: index)
             .opacity(isDropped ? 0.48 : 1)
+            // 같은 줄의 다른 명패보다 먼저 이 좌석의 시계와 반응을 이어서 읽는다.
+            .accessibilityElement(children: .contain)
         }
     }
 
@@ -132,6 +140,7 @@ struct PlayerStrip: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("players.name.\(index)")
+                SeatMoneyText(money: session.seatMoney[index], seat: index)
                 if dropped {
                     Text("빠짐").font(.caption2.weight(.bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)

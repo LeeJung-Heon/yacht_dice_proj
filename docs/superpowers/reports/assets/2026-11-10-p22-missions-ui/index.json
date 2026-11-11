@@ -1,0 +1,182 @@
+[
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-award-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자에서도_달성_조각이_화면_안에_있다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "FA2487BB-623F-4918-B787-72E350B45C5D.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-award-L-17.png",
+    "test": "MissionsUITests/test_큰_글자에서도_달성_조각이_화면_안에_있다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "3DEBA71A-85AD-4F94-95E8-F8239F2676D5.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-award-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자에서도_달성_조각이_화면_안에_있다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "7213F163-1298-4D49-9504-0B35AA7ECBAA.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-award-L-17e.png",
+    "test": "MissionsUITests/test_큰_글자에서도_달성_조각이_화면_안에_있다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "D9023EC7-308E-4A9B-AD4A-8926308314D5.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-signed-out-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "8A4F9542-7963-45E9-9FAC-5087C4ED2F62.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-hard-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "02A4CB1B-707F-4962-A8A8-174BD9D48753.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-medium-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "D384716C-2BE8-4006-BBA5-103D74A603C4.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-easy-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "FF4ED057-B1F8-4F1A-AEEC-272FA3EE0449.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "16623FC5-8358-4366-868F-B53AA4598B3A.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-list-bottom-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "EB096AFD-5873-4B36-9D39-06C116E3CA7B.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-list-top-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "11FE03B4-46A4-4EAA-9B21-7E924C2BD043.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-hub-AX5-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "9E20BA7F-0430-4601-94CF-1B31228AB36E.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-signed-out-L-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "70D72B64-BC03-4FBF-AE5C-FA63AD41CC19.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-L-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "033EB863-8A4B-4DD9-824A-4FC988E44EE1.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-list-bottom-L-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "CB2A5B73-9335-49C9-9068-C8150DB11BF1.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-list-top-L-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "F356781A-92A5-4F94-8C62-4788EAFD04FB.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-hub-L-17.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "6825FB94-F6BD-4908-AD71-94C0262C7190",
+    "original": "B1DF46C4-7F63-4486-AEA4-6FDD0972823F.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-signed-out-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "7C4C065C-CA5E-4842-BDAC-B6ADEA859DB9.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-hard-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "92D3711B-BEC0-43F2-8938-4344913DF0A0.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-medium-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "68B80C14-90A6-43D6-89DF-FF7093E2809A.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-easy-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "CCD05393-9C20-40DE-A449-412F3366E329.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "00486F0C-ACAC-4916-9573-404DC4008183.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-list-bottom-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "F7CDE440-CD41-4E8D-B641-D67AF15B23B1.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-list-top-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "D4E76443-9B3A-45CD-8376-B00A814267F8.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-hub-AX5-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "8CB988A0-BEF5-4A80-B494-EE8147872057.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-signed-out-L-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "B00CB77C-2A94-4E52-AD3B-3A75F780063B.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-menu-L-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "08B6B2FD-1981-494B-9444-C75F64367F32.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-list-bottom-L-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "659AF51C-9565-4355-9384-62EBBA525ED3.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-list-top-L-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "AD8C876D-3901-4E45-9B2A-A4136B4A7B55.png"
+  },
+  {
+    "file": "docs/superpowers/reports/assets/2026-11-10-p22-missions-ui/missions-hub-L-17e.png",
+    "test": "MissionsUITests/test_큰_글자와_작은_기기에서_목록과_메뉴를_읽는다()",
+    "device": "660AA84A-3116-4053-B859-C872A993CB70",
+    "original": "974E4EBA-04FD-4949-8532-222A73F4E0B7.png"
+  }
+]

@@ -3,6 +3,19 @@ import XCTest
 final class SeotdaUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    @MainActor func test_나갈_때_추가로_내는_돈과_돌려받을_돈을_구별한다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-seotdaFixture", "online-leave", "-seotdaReduceMotion"]
+        app.launch()
+        XCTAssertTrue(app.buttons["seotda.leave"].waitForExistence(timeout: 10))
+        app.buttons["seotda.leave"].tap()
+        let cost = item(app, "seotda.leave.cost")
+        XCTAssertTrue(cost.waitForExistence(timeout: 3))
+        XCTAssertTrue(cost.label.contains("19만 원") && cost.label.contains("더 낸다"), cost.label)
+        XCTAssertEqual(item(app, "seotda.leave.returned").label, "돌려받을 판 칩 30만 원")
+        capture(app, "p22-seotda-leave")
+    }
+
     @MainActor private func launch(_ scene: String, large: Bool = false, reduced: Bool = true, hold: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-seotdaFixture", scene,
@@ -18,16 +31,22 @@ final class SeotdaUITests: XCTestCase {
     }
 
     @MainActor private func reveal(_ app: XCUIApplication, _ element: XCUIElement, nested: Bool = false) {
-        for _ in 0..<24 {
+        for _ in 0..<40 {
             let visible = app.scrollViews.firstMatch.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: 0, dy: 10)
             if element.exists && element.isHittable && visible.contains(element.frame) { return }
-            if nested {
-                let down = element.exists && element.frame.minY < visible.minY
-                let scroll = app.scrollViews.firstMatch
-                scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: down ? 0.2 : 0.8))
-                    .press(forDuration: 0.01, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: down ? 0.8 : 0.2)))
-            } else if element.exists && element.frame.minY < visible.minY { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
-            else { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+            let scroll = app.scrollViews.firstMatch
+            // 화면 밖이라 아직 접근성에 잡히지 않은 아래쪽 요소는 위치를 모르므로 화면 절반씩 아래로 넘긴다.
+            // 멀리 있는 요소(큰 글자의 긴 족보)는 화면 높이의 60%까지 한 번에 옮기고, 가까우면 남은 거리만 옮긴다.
+            let step = max(140, visible.height * 0.6)
+            let delta = !element.exists
+                ? -min(300, visible.height / 2)
+                : element.frame.minY < visible.minY
+                    ? min(step, visible.minY - element.frame.minY + 12)
+                    : -min(step, max(0, element.frame.maxY - visible.maxY + 12))
+            // 대상을 지나치지 않게 필요한 거리만 옮긴다. 안쪽 목록이 있으면 바깥 가장자리를 끈다.
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: nested ? 0.01 : 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
+                        withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTFail("요소를 화면 안에 펼치지 못했다: \(element.identifier)")
     }
@@ -280,7 +299,8 @@ final class SeotdaUITests: XCTestCase {
                         let button = app.buttons["seotda.button.\(move)"]
                         reveal(app, button, nested: true)
                         XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame))
-                        XCTAssertFalse(button.frame.intersects(list.frame))
+                        // 화면 밖의 안쪽 ScrollView는 접근성 트리에서 빠진다. 남아 있으면 조작과 겹치지 않아야 한다.
+                        if list.exists { XCTAssertFalse(button.frame.intersects(list.frame)) }
                     }
                     capture(app, "first-actions-\(suffix)")
                 }
@@ -346,7 +366,7 @@ final class SeotdaUITests: XCTestCase {
                     app.buttons["seotda.leave"].tap()
                     let returned = item(app, "seotda.leave.returned")
                     XCTAssertTrue(returned.waitForExistence(timeout: 3))
-                    XCTAssertEqual(returned.label, "돌려받을 판 칩 49만 원")
+                    XCTAssertEqual(returned.label, "돌려받을 판 칩 30만 원")
                     let confirm = app.buttons["seotda.leave.confirm"].firstMatch
                     XCTAssertTrue(confirm.isHittable)
                     XCTAssertTrue(app.buttons["계속"].exists)
@@ -356,6 +376,20 @@ final class SeotdaUITests: XCTestCase {
                     XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 3), .completed)
                 } else {
                     let count = scene.contains("house") ? 3 : 4
+                    if scene == "online-my-turn" || scene == "online-away" {
+                        // 고정 장면의 차례 시계는 띄운 뒤 18초면 다 줄어든다. 좌석을 하나씩 펼치기 전에 먼저 확인한다.
+                        let seat = scene == "online-my-turn" ? 0 : 2
+                        let turn = item(app, "clock.turn.\(seat)")
+                        if large { reveal(app, turn) }
+                        XCTAssertTrue(turn.exists)
+                        XCTAssertTrue(app.windows.firstMatch.frame.contains(turn.frame))
+                        XCTAssertFalse(turn.frame.intersects(item(app, "seotda.seat.\(seat).chips").frame))
+                        if scene == "online-away" {
+                            let away = item(app, "clock.away.2")
+                            XCTAssertTrue(away.exists)
+                            XCTAssertFalse(away.frame.intersects(item(app, "seotda.seat.2").frame))
+                        }
+                    }
                     for seat in 0..<count {
                         let name = item(app, "seotda.seat.\(seat)")
                         if large { reveal(app, name) }
@@ -374,19 +408,7 @@ final class SeotdaUITests: XCTestCase {
                             XCTAssertEqual(item(app, "seotda.seat.\(seat).chips").label, "판 칩 " + amounts[seat])
                         }
                     }
-                    if scene == "online-my-turn" || scene == "online-away" {
-                        let seat = scene == "online-my-turn" ? 0 : 2
-                        let turn = item(app, "clock.turn.\(seat)")
-                        if large { reveal(app, turn) }
-                        XCTAssertTrue(turn.exists)
-                        XCTAssertTrue(app.windows.firstMatch.frame.contains(turn.frame))
-                        XCTAssertFalse(turn.frame.intersects(item(app, "seotda.seat.\(seat).chips").frame))
-                        if scene == "online-away" {
-                            let away = item(app, "clock.away.2")
-                            XCTAssertTrue(away.exists)
-                            XCTAssertFalse(away.frame.intersects(item(app, "seotda.seat.2").frame))
-                        }
-                    } else { XCTAssertEqual(item(app, "seotda.pot").label, "판돈 3만 원") }
+                    if scene != "online-my-turn" && scene != "online-away" { XCTAssertEqual(item(app, "seotda.pot").label, "판돈 3만 원") }
                     if scene != "online-my-turn" && scene != "online-away" { capture(app, scene + suffix) }
                     for move in ["die", "check", "call", "ttadang", "half"] {
                         let button = app.buttons["seotda.button.\(move)"]

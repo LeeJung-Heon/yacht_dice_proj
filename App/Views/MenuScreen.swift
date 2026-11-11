@@ -62,6 +62,7 @@ struct MenuScreen: View {
                                  identifier: "menu.online") {
                             container.showLobby(.yacht)
                         }
+                        MissionMenuSection(game: .yacht)
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 24)

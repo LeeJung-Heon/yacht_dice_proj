@@ -170,6 +170,40 @@ struct SeotdaPlaybackTests {
         #expect(playback.model.online?.present[2] == false)
     }
 
+    /// 온라인 판을 열면 입력이 잠긴 모형(단추가 모두 꺼짐)이 먼저 오고, 서버 시각을 맞춘 뒤 같은 판이 단추만 켜져 다시 온다.
+    @Test func 입력_잠금이_풀려_단추만_켜지면_나누기를_다시_재생하지_않는다() async {
+        let target = SeotdaFixtureScene.onlineMyTurn.model
+        #expect(target.buttons.contains(where: \.isEnabled) && target.events.contains(.dealt(seat: 0)))
+        var locked = target
+        locked.buttons = locked.buttons.map { var b = $0; b.isEnabled = false; return b }
+        var completed = 0
+        var sounds: [SeotdaSound] = []
+        let playback = SeotdaPlayback(model: locked, onSound: { sounds.append($0) }, onPresented: { completed += 1 })
+        playback.receive(locked, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        let first = sounds
+        #expect(completed == 1 && !first.isEmpty)
+        playback.receive(target, reduced: true, speed: 0)
+        await playback.waitUntilIdle()
+        #expect(completed == 1, "같은 사건을 한 번 더 재생했다")
+        #expect(sounds == first)
+        #expect(playback.model.buttons == target.buttons, "풀린 단추가 화면에 닿지 않았다")
+    }
+
+    @Test func 나누기를_재생하는_동안_단추가_켜져도_한_번만_재생하고_끝나면_켜진_단추를_보인다() async {
+        let target = SeotdaFixtureScene.onlineMyTurn.model
+        var locked = target
+        locked.buttons = locked.buttons.map { var b = $0; b.isEnabled = false; return b }
+        var completed = 0
+        let playback = SeotdaPlayback(model: locked, onSound: { _ in }, onPresented: { completed += 1 })
+        playback.receive(locked, reduced: true, speed: 0.01)
+        #expect(playback.isPlaying)
+        playback.receive(target, reduced: true, speed: 0.01)
+        await playback.waitUntilIdle()
+        #expect(completed == 1)
+        #expect(playback.model == target)
+    }
+
     @Test func 여러_공개가_한_모형에_와도_각_사건의_패와_순서를_쓴다() async {
         let first = SeotdaFixtureScene.onlineHouseWin.model
         var second = SeotdaFixtureScene.onlineHouseRefund.model

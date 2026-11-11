@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-/// 게임 중 이모지 반응의 판정·빈도·표시 상태. 요트의 `GameSession`과 나머지 게임의 `OnlineMatch`가 온라인일 때만 하나씩 들고,
-/// 화면은 떠오르는 반응과 명패 배지를 여기서 읽는다. 반응은 저장하지 않으며 놓쳐도 판에 영향이 없다.
+/// 게임 중 이모지 반응의 판정·빈도·표시 상태. 요트의 `GameSession`, 오목·컵퐁·알까기·활쏘기의 `OnlineMatch`, 맞고·섯다·뱀주사위의
+/// 온라인 세션이 사람 상대가 있을 때만 하나씩 들고, 화면은 떠오르는 반응과 명패 배지를 여기서 읽는다. 반응은 저장하지 않으며
+/// 놓쳐도 판에 영향이 없다.
 @MainActor
 @Observable
 final class ReactionBoard {
@@ -143,6 +144,10 @@ final class ReactionBoard {
         turnChangedAt = eventCount
         badges = badges.filter { $0.value.eventCount >= eventCount }
     }
+
+    /// 차례보다 긴 단위로 배지를 지우는 게임이 `noteTurn` 대신 쓴다. 섯다는 베팅마다 차례가 바뀌어 차례로 지우면 배지가 곧
+    /// 사라지므로, 손 번호가 바뀔 때 그 전에 보낸 배지를 지운다. 한 판에서 `noteTurn`과 섞어 쓰지 않는다.
+    func noteHand(_ number: Int?, eventCount: Int) { noteTurn(number, eventCount: eventCount) }
 
     private func receive(_ reaction: Reaction) {
         guard Self.isSingleEmoji(reaction.emoji) else { return }

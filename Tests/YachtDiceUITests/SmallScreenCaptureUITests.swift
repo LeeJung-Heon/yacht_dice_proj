@@ -135,6 +135,11 @@ final class SmallScreenCaptureUITests: XCTestCase {
             capture(app, "password", large)
             app.secureTextFields["password.field"].tap()
             capture(app, "password-keyboard", large)
+            let done = app.buttons["password.done"]
+            XCTAssertTrue(done.waitForHittable(timeout: 3))
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(done.frame))
+            done.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
             app.terminate()
         }
     }

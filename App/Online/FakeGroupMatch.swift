@@ -9,10 +9,12 @@ extension AppContainer {
     /// `startedLog`는 고정 대기실에서 시작할 때 앱이 보낸 첫 로그다. 있으면 그 로그로 연다(인원이 다르면 실제 판처럼 열지 못한다).
     func openFakeGroupMatch(scenario: String, roomID: UUID? = nil, startedLog: Data? = nil) {
         let me = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
-        let uids: [UUID?] = [me, UUID(), UUID(), nil]
-        let names = ["나#0001", "주사위#0042", "상대#0007", "컴퓨터 (보통)"]
+        let longNames = ProcessInfo.processInfo.arguments.contains("-p22LongNames")
+        let uids: [UUID?] = [me, UUID(), UUID(), longNames ? UUID() : nil]
+        let names = longNames ? Array(repeating: "가나다라마바사아자차카타", count: 4)
+            : ["나#0001", "주사위#0042", "상대#0007", "컴퓨터 (보통)"]
         let seats = uids.indices.map { seat in
-            GroupSeat(seat: seat, uid: uids[seat], name: names[seat], avatarStyle: seat, bot: seat == 3 ? "normal" : nil,
+            GroupSeat(seat: seat, uid: uids[seat], name: names[seat], avatarStyle: seat, bot: seat == 3 && !longNames ? "normal" : nil,
                       dropped: false, rank: nil)
         }
         // `opening`은 고정 대기실에서 시작한 직후처럼 모두가 함께 내는 가위바위보부터다(컴퓨터는 이미 냈다).
@@ -28,6 +30,7 @@ extension AppContainer {
         var row = MatchRow(id: UUID(), code: "000000", hostUid: me, guestUid: nil, hostName: names[0], guestName: nil,
                            log: data, eventCount: log.events.count, status: log.isFinished ? "finished" : "playing",
                            totals: log.state.scorecards.map(\.total), turnSeat: log.isFinished ? nil : log.state.currentPlayer)
+        row.stake = 10_000
         row.seatCount = 4; row.seatUids = uids; row.groupSeats = seats; row.roomId = roomID
         var opening: OpeningStatus?
         if log.needsOpening {

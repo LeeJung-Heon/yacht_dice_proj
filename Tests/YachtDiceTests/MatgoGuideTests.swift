@@ -57,7 +57,7 @@ struct MatgoGuideTests {
         let online = try #require(MatgoGuide.rules(online: true).first { $0.id == "online" })
         let text = online.items.map { $0.title + " " + $0.value + " " + $0.detail }.joined(separator: "\n")
         for value in StakeRules.matgoPointValues { #expect(text.contains(Won.text(value)), "점당 \(value)") }
-        #expect(text.contains("× 20") && text.contains("× 100") && text.contains("× 7") && text.contains("90초"))
+        #expect(!text.contains("× 20") && text.contains("× 100") && !text.contains("× 7") && text.contains("90초"))
         #expect(text.contains(Won.text(StakeRules.maxHold(for: .matgo, stake: 1_000)!)))
     }
 
@@ -98,11 +98,15 @@ struct MatgoGuideTests {
     @Test("온라인 배율이 판돈 규칙과 같고 배수 줄이 엔진 배수 이름과 경계에 맞는다")
     func 엔진_경계() throws {
         for value in StakeRules.matgoPointValues {
-            #expect(StakeRules.minimumBalance(for: .matgo, stake: value) == value * 20)
+            #expect(StakeRules.minimumBalance(for: .matgo, stake: value) == value * 100)
             #expect(StakeRules.maxHold(for: .matgo, stake: value) == value * 100)
         }
         #expect(try #require(item("seat")).value == "점당 × \(StakeRules.minimumBalance(for: .matgo, stake: 1))")
         #expect(try #require(item("hold")).value == "점당 × \(try #require(StakeRules.maxHold(for: .matgo, stake: 1)))")
+        // 나가면(시간 초과·자리 비움 포함) 그 판의 최대 금액을 낸다.
+        let leave = try #require(item("leave"))
+        #expect(leave.value == "점당 × \(try #require(StakeRules.maxHold(for: .matgo, stake: 1)))")
+        #expect(leave.detail.contains("100배") && !leave.detail.contains("7배") && leave.detail.contains("무효"))
         let multipliers = try #require(MatgoGuide.rules(online: false).first { $0.id == "multipliers" }).items
         for line in multipliers where line.id != "nagari" {
             #expect(MatgoMultiplier(rawValue: line.id) != nil, "\(line.id)는 엔진 배수가 아니다")

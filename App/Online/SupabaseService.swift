@@ -443,7 +443,7 @@ final class SupabaseService {
             case .invalidPhoto: "이 사진은 쓸 수 없다"
             case .moderationHold: "확인 중이라 지금은 바꿀 수 없다"
             case .accountSuspended: "온라인 대전이 정지된 계정이다"
-            case .insufficientFunds: "쓸 수 있는 돈이 판돈보다 적다"
+            case .insufficientFunds: "쓸 수 있는 돈이 이 방의 최대 판돈보다 적다"
             case .stakeChanged: "방의 판돈이 바뀌었다. 코드를 다시 넣어 확인해 주세요"
             case .roomFull: "방이 꽉 찼다"
             case .wrongPassword: "비밀번호가 맞지 않다"

@@ -69,6 +69,7 @@ struct WalletScreen: View {
             .accessibilityIdentifier("wallet.held")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .walletMissionSummary()
         .paperCard(padding: 16)
     }
 
@@ -117,8 +118,13 @@ struct WalletEntryRow: View {
                 Image(systemName: icon).font((narrowScreen || group) && large ? .system(size: 20, weight: .bold) : .body.weight(.bold))
                     .foregroundStyle(theme.brass).frame(width: 24)
                     .accessibilityHidden(true)
-                Text(Self.title(for: entry)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Self.title(for: entry)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
+                    if let subtitle = Self.subtitle(for: entry) {
+                        Text(subtitle).font(.caption).foregroundStyle(theme.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: large ? .leading : .trailing, spacing: 2) {
                 Text((group ? "🪙 " : "") + Won.signed(entry.amount)).font(.subheadline.weight(.heavy)).monospacedDigit()
@@ -128,18 +134,31 @@ struct WalletEntryRow: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(Self.title(for: entry)), \(Won.signed(entry.amount)) \(entry.amount >= 0 ? "받음" : "잃음"), 잔액 \(Won.text(entry.balanceAfter))")
+        .accessibilityLabel("\(Self.title(for: entry))\(Self.subtitle(for: entry).map { ", " + $0 } ?? ""), \(Won.signed(entry.amount)) \(entry.amount >= 0 ? "받음" : "잃음"), 잔액 \(Won.text(entry.balanceAfter))")
         .accessibilityIdentifier("wallet.entry.\(entry.id)")
     }
 
-    private var icon: String {
-        if Self.groupOpponent(for: entry) != nil { return "person.3.fill" }
+    static func subtitle(for entry: WalletEntry) -> String? {
+        guard entry.kind == .mission else { return nil }
+        let game = entry.game.flatMap(GameID.init(rawValue:))?.title
+        let level = entry.level.flatMap { ["easy": "쉬움", "medium": "보통", "hard": "어려움"][$0] }
+        let parts = [game, level].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var icon: String { Self.icon(for: entry) }
+
+    static func icon(for entry: WalletEntry) -> String {
+        if groupOpponent(for: entry) != nil { return "person.3.fill" }
         return switch entry.kind {
         case .start: "gift.fill"
         case .attendance: "calendar.badge.checkmark"
         case .bot: "cpu"
         case .win: "trophy.fill"
         case .loss: "arrow.down.circle.fill"
+        case .mission: "checkmark.seal.fill"
+        case .grant: "sparkles"
+        case .other: "ellipsis.circle.fill"
         }
     }
 
@@ -159,6 +178,9 @@ struct WalletEntryRow: View {
             return "\(game) 컴퓨터(\(level)) 승리"
         case .win: return "\(game) 승리" + (entry.opponent.map { " · \($0)" } ?? "")
         case .loss: return "\(game) 패배" + (entry.opponent.map { " · \($0)" } ?? "")
+        case .mission: return "미션 보상"
+        case .grant: return "관리자 지급"
+        case .other: return "기타"
         }
     }
 

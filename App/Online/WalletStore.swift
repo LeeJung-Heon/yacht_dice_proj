@@ -99,6 +99,19 @@ final class WalletStore {
     /// 지금 컴퓨터 판의 표(청구 전). 판이 끝날 때 어느 표로 청구했는지 기억해 두는 데 쓴다.
     var computerTicket: UUID? { load(Self.ticketKey)?.ticket }
 
+    /// 지금 컴퓨터 판의 표가 그 게임의 것이면 그 표. 미션 청구의 근거로 쓰며, `finishComputerGame`이 표를 지우기 전에 읽어야 한다.
+    func computerTicket(game: String) -> UUID? {
+        guard let ticket: BotTicket = load(Self.ticketKey), ticket.game == game else { return nil }
+        return ticket.ticket
+    }
+
+    /// 미션 보상처럼 지갑 밖의 청구가 돌려준 새 잔액(쓸 수 있는 돈)을 반영한다. 지갑을 아직 읽지 못했으면 다음 갱신에 맡긴다.
+    func noteBalance(_ balance: Int) {
+        guard let current = status else { return }
+        status = WalletStatus(balance: balance, held: current.held, attendanceToday: current.attendanceToday,
+                              botToday: current.botToday, botCap: current.botCap)
+    }
+
     /// 남은 청구가 `ticket`이면 지금 다시 한다(빨리 이겨 서버가 이른 청구로 거절한 표). 이번 청구로 받은 보상을 돌려준다.
     /// 다른 표(표를 받지 못한 이번 판 대신 남은 앞선 판의 청구)는 건드리지 않는다.
     /// `publish`가 거짓이면(판을 닫은 뒤의 재청구) 받아도 `lastReward`를 바꾸지 않아 다른 판의 결과 카드에 끼지 않는다.
@@ -266,18 +279,23 @@ extension SupabaseService: WalletBackend {
 
 /// UI 시험의 고정 지갑. `-fakeWallet`은 잔액 32만 원·출석 전, `-fakeWalletClaimed`는 출석 후,
 /// `-fakeWalletCap`은 오늘 컴퓨터 보상이 다 찬 지갑, `-fakeMatchMoney <win|loss|pending|refunded>`는 판돈 판 결과를 준다.
+/// `-fakeWalletBalance <원>`은 잔액을 바꾼다(맞고·섯다는 앉는 기준이 한 판 최대 금액이라 32만 원으로는 고를 판돈이 적다).
 @MainActor
 final class FixtureWalletBackend: WalletBackend {
     private var status: WalletStatus
     private let money: String?
     private var tickets: [UUID: String] = [:]
+    /// 이번 실행에서 받은 미션 보상 내역(고정 내역 열한 줄 뒤에 붙는다).
+    private var credited: [WalletEntry] = []
 
     static func wanted(_ arguments: [String]) -> Bool {
         arguments.contains { $0.hasPrefix("-fakeWallet") || $0 == "-fakeMatchMoney" }
     }
 
     init(arguments: [String]) {
-        status = WalletStatus(balance: 320_000, held: 0, attendanceToday: arguments.contains("-fakeWalletClaimed"),
+        let balance = arguments.firstIndex(of: "-fakeWalletBalance")
+            .flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil } ?? 320_000
+        status = WalletStatus(balance: balance, held: 0, attendanceToday: arguments.contains("-fakeWalletClaimed"),
                               botToday: arguments.contains("-fakeWalletCap") ? 500_000 : 120_000, botCap: 500_000)
         money = arguments.firstIndex(of: "-fakeMatchMoney").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
     }
@@ -304,7 +322,7 @@ final class FixtureWalletBackend: WalletBackend {
             WalletEntry(id: 10, amount: -10_000, balanceAfter: 340_000, kind: .loss, game: "yacht", opponent: "3명과의 판", level: nil, createdAt: now - 300),
             WalletEntry(id: 11, amount: -20_000, balanceAfter: 320_000, kind: .loss, game: "yacht", opponent: "2명과의 판", level: nil, createdAt: now - 200),
         ]
-        return Array(all.reversed().filter { before == nil || $0.id < before! }.prefix(limit))
+        return Array((all + credited).reversed().filter { before == nil || $0.id < before! }.prefix(limit))
     }
 
     /// "111111"은 판돈 없는 방, "222222"는 잔액보다 큰 50만 원 방, 나머지는 10만 원 요트 방이다.
@@ -339,6 +357,15 @@ final class FixtureWalletBackend: WalletBackend {
         case "refunded": MatchMoney(state: .refunded, stake: 100_000, amount: 0, balanceAfter: 320_000)
         default: nil
         }
+    }
+
+    /// 고정 미션 서버가 준 보상을 잔액에 더하고 내역에 "미션 보상" 줄을 남긴 뒤 새 잔액을 돌려준다.
+    func credit(_ amount: Int, game: String, level: String) -> Int {
+        guard amount > 0 else { return status.balance }
+        status = updated(balance: status.balance + amount)
+        credited.append(WalletEntry(id: 12 + credited.count, amount: amount, balanceAfter: status.balance, kind: .mission, game: game,
+                                    opponent: nil, level: level, createdAt: Date()))
+        return status.balance
     }
 
     private func updated(balance: Int, attendance: Bool? = nil, botToday: Int? = nil) -> WalletStatus {

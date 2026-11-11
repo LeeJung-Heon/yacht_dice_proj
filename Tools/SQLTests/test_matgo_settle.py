@@ -1,4 +1,5 @@
-"""P19b 맞고 대신 두기·나가기·정산: 서버가 점수 × 점당 × 배수(묶음 한도 안)로 곧바로 정산하고, 시간 초과는 대신 둔다."""
+"""P19b 맞고 대신 두기·나가기·정산: 서버가 점수 × 점당 × 배수(묶음 한도 안)로 곧바로 정산하고, 시간 초과는 대신 둔다.
+나가기·세 번째 시간 초과·자리 비움으로 진 사람은 그 판의 최대 금액인 점당 × 100을 낸다(P22a, 예전에는 점당 × 7 × 나가리 배수)."""
 import json
 from harness import *
 import test_matgo_online as online
@@ -16,13 +17,15 @@ def wallet(uid):
     return rooms.wallet(uid)
 
 
-def play_until(g, stop, guest_balance=None, stake=1000):
-    """기준 판을 stop 수 앞까지 둔다(stop=None이면 끝까지)."""
+def play_until(g, stop, guest_hold=None, stake=1000):
+    """기준 판을 stop 수 앞까지 둔다(stop=None이면 끝까지). guest_hold가 있으면 손님의 묶음과 지갑을 그만큼으로 줄여 둔다
+    (기준이 점당 × 100이라 묶음은 늘 점당 × 100이고, 그보다 적은 묶음은 시험이 직접 만든다)."""
     rid, host, guest = rooms.pair(stake)
     assert rooms.ready(guest, rid) == 'OK'
-    if guest_balance is not None:
-        rooms.balance(guest, guest_balance)
     mid = json.loads(rooms.start(host, rid))['match']['id']
+    if guest_hold is not None:
+        sql(f"""update public.stake_holds set amount = {guest_hold} where match_id = '{mid}' and uid = '{guest}';
+                update public.wallets set balance = 0, held = {guest_hold} where uid = '{guest}';""")
     online.open_play(mid, host, guest, g['deck'], g['dealer'])
     users = [host, guest]
     for step in g['steps'][:stop]:
@@ -65,7 +68,7 @@ def test_끝난_판은_점수_곱하기_점당을_진_사람이_낸다():
 def test_settle_capped_by_hold():
     g = game('seed-4')
     assert g['result']['points'] * 1000 > 30000 and g['result']['winner'] == 0
-    rid, mid, host, guest = play_until(g, None, guest_balance=30000)
+    rid, mid, host, guest = play_until(g, None, guest_hold=30000)
     assert wallet(guest) == (0, 0) and wallet(host) == (1030000, 0)
 
 
@@ -130,7 +133,8 @@ def test_세_번째_연속_초과는_대신_두지_않고_진다_7점_이상이�
     assert m['status'] == 'finished' and m['end_reason'] == 'timeout' and m['winner_seat'] == 1 - seat
     assert m['event_count'] == count
     loser, winner = [host, guest][seat], [host, guest][1 - seat]
-    assert wallet(loser) == (1000000 - 7000, 0) and wallet(winner) == (1000000 + 7000, 0)
+    assert wallet(loser) == (1000000 - 100000, 0) and wallet(winner) == (1000000 + 100000, 0)
+    assert money(loser, mid)['amount'] == -100000 and money(winner, mid)['amount'] == 100000
 
 
 def test_제때_둔_수는_놓친_수를_지운다():
@@ -143,7 +147,7 @@ def test_제때_둔_수는_놓친_수를_지운다():
     assert online.match(mid)['clock']['misses'] == [0, 0]
 
 
-def test_나가리_다음_판은_2배이고_시간_초과로_지면_7_곱하기_점당_곱하기_2를_낸다():
+def test_나가리_다음_판은_2배이고_시간_초과로_지면_나가리_배수와_상관없이_점당_100배를_낸다():
     g = game('seed-11')
     redeal = next(i for i, s in enumerate(g['steps']) if s.get('redeal'))
     rid, mid, host, guest = play_until(g, redeal + 1)
@@ -156,7 +160,9 @@ def test_나가리_다음_판은_2배이고_시간_초과로_지면_7_곱하기_
     expire(mid, misses)
     tick([host, guest][1 - seat], mid)
     loser = [host, guest][seat]
-    assert online.match(mid)['end_reason'] == 'timeout' and wallet(loser) == (1000000 - 14000, 0)
+    winner = [host, guest][1 - seat]
+    assert online.match(mid)['end_reason'] == 'timeout'
+    assert wallet(loser) == (1000000 - 100000, 0) and wallet(winner) == (1000000 + 100000, 0)
 
 
 def test_가위바위보_중에_나가면_무효로_돌려받는다():
@@ -169,23 +175,36 @@ def test_가위바위보_중에_나가면_무효로_돌려받는다():
     assert wallet(host) == (1000000, 0) and wallet(guest) == (1000000, 0) and settlement(mid) == 'refunded'
 
 
-def test_패를_받은_뒤_첫_수_전에_나가도_7_곱하기_점당을_낸다():
+def test_패를_받은_뒤_첫_수_전에_나가도_점당_100배를_낸다():
     # 맞고는 첫 수 전에 손패를 이미 받으므로, 패를 보고 공짜로 판을 깨지 못하게 나눈 순간부터 판이 시작된다(사용자 결정 10-31).
     rid, mid, host, guest = play_until(V['games'][0], 0)
     assert online.match(mid)['clock']['started'] is True
     as_user(host, f"select public.leave_match('{mid}');")
     m = online.match(mid)
     assert m['status'] == 'finished' and m['end_reason'] == 'away' and m['winner_seat'] == 1
-    assert wallet(host) == (1000000 - 7000, 0) and wallet(guest) == (1000000 + 7000, 0) and settlement(mid) == 'settled'
+    assert wallet(host) == (1000000 - 100000, 0) and wallet(guest) == (1000000 + 100000, 0) and settlement(mid) == 'settled'
+    assert sql(f"select string_agg(kind || ':' || amount, ',' order by amount) from public.wallet_entries where match_id = '{mid}'") == 'loss:-100000,win:100000'
 
 
-def test_첫_수_뒤에_나가면_7_곱하기_점당을_낸다():
+def test_첫_수_뒤에_나가면_점당_100배를_낸다():
     rid, mid, host, guest = play_until(V['games'][0], 1)
     as_user(guest, f"select public.leave_match('{mid}');")
     m = online.match(mid)
     assert m['status'] == 'finished' and m['end_reason'] == 'away' and m['winner_seat'] == 0
-    assert wallet(guest) == (1000000 - 7000, 0) and wallet(host) == (1000000 + 7000, 0)
+    assert wallet(guest) == (1000000 - 100000, 0) and wallet(host) == (1000000 + 100000, 0)
     assert row('rooms', f"id = '{rid}'")['status'] == 'waiting'
+
+
+def test_점당이_커도_나가면_점당_100배이고_묶음이_모자라면_묶음까지만_낸다():
+    rid, mid, host, guest = play_until(V['games'][0], 1, stake=5000)
+    assert wallet(host) == (500000, 500000) and wallet(guest) == (500000, 500000)
+    as_user(host, f"select public.leave_match('{mid}');")
+    assert wallet(host) == (500000, 0) and wallet(guest) == (1500000, 0)
+    # 묶음이 점당 × 100보다 적은 판(예전 기준으로 시작한 판)은 진 사람의 묶음까지만 옮긴다.
+    rid, mid, host, guest = play_until(V['games'][0], 1, guest_hold=30000)
+    as_user(guest, f"select public.leave_match('{mid}');")
+    assert wallet(guest) == (0, 0) and wallet(host) == (1030000, 0)
+    assert sql(f"select sum(amount) from public.wallet_entries where kind in ('win', 'loss') and match_id = '{mid}'") == '0'
 
 
 def test_자리_비움_몫이_다하면_away로_정산한다():
@@ -196,7 +215,7 @@ def test_자리_비움_몫이_다하면_away로_정산한다():
     tick(host, mid)
     m = online.match(mid)
     assert m['end_reason'] == 'away' and m['winner_seat'] == 0
-    assert wallet(guest) == (1000000 - 7000, 0)
+    assert wallet(guest) == (1000000 - 100000, 0) and wallet(host) == (1000000 + 100000, 0)
 
 
 if __name__ == '__main__':

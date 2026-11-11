@@ -72,6 +72,14 @@ final class GameSession {
     private(set) var lastOpponentCommit: OpponentCommit?
     /// 이모지 반응. 온라인이고 원격 좌석이 있을 때만 있다.
     let reactions: ReactionBoard?
+    /// 이 판의 판돈(2인 판과 3–4인 판 모두). 판돈 없는 판과 로컬 판은 nil이다.
+    let stake: Int?
+    /// 좌석 보유금을 읽는 저장소. 서버 판에만 있다(컴퓨터 대전·같은 기기 대전·혼자 연습은 nil).
+    private let balances: SeatMoney?
+    /// 좌석 → 보유금(쓸 수 있는 돈 + 묶인 돈). 사람 좌석만 있고, 아직 읽지 못했거나 서버 판이 아니면 비어 있다.
+    var seatMoney: [Int: Int] {
+        (balances?.money ?? [:]).filter { participants.indices.contains($0.key) && !participants[$0.key].isBot }
+    }
 
     // MARK: 온라인
     private let transport: (any TurnTransport)?
@@ -119,7 +127,7 @@ final class GameSession {
     init(driver: any MatchDriver, stage: DiceStage, record: MatchRecord,
          transport: (any TurnTransport)? = nil, openingTiming: OpeningTiming = .standard,
          forcedHand: Hand? = nil, forcedChoice: Bool? = nil, clockTiming: ClockTiming = .init(),
-         groupSeats: [GroupSeat] = [], groupOpening: OpeningStatus? = nil) {
+         groupSeats: [GroupSeat] = [], groupOpening: OpeningStatus? = nil, stake: Int? = nil, balances: SeatMoney? = nil) {
         precondition(record.participants.count == record.log.playerCount,
                      "참가자 \(record.participants.count)명과 로그의 \(record.log.playerCount)명이 다르다")
         self.openingTiming = openingTiming; self.forcedHand = forcedHand; self.forcedChoice = forcedChoice
@@ -127,6 +135,8 @@ final class GameSession {
         self.stage = stage
         self.record = record
         self.transport = transport
+        self.stake = stake
+        self.balances = transport == nil ? nil : balances
         self.clockTiming = clockTiming
         let participants = record.participants
         let group = transport != nil && participants.count > 2
@@ -225,6 +235,7 @@ final class GameSession {
             try? await Task.sleep(for: grace)
             guard let self, self.serverEnd == nil, self.visibleState.phase != .finished, !self.didNotifyFinished else { return }
             self.didNotifyFinished = true
+            self.balances?.noteFinished()
             self.onFinished?()
         }
     }
@@ -355,6 +366,7 @@ final class GameSession {
 
     /// 반응 배지가 차례를 따라 사라지도록 지금 차례와 이벤트 수를 알린다. 보이는 상태가 바뀔 때마다 부른다.
     private func noteTurn() {
+        balances?.noteTurn(currentSeat)
         reactions?.noteTurn(currentSeat,
                             eventCount: record.log.events.count)
         clockSession.noteTurn(eventCount: record.log.events.count, seat: currentSeat, turnID: clockTurnID)
@@ -405,6 +417,7 @@ final class GameSession {
         guard let transport, listenTask == nil else { return }
         clockSession.start()
         reactions?.start()
+        balances?.start()
         opening?.start()
         multiOpening?.start()
         openingTask = Task { [weak self] in
@@ -564,6 +577,7 @@ final class GameSession {
     private func notifyFinishedIfNeeded() {
         guard serverEnd != nil || visibleState.phase == .finished, !didNotifyFinished, !finishingAfterDrop else { return }
         didNotifyFinished = true
+        balances?.noteFinished()
         onFinished?()
     }
 
@@ -575,6 +589,7 @@ final class GameSession {
         multiOpening?.stop()
         openingTask?.cancel(); openingTask = nil
         reactions?.stop()
+        balances?.stop()
         listenTask?.cancel(); listenTask = nil
         presenceTask?.cancel(); presenceTask = nil
         connectionTask?.cancel(); connectionTask = nil

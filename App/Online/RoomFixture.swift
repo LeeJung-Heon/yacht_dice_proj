@@ -3,7 +3,8 @@ import YachtCore
 
 /// UI 시험의 고정 로비·대기실·초대. `-fakeLobby`는 시안의 방 여섯을, `-fakeRoom host|guest|host4|tournament`는 대기실을(2인 방장이면
 /// 상대가 1.5초 뒤 준비 완료가 된다), `-fakeInvite`는 받은 초대 하나를(`-fakeInvite big`이면 판돈 50만 원) 준다. 사람끼리의 시작은 판을 열 수 없어
-/// 컴퓨터 판처럼 돌려준다.
+/// 컴퓨터 판처럼 돌려준다. `-fakeRoomNotice`를 함께 주면 추방 알림이 하나 남아 있다: `-fakeLobby -fakeRoomNotice`는 로비를 열 때,
+/// `-fakeRoom guest -fakeRoomNotice`는 대기실에 앉은 지 2초 뒤 서버가 나를 뺀 것처럼 방이 사라지며 알림이 뜬다.
 @MainActor
 final class FixtureRoomBackend: RoomBackend {
     static let me = UUID(uuidString: "00000000-0000-4000-8000-00000000f1f1")!
@@ -21,6 +22,12 @@ final class FixtureRoomBackend: RoomBackend {
     private let slowRoom: Bool
     private var delayedRoom = false
     private var lobbyReads = 0
+    /// 서버에 남은 추방 알림(`-fakeRoomNotice`). 한 번 받으면 사라진다.
+    private var notice: RoomNotice?
+    /// 대기실에 앉은 채 시작한 장면이면 방을 처음 읽은 뒤 이만큼 지나 서버가 나를 뺀 것처럼 방이 사라진다. 대역을 만든 때가 아니라
+    /// 첫 읽기부터 재야 앱이 늦게 떠도 대기실이 먼저 보인다.
+    private var evictDelay: TimeInterval?
+    private var evictAt: Date?
 
     private static func argument(after flag: String, in arguments: [String]) -> String? {
         arguments.firstIndex(of: flag).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
@@ -81,6 +88,13 @@ final class FixtureRoomBackend: RoomBackend {
             state = Self.makeState(hostIsMe: hostScenario, otherReady: false, stake: 100_000)
             if hostScenario { otherReadyAt = Date().addingTimeInterval(1.5) }
         }
+        if arguments.contains("-fakeRoomNotice") {
+            // 앉아 있던 방이 있으면 그 방에서, 없으면 점당 1,000원 맞고 방에서 빠졌다. 내 돈은 고정 지갑의 잔액(32만 원)보다 적게 둔다.
+            let game = state?.game ?? "matgo", stake = state?.stake ?? 1_000
+            notice = RoomNotice(reason: "funds", game: game, title: state?.title ?? "친구끼리 한 판", stake: stake,
+                                required: StakeRules.minimumBalance(for: GameID(rawValue: game), stake: stake), balance: 35_000)
+            if state != nil { evictDelay = 2 }
+        }
     }
 
     private static func seat(_ seat: Int, me: Bool, ready: Bool) -> RoomSeat {
@@ -95,6 +109,7 @@ final class FixtureRoomBackend: RoomBackend {
     }
 
     private func current() throws -> RoomState {
+        if let at = evictAt, Date() >= at { evictAt = nil; state = nil }
         guard var s = state else { throw SupabaseService.ServiceError.roomNotFound }
         if let at = otherReadyAt, Date() >= at {
             otherReadyAt = nil
@@ -127,7 +142,11 @@ final class FixtureRoomBackend: RoomBackend {
         lobbyGame = game
         let candidates = lobbyScenario == "empty" ? [] : lobbyScenario == "filtered" ? lobbyRooms.filter(\.locked) : lobbyRooms
         return candidates.map { configured($0, game: game) }
-            .filter { room in (!openSeat || !room.isFull) && (!noPassword || !room.locked) && (maxStake.map { room.stake <= $0 } ?? true) }
+            // 서버처럼 "갈 수 있는 판돈"은 그 방에 앉는 데 필요한 돈(`stake_minimum`)이 내 돈 안인 방이다.
+            .filter { room in
+                (!openSeat || !room.isFull) && (!noPassword || !room.locked)
+                    && (maxStake.map { StakeRules.minimumBalance(for: GameID(rawValue: game), stake: room.stake) <= $0 } ?? true)
+            }
     }
 
     /// 각 게임의 로비에 허용된 인원만 놓는다. 다섯째 4인 방은 활쏘기·오목·알까기에서 토너먼트다.
@@ -178,7 +197,9 @@ final class FixtureRoomBackend: RoomBackend {
             delayedRoom = true
             try await Task.sleep(for: .seconds(15))
         }
-        return try current()
+        let state = try current()
+        if let delay = evictDelay { evictDelay = nil; evictAt = Date().addingTimeInterval(delay) }
+        return state
     }
 
     func setReady(_ id: UUID, ready: Bool) async throws -> RoomState {
@@ -250,6 +271,13 @@ final class FixtureRoomBackend: RoomBackend {
     func myInvites() async throws -> [RoomInvite] { invites }
 
     func myRoom() async throws -> RoomState? { state }
+
+    func takeRoomNotice() async throws -> RoomNotice? {
+        // 앉아 있는 장면에서는 방에서 빠진 뒤에야 알림이 생긴다.
+        guard evictAt == nil, evictDelay == nil else { return nil }
+        defer { notice = nil }
+        return notice
+    }
 
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
         let matgo = invites.first { $0.id == invite && $0.game == "matgo" }

@@ -107,9 +107,21 @@ enum SnakesFixtureScene: String, CaseIterable {
         }
         var present: [Int: Bool] = [:]
         for seat in bots.indices where !bots[seat] { present[seat] = !(self == .onlineAway && seat == 2) }
-        return SnakesSession.model(view: SnakesWire.State(s), mySeat: 0, players: Self.onlinePlayers(bots), introSeen: true, result: result,
-                                   online: .init(stake: Self.man, present: present))
+        var model = SnakesSession.model(view: SnakesWire.State(s), mySeat: 0, players: Self.onlinePlayers(bots), introSeen: true, result: result,
+                                        online: .init(stake: Self.man, present: present))
             ?? SnakesSession.model(s, mySeat: 0, players: Self.onlinePlayers(bots), introSeen: true, result: result)
+        // 사람 좌석에는 자릿수가 다른 눈에 띄는 보유금을 싣는다.
+        for index in model.seats.indices where !model.seats[index].isComputer {
+            model.seats[index].money = FixtureSeatMoneyBackend.money[model.seats[index].seat]
+        }
+        if ProcessInfo.processInfo.arguments.contains("-p22LongNames") {
+            for index in model.seats.indices {
+                model.seats[index].name = "가나다라마바사아자차카타"
+                model.seats[index].isComputer = false
+                model.seats[index].money = FixtureSeatMoneyBackend.money[index]
+            }
+        }
+        return model
     }
 
     /// 온라인 장면의 시계: 차례 좌석은 30초 가운데 18초가 남았고, 자리 비움 장면의 하늘은 300초 가운데 45초가 남았다.

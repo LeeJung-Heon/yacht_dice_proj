@@ -19,6 +19,7 @@ struct SeotdaTableView: View {
     private enum OutcomeFocus: Hashable { case card(Int), badge }
     @State private var outcomeOpener: OutcomeFocus = .badge
     @AccessibilityFocusState private var outcomeFocus: OutcomeFocus?
+    @Environment(\.tableReactions) private var reactions
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     private let theme = SeotdaStyle.theme
@@ -92,12 +93,17 @@ struct SeotdaTableView: View {
                 }
             }
             if let result = shown.result { resultView(result) }
-            if confirmingLeave, model.online != nil {
+            if confirmingLeave, let online = model.online {
                 DimmedPopup(onDismiss: { confirmingLeave = false }) {
                     VStack(spacing: 16) {
-                        Text("🪙 \(SeotdaStyle.money(model.seats.first { $0.seat == model.mySeat }?.chips ?? 0))")
+                        if let text = online.leaveText {
+                            Text(text).font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("seotda.leave.cost")
+                        }
+                        Text("🪙 \(Won.text(online.leaveReturn))")
                             .font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel("돌려받을 판 칩 \(SeotdaStyle.money(model.seats.first { $0.seat == model.mySeat }?.chips ?? 0))")
+                            .accessibilityLabel("돌려받을 판 칩 \(Won.text(online.leaveReturn))")
                             .accessibilityIdentifier("seotda.leave.returned")
                         SeotdaButton(title: "나가기", id: "seotda.leave.confirm", prominent: true) {
                             confirmingLeave = false
@@ -162,17 +168,26 @@ struct SeotdaTableView: View {
     }
 
     private var header: some View {
-        HStack {
-            Button { confirmingLeave = true } label: {
-                Image(systemName: "chevron.left").font(.system(size: 20, weight: .bold)).frame(width: 44, height: 44)
-            }.accessibilityLabel("나가기").accessibilityIdentifier("seotda.leave")
-            Spacer(minLength: 0)
-            Text("섯다").font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier("seotda.table")
-            Spacer(minLength: 0)
-            Button("족보") { showingGuide = true }
-                .font(.headline).frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
-                .accessibilityIdentifier("seotda.guide")
-        }.padding(.horizontal, 8)
+        VStack(spacing: 4) {
+            HStack {
+                Button { confirmingLeave = true } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 20, weight: .bold)).frame(width: 44, height: 44)
+                }.accessibilityLabel("나가기").accessibilityIdentifier("seotda.leave")
+                Spacer(minLength: 0)
+                VStack(spacing: 2) {
+                    Text("섯다").font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier("seotda.table")
+                    if !large { MatchStakeChip(game: .seotda, stake: model.online?.stake) }
+                }
+                Spacer(minLength: 0)
+                if let reactions {
+                    ReactionButton(canSend: reactions.board.canSend) { _ = reactions.send($0) }
+                }
+                Button("족보") { showingGuide = true }
+                    .font(.headline).frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
+                    .accessibilityIdentifier("seotda.guide")
+            }.padding(.horizontal, 8)
+            if large { MatchStakeChip(game: .seotda, stake: model.online?.stake) }
+        }
     }
 
     @ViewBuilder private var ring: some View {
@@ -226,9 +241,11 @@ struct SeotdaTableView: View {
                     .frame(width: large ? 28 : 24, height: large ? 28 : 24)
                     .background(seat.isTurn ? theme.brass : theme.raised, in: Circle())
                     .accessibilityHidden(true)
-                Text(seat.name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                SeatNameMoney(name: seat.name, money: seat.money, seat: seat.seat)
+                    .font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("seotda.seat.\(seat.seat)")
-                    .accessibilityLabel("\(seat.name)\(seat.isComputer ? ", 컴퓨터" : "")")
+                    .accessibilityLabel("\(seat.name)\(seat.isComputer ? ", 컴퓨터" : "")\(SeatMoneyText.reading(seat.money))")
                     .accessibilityValue([seat.isDealer ? "선" : "", seat.isTurn ? "차례" : "", seat.isAlive ? "살아 있음" : "다이", seat.isSeated ? "" : "일어남"].filter { !$0.isEmpty }.joined(separator: ", "))
                 if let online = shown.online, !seat.isComputer {
                     let present = online.present[seat.seat] == true
@@ -250,6 +267,7 @@ struct SeotdaTableView: View {
         // 시계가 있는 이름에만 고리 안쪽 여백을 준다. 작은 화면에서는 다른 좌석의 빈 높이를 늘리지 않는다.
         .padding(clock?.turn(seat.seat) != nil || clock?.away(seat.seat) != nil ? 10 : 0)
         .clockRing(seat.isTurn && !playback.isPlaying ? clock?.turn(seat.seat) : nil, seat: seat.seat, ink: theme.brass)
+        .reactionBadge(reactions?.board.badge(for: seat.seat)?.emoji, seat: seat.seat)
     }
 
     private func chips(_ seat: SeotdaTableModel.Seat) -> some View {

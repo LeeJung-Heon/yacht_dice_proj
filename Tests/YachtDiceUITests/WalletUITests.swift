@@ -30,6 +30,21 @@ final class WalletUITests: XCTestCase {
         app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1).contains(element.frame)
     }
 
+    @MainActor func test_미션_내역에서_게임과_단계를_읽는다() {
+        for large in [false, true] {
+            let app = launch(["-walletEntryFixture"], large: large)
+            for (id, subtitle) in [(1, "요트 다이스 · 쉬움"), (2, "오목 · 보통"), (3, "맞고 · 어려움")] {
+                let row = element(app, "wallet.entry.\(id)")
+                XCTAssertTrue(row.waitForExistence(timeout: 5))
+                revealEntry(app, row)
+                XCTAssertTrue(row.label.contains("미션 보상") && row.label.contains(subtitle), row.label)
+                XCTAssertTrue(onScreen(app, row))
+            }
+            capture(app, "p22-wallet-missions" + (large ? "-ax5" : "-l"))
+            app.terminate()
+        }
+    }
+
     @MainActor private func revealEntry(_ app: XCUIApplication, _ row: XCUIElement) {
         let scroll = app.scrollViews.firstMatch
         let visible = scroll.frame.intersection(app.windows.firstMatch.frame).insetBy(dx: 0, dy: 8)
@@ -234,8 +249,12 @@ final class WalletUITests: XCTestCase {
         let line = element(app, "result.money")
         XCTAssertTrue(line.waitForExistence(timeout: 20))
         XCTAssertTrue(line.label.contains("−10만 원"), line.label)
-        capture(app, "wallet-result-ax5")
+        capture(app, "p22-yacht-result-ax5")
         XCTAssertTrue(onScreen(app, line), "\(line.frame)")
+        let menu = app.buttons["result.menu"]
+        revealEntry(app, menu)
+        XCTAssertTrue(onScreen(app, menu) && menu.isHittable)
+        capture(app, "p22-yacht-result-ax5-controls")
     }
 
 

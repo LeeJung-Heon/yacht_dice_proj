@@ -7,6 +7,8 @@ struct SnakesSave: Codable, Equatable, Sendable {
     var introSeen: Bool
     /// 새 경기를 연(보상 표를 받은) 시각. 서버 최소 진행 시간을 이어 하기에서도 셈한다.
     var began: Date? = nil
+    /// 미션 기록(직전 내 굴림이 더블이었나, 내려가는 길을 탔나). 예전 저장에는 없다.
+    var missions: SnakesMissionTracker? = nil
 
     /// 메뉴 이어 하기 카드의 설명.
     var subtitle: String { "\(SnakesGuide.title(state.map)) · 컴퓨터 \(state.players - 1)명" }

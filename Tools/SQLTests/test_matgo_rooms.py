@@ -1,4 +1,4 @@
-"""P19b 맞고 방: 점당 1천~5만 원, 앉기·준비·시작에 점당 × 20, 묶음 min(쓸 수 있는 돈, 점당 × 100), 예전 앱 막기."""
+"""P19b 맞고 방: 점당 1천~5만 원, 앉기·준비·시작에 점당 × 100(P22a에서 × 20을 올렸다), 묶음 점당 × 100, 예전 앱 막기."""
 import json
 from harness import *
 
@@ -48,6 +48,7 @@ def pair(stake=1000):
 
 def test_맞고_방은_점당_넷만_되고_인원은_2다():
     host = account_user('방장')
+    balance(host, 5000000)
     for stake in (1000, 5000, 10000, 50000):
         assert err(host, create(host, stake)) == 'OK', stake
     for stake in (100000, 500000, 2000):
@@ -61,31 +62,31 @@ def test_맞고_방은_점당_넷만_되고_인원은_2다():
     assert err(host, f"select public.set_room_stake('{rid}', 50000);") == 'OK'
 
 
-def test_점당_20배가_없으면_만들기_앉기_준비를_못한다():
+def test_점당_100배가_없으면_만들기_앉기_준비를_못한다():
     host, guest = account_user('방장'), account_user('손님')
-    balance(host, 19999)
+    balance(host, 99999)
     assert 'insufficient funds' in err(host, create(host, 1000))
-    balance(host, 20000)
+    balance(host, 100000)
     rid = make(host, 1000)
-    balance(guest, 19999)
+    balance(guest, 99999)
     assert 'insufficient funds' in join(guest, rid)
-    balance(guest, 20000)
+    balance(guest, 100000)
     assert join(guest, rid) == 'OK'
     assert ready(guest, rid) == 'OK'
-    balance(guest, 19999)
+    balance(guest, 99999)
     assert 'insufficient funds' in ready(guest, rid)
     other = account_user('오목')
     balance(other, 10000)
     assert err(other, create(other, 10000, game='omok')) == 'OK'
 
 
-def test_로비_거르기는_맞고에서_점당_20배로_본다():
+def test_로비_거르기는_맞고에서_점당_100배로_본다():
     a, b, viewer = account_user('작은방장'), account_user('큰방장'), account_user('구경꾼')
     small, big = make(a, 1000), make(b, 5000)
     def ids(max_stake):
         return [r['id'] for r in json.loads(as_user(viewer, f"select public.lobby_rooms('matgo', false, false, {max_stake});"))]
-    assert ids(20000) == [small]
-    assert sorted(ids(100000)) == sorted([small, big])
+    assert ids(99999) == [] and ids(100000) == [small]
+    assert sorted(ids(500000)) == sorted([small, big])
     assert sorted(ids('null')) == sorted([small, big])
 
 
@@ -119,24 +120,24 @@ def test_인자_없는_초대_목록에는_맞고가_없다():
 def test_start_rechecks_balance():
     rid, host, guest = pair(1000)
     assert ready(guest, rid) == 'OK'
-    balance(guest, 19000)
+    balance(guest, 99000)
     assert 'insufficient funds' in err(host, f"""select public.start_room('{rid}', '{{"rulesVersion":1}}'::jsonb);""")
-    assert wallet(guest) == (19000, 0) and wallet(host) == (1000000, 0)
+    assert wallet(guest) == (99000, 0) and wallet(host) == (1000000, 0)
     assert row('rooms', f"id = '{rid}'")['status'] == 'waiting'
-    balance(guest, 50000)
+    balance(guest, 150000)
     started = json.loads(start(host, rid))
     m = started['match']
     assert started['kind'] == 'match' and m['game'] == 'matgo' and m['stake'] == 1000
     assert m['log'] == {'rulesVersion': 1} and m['status'] == 'playing' and m['guest_uid'] == guest
-    assert wallet(guest) == (0, 50000) and wallet(host) == (900000, 100000)
+    assert wallet(guest) == (50000, 100000) and wallet(host) == (900000, 100000)
 
 
 def test_점당_100배까지만_묶는다():
     rid, host, guest = pair(5000)
     assert ready(guest, rid) == 'OK'
-    balance(guest, 300000)
+    balance(guest, 700000)
     start(host, rid)
-    assert wallet(host) == (500000, 500000) and wallet(guest) == (0, 300000)
+    assert wallet(host) == (500000, 500000) and wallet(guest) == (200000, 500000)
 
 
 def test_컴퓨터_자리_맞고_방은_기기_판이고_돈을_묶지_않는다():

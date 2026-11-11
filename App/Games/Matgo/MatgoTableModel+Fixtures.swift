@@ -25,7 +25,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     case win, winFactors = "win-factors", lose, nagari, menu, motionOpponent = "motion-opponent"
     case onlineMyTurn = "online-my-turn", onlineAway = "online-away", onlineLeave = "online-leave"
     case opponentShakeTwice = "opponent-shake-twice"
-    case capturedMany = "captured-many"
+    case capturedMany = "captured-many", capturedPiMany = "captured-pi-many"
     case deckOne = "deck-one", deckEmpty = "deck-empty"
 
     private var isOnline: Bool { [.onlineMyTurn, .onlineAway, .onlineLeave].contains(self) }
@@ -46,7 +46,7 @@ enum MatgoFixtureScene: String, CaseIterable {
     }
 
     var deal: MatgoFixtureDeal {
-        if self == .capturedMany { return Self.capturedDeal() }
+        if self == .capturedMany || self == .capturedPiMany { return Self.capturedDeal(manyPi: self == .capturedPiMany) }
         if self == .deckOne || self == .deckEmpty { return Self.lastDeckDeal(empty: self == .deckEmpty) }
         let baseHand: [HwatuCard] = [.m01Pi1, .m02Hongdan, .m03Pi1, .m04Yeol, .m05Pi1,
                                      .m06Cheongdan, .m07Pi1, .m08Gwang, .m09Pi1, .m10Yeol]
@@ -132,7 +132,7 @@ enum MatgoFixtureScene: String, CaseIterable {
                                            canShake: self == .shake && card.month == 1, canBomb: self == .bomb && card.month == 1) },
             isMyTurn: myTurn, drawOnlyTurns: self == .drawOnly ? 2 : 0, prompt: prompt,
             events: events, secondsLeft: isOnline ? 18 : nil, nagariMultiplier: self == .winFactors ? 4 : self == .nagari ? 2 : 1, result: result,
-            online: isOnline ? .init(leavePenalty: 7_000, opponentPresent: self != .onlineAway) : nil)
+            online: isOnline ? .init(leavePenalty: 100_000, opponentPresent: self != .onlineAway, pointValue: 1_000) : nil)
         return MatgoFixtureDeal(model: model, opponentCards: opponent, deck: deck)
     }
 
@@ -185,14 +185,16 @@ enum MatgoFixtureScene: String, CaseIterable {
               piCount: cards.reduce(0) { $0 + ($1.kind == .ssangpi ? 2 : $1.kind == .pi ? 1 : 0) })
     }
 
-    private static func capturedDeal() -> MatgoFixtureDeal {
+    private static func capturedDeal(manyPi: Bool) -> MatgoFixtureDeal {
         var deal = MatgoFixtureScene.myTurn.deal
-        let mine: [HwatuCard] = [.m11Gwang, .m08Gwang, .m12Yeol, .m07Yeol, .m06Yeol, .m05Yeol,
+        let mine: [HwatuCard] = manyPi
+            ? HwatuCard.allCases.filter { $0.kind == .pi || $0.kind == .ssangpi || $0.isGukjin }
+            : [.m11Gwang, .m08Gwang, .m12Yeol, .m07Yeol, .m06Yeol, .m05Yeol,
                                 .m03Hongdan, .m01Hongdan, .m02Hongdan,
                                 .m03Pi1, .m12Ssangpi, .m02Pi2, .m09Yeol, .m01Pi2, .m02Pi1]
         let theirs: [HwatuCard] = [.m12Gwang, .m03Gwang, .m01Gwang, .m10Yeol, .m08Yeol, .m04Yeol, .m02Yeol,
                                   .m12Tti, .m07Chodan, .m10Cheongdan, .m04Chodan, .m09Cheongdan, .m05Chodan, .m06Cheongdan,
-                                  .m03Pi2, .m11Ssangpi, .m01Pi1]
+                                  .m03Pi2, .m11Ssangpi, .m01Pi1].filter { !mine.contains($0) }
         func captured(_ cards: [HwatuCard], gukjin: Bool) -> MatgoTableModel.Captured {
             let score = MatgoScore.score(cards, gukjinAsPi: gukjin)
             return .init(gwang: cards.filter { $0.kind == .gwang },
@@ -227,7 +229,14 @@ struct MatgoFixtureScreen: View {
 
     init(scene: MatgoFixtureScene) {
         self.scene = scene
-        _model = State(initialValue: scene.deal.model)
+        var model = scene.deal.model
+        if ProcessInfo.processInfo.arguments.contains("-p22LongNames"), model.online != nil {
+            model.me.name = "가나다라마바사아자차카타"
+            model.opponent.name = "가나다라마바사아자차카타"
+            model.me.money = 1_250_000
+            model.opponent.money = 24_000_000
+        }
+        _model = State(initialValue: model)
         if scene.deal.model.online != nil {
             let ownSeat = scene.deal.model.mySeat
             let turn = OpeningSession.Countdown(deadline: .now.advanced(by: .seconds(18)), total: .seconds(60))

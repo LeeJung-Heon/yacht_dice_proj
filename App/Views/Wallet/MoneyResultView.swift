@@ -1,16 +1,19 @@
 import SwiftUI
 
-/// 결과 카드 안의 돈 줄. 판돈 판이면 증감과 잔액 변화를, 판돈이 없거나 지갑이 없으면 아무것도 그리지 않는다.
+/// 결과 카드의 판돈·컴퓨터 보상과 이번 판의 미션 달성을 보여준다.
 struct MoneyResultView: View {
     let mode: GameMode
     @Environment(WalletStore.self) private var wallet: WalletStore?
     @Environment(\.theme) private var theme
 
     var body: some View {
-        if case .online(let id) = mode, let match = UUID(uuidString: id), let money = wallet?.money(for: match) {
-            online(money)
-        } else if case .versusBot = mode, let reward = wallet?.lastReward {
-            computer(reward)
+        VStack(spacing: 8) {
+            if case .online(let id) = mode, let match = UUID(uuidString: id), let money = wallet?.money(for: match) {
+                online(money)
+            } else if case .versusBot = mode, let reward = wallet?.lastReward {
+                computer(reward)
+            }
+            MissionResultAwards()
         }
     }
 

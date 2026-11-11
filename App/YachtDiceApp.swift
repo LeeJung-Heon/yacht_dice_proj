@@ -22,7 +22,9 @@ struct AppRootContent: View {
 
     var body: some View {
         ThemedRoot {
-            if ProcessInfo.processInfo.arguments.contains("-fakeHwatuGallery") {
+            if ProcessInfo.processInfo.arguments.contains("-walletEntryFixture") {
+                WalletEntryFixtureScreen()
+            } else if ProcessInfo.processInfo.arguments.contains("-fakeHwatuGallery") {
                 HwatuGalleryScreen()
             } else if let scene = SnakesFixtureScreen.requested(ProcessInfo.processInfo.arguments) { SnakesFixtureScreen(scene: scene)
             } else if let scene = SeotdaFixtureScreen.requested(ProcessInfo.processInfo.arguments) {
@@ -131,7 +133,8 @@ struct AppRootContent: View {
                 case .playing(let session):
                     if let stage = container.currentStage {
                         GameScreen(session: session, stage: stage, onReturnToMenu: { container.returnToMenu() },
-                                   groupMatchInProgress: container.groupMatchInProgress, groupStake: container.rooms.room?.stake ?? 0)
+                                   groupMatchInProgress: container.groupMatchInProgress,
+                                   groupStake: session.stake ?? container.rooms.room?.stake ?? 0)
                             .id(ObjectIdentifier(session))
                     }
                 case .failed(let message):
@@ -147,8 +150,17 @@ struct AppRootContent: View {
                 InvitePopup(container: container).environment(\.theme, Theme.felt).tint(Theme.felt.brass)
             }
         }
+        // 서버가 나를 대기실에서 뺀 까닭은 로비로 돌아간 뒤에도 보이도록 화면들의 공통 부모에 붙인다.
+        .accessibilityHidden(container.rooms.notice != nil)
+        .overlay {
+            if let notice = container.rooms.notice {
+                RoomNoticePopup(notice: notice) { container.rooms.dismissNotice() }
+                    .environment(\.theme, Theme.felt)
+            }
+        }
         // 다섯 게임의 결과 카드가 판돈 결과를 읽는다.
         .environment(container.wallet)
+        .missionAwards(container)
         .environment(\.isNarrowScreen, narrowScreen)
 #if DEBUG
         // 지정 시뮬레이터에서 맞고 로비도 375pt 너비로 점검한다.

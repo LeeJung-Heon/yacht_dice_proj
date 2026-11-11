@@ -14,6 +14,7 @@ struct CupPongScreen: View {
     private var theme: Theme { inheritedTheme.accented(for: .cuppong) }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// 아까운 슛의 슬로모션 동안 카메라가 다가가 있는 컵과 "아깝다!" 표시.
     @State private var slowFocus: Int?
     @State private var showNearMiss = false
@@ -230,22 +231,38 @@ struct CupPongScreen: View {
     }
 
     private var header: some View {
-        HStack {
-            Button(action: onReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
-                .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
-            Spacer()
-            VStack(spacing: 2) {
-                Text("컵퐁").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
-                Text("내 컵 \(remaining(mySeat)) · 상대 컵 \(remaining(1 - mySeat))")
-                    .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+        VStack(spacing: 4) {
+            HStack {
+                Button(action: onReturn) { Image(systemName: "chevron.left").foregroundStyle(theme.ivory) }
+                    .accessibilityIdentifier("header.menu").accessibilityLabel("메뉴로")
+                Spacer()
+                VStack(spacing: 2) {
+                    Text("컵퐁").font(.system(.title3, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
+                    if !typeSize.isAccessibilitySize { Text("내 컵 \(remaining(mySeat)) · 상대 컵 \(remaining(1 - mySeat))")
+                        .font(.caption).monospacedDigit().foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                    }
+                }
+                Spacer()
+                if !typeSize.isAccessibilitySize { Text(match.opening != nil ? "가위바위보" : displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
+                    .font(.caption).foregroundStyle(theme.ivory).lineLimit(1).minimumScaleFactor(0.8)
+                    .accessibilityIdentifier("header.turn")
+                }
+                if let reactions = match.reactions {
+                    ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
+                }
             }
-            Spacer()
-            Text(match.opening != nil ? "가위바위보" : displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
-                .font(.caption).foregroundStyle(theme.ivory).lineLimit(1).minimumScaleFactor(0.8)
-                .accessibilityIdentifier("header.turn")
-            if let reactions = match.reactions {
-                ReactionButton(canSend: reactions.canSend) { match.sendReaction($0) }
+            if typeSize.isAccessibilitySize {
+                HStack {
+                    Text("내 컵 \(remaining(mySeat)) · 상대 컵 \(remaining(1 - mySeat))")
+                        .foregroundStyle(theme.brass).accessibilityIdentifier("header.status")
+                    Spacer(minLength: 4)
+                    Text(match.opening != nil ? "가위바위보" : displayedTurn.map { "\(seatNames[$0]) 차례" } ?? "끝")
+                        .foregroundStyle(theme.ivory).accessibilityIdentifier("header.turn")
+                }
+                .font(.caption2).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
+            MatchStakeChip(game: .cuppong, stake: match.stake)
         }
         .padding(.horizontal, 16).padding(.top, 8)
     }
@@ -256,16 +273,20 @@ struct CupPongScreen: View {
             ForEach(0..<2, id: \.self) { seat in
                 let current = displayedTurn == seat
                 let highlighted = current || match.opening?.winningSeat == seat
-                HStack(spacing: 6) {
-                    if case .remote = match.participants[seat] {
-                        Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
-                            .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))
-                            .accessibilityIdentifier("players.presence.\(seat)")
-                            .awayBadge(match.awayCountdown(for: seat), seat: seat)
+                VStack(spacing: 4) {
+                    HStack(spacing: 6) {
+                        if case .remote = match.participants[seat] {
+                            Circle().fill((match.clock?.present[seat] ?? match.opponentPresent) ? Color.green : theme.inkSecondary.opacity(0.5)).frame(width: 7, height: 7)
+                                .overlay(Circle().strokeBorder(current ? theme.brassInk : .clear, lineWidth: 1.5))
+                                .accessibilityIdentifier("players.presence.\(seat)")
+                                .awayBadge(match.awayCountdown(for: seat), seat: seat)
+                        }
+                        SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
+                        SeatNameMoney(name: seatNames[seat], money: typeSize.isAccessibilitySize ? nil : match.seatMoney[seat], seat: seat).font(.caption.weight(.semibold)).lineLimit(1)
+                        Text("\(remaining(seat))").font(.caption.weight(.heavy)).monospacedDigit()
                     }
-                    SeatAvatar(participant: match.participants[seat], online: match.mode.isOnline)
-                    Text(seatNames[seat]).font(.caption.weight(.semibold)).lineLimit(1)
-                    Text("\(remaining(seat))").font(.caption.weight(.heavy)).monospacedDigit()
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    if typeSize.isAccessibilitySize { SeatMoneyText(money: match.seatMoney[seat], seat: seat) }
                 }
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(highlighted ? theme.brassInk : theme.ink)
@@ -276,7 +297,7 @@ struct CupPongScreen: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("players.seat.\(seat)")
                 .safetyMenu(match.participants[seat], online: match.mode.isOnline, includeCupPhotos: true)
-                .accessibilityLabel("\(seatNames[seat]), 컵 \(remaining(seat))개\(current ? ", 현재 차례" : "")")
+                .accessibilityLabel("\(seatNames[seat]), 컵 \(remaining(seat))개\(current ? ", 현재 차례" : "")\(SeatMoneyText.reading(match.seatMoney[seat]))")
                 .clockRing(match.turnCountdown(for: seat), seat: seat, ink: highlighted ? theme.brassInk : theme.ink)
                 .reactionBadge(match.reactions?.badge(for: seat)?.emoji, seat: seat)
                 .openingBubble(match.opening, seat: seat)
