@@ -1,6 +1,7 @@
 """앱 좌표로 조형하고, Blender에서 렌더한 뒤 Y-up 정점을 내보낸다."""
 import json
 import math
+import zipfile
 from pathlib import Path
 import bpy
 import bmesh
@@ -95,7 +96,7 @@ def ball(name,p,size,mat,subdivisions=2):
     return finish(obj,mat,smooth=True)
 
 
-def mesh(name,vertices,faces,mat):
+def mesh(name,vertices,faces,mat,bevel=0):
     data = bpy.data.meshes.new(name)
     data.from_pydata([xyz(v) for v in vertices],[],faces)
     data.update()
@@ -103,7 +104,7 @@ def mesh(name,vertices,faces,mat):
     bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces)); bm.to_mesh(data); bm.free()
     obj = bpy.data.objects.new(name,data)
     bpy.context.collection.objects.link(obj)
-    return finish(obj,mat)
+    return finish(obj,mat,bevel=bevel)
 
 
 def tube(name,points,r,mat,sides=8):
@@ -237,7 +238,7 @@ def export(name,path=None,render=True,detail=False,bake_textures=False):
             obj.data.transform(convert)
         obj.matrix_basis=convert@local[obj]@convert.inverted()
     usd=BUILD/f"{name}.usdc"
-    bpy.ops.wm.usd_export(filepath=str(usd), export_materials=True, export_animation=False, export_cameras=False, export_lights=False, export_custom_properties=False, generate_preview_surface=True, convert_orientation=False)
+    bpy.ops.wm.usd_export(filepath=str(usd), export_materials=True, export_animation=False, export_cameras=False, export_lights=False, export_custom_properties=False, generate_preview_surface=True, convert_orientation=False, overwrite_textures=True)
     stage=Usd.Stage.Open(str(usd))
     UsdGeom.SetStageUpAxis(stage,UsdGeom.Tokens.y)
     UsdGeom.SetStageMetersPerUnit(stage,1)
@@ -248,6 +249,14 @@ def export(name,path=None,render=True,detail=False,bake_textures=False):
     stage.GetRootLayer().Save()
     dest=path or RESOURCES/f"{name}.usdz"
     UsdUtils.CreateNewUsdzPackage(str(usd),str(dest))
+    if bake_textures:
+        # 재생성할 때 이전 UV 아틀라스를 포장하는 회귀를 결과물에서 검사한다.
+        with zipfile.ZipFile(dest) as archive:
+            for kind in ["color", "normal", "roughness"]:
+                filename=f"{name}-{kind}.png"
+                source=BUILD/"textures"/name/filename
+                if archive.read("textures/"+filename) != source.read_bytes():
+                    raise RuntimeError(f"새로 구운 텍스처와 USDZ가 다르다: {filename}")
     print(json.dumps({"asset":str(dest),**report}))
 
 

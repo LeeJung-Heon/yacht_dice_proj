@@ -113,59 +113,70 @@ def downs(board):
 
 
 def props(board):
-    red=c.material("gym.frame.red",0xDC5136,0.36,0.15)
-    blue=c.material("gym.ladder.blue",board["palette"]["up"],0.32,0.22)
-    cream=c.material("gym.joint.cream",0xF3E4BE,0.4)
-    yellow=c.material("gym.slide.yellow",board["palette"]["down"],0.28,0.08)
-    rubber=c.material("gym.foot.rubber",0x405647,0.9)
-    bark=c.material("gym.tree.bark",0x84654B,0.84)
-    leaves=[c.material(f"gym.tree.leaves.{i}",col,0.88) for i,col in enumerate([0x6A946B,0x91AF79,0xB4C88A])]
-    for x,z,scale in [(-5.35,-4.2,1.1),(-5.45,-1.7,0.72),(5.32,-4.9,1),(5.4,2.8,0.68)]:
-        c.cylinder("나무 줄기",(x,0.65*scale,z),0.13*scale,1.3*scale,bark,16,top=0.09*scale)
+    red=c.material('gym.frame.red',0xDC5136,.38,.22)
+    blue=c.material('gym.ladder.blue',board['palette']['up'],.34,.28)
+    yellow=c.material('gym.slide.yellow',board['palette']['down'],.2,.04)
+    cream=c.material('gym.joint.cream',0xF3E4BE,.38)
+    bark=c.material('gym.tree.bark',0x876044,.84)
+    rope=c.material('gym.rope.natural',0xCBB780,.89)
+    wood=c.material('gym.bench.wood',0xBB8B55,.76)
+    from bake import grain
+    grain(wood,scale=8,strength=.12,wood=True)
+    leaves=[c.material(f'gym.tree.leaves.{i}',col,.9) for i,col in enumerate([0x6A946B,0x91AF79,0xB4C88A])]
+    # 두 지붕을 연결한 큰 놀이탑은 판 뒤에서 대표 실루엣을 만든다.
+    for x,y in [(-2.9,2.7),(-.8,2.15)]:
+        z=-5.7
+        for dx in [-.58,.58]:
+            for dz in [-.47,.47]:
+                c.rod('놀이탑 기둥',(x+dx,.02,z+dz),(x+dx,y+.85,z+dz),.085,red,12)
+                c.cylinder('기둥 받침',(x+dx,.02,z+dz),.14,.15,blue,12)
+        c.box('놀이탑 바닥',(x,y,z),(1.4,.16,1.16),blue,.045)
+        vertices=[(x-.88,y+.85,z-.72),(x+.88,y+.85,z-.72),(x,y+1.50,z-.72),(x-.88,y+.85,z+.72),(x+.88,y+.85,z+.72),(x,y+1.50,z+.72)]
+        c.mesh('박공지붕',vertices,[(0,1,2),(3,5,4),(0,3,4,1),(0,2,5,3),(1,4,5,2)],yellow,bevel=.035)
+        for dz in [-.48,.48]:
+            c.rod('난간 손잡이',(x-.58,y+.65,z+dz),(x+.58,y+.65,z+dz),.045,cream)
+            for dx in [-.4,-.2,0,.2,.4]: c.rod('놀이탑 울타리',(x+dx,y+.1,z+dz),(x+dx,y+.63,z+dz),.022,blue,8)
+    c.box('탑 사이 연결 다리',(-1.85,2.42,-5.7),(1.15,.13,.70),wood,.025)
+    for z in [-6.08,-5.31]:
+        c.rod('다리 난간',(-2.3,3.05,z),(-1.35,2.7,z),.045,red)
+    for x in [-3.38,-3.14,-2.9,-2.66,-2.42]: c.rod('탑 그물 세로',(x,.2,-5.20),(x,2.62,-5.20),.022,rope,6)
+    for i in range(9): c.rod('탑 그물 가로',(-3.45,.25+i*.27,-5.20),(-2.35,.25+i*.27,-5.20),.022,rope,6)
+    keys=[[-.25,2.39,-5.65],[.55,2.15,-5.82],[1.1,1.10,-5.94],[2,.28,-5.65]]
+    path=[Vector(point(keys,i/48)) for i in range(49)]
+    c.shell('놀이탑 굽은 튜브',path,.41,yellow,20)
+    c.trough('튜브 아래 받이',[p-Vector((0,.38,0)) for p in path[-7:]],.8,yellow,cream)
+    for x,z,scale in [(-5.55,-4.8,1.15),(-5.7,-1.7,.72),(5.5,-5.4,1.15),(5.6,2.8,.65)]:
+        c.cylinder('나무 줄기',(x,.58*scale,z),.12*scale,1.16*scale,bark,12,top=.08*scale)
         for i in range(3):
             a=i*math.tau/3
-            c.rod("뿌리",(x,0.24,z),(x+math.cos(a)*0.3*scale,0.045,z+math.sin(a)*0.3*scale),0.065*scale,bark,10)
-            c.ball("둥근 나뭇잎",(x+math.cos(a)*0.20*scale,(1.38+i*0.13)*scale,z+math.sin(a)*0.22*scale),(0.5*scale,0.57*scale,0.48*scale),leaves[i],3)
-    for x in [-3.9,-2.2,-0.5]:
-        for z in [-5.55,-5.05]:
-            c.rod("빨간 놀이대 기둥",(x,0.55,z),(x,2.65,z),0.075,red,16)
-            c.cylinder("놀이대 고무 발",(x,0.58,z),0.12,0.13,rubber,16)
-            c.ball("기둥 끝마개",(x,2.65,z),(0.085,0.085,0.085),cream,2)
-    for y in [1.15,1.85,2.65]:
-        for z in [-5.55,-5.05]:
-            c.rod("놀이대 가로 골조",(-3.9,y,z),(-0.5,y,z),0.06,red,16)
-            for x in [-3.9,-2.2,-0.5]:
-                c.ball("골조 이음",(x,y,z),(0.09,0.085,0.085),red,2)
-                c.rod("골조 볼트",(x,y,z-0.09),(x,y,z+0.09),0.025,cream,8)
-    for i in range(11):
-        x=-3.9+i*0.34
-        c.rod("구름사다리",(x,2.65,-5.55),(x,2.65,-5.05),0.044,blue)
-    for x,width,color in [(-3.05,1.65,yellow),(-0.5,0.78,blue)]:
-        c.box("놀이대 바닥",(x,1.80 if x< -1 else 2,-5.31),(width,0.13,0.68),color,0.045)
-    for i in range(6):
-        y=0.9+i*0.21
-        c.rod("놀이대 사다리",(-0.78,y,-5.03),(-0.22,y,-5.03),0.035,cream)
-    for i in range(6):
-        x=-3.8+i*0.3
-        c.rod("밧줄 세로",(x,0.82,-5.03),(x,1.75,-5.03),0.023,cream,8)
-    for i in range(5):
-        y=0.86+i*0.22
-        c.rod("밧줄 가로",(-3.8,y,-5.03),(-2.3,y,-5.03),0.023,cream,8)
-    keys=[[-0.5,2.05,-5.3],[0.3,1.8,-5.5],[1.1,0.95,-5.48],[1.9,0.73,-5.15]]
-    c.trough("놀이대 미끄럼틀",[point(keys,i/48) for i in range(49)],0.6,yellow,yellow)
-    for x in [2.7,4.4]:
-        for z in [-5.52,-5.05]:
-            c.rod("그네 A 지주",(x,0.4,z),(x,2.35,-5.3),0.068,blue,16)
-            c.cylinder("그네 발",(x,0.45,z),0.11,0.1,rubber,16)
-    c.rod("그네 가로대",(2.65,2.35,-5.3),(4.45,2.35,-5.3),0.08,blue,16)
-    for x in [3.23,3.87]:
-        c.rod("그네 줄",(x,2.31,-5.3),(x,1.02,-5.3),0.022,cream,8)
-        c.ring("그네 연결",(x,2.32,-5.3),0.07,0.018,cream)
-    c.box("그네 좌석",(3.55,1,-5.3),(0.85,0.10,0.4),red,0.035)
-    for x in [-3.5,-2.5]:
-        c.box("벤치 다리",(x,-0.04,5.26),(0.10,0.45,0.35),blue,0.03)
-    for z in [5.1,5.3,5.5]:
-        c.box("벤치 나무판",(-3,0.19,z),(1.5,0.10,0.16),bark,0.025)
+            c.ball('둥근 나뭇잎',(x+math.cos(a)*.22*scale,(1.3+i*.15)*scale,z+math.sin(a)*.22*scale),(.48*scale,.55*scale,.46*scale),leaves[i],2)
+    # 앞쪽 소품은 낮게 두어 1행의 숫자와 말을 가리지 않는다.
+    sand=c.material('gym.sand.fine',0xDCCA93,.98)
+    c.box('모래놀이 테',(2.7,.005,5.43),(1.75,.18,.62),wood,.08)
+    c.box('모래',(2.7,.07,5.43),(1.55,.07,.45),sand,.05)
+    for x in [2.3,2.65,3.0]: c.cylinder('모래 성',(x,.17,5.45),.11,.18,sand,12,top=.085)
+    c.rod('시소 중심',(-5.62,.1,1.7),(-5.62,.5,1.7),.12,blue)
+    plank=c.box('시소 나무판',(-5.62,.51,1.7),(.38,.11,1.8),wood,.035); plank.rotation_euler.x=.12
+    for z in [.95,2.45]:
+        c.box('시소 좌석',(-5.62,.55,z),(.45,.12,.36),red,.04)
+    for x in [-3.5,-2.5]: c.box('벤치 다리',(x,.03,5.4),(.10,.36,.38),blue,.025)
+    for z in [5.2,5.4,5.6]: c.box('벤치 나무판',(-3,.22,z),(1.5,.10,.16),wood,.022)
+    for x in [3.4,4.4]:
+        c.rod('그네 뒤 지주',(x,.05,-6.2),(x,2.65,-5.75),.065,blue)
+        c.rod('그네 앞 지주',(x,.05,-5.3),(x,2.65,-5.75),.065,blue)
+    c.rod('그네 가로대',(3.32,2.65,-5.75),(4.48,2.65,-5.75),.075,blue)
+    for x in [3.6,4.2]: c.rod('그네 줄',(x,2.6,-5.75),(x,.9,-5.75),.02,rope,8)
+    c.box('그네 좌석',(3.9,.88,-5.75),(.78,.10,.4),red,.035)
+    for x,z in [(5.55,-2.8),(-5.65,-3.6)]:
+        c.rod('가로등 기둥',(x,.05,z),(x,1.9,z),.045,blue)
+        c.ball('가로등 갓',(x,1.98,z),(.2,.16,.2),cream,2)
+    spring=[(5.60+.12*math.cos(i*math.tau/10),.1+i*.012,.95+.12*math.sin(i*math.tau/10)) for i in range(41)]
+    c.tube('스프링 놀이기구',spring,.027,blue,8)
+    c.ball('스프링 말 몸통',(5.6,.65,.95),(.27,.18,.32),red,2)
+    c.ball('스프링 말 머리',(5.6,.86,.70),(.15,.20,.13),yellow,2)
+    for sign in [-1,1]:
+        for z in [-4.5,-3.9,-3.3]: c.rod('둘레 울타리',(sign*5.84,.05,z),(sign*5.84,.64,z),.043,wood,8)
+        for y in [.28,.52]: c.rod('울타리 가로대',(sign*5.84,y,-4.6),(sign*5.84,y,-3.2),.035,wood,8)
 
 
 def build():
