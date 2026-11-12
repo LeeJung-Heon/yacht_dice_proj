@@ -59,6 +59,24 @@ struct SnakesBlenderAssetTests {
         }
     }
 
+    @Test func 분화구_칸은_네_말의_받침_자리를_비운다() throws {
+        let model = SnakesAssets.copy("moon")
+        let footprint = [SIMD3<Float>.zero] + (0..<8).map { index in
+            let angle = Float(index) * .pi / 4
+            return SIMD3<Float>(cos(angle) * 0.18, 0, sin(angle) * 0.18)
+        }
+        for cell in SnakesMap.of(.moon).craters {
+            let center = SnakesGeometry.point(cell, map: .moon)
+            for offset in SnakesGeometry.offsets(4) {
+                for point in footprint.map({ center + offset + $0 }) {
+                    let surface = Self.surfaceHeights(model, at: point).filter { abs($0 - center.y) < 0.04 }
+                    let top = try #require(surface.max())
+                    #expect(abs(top - center.y) < 0.001, "분화구 칸 \(cell)의 말 받침은 평평해야 한다: \(point)")
+                }
+            }
+        }
+    }
+
     @Test(arguments: Snakes.MapID.allCases)
     func 복제한_메시는_같은_텍스처_자원을_공유한다(map: Snakes.MapID) {
         let first = SnakesAssets.copy(map.rawValue)

@@ -62,8 +62,8 @@ def cells(board):
         c.box('달 판석의 옆면',(x,y/2-.035,z),(.99,y+.015,.99),grout,.035)
         c.box('달 판석 윗면',(x,y-.045,z),(.94,.09,.94),tiles[(cell['row']+cell['column'])%2],.018+(n%3)*.003)
         if n in board['craters']:
-            # 숫자와 말의 중심을 비우고 앞 오른쪽에 낮은 분화구를 새긴다.
-            crater((x+.31,y+.002,z+.31),.13,craterstone,dark)
+            # 반지름 0.18인 네 말 받침을 비우고 칸 구석에 분화구를 새긴다.
+            crater((x+.39,y+.002,z+.39),.045,craterstone,dark)
         if n==board['finish']:
             for dx,dz,sx,sz in [(0,.465,.97,.035),(0,-.465,.97,.035),(.465,0,.035,.9),(-.465,0,.035,.9)]: c.box('도착 칸 테',(x+dx,y-.012,z+dz),(sx,.04,sz),gold,.008)
 
@@ -84,9 +84,11 @@ def ups(board):
             c.tube('추진 경로 원형 문',[p+side*(.30*math.cos(i*math.tau/32))+Vector((0,.31+.30*math.sin(i*math.tau/32),0)) for i in range(33)],.025,blue,8)
         for p in [path[0],path[-1]]:
             pad=p+Vector((.15,-.15,.33))
-            c.cylinder('발사 받침',pad,.17,.04,dark,16)
-            c.ring('발사 받침 금속 테',pad+Vector((0,.024,0)),.145,.014,gold)
-            for dx in [-.09,.09]: c.box('발사 받침 표식',pad+Vector((dx,.025,0)),(.025,.009,.14),blue,.003)
+            c.cylinder('발사 받침',pad,.17,.0404,dark,16)
+            # 말 받침과 겹치는 표식은 칸 윗면에서 1mm 안에 있는 평면으로 새긴다.
+            ring=[pad+Vector((r*math.cos(i*math.tau/32),.0206,r*math.sin(i*math.tau/32))) for r in [.13,.16] for i in range(32)]
+            c.mesh('발사 받침 금속 띠',ring,[(i,(i+1)%32,(i+1)%32+32,i+32) for i in range(32)],gold)
+            for dx in [-.09,.09]: c.box('발사 받침 표식',pad+Vector((dx,.0208,0)),(.025,.0002,.14),blue,.00003)
 
 
 def downs(board):
