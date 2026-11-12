@@ -68,7 +68,48 @@ def cells(board):
             for dx,dz,sx,sz in [(0,.465,.97,.035),(0,-.465,.97,.035),(.465,0,.035,.9),(-.465,0,.035,.9)]: c.box('도착 칸 테',(x+dx,y-.012,z+dz),(sx,.04,sz),gold,.008)
 
 
+def ups(board):
+    gold=c.material('moon.guide.gold',0xD8B469,.28,.65)
+    blue=c.material('moon.guide.pale',0xB8E3E0,.3,.35)
+    dark=c.material('moon.pad.dark',0x4A5964,.7,.3)
+    for index,route in enumerate(r for r in board['routes'] if r['up']):
+        path=[Vector(point(route['points'],i/48)) for i in range(49)]
+        delta=path[-1]-path[0]; side=Vector((-delta.z,0,delta.x)).normalized()
+        c.tube('금빛 추진 유도선',[p-side*.18 for p in path],.032,gold,8)
+        if index%2:
+            for i in range(0,46,4): c.tube('끊어진 추진 유도선',[p+side*.18 for p in path[i:i+3]],.037,blue,8)
+        else: c.tube('옅은 추진 유도선',[p+side*.18 for p in path],.032,blue,8)
+        if index in [1,4]:
+            p=Vector(point(route['points'],.52))
+            c.tube('추진 경로 원형 문',[p+side*(.30*math.cos(i*math.tau/32))+Vector((0,.31+.30*math.sin(i*math.tau/32),0)) for i in range(33)],.025,blue,8)
+        for p in [path[0],path[-1]]:
+            pad=p+Vector((.15,-.15,.33))
+            c.cylinder('발사 받침',pad,.17,.04,dark,16)
+            c.ring('발사 받침 금속 테',pad+Vector((0,.024,0)),.145,.014,gold)
+            for dx in [-.09,.09]: c.box('발사 받침 표식',pad+Vector((dx,.025,0)),(.025,.009,.14),blue,.003)
+
+
+def downs(board):
+    stone=c.material('moon.gully.stone',0x77848B,.9)
+    pale=c.material('moon.gully.rim',0xABB6B4,.88)
+    dark=c.material('moon.crater.dark',0x424F59,.96)
+    grain(stone,27,.23)
+    for index,route in enumerate(r for r in board['routes'] if not r['up']):
+        path=[Vector(point(route['points'],i/48)) for i in range(49)]
+        width=.76 if index==2 else .62 if index==4 else .53
+        c.trough('회색 침식 골짜기',path,width,stone,pale)
+        delta=path[-1]-path[0]; side=Vector((-delta.z,0,delta.x)).normalized()
+        for i in range(7,44,9):
+            c.ball('골짜기 옆 부서진 돌',path[i]+side*(width/2+.04)+Vector((0,-.07,0)),(.11,.09,.13),pale,1)
+        for progress in [.26,.66]:
+            p=Vector(point(route['points'],progress))
+            c.cylinder('골짜기 바위 받침',p-Vector((0,.26,0)),.16,.36,stone,5,top=.10,bevel=.03)
+        crater(path[0]-Vector((0,.045,0)),.20,pale,dark)
+
+
 def build():
     board=next(m for m in c.maps() if m['id']=='moon')
     base(board)
     cells(board)
+    ups(board)
+    downs(board)
