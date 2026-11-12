@@ -34,7 +34,7 @@ struct SnakesBlenderAssetTests {
         }
     }
 
-    @Test(arguments: [Snakes.MapID.gym, .ice, .pool, .workshop])
+    @Test(arguments: [Snakes.MapID.gym, .ice, .pool, .workshop, .moon])
     func 판은_파일의_받침을_읽는다(map: Snakes.MapID) throws {
         let board = SnakesBoardBuilder(map: map)
         let model = try #require(board.root.findEntity(named: "asset.\(map.rawValue)"))
@@ -43,11 +43,11 @@ struct SnakesBlenderAssetTests {
         #expect(bounds.max.x > 5.5 && bounds.min.x < -5.5)
         #expect(!Self.meshes(model).isEmpty)
         let names = Self.meshes(model).flatMap { $0.model!.materials }.compactMap(SnakesAssets.materialRole)
-        #expect(names.contains([Snakes.MapID.gym: "gym.base.rubber", .ice: "ice.snow", .pool: "pool.coping.cream", .workshop: "workshop.walnut.dark"][map]!), "역할 이름으로 재질을 찾을 수 있어야 한다: \(names)")
+        #expect(names.contains([Snakes.MapID.gym: "gym.base.rubber", .ice: "ice.snow", .pool: "pool.coping.cream", .workshop: "workshop.walnut.dark", .moon: "moon.regolith"][map]!), "역할 이름으로 재질을 찾을 수 있어야 한다: \(names)")
     }
 
 
-    @Test(arguments: [Snakes.MapID.gym, .ice, .pool, .workshop])
+    @Test(arguments: [Snakes.MapID.gym, .ice, .pool, .workshop, .moon])
     func 칸_윗면은_엔진_높이에_있다(map: Snakes.MapID) throws {
         let model = try #require(SnakesBoardBuilder(map: map).root.findEntity(named: "asset.\(map.rawValue)"))
         for cell in [1, 50, 100] {
