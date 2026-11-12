@@ -107,9 +107,88 @@ def downs(board):
         crater(path[0]-Vector((0,.045,0)),.20,pale,dark)
 
 
+def props(board):
+    white=c.material('moon.lander.white',0xDFE1D6,.45,.18)
+    foil=c.material('moon.foil.gold',0xC9A25A,.36,.75)
+    steel=c.material('moon.hardware.steel',0x9EAEB2,.29,.8)
+    dark=c.material('moon.hardware.dark',0x354957,.62,.35)
+    glass=c.material('moon.window.blue',0x294E69,.18,.48)
+    solar=c.material('moon.solar.blue',0x244D70,.28,.45)
+    rock=c.material('moon.regolith',0x798389,.95)
+    grain(foil,13,.3)
+    # 큰 착륙선은 다리·선실·안테나까지 분리된 윤곽을 만든다.
+    center=Vector((-3.2,0,-5.8))
+    c.cylinder('착륙선 하부',center+Vector((0,1.03,0)),.74,.85,foil,8,top=.61,bevel=.06)
+    c.box('착륙선 선실',center+Vector((0,1.98,0)),(1.08,1.12,.99),white,.13)
+    c.box('착륙선 정면 창',center+Vector((0,2.08,.515)),(.68,.36,.05),glass,.07)
+    c.box('착륙선 뒷문',center+Vector((0,1.92,-.51)),(.61,.76,.05),dark,.06)
+    c.cylinder('착륙선 지붕',center+Vector((0,2.61,0)),.60,.22,white,8,top=.43,bevel=.04)
+    for dx in [-1,1]:
+        for dz in [-1,1]:
+            a=center+Vector((dx*.46,1.3,dz*.43)); b=center+Vector((dx*1.02,.12,dz*.88))
+            c.rod('착륙 다리',a,b,.065,foil,12)
+            c.rod('착륙 다리 보강',center+Vector((dx*.20,.65,dz*.20)),b,.034,steel,8)
+            c.cylinder('착륙선 발판',b,.23,.09,foil,16)
+    for y in [.45,.67,.89,1.11,1.33]: c.rod('선실 사다리',center+Vector((-.26,y,.60)),center+Vector((.26,y,.60)),.026,steel,8)
+    c.rod('착륙선 안테나',center+Vector((.26,2.65,0)),center+Vector((.26,3.40,0)),.027,steel,8)
+    c.ball('안테나 끝',center+Vector((.26,3.43,0)),(.09,.09,.09),white,2)
+    dish=c.cylinder('통신 접시',center+Vector((-.27,2.93,.04)),.36,.13,white,24,top=.12)
+    dish.rotation_euler.x=.48
+    for x in [-1.15,.25]:
+        y=1.32; z=-5.88; tilt=.38
+        c.rod('태양전지 지지대',(x,.08,z),(x,y,z),.065,steel)
+        panel=c.box('태양전지 틀',(x,y,z),(1.14,.09,1.32),white,.035); panel.rotation_euler.x=tilt
+        for col in range(3):
+            for row in range(4):
+                dx=(col-1)*.34; dz=(row-1.5)*.29
+                p=(x+dx,y-dz*math.sin(tilt)+.06*math.cos(tilt),z+dz*math.cos(tilt)+.06*math.sin(tilt))
+                cell=c.box('태양전지 셀',p,(.31,.025,.26),solar,.006);cell.rotation_euler.x=tilt
+    # 발사 철탑을 판 뒤 오른쪽에 두어 앞쪽 칸을 가리지 않는다.
+    x=3.05; z=-5.85
+    c.cylinder('로켓 발사 받침',(x,.12,z),.88,.24,dark,24,bevel=.045)
+    c.cylinder('로켓 엔진',(x,.63,z),.28,.48,foil,20,top=.19,bevel=.025)
+    c.cylinder('로켓 동체',(x,2.14,z),.35,2.55,white,24,bevel=.04)
+    c.cylinder('로켓 금속 띠',(x,1.13,z),.365,.13,foil,24)
+    c.cylinder('로켓 윗띠',(x,3.30,z),.365,.12,foil,24)
+    c.cylinder('로켓 뾰족 머리',(x,3.78,z),.35,.76,white,24,top=0,bevel=.02)
+    for angle in [0,math.pi/2,math.pi,3*math.pi/2]:
+        side=Vector((math.cos(angle),0,math.sin(angle))); tangent=Vector((-math.sin(angle),0,math.cos(angle)))
+        center=Vector((x,0,z)); a=center+side*.27+Vector((0,1.40,0)); b=center+side*.62+Vector((0,.70,0)); d=center+side*.27+Vector((0,.75,0))
+        v=[p+tangent*s for s in [-.035,.035] for p in [a,b,d]]
+        c.mesh('로켓 안정 날개',v,[(0,2,1),(3,4,5),(0,1,4,3),(1,2,5,4),(2,0,3,5)],foil,.012)
+    for px in [4.30,5.20]:
+        for pz in [-6.28,-5.45]: c.rod('철탑 세로 기둥',(px,.06,pz),(px,4.55,pz),.065,steel)
+    for level in range(5):
+        y=.15+level*.88
+        for pz in [-6.28,-5.45]:
+            c.rod('철탑 가로대',(4.30,y,pz),(5.20,y,pz),.045,foil)
+            if level<4:
+                c.rod('철탑 교차 보강',(4.30,y,pz),(5.20,y+.88,pz),.033,steel,8)
+                c.rod('철탑 교차 보강',(5.20,y,pz),(4.30,y+.88,pz),.033,steel,8)
+        if level in [1,3]: c.box('철탑 작업 발판',(4.75,y,-5.86),(1.1,.09,1.04),dark,.025)
+    c.rod('로켓 급유 팔',(4.30,3.15,-5.85),(3.40,3.15,-5.85),.08,foil)
+    # 탐사차와 두 줄 바퀴 자국은 판 옆을 따라 이어진다.
+    rover=Vector((5.55,0,.0))
+    c.box('탐사차 몸통',rover+Vector((0,.47,0)),(.64,.30,1.03),white,.07)
+    for dx in [-.37,.37]:
+        for dz in [-.40,0,.40]:
+            wheel=c.cylinder('탐사차 바퀴',rover+Vector((dx,.24,dz)),.20,.15,dark,16,bevel=.025);wheel.rotation_euler.y=math.pi/2
+            hub=c.cylinder('바퀴 축',rover+Vector((dx*1.18,.24,dz)),.085,.045,steel,12);hub.rotation_euler.y=math.pi/2
+    c.rod('탐사차 카메라',rover+Vector((0,.62,-.27)),rover+Vector((0,1.19,-.27)),.033,steel)
+    c.box('탐사차 눈',rover+Vector((0,1.22,-.27)),(.30,.15,.17),dark,.035)
+    c.box('탐사차 전지',rover+Vector((0,.67,.20)),(.55,.055,.40),solar,.018)
+    for i in range(15):
+        z=.78+i*.25; curve=.1*math.sin(i*.2)
+        for dx in [-.31,.31]: c.box('탐사차 바퀴 자국',(5.55+dx+curve,.035,z),(.18,.014,.095),dark,.012)
+    for x,z in [(-5.5,.5),(-5.5,4.3),(5.55,4.8)]:
+        c.ball('달 표면 바위',(x,.16,z),(.30,.25,.33),rock,1)
+    for x in [-.5,.15,.8]: c.box('앞쪽 탐사 상자',(x,.16,5.48),(.45,.32,.40),white,.05)
+
+
 def build():
     board=next(m for m in c.maps() if m['id']=='moon')
     base(board)
     cells(board)
     ups(board)
     downs(board)
+    props(board)

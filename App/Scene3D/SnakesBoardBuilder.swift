@@ -65,7 +65,6 @@ final class SnakesBoardBuilder {
             }
         } else { buildBase() }
         if ![.gym, .ice, .pool, .workshop, .moon].contains(map) { buildCells() }
-        switch map { case .gym: break; case .ice: break; case .pool: break; case .workshop: break; case .moon: moonProps() }
         root.addChild(fixed.entity(name: "static"))
         root.addChild(numbers())
         let shadow = ModelEntity(mesh: .generatePlane(width: 13.3,depth: 13.3),materials: [SceneMaterials.boardContactShadow])
