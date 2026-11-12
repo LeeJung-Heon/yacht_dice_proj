@@ -1,0 +1,30 @@
+# 뱀주사위 모델 제작
+
+Blender 5.3.0과 Xcode 27.1을 사용한다. 스크립트가 원본이며 외부 모델·텍스처·애드온을 사용하지 않는다. 명령은 저장소 루트에서 실행한다.
+
+```sh
+# Swift 엔진의 좌표와 곡선 표본을 다시 내보낸다.
+Tools/Blender/export-data.sh
+python3 Tools/Blender/test_curves.py
+# 축 시험 장면, 말, 한 맵 또는 전체를 만든다.
+Tools/Blender/build.sh axis
+Tools/Blender/build.sh tokens
+Tools/Blender/build.sh gym
+Tools/Blender/build.sh all
+# Blender 실행 경로를 바꿀 수 있다.
+BLENDER=/Applications/Blender.app/Contents/MacOS/Blender Tools/Blender/build.sh ice
+```
+
+`--no-render`는 조형을 바꾸지 않은 내보내기 진단에만 사용한다. 검토할 결과는 두 각도의 렌더를 남긴다. `.blend`, 중간 USD, 예산 JSON, 미리보기는 무시되는 `build/blender/`에 생성한다. 앱에 들어가는 여섯 USDZ는 `App/Resources/Snakes3D/`, 작은 축 시험 USDZ는 `Tools/Blender/data/`에 저장한다.
+
+앱 `(x,y,z)`를 Blender `(x,-z,y)`로 조형하고 렌더한다. 내보내기 직전 정점과 노드의 변환에 역회전을 구운 뒤 USD의 upAxis를 Y로 명시한다. RealityKit에서 1·10·91·100칸의 월드 위치와 뿌리의 단위 회전을 검사한다. 엔진 좌표 JSON을 수정해서 모델에 맞추지 않는다.
+
+정적 메시를 재질별로 합치고 움직이는 부품은 부모별·재질별로 합친다. USD 식별자에는 마침표를 넣을 수 없어 `lift_7`, `gear_0`, `wave_2`로 저장하고 displayName에 역할 이름을 남긴다. 앱은 이를 `lift.7`, `gear.0`, `wave.2`로 정규화한다.
+
+`usdchecker`는 각 내보내기 뒤 자동 실행한다. 전체 파일 계약은 아래 명령으로 검사한다.
+
+```sh
+blender -b --factory-startup --python Tools/Blender/test_assets.py
+```
+
+`SnakesBlenderTests`, `SnakesBlenderAssetTests`, `SnakesBoardTests`는 좌표·모델·움직임을 검사한다. `SnakesDesignCaptureTests`는 동일한 초기 상태에서 다섯 맵의 기본·위·3배 확대 화면을 XCTest 첨부로 남긴다. 지정된 두 시뮬레이터만 사용한다.
