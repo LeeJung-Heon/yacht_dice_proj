@@ -42,6 +42,12 @@ enum SnakesAssets {
         }
     }
 
+    /// USD 식별자의 밑줄을 모델 스크립트의 역할 이름으로 읽는다.
+    static func materialRole(_ material: any Material) -> String? {
+        guard let name = (material as? PhysicallyBasedMaterial)?.name else { return nil }
+        return String(name.split(separator: "/").last ?? Substring(name)).replacingOccurrences(of: "_", with: ".")
+    }
+
     private static func normalize(_ entity: Entity) {
         for prefix in ["token", "lift", "gear", "wave"] where entity.name.hasPrefix(prefix + "_") && !entity.name.contains("__") {
             entity.name = entity.name.replacingOccurrences(of: prefix + "_", with: prefix + ".")

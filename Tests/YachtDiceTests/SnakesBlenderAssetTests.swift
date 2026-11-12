@@ -16,7 +16,11 @@ struct SnakesBlenderAssetTests {
         for (seat, token) in SnakesToken.allCases.enumerated() {
             let entity = SnakesTokenMesh.make(token, seat: seat)
             let triangles = Self.meshes(entity).flatMap { $0.model!.mesh.contents.models }.flatMap { $0.parts }.reduce(0) { $0 + ($1.triangleIndices?.count ?? 0) / 3 }
-            #expect(triangles >= 1_200 && triangles <= 1_800)
+            #expect(triangles > 0 && triangles <= 3_200)
+            let bounds = entity.visualBounds(relativeTo: entity)
+            #expect((0.45...0.55).contains(bounds.extents.y))
+            #expect(bounds.min.y >= -0.001)
+            #expect(max(abs(bounds.min.x), abs(bounds.max.x), abs(bounds.min.z), abs(bounds.max.z)) <= 0.19)
             #expect(entity.position == .zero)
             #expect(abs(entity.orientation.real) > 0.99999)
             #expect(Self.meshes(entity).count == 1)

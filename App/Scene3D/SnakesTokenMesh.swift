@@ -22,7 +22,8 @@ enum SnakesTokenMesh {
         func paint(_ entity: Entity) {
             if var model = entity.components[ModelComponent.self] {
                 model.materials = model.materials.map { original in
-                    var material = original as? PhysicallyBasedMaterial ?? PhysicallyBasedMaterial()
+                    guard SnakesAssets.materialRole(original) == "token.seat",
+                          var material = original as? PhysicallyBasedMaterial else { return original }
                     material.baseColor = .init(tint: tint)
                     return material
                 }

@@ -63,7 +63,7 @@ final class SnakesBoardStage {
         for (seat, token) in tokens {
             token.isEnabled = cells[seat] != nil
             guard token.isEnabled else { continue }
-            token.scale = SIMD3(repeating: cells.values.filter { $0 == cells[seat] }.count > 1 ? 0.74 : 1)
+            token.scale = .one
             token.orientation = simd_quatf(angle: 0,axis: [0,1,0])
             token.position = SnakesGeometry.tokenPoint(seat: seat, cells: cells, map: model.map)
         }
