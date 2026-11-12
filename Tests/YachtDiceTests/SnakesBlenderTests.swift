@@ -23,7 +23,7 @@ struct SnakesBlenderTests {
                 }
             }
             return ["id": id.rawValue, "rowHeight": SnakesGeometry.height(id), "finish": 100,
-                    "cells": (1...100).map { ["number": $0, "row": Snakes.grid($0).row, "point": xyz(SnakesGeometry.point($0, map: id))] as [String: Any] },
+                    "cells": (1...100).map { ["number": $0, "row": Snakes.grid($0).row, "column": Snakes.grid($0).column, "point": xyz(SnakesGeometry.point($0, map: id))] as [String: Any] },
                     "routes": routes, "water": (1...100).filter(map.isWater), "ice": map.iceRuns.flatMap { $0 },
                     "conveyors": map.conveyors.sorted(), "craters": map.craters.sorted(),
                     "palette": ["base": palette.base, "tiles": palette.tiles, "ink": palette.ink, "up": palette.up, "down": palette.down]]

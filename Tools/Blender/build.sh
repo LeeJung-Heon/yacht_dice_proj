@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python Tools/Blender/build.py -- "${@:-all}"
+"${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python-exit-code 1 --python Tools/Blender/build.py -- "${@:-all}"
 if [[ "${1:-all}" == axis ]]; then
     usdchecker Tools/Blender/data/snakes-axis.usdz
 elif [[ "${1:-all}" == all ]]; then
