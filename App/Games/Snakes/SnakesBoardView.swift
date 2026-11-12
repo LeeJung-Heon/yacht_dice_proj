@@ -18,14 +18,23 @@ struct SnakesBoardView: View {
             let aspect = Float(geometry.size.height/max(1,geometry.size.width))
             if let stage {
                 RealityView { content in
+                    content.camera = .virtual
                     content.environment = .default
+                    stage.setCamera(top: top,aspect: aspect,view: camera)
                     stage.attach(to: content)
                     stage.observeFrames(in: content,metrics: metrics)
-                    stage.setCamera(top: top,aspect: aspect,view: camera)
                 } update: { _ in
                     stage.setCamera(top: top,aspect: aspect,view: camera)
                     stage.update(model: playback.model,motion: playback.motion,reduced: playback.reduceMotion)
-                }.backgroundStyle(.clear)
+                }
+                .realityViewCameraControls(.none)
+                .id(ObjectIdentifier(stage))
+                .background {
+                    #if targetEnvironment(simulator)
+                    SnakesSimulatorPresentation()
+                    #endif
+                }
+                .backgroundStyle(.clear)
                 .contentShape(Rectangle())
                 // 핀치로 1–3배 확대하고, 두 손가락을 돌리면 판이 손가락을 따라 돈다.
                 .gesture(SimultaneousGesture(MagnifyGesture(), RotateGesture())
@@ -50,15 +59,22 @@ struct SnakesBoardView: View {
                 .onTapGesture(count: 2) { camera.reset() }
             } else if loadFailed {
                 Text("판을 불러오지 못했다.").foregroundStyle(.secondary)
-            } else { Color.clear }
+            } else { ProgressView("판을 준비하고 있다.") }
         }
         .task(id: playback.model.map) {
             if stage?.builder.map != playback.model.map {
                 do {
                     try await SnakesAssets.preload(playback.model.map == .gym ? ["tokens", "gym"] : ["tokens"])
+                    try Task.checkCancellation()
+                    guard stage?.builder.map != playback.model.map else { return }
                     stage = SnakesBoardStage(map: playback.model.map,seats: playback.model.seats)
                     camera.reset()
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-snakesFixture"),
+                       ProcessInfo.processInfo.arguments.contains("-snakesCaptureZoom3") { camera.setZoom(3) }
+                    #endif
                     loadFailed = false
+                } catch is CancellationError {
                 } catch { loadFailed = true }
             }
         }
@@ -66,6 +82,7 @@ struct SnakesBoardView: View {
             VStack {
                 Text(SnakesGuide.title(playback.model.map)).accessibilityLabel("\(SnakesGuide.title(playback.model.map)), 1부터 100칸까지 판")
                     .accessibilityIdentifier("snakes.board")
+                    .accessibilityValue(stage == nil ? "불러오는 중" : "준비됨")
                 ForEach(1...100, id: \.self) { cell in
                     let names = playback.model.seats.filter { !$0.left && $0.cell == cell }.map(\.name)
                     Text("\(cell)칸").accessibilityLabel("\(cell)칸\(names.isEmpty ? "" : ", " + names.joined(separator: "와 "))")
@@ -92,3 +109,35 @@ struct SnakesBoardView: View {
         }
     }
 }
+
+#if targetEnvironment(simulator)
+/// 여러 RealityView가 있는 시뮬레이터에서 판의 Metal 프레임이 이전 UI 트랜잭션에 묶이지 않게 한다.
+private struct SnakesSimulatorPresentation: UIViewRepresentable {
+    func makeUIView(context: Context) -> PresentationView { PresentationView() }
+    func updateUIView(_ view: PresentationView, context: Context) { view.refresh() }
+
+    final class PresentationView: UIView {
+        override func didMoveToWindow() { super.didMoveToWindow(); refresh() }
+        override func layoutSubviews() { super.layoutSubviews(); refresh() }
+
+        func refresh() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                let area = self.convert(self.bounds, to: window)
+                guard area.width > 1, area.height > 1 else { return }
+                func visit(_ layer: CALayer) {
+                    if let metal = layer as? CAMetalLayer {
+                        let frame = layer.convert(layer.bounds, to: window.layer)
+                        if abs(frame.midX-area.midX) < 2, abs(frame.midY-area.midY) < 2,
+                           abs(frame.width-area.width) < 2, abs(frame.height-area.height) < 2 {
+                            metal.presentsWithTransaction = false
+                        }
+                    }
+                    layer.sublayers?.forEach(visit)
+                }
+                visit(window.layer)
+            }
+        }
+    }
+}
+#endif
