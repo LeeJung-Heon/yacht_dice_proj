@@ -272,3 +272,30 @@ def trough(name,points,width,mat,edge):
     for sign in [-1,1]:
         tube(name+" 둥근 가장자리",[Vector(p)+side*sign*0.525*width+Vector((0,0.15,0)) for p,side in zip(points,sides)],0.022,edge)
     return obj
+
+
+def shell(name,points,r,mat,sides=16):
+    """양끝이 열린 불투명 관을 안팎 두 겹으로 만든다."""
+    vertices,faces=[],[]
+    for i,p in enumerate(points):
+        tangent=(Vector(points[min(i+1,len(points)-1)])-Vector(points[max(0,i-1)])).normalized()
+        side=tangent.cross(Vector((0,1,0))).normalized()
+        if side.length<.1: side=Vector((1,0,0))
+        normal=side.cross(tangent).normalized()
+        for radius in [r,r-.035]:
+            for j in range(sides):
+                a=j*math.tau/sides
+                vertices.append(Vector(p)+radius*(math.cos(a)*side+math.sin(a)*normal))
+    stride=sides*2
+    for i in range(len(points)-1):
+        for layer in [0,1]:
+            for j in range(sides):
+                a=i*stride+layer*sides+j; b=i*stride+layer*sides+(j+1)%sides
+                faces.append((a,b,b+stride,a+stride) if layer==0 else (b,a,a+stride,b+stride))
+    for i in [0,len(points)-1]:
+        for j in range(sides):
+            a=i*stride+j; b=i*stride+(j+1)%sides
+            faces.append((a,b,b+sides,a+sides))
+    obj=mesh(name,vertices,faces,mat)
+    for face in obj.data.polygons: face.use_smooth=True
+    return obj

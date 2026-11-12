@@ -57,54 +57,59 @@ def cells(board):
 
 
 def ups(board):
-    blue=c.material("gym.ladder.blue",board["palette"]["up"],0.32,0.22)
-    red=c.material("gym.frame.red",0xDC5136,0.36,0.15)
-    cap=c.material("gym.joint.cream",0xF3E4BE,0.4)
-    rubber=c.material("gym.foot.rubber",0x405647,0.9)
-    for route in [r for r in board["routes"] if r["up"]]:
-        path=[Vector(point(route["points"],i/48)) for i in range(49)]
-        delta=path[-1]-path[0]
-        side=Vector((-delta.z,0,delta.x)).normalized()
+    blue=c.material('gym.ladder.blue',board['palette']['up'],.34,.28)
+    red=c.material('gym.frame.red',0xDC5136,.38,.22)
+    cap=c.material('gym.joint.cream',0xF3E4BE,.38)
+    rope=c.material('gym.rope.natural',0xCBB780,.89)
+    steel=c.material('gym.bolt.steel',0xBCC6BD,.25,.7)
+    for index,route in enumerate(r for r in board['routes'] if r['up']):
+        path=[Vector(point(route['points'],i/40)) for i in range(41)]
+        delta=path[-1]-path[0]; side=Vector((-delta.z,0,delta.x)).normalized()
         for sign in [-1,1]:
-            rail=[p+side*sign*0.22 for p in path]
-            c.tube("청록 사다리 난간",rail,0.043,blue,10)
+            rail=[p+side*sign*.27 for p in path]
+            c.tube('분체도장 사다리 난간',rail,.055,blue,10)
             for p in [rail[0],rail[-1]]:
-                c.ball("난간 끝마개",p,(0.05,0.05,0.05),cap,1)
-        steps=max(7,int(delta.length*4))
+                c.ball('둥근 난간 마개',p,(.067,.067,.067),cap,1)
+        steps=max(6,int(delta.length*(3 if index==2 else 3.8)))
         for i in range(steps+1):
-            p=Vector(point(route["points"],i/steps))
-            c.rod("가로 발디딤 봉",p-side*0.22,p+side*0.22,0.034,blue)
-            if i%3==0:
-                for sign in [-1,1]:
-                    c.ball("사다리 이음",p+side*sign*0.22,(0.052,0.045,0.052),cap,1)
-        for p in [path[0],path[-1]]:
-            c.box("낮은 진입 발판",p+Vector((0.13,-0.10,0.26)),(0.42,0.055,0.24),red,0.018)
+            p=Vector(point(route['points'],i/steps))
+            c.rod('그물 가로줄' if index==2 else '사다리 디딤봉',p-side*.27,p+side*.27,.022 if index==2 else .041,rope if index==2 else cap if index==3 else blue,8)
+        if index==2:
+            for offset in [-.14,0,.14]: c.tube('그물 세로줄',[p+side*offset for p in path],.019,rope,6)
+        if index in [1,4]:
             for sign in [-1,1]:
-                top=p+side*sign*0.22
-                bottom=Vector((top.x,max(-0.025,top.y-0.42),top.z))
-                c.rod("놀이대 다리",bottom,top,0.045,red)
-                c.cylinder("고무 받침",bottom,0.075,0.06,rubber,12)
-
+                c.tube('구름사다리 위 손잡이',[p+side*sign*.27+Vector((0,.22*math.sin(i*math.pi/40),0)) for i,p in enumerate(path)],.035,red,8)
+        for p in [path[0],path[-1]]:
+            for sign in [-1,1]:
+                foot=p+side*sign*.28-Vector((0,.10,0))
+                c.box('사다리 고정 발',foot,(.17,.05,.19),red,.02)
+                c.cylinder('발의 볼트',foot+Vector((0,.033,0)),.027,.035,steel,8,bevel=.004)
+            c.tube('꼭대기 손잡이',[p+side*(.27*math.cos(a))+Vector((0,.22*math.sin(a),0)) for a in [j*math.pi/12 for j in range(13)]],.031,cap,8)
 
 
 def downs(board):
-    yellow=c.material("gym.slide.yellow",board["palette"]["down"],0.28,0.08)
-    lip=c.material("gym.slide.lip",0xF6CE60,0.3)
-    red=c.material("gym.frame.red",0xDC5136,0.36,0.15)
-    rubber=c.material("gym.foot.rubber",0x405647,0.9)
-    for route in [r for r in board["routes"] if not r["up"]]:
-        path=[Vector(point(route["points"],i/48)) for i in range(49)]
-        c.trough("노란 미끄럼틀",path,0.52,yellow,lip)
-        for progress in [0.22,0.6]:
-            p=Vector(point(route["points"],progress))
-            bottom=Vector((p.x,max(-0.025,p.y-0.65),p.z))
-            c.rod("미끄럼틀 지주",bottom,p-Vector((0,0.11,0)),0.065,red)
-            c.cylinder("지주 발",bottom,0.11,0.055,rubber,16)
-            tangent=Vector(point(route["points"],progress+0.001))-Vector(point(route["points"],progress-0.001))
-            side=Vector((-tangent.z,0,tangent.x)).normalized()
-            c.rod("수로 받침",p-side*0.25-Vector((0,0.11,0)),p+side*0.25-Vector((0,0.11,0)),0.03,red)
-        c.ring("미끄럼틀 입구",path[0]+Vector((0,-0.015,0)),0.13,0.016,lip)
-
+    yellow=c.material('gym.slide.yellow',board['palette']['down'],.2,.04)
+    lip=c.material('gym.slide.lip',0xFFDA63,.23)
+    orange=c.material('gym.slide.orange',0xEE9739,.23)
+    red=c.material('gym.frame.red',0xDC5136,.38,.22)
+    rubber=c.material('gym.foot.rubber',0x405647,.95)
+    for index,route in enumerate(r for r in board['routes'] if not r['up']):
+        path=[Vector(point(route['points'],i/48)) for i in range(49)]
+        if index==1:
+            c.shell('불투명 튜브 미끄럼틀',[p+Vector((0,.28,0)) for p in path[3:-3]],.33,yellow)
+            for end in [path[:5],path[-5:]]: c.trough('튜브 입구와 끝 받이',end,.62,orange,lip)
+        else:
+            width=.83 if index==0 else .60 if index==3 else .52
+            c.trough('두 칸 폭 미끄럼틀' if index==0 else '물결 미끄럼틀',path,width,yellow,lip)
+            if index==0: c.tube('두 좌석 가운데 구분',[p+Vector((0,.055,0)) for p in path],.025,orange,8)
+            if index==3:
+                for i in range(4,45,8): c.trough('색 플라스틱 이음',path[i:i+2],width,orange,orange)
+        for progress in [.22,.60]:
+            p=Vector(point(route['points'],progress)); bottom=Vector((p.x,max(-.03,p.y-.7),p.z))
+            c.rod('미끄럼틀 지주',bottom,p-Vector((0,.12,0)),.07,red)
+            c.cylinder('지주 고무 발',bottom,.12,.065,rubber,12)
+        for p in [path[0],path[-1]]:
+            c.box('미끄럼틀 발판',p-Vector((0,.08,0)),(.52,.06,.35),orange,.025)
 
 
 def props(board):
