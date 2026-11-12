@@ -39,4 +39,36 @@ struct SnakesBlenderAssetTests {
         #expect(!Self.meshes(model).isEmpty)
     }
 
+
+    @Test func 정글짐_칸_윗면은_엔진_높이에_있다() throws {
+        let model = try #require(SnakesBoardBuilder(map: .gym).root.findEntity(named: "asset.gym"))
+        for cell in [1, 50, 100] {
+            let p = SnakesGeometry.point(cell, map: .gym)
+            #expect(Self.surfaceHeights(model, at: p).contains { abs($0 - p.y) < 0.001 })
+        }
+    }
+
+    static func surfaceHeights(_ root: Entity, at point: SIMD3<Float>) -> [Float] {
+        var heights: [Float] = []
+        for entity in meshes(root) {
+            for model in entity.model!.mesh.contents.models {
+                for part in model.parts {
+                    let positions = part.positions.elements.map { entity.convert(position: $0, to: root) }
+                    let indices = part.triangleIndices?.elements ?? []
+                    for i in stride(from: 0, to: indices.count, by: 3) {
+                        let a = positions[Int(indices[i])], b = positions[Int(indices[i+1])], c = positions[Int(indices[i+2])]
+                        let denominator = (b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z)
+                        guard abs(denominator) > 0.000001 else { continue }
+                        let u = ((b.z-c.z)*(point.x-c.x)+(c.x-b.x)*(point.z-c.z))/denominator
+                        let v = ((c.z-a.z)*(point.x-c.x)+(a.x-c.x)*(point.z-c.z))/denominator
+                        if u >= -0.0001 && v >= -0.0001 && u+v <= 1.0001 {
+                            heights.append(u*a.y+v*b.y+(1-u-v)*c.y)
+                        }
+                    }
+                }
+            }
+        }
+        return heights
+    }
+
 }

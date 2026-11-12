@@ -21,6 +21,20 @@ def base(board):
         c.cylinder("나무 고무 섬",(x,0.015,z),r,0.10,rim,24,bevel=0.03)
 
 
+def cells(board):
+    tiles=[c.material(f"gym.tile.{i}",color,0.68) for i,color in enumerate(board["palette"]["tiles"])]
+    gold=c.material("gym.finish.gold",0xD4A744,0.32,0.35)
+    for cell in board["cells"]:
+        n=cell["number"]; x,y,z=cell["point"]
+        top=y-0.04 if n==board["finish"] else y
+        h=top+0.035
+        c.box(f"칸 {n}",(x,top-h/2,z),(0.95,h,0.95),gold if n==board["finish"] else tiles[(cell["row"]+n)%2],0.035)
+        if n==board["finish"]:
+            c.box("도착 칸 윗면",(x,y-0.02,z),(0.86,0.04,0.86),tiles[0],0.016)
+            c.ring("도착 표식",(x+0.32,y+0.004,z+0.32),0.06,0.008,gold)
+
+
 def build():
     board=next(m for m in c.maps() if m["id"] == "gym")
     base(board)
+    cells(board)
