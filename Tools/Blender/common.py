@@ -187,6 +187,8 @@ def budget():
 
 def preview(name,detail=False):
     scene=bpy.context.scene
+    resting_waves=[o for o in scene.objects if o.type == "MESH" and o.parent and o.parent.name.startswith("wave.")]
+    for obj in resting_waves: obj.hide_render=True
     tokens=[o for o in scene.objects if o.type == "EMPTY" and o.name.startswith("token.")] if detail else []
     for obj,p in zip(tokens,[(-0.43,0,-0.43),(0.43,0,-0.43),(-0.43,0,0.43),(0.43,0,0.43)]):
         obj.location=xyz(p)
@@ -207,12 +209,14 @@ def preview(name,detail=False):
         obj.rotation_euler=(-obj.location).to_track_quat("-Z","Y").to_euler(); lights.append(obj)
     data=bpy.data.cameras.new("미리보기 카메라"); camera=bpy.data.objects.new("미리보기 카메라",data); scene.collection.objects.link(camera)
     scene.camera=camera; data.type="ORTHO"; data.ortho_scale=16.6 if not detail else 3
+    data.shift_y=0.03 if not detail else 0
     poses=[("default",(9.5,18,22)),("detail",(-12,11,17))] if not detail else [("default",(2,3,4)),("detail",(-3,2,4))]
     for angle,position in poses:
         camera.location=xyz(position); target=xyz((0,0.4 if not detail else 0,0))
         camera.rotation_euler=(target-camera.location).to_track_quat("-Z","Y").to_euler()
         scene.render.filepath=str(BUILD/"previews"/f"{name}-{angle}.png")
         bpy.ops.render.render(write_still=True)
+    for obj in resting_waves: obj.hide_render=False
     for obj in tokens:
         obj.location=(0,0,0)
     for obj in lights+[camera]:

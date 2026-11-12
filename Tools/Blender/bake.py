@@ -48,7 +48,19 @@ def bake(name):
         if kind=='color':
             scene.render.bake.use_pass_direct=False; scene.render.bake.use_pass_indirect=False; scene.render.bake.use_pass_color=True
             bpy.ops.object.bake(type='DIFFUSE')
-        else: bpy.ops.object.bake(type={'ao':'AO','normal':'NORMAL','roughness':'ROUGHNESS'}[kind])
+        elif kind=='ao':
+            # 움직임의 현재 위치가 판에 영구적인 그림자로 구워지지 않게 따로 굽는다.
+            groups=[[o for o in objects if o.parent is None],[o for o in objects if o.parent is not None]]
+            for index,group in enumerate(g for g in groups if g):
+                for obj in objects:
+                    obj.hide_render=obj not in group; obj.select_set(obj in group)
+                bpy.context.view_layer.objects.active=group[0]
+                scene.render.bake.use_clear=index==0
+                bpy.ops.object.bake(type='AO')
+            for obj in objects: obj.hide_render=False; obj.select_set(True)
+            bpy.context.view_layer.objects.active=objects[0]
+            scene.render.bake.use_clear=True
+        else: bpy.ops.object.bake(type={'normal':'NORMAL','roughness':'ROUGHNESS'}[kind])
         images[kind]=image
     color=array('f',[0.0])*(1024*1024*4); ao=array('f',[0.0])*len(color)
     images['color'].pixels.foreach_get(color); images['ao'].pixels.foreach_get(ao)

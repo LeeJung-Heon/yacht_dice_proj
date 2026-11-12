@@ -89,6 +89,31 @@ struct SnakesBlenderAssetTests {
         }
     }
 
+    @Test func 파도는_파일의_쉬는_위치에_이동을_더한다() throws {
+        let file = SnakesAssets.copy("pool")
+        let model = SnakesFixtureScene.introPool.model
+        let stage = SnakesBoardStage(map: .pool, seats: model.seats)
+        let ranges = SnakesMap.of(.pool).water
+        #expect(stage.builder.waves.count == ranges.count)
+        for range in ranges {
+            let row = Snakes.grid(range.lowerBound).row
+            let name = "wave.\(row)"
+            let node = try #require(file.findEntity(named: name))
+            let a = SnakesGeometry.point(range.lowerBound, map: .pool)
+            let b = SnakesGeometry.point(range.upperBound, map: .pool)
+            let rest = SIMD3<Float>(0, a.y + 0.11, (a.z + b.z) / 2 - 0.75)
+            #expect(simd_distance(node.position(relativeTo: file), rest) < 0.001)
+            let wave = try #require(stage.builder.waves.first { $0.name == name })
+            let resting = wave.transform
+            stage.update(model: model, motion: .init(id: 20, event: .wave(pushes: []), progress: 0.7))
+            #expect(simd_distance(wave.position, rest + [0, 0, 1.19]) < 0.001)
+            #expect(wave.scale == resting.scale)
+            #expect(abs(simd_dot(wave.orientation.vector, resting.rotation.vector)) > 0.9999)
+            stage.update(model: model, motion: nil)
+            #expect(!wave.isEnabled)
+        }
+    }
+
     static func surfaceHeights(_ root: Entity, at point: SIMD3<Float>) -> [Float] {
         var heights: [Float] = []
         for entity in meshes(root) {
