@@ -75,6 +75,20 @@ struct SnakesBlenderAssetTests {
         #expect(repeated.textureBytes == single.textureBytes)
     }
 
+    @Test func 얼음_파일의_객실은_경로와_매다는_원점을_보존한다() throws {
+        let model = SnakesAssets.copy("ice")
+        for (from, to) in SnakesMap.of(.ice).ups {
+            let vehicle = try #require(model.findEntity(named: "lift.\(from)"))
+            let rest = SnakesGeometry.route(from: from, to: to, map: .ice, up: true).point(0.48)
+            #expect(simd_distance(vehicle.position(relativeTo: model), rest) < 0.001)
+            let cabin = try #require(vehicle.findEntity(named: "cabin_\(from)"))
+            #expect(simd_distance(cabin.position(relativeTo: vehicle), [0, 0.63, 0]) < 0.001)
+            let bounds = cabin.visualBounds(relativeTo: cabin)
+            #expect(bounds.min.y < -0.55 && bounds.max.y < 0.04)
+            #expect(SnakesAssetMetrics.measure(vehicle).draws <= 2)
+        }
+    }
+
     static func surfaceHeights(_ root: Entity, at point: SIMD3<Float>) -> [Float] {
         var heights: [Float] = []
         for entity in meshes(root) {

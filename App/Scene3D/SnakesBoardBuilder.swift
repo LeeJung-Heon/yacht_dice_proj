@@ -44,10 +44,16 @@ final class SnakesBoardBuilder {
         if map == .gym || map == .ice {
             let model = SnakesAssets.copy(map.rawValue); model.name = "asset.\(map.rawValue)"
             root.addChild(model)
+            if map == .ice {
+                for from in board.ups.keys.sorted() {
+                    guard let lift = model.findEntity(named: "lift.\(from)") else { preconditionFailure("얼음 모델에 리프트가 없다.") }
+                    root.addChild(lift, preservingWorldTransform: true); lifts[from] = lift
+                }
+            }
         } else { buildBase() }
         if map != .gym && map != .ice { buildCells() }
-        if map != .gym { for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) } }
-        if map != .gym { for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) } }
+        if map != .gym && map != .ice { for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) } }
+        if map != .gym && map != .ice { for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) } }
         switch map { case .gym: break; case .ice: iceProps(); case .pool: poolProps(); case .workshop: workshopProps(); case .moon: moonProps() }
         root.addChild(fixed.entity(name: "static"))
         root.addChild(numbers())

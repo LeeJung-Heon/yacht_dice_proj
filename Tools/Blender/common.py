@@ -169,7 +169,7 @@ def join_materials():
             bpy.ops.object.join()
         objects[0].name=f"{parent}__{mat}"
         # 연결 노드의 원점과 정적 메시의 원점을 명시적으로 보존한다.
-        bpy.context.scene.cursor.location=objects[0].parent.location if objects[0].parent else (0,0,0)
+        bpy.context.scene.cursor.location=objects[0].parent.matrix_world.translation if objects[0].parent else (0,0,0)
         bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
 
 
