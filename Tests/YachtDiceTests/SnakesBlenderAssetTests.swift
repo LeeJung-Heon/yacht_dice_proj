@@ -41,6 +41,8 @@ struct SnakesBlenderAssetTests {
         #expect(bounds.min.y < -1.2)
         #expect(bounds.max.x > 5.5 && bounds.min.x < -5.5)
         #expect(!Self.meshes(model).isEmpty)
+        let names = Self.meshes(model).flatMap { $0.model!.materials }.compactMap(SnakesAssets.materialRole)
+        #expect(names.contains("gym.base.rubber"), "역할 이름으로 재질을 찾을 수 있어야 한다: \(names)")
     }
 
 
@@ -50,6 +52,25 @@ struct SnakesBlenderAssetTests {
             let p = SnakesGeometry.point(cell, map: .gym)
             #expect(Self.surfaceHeights(model, at: p).contains { abs($0 - p.y) < 0.001 })
         }
+    }
+
+    @Test func 복제한_메시는_같은_텍스처_자원을_공유한다() {
+        let first = SnakesAssets.copy("gym")
+        let single = SnakesAssetMetrics.measure(first)
+        #expect(single.textureBytes > 0)
+        for mesh in Self.meshes(first) {
+            for material in mesh.model!.materials {
+                guard let pbr = material as? PhysicallyBasedMaterial else { continue }
+                for texture in [pbr.baseColor.texture, pbr.normal.texture, pbr.roughness.texture].compactMap({ $0?.resource }) {
+                    #expect([.r8Unorm, .rgba8Unorm, .rgba8Unorm_srgb].contains(texture.pixelFormat))
+                }
+            }
+        }
+        let root = Entity()
+        root.addChild(first); root.addChild(first.clone(recursive: true))
+        let repeated = SnakesAssetMetrics.measure(root)
+        #expect(repeated.triangles == single.triangles * 2)
+        #expect(repeated.textureBytes == single.textureBytes)
     }
 
     static func surfaceHeights(_ root: Entity, at point: SIMD3<Float>) -> [Float] {

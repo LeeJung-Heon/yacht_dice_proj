@@ -218,8 +218,11 @@ def preview(name,detail=False):
         bpy.data.objects.remove(obj,do_unlink=True)
 
 
-def export(name,path=None,render=True,detail=False):
+def export(name,path=None,render=True,detail=False,bake_textures=False):
     join_materials()
+    if bake_textures:
+        from bake import bake
+        bake(name)
     report=budget()
     (BUILD/f"{name}-budget.json").write_text(json.dumps(report,indent=2)+"\n")
     bpy.ops.wm.save_as_mainfile(filepath=str(BUILD/f"{name}.blend"))

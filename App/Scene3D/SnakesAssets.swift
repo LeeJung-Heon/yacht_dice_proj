@@ -61,12 +61,15 @@ enum SnakesAssets {
 struct SnakesAssetMetrics {
     var triangles = 0
     var draws = 0
-    private var textures: [ObjectIdentifier: TextureResource] = [:]
+    private var textures: [TextureResource] = []
+    // 재질에서 꺼낸 Swift 래퍼는 달라도 같은 GPU 자원일 수 있어 TextureResource의 동등성으로 중복을 뺀다.
     var textureBytes: Int {
-        textures.values.reduce(0) { total, texture in
+        textures.reduce(0) { total, texture in
+            // 내보낸 PNG는 R8 거칠기 또는 RGBA8 색·법선이며, 파일 계약 시험에서 형식을 확인한다.
+            let pixelBytes = texture.pixelFormat == .r8Unorm ? 1 : 4
             var width = texture.width, height = texture.height, bytes = 0
             for _ in 0..<texture.mipmapLevelCount {
-                bytes += width * height * 4
+                bytes += width * height * pixelBytes
                 width = max(1, width / 2); height = max(1, height / 2)
             }
             return total + bytes
@@ -84,10 +87,10 @@ struct SnakesAssetMetrics {
             for material in model.materials {
                 if let pbr = material as? PhysicallyBasedMaterial {
                     for texture in [pbr.baseColor.texture, pbr.normal.texture, pbr.roughness.texture, pbr.metallic.texture, pbr.ambientOcclusion.texture, pbr.emissiveColor.texture] {
-                        if let resource = texture?.resource { textures[ObjectIdentifier(resource)] = resource }
+                        if let resource = texture?.resource, !textures.contains(resource) { textures.append(resource) }
                     }
                 } else if let unlit = material as? UnlitMaterial, let texture = unlit.color.texture?.resource {
-                    textures[ObjectIdentifier(texture)] = texture
+                    if !textures.contains(texture) { textures.append(texture) }
                 }
             }
         }

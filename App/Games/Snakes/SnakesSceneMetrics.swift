@@ -22,7 +22,8 @@ final class SnakesSceneMetrics {
             "meanMs": intervals.reduce(0,+)/Double(intervals.count), "p50Ms": sorted[90], "p95Ms": sorted[170],
             "staticTriangles": builder.staticTriangles, "staticDraws": builder.staticDraws,
             "effectTriangles": builder.effectTriangles + SnakesTokenMesh.triangles*4,
-            "effectDraws": builder.effectDraws + 4, "textureBytes": builder.textureBytes
+            "effectDraws": builder.effectDraws + 4, "textureBytes": builder.textureBytes,
+            "assetLoadMs": SnakesAssets.loadMilliseconds
         ]
         if !movingIntervals.isEmpty {
             let moving = movingIntervals.sorted()

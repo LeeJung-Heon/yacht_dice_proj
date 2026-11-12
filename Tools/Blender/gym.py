@@ -1,41 +1,59 @@
 """구름 정글짐을 고무 받침 위의 작은 놀이대로 만든다."""
 import math
+import random
 import common as c
 from curves import point
 from mathutils import Vector
 
 
 def base(board):
-    rubber=c.material("gym.base.rubber",board["palette"]["base"],0.83)
-    rim=c.material("gym.base.rim",0x6B855D,0.7)
-    dark=c.material("gym.foot.rubber",0x405647,0.9)
-    steel=c.material("gym.bolt.steel",0xBBC4B4,0.3,0.6)
-    c.box("고무 받침",(0,-0.59,0),(11.65,1.05,11.65),rubber,0.23)
-    c.box("아랫단 테두리",(0,-1.1,0),(11.42,0.22,11.42),rim,0.10)
-    c.box("윗단 테두리",(0,-0.1,0),(11.68,0.14,11.68),rim,0.06)
-    for x in [-4.9,4.9]:
-        for z in [-4.9,4.9]:
-            c.cylinder("고무 발",(x,-1.24,z),0.4,0.2,dark,24,bevel=0.04)
-    for sign in [-1,1]:
-        for t in [-4,-2,0,2,4]:
-            c.rod("앞뒤 고정 볼트",(t,-0.61,sign*5.78),(t,-0.61,sign*5.84),0.055,steel,8)
-            c.rod("양옆 고정 볼트",(sign*5.78,-0.61,t),(sign*5.84,-0.61,t),0.055,steel,8)
-    for x,z,r in [(-5.25,-4.1,0.57),(5.25,-4.6,0.58),(5.34,2.8,0.43),(-5.35,-1.5,0.4)]:
-        c.cylinder("나무 고무 섬",(x,0.015,z),r,0.10,rim,24,bevel=0.03)
+    soil=c.material('gym.soil.earth',0x926344,.96)
+    strata=c.material('gym.soil.sand',0xBF9470,.95)
+    dark=c.material('gym.soil.deep',0x634D3B,.96)
+    turf=c.material('gym.base.rubber',0x74985E,.88)
+    curb=c.material('gym.curb.stone',0xCFCCB2,.84)
+    pebble=c.material('gym.soil.gravel',0xB6AB8E,.9)
+    for y,h,w,d,mat in [(-1.12,.34,11.65,12.25,dark),(-.83,.28,11.78,12.38,strata),(-.45,.5,11.9,12.5,soil),(-.15,.13,11.98,12.58,turf)]:
+        c.box('땅의 단면',(0,y,-.35),(w,h,d),mat,.13)
+    rng=random.Random(122)
+    for side in [-1,1]:
+        for i in range(24):
+            t=-5.5+i*.47
+            for p in [(t,rng.uniform(-1.1,-.37),side*6.16-.35),(side*5.91,rng.uniform(-1.1,-.37),t-.35)]:
+                c.ball('단면 속 자갈',p,(rng.uniform(.05,.13),rng.uniform(.04,.10),.065),pebble,1)
+        for i in range(16):
+            c.box('앞뒤 경계석',(-5.5+i*.73,.005,side*5.51-.15),(.68,.22,.19),curb,.04)
+            c.box('양옆 경계석',(side*5.26,.005,-5.1+i*.69),(.18,.22,.63),curb,.035)
+    green=c.material('gym.garden.green',0x527B47,.93)
+    pale=c.material('gym.garden.leaf',0x8DA65E,.92)
+    petal=c.material('gym.garden.flower',0xF2CD69,.6)
+    for x,z in [(-5.55,-4.7),(-5.65,-2.7),(-5.65,0),(5.65,-4.8),(5.65,-2),(5.65,.3),(4.65,5.48),(-4.8,5.5),(1.4,5.5)]:
+        for k in range(3):
+            c.ball('가장자리 덤불',(x+(k-1)*.14,.10+k*.035,z),(.25,.24,.26),green if k%2 else pale,2)
+        c.rod('꽃 줄기',(x,.1,z),(x,.43,z),.018,green,6)
+        for k in range(5):
+            a=k*math.tau/5
+            c.ball('꽃잎',(x+math.cos(a)*.08,.44,z+math.sin(a)*.08),(.065,.035,.065),petal,1)
 
 
 def cells(board):
-    tiles=[c.material(f"gym.tile.{i}",color,0.68) for i,color in enumerate(board["palette"]["tiles"])]
-    gold=c.material("gym.finish.gold",0xD4A744,0.32,0.35)
-    for cell in board["cells"]:
-        n=cell["number"]; x,y,z=cell["point"]
-        top=y-0.04 if n==board["finish"] else y
-        h=top+0.035
-        c.box(f"칸 {n}",(x,top-h/2,z),(0.95,h,0.95),gold if n==board["finish"] else tiles[(cell["row"]+n)%2],0.035)
-        if n==board["finish"]:
-            c.box("도착 칸 윗면",(x,y-0.02,z),(0.86,0.04,0.86),tiles[0],0.016)
-            c.ring("도착 표식",(x+0.32,y+0.004,z+0.32),0.06,0.008,gold)
-
+    colors=[0xE7D8B3,0xA7BF88,0xE3D2A8,0xADC58E]
+    tiles=[c.material(f'gym.tile.{i}',color,.88) for i,color in enumerate(colors)]
+    from bake import grain
+    for mat in tiles: grain(mat,scale=48,strength=.2)
+    grout=c.material('gym.joint.dark',0x657256,.98)
+    gold=c.material('gym.finish.gold',0xD4A744,.28,.4)
+    for cell in board['cells']:
+        n=cell['number']; x,y,z=cell['point']; checker=(cell['row']+cell['column'])%2
+        c.box(f'칸 {n} 줄눈',(x,y/2-.04,z),(.99,y+.02,.99),grout,.025)
+        mat=tiles[checker+2*((n*13)%5==0)]
+        # 중앙은 엔진 높이를 지키고, 외곽 베벨과 옆면의 두께만 미세하게 달리한다.
+        thickness=.075+(n%3)*.006
+        c.box(f'칸 {n} 안전 매트',(x,y-thickness/2,z),(.94,thickness,.94),mat,.02+(n%3)*.003)
+        if n==board['finish']:
+            for dx,dz,sx,sz in [(0,.465,.97,.035),(0,-.465,.97,.035),(.465,0,.035,.9),(-.465,0,.035,.9)]:
+                c.box('도착 칸 황금 테',(x+dx,y-.012,z+dz),(sx,.045,sz),gold,.008)
+            c.ring('도착 표식',(x+.32,y+.008,z+.32),.08,.014,gold)
 
 
 def ups(board):

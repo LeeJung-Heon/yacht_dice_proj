@@ -35,28 +35,33 @@ final class SnakesBoardBuilder {
     private(set) var staticDraws = 0
     private(set) var effectTriangles = 0
     private(set) var effectDraws = 0
-    /// 숫자 글리프 256²·법선 세 장·환경·그림자와 공용 주사위 텍스처의 밉 포함 상한이다.
-    let textureBytes = (256 * 256 * 4 * 16 + 512 * 256 * 4 * 2 + 128 * 128 * 4) * 4 / 3
+    /// 판의 모델·숫자·접지 그림자에 연결된 텍스처의 실제 크기와 밉을 센다.
+    private(set) var textureBytes = 0
 
     init(map: Snakes.MapID) {
         self.map = map; board = SnakesMap.of(map); palette = .of(map)
         root.name = "snakes.\(map.rawValue)"
-        var imported = SnakesAssetMetrics()
         if map == .gym {
             let model = SnakesAssets.copy("gym"); model.name = "asset.gym"
-            root.addChild(model); imported.include(model)
+            root.addChild(model)
         } else { buildBase() }
         if map != .gym { buildCells() }
         if map != .gym { for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) } }
         if map != .gym { for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) } }
         switch map { case .gym: break; case .ice: iceProps(); case .pool: poolProps(); case .workshop: workshopProps(); case .moon: moonProps() }
-        staticTriangles = fixed.triangles + 386 + imported.triangles
-        staticDraws = fixed.draws + 2 + imported.draws
         root.addChild(fixed.entity(name: "static"))
         root.addChild(numbers())
         let shadow = ModelEntity(mesh: .generatePlane(width: 13.3,depth: 13.3),materials: [SceneMaterials.boardContactShadow])
         shadow.position = [0.18,-1.3,0.18]; shadow.name = "boardContactShadow"; root.addChild(shadow)
         root.addChild(lighting())
+        var stationary = SnakesAssetMetrics(), moving = SnakesAssetMetrics()
+        for child in root.children {
+            if ["lift.", "gear.", "wave."].contains(where: child.name.hasPrefix) { moving.include(child) }
+            else { stationary.include(child) }
+        }
+        staticTriangles = stationary.triangles; staticDraws = stationary.draws
+        effectTriangles = moving.triangles; effectDraws = moving.draws
+        textureBytes = SnakesAssetMetrics.measure(root).textureBytes
     }
 
     func point(_ cell: Int) -> SIMD3<Float> { SnakesGeometry.point(cell, map: map) }

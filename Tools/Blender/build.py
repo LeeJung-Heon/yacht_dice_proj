@@ -22,7 +22,7 @@ def build(target):
     else:
         module=__import__(target)
         module.build()
-        c.export(target,render=not args.no_render,detail=target=="tokens")
+        c.export(target,render=not args.no_render,detail=target=="tokens",bake_textures=target!="tokens")
 
 for target in (["tokens","gym","ice","pool","workshop","moon"] if args.target=="all" else [args.target]):
     build(target)
