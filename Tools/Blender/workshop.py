@@ -89,9 +89,96 @@ def downs(board):
         for p in [path[0],path[-1]]: c.box('목재 끝 받이',p-Vector((0,.07,0)),(.60,.075,.33),wood,.03)
 
 
+def gears():
+    brass=c.material('workshop.brass',0xC09955,.3,.72)
+    steel=c.material('workshop.roller.steel',0xA3B3AD,.28,.7)
+    rests=[(-3.5,1.35,-5.3,1.2,20),(-1.5,1,-5.3,.78,14),(.05,1.85,-5.5,1.05,18)]
+    for index,(x,y,z,r,teeth) in enumerate(rests):
+        previous=set(c.bpy.context.scene.objects); center=Vector((x,y,z))
+        outline=[]
+        for i in range(teeth):
+            for fraction,radius in [(0,.88),(.20,1),(.70,1),(.90,.88)]:
+                a=(i+fraction)*math.tau/teeth
+                outline.append((math.cos(a)*r*radius,math.sin(a)*r*radius))
+        count=len(outline); vertices=[]
+        for depth in [-.09,.09]:
+            for ring in [0,1]:
+                for i,(dx,dy) in enumerate(outline):
+                    a=math.atan2(dy,dx); rr=r*.58
+                    vertices.append(center+Vector((dx if ring==0 else math.cos(a)*rr,dy if ring==0 else math.sin(a)*rr,depth)))
+        faces=[]
+        for i in range(count):
+            j=(i+1)%count
+            faces += [(i,j,count+j,count+i),(2*count+i,3*count+i,3*count+j,2*count+j),(i,2*count+i,2*count+j,j),(count+i,count+j,3*count+j,3*count+i)]
+        c.mesh('속이 열린 황동 기어',vertices,faces,brass,.013)
+        for i in range(5):
+            a=i*math.tau/5
+            c.rod('기어 살',center,center+Vector((math.cos(a)*r*.65,math.sin(a)*r*.65,0)),.055,brass,8)
+        hub=c.cylinder('기어 축',center,.16,.30,steel,12);hub.rotation_euler.x=math.pi/2
+        parent=c.group_new(f'gear.{index}',center,previous)
+        parent.rotation_euler.y=-[.12,.33,-.18][index]
+
+
+def props(board):
+    brass=c.material('workshop.brass',0xC09955,.3,.72)
+    iron=c.material('workshop.iron',0x354B49,.48,.6)
+    steel=c.material('workshop.roller.steel',0xA3B3AD,.28,.7)
+    cream=c.material('workshop.clock.ivory',0xE9D8AF,.65)
+    copper=c.material('workshop.piston.copper',0xAA6342,.36,.65)
+    wood=c.material('workshop.walnut.edge',0x8C5D39,.63)
+    # 큰 시계판 아래에 움직이는 세 기어를 드러내고 오른쪽에 피스톤을 세운다.
+    center=Vector((-2.1,2.45,-6.0))
+    back=c.cylinder('큰 시계태엽 외함',center,1.92,.28,iron,48); back.rotation_euler.x=math.pi/2
+    face=c.cylinder('큰 시계판',center+Vector((0,0,.16)),1.70,.07,cream,48); face.rotation_euler.x=math.pi/2
+    ring=c.ring('시계 황동 테',(0,0,0),1.79,.075,brass)
+    ring.rotation_euler.x=math.pi/2; ring.location=c.xyz(center+Vector((0,0,.23)))
+    for i in range(12):
+        a=i*math.tau/12
+        start=center+Vector((math.sin(a)*1.45,math.cos(a)*1.45,.22))
+        end=center+Vector((math.sin(a)*1.59,math.cos(a)*1.59,.22))
+        c.rod('시계 눈금',start,end,.035,brass,8)
+    c.rod('긴 시곗바늘',center+Vector((0,0,.27)),center+Vector((.54,1.16,.27)),.045,iron,8)
+    c.rod('짧은 시곗바늘',center+Vector((0,0,.30)),center+Vector((-.85,.15,.30)),.058,iron,8)
+    c.ball('시계 중심 고정',center+Vector((0,0,.33)),(.12,.12,.09),brass,2)
+    for x in [-3.7,-.5]: c.rod('시계 받침',(x,.05,-6.05),(x,2.4,-6.05),.13,iron)
+    for x,y,z in [(-3.5,1.35,-5.3),(-1.5,1,-5.3),(.05,1.85,-5.5)]:
+        c.rod('기어 뒤 축 지주',(x,.05,z-.16),(x,y,z-.16),.095,iron)
+    for x,h in [(2.6,3.4),(4.15,2.9)]:
+        z=-5.8
+        c.cylinder('피스톤 받침',(x,.1,z),.52,.20,iron,20)
+        c.cylinder('피스톤 구리 실린더',(x,1.12,z),.43,1.95,copper,20,bevel=.045)
+        for y in [.30,1.0,1.95]: c.cylinder('실린더 황동 띠',(x,y,z),.46,.12,brass,20)
+        c.cylinder('피스톤 크롬 봉',(x,(2.05+h)/2,z),.16,h-2.05,steel,16)
+        c.cylinder('피스톤 윗뚜껑',(x,h,z),.49,.17,iron,20)
+        for dx in [-.33,.33]: c.rod('실린더 연결 볼트',(x+dx,.25,z),(x+dx,2.02,z),.035,steel,8)
+    c.tube('윗쪽 구리 연결 관',[(2.6,3.48,-5.8),(2.6,3.95,-5.8),(4.15,3.95,-5.8),(4.15,3.0,-5.8)],.105,copper,12)
+    for p in [(2.6,3.6,-5.8),(4.15,3.6,-5.8)]: c.cylinder('관 이음',p,.14,.12,brass,16)
+    for x,z in [(-5.55,-3.8),(5.55,-2.8)]:
+        c.rod('작업등 기둥',(x,.05,z),(x,2.0,z),.06,iron)
+        c.rod('작업등 팔',(x,2,z),(x-.3,2.3,z),.06,brass)
+        c.cylinder('작업등 갓',(x-.3,2.25,z),.32,.24,iron,16,top=.12)
+        c.cylinder('작업등 전구 면',(x-.3,2.11,z),.25,.035,cream,16)
+    for x,z in [(-5.55,.0),(5.55,.4)]:
+        c.box('도구 함',(x,.30,z),(.62,.5,1.25),iron,.06)
+        for dz in [-.38,0,.38]:
+            c.box('도구 함 서랍',(x+.33,.32,z+dz),(.045,.30,.31),wood,.02)
+            c.rod('서랍 손잡이',(x+.38,.31,z+dz-.06),(x+.38,.31,z+dz+.06),.025,brass,8)
+    for x,z in [(-3.2,5.52),(3.2,5.52)]:
+        c.box('바이스 받침',(x,.12,z),(.85,.22,.54),iron,.045)
+        for dx in [-.26,.26]: c.box('바이스 죔쇠',(x+dx,.35,z),(.15,.34,.55),steel,.03)
+        c.rod('바이스 나사',(x-.65,.18,z),(x+.65,.18,z),.045,brass,10)
+        c.rod('바이스 손잡이',(x+.65,-.02,z),(x+.65,.39,z),.03,steel,8)
+    c.box('앞쪽 도구 받침',(.0,.08,5.48),(1.8,.16,.5),wood,.04)
+    c.rod('작은 망치 손잡이',(-.65,.20,5.48),(.05,.20,5.48),.048,wood,10)
+    c.box('작은 망치 머리',(.10,.20,5.48),(.20,.18,.38),steel,.035)
+    c.ring('앞쪽 둥근 풀리',(.60,.18,5.48),.19,.06,brass)
+
+
 def build():
     board=next(m for m in c.maps() if m['id']=='workshop')
     base(board)
     cells(board)
     ups(board)
     downs(board)
+    props(board)
+    gears()

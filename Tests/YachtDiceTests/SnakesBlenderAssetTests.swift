@@ -114,6 +114,32 @@ struct SnakesBlenderAssetTests {
         }
     }
 
+    @Test func 기어는_중심과_쉬는_회전에_움직임을_더한다() throws {
+        let file = SnakesAssets.copy("workshop")
+        let model = SnakesFixtureScene.introWorkshop.model
+        let stage = SnakesBoardStage(map: .workshop, seats: model.seats)
+        let positions: [SIMD3<Float>] = [[-3.5, 1.35, -5.3], [-1.5, 1, -5.3], [0.05, 1.85, -5.5]]
+        #expect(stage.builder.gears.count == 3)
+        for index in 0..<3 {
+            let node = try #require(file.findEntity(named: "gear.\(index)"))
+            #expect(simd_distance(node.position(relativeTo: file), positions[index]) < 0.001)
+            let bounds = node.visualBounds(relativeTo: node)
+            #expect(abs(bounds.center.x) < 0.01 && abs(bounds.center.y) < 0.01)
+        }
+        let rests = stage.builder.gears.map(\.transform)
+        let from = try #require(stage.builder.board.ups.keys.sorted().first)
+        let to = try #require(stage.builder.board.ups[from])
+        stage.update(model: model, motion: .init(id: 30, event: .climbed(seat: 0, from: from, to: to), progress: 0.6))
+        for (index, gear) in stage.builder.gears.enumerated() {
+            let rest = rests[index]
+            #expect(abs(rest.rotation.real) < 0.9999)
+            let expected = rest.rotation * simd_quatf(angle: 0.6 * .pi * (index.isMultiple(of: 2) ? 1 : -1), axis: [0, 0, 1])
+            #expect(abs(simd_dot(gear.orientation.vector, expected.vector)) > 0.9999)
+            #expect(simd_distance(gear.position, rest.translation) < 0.001)
+            #expect(gear.scale == rest.scale)
+        }
+    }
+
     static func surfaceHeights(_ root: Entity, at point: SIMD3<Float>) -> [Float] {
         var heights: [Float] = []
         for entity in meshes(root) {

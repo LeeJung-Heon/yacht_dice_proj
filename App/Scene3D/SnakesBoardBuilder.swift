@@ -57,11 +57,17 @@ final class SnakesBoardBuilder {
                     root.addChild(wave, preservingWorldTransform: true); waves.append(wave)
                 }
             }
+            if map == .workshop {
+                for index in 0..<3 {
+                    guard let gear = model.findEntity(named: "gear.\(index)") else { preconditionFailure("공방 모델에 기어가 없다.") }
+                    root.addChild(gear, preservingWorldTransform: true); gears.append(gear)
+                }
+            }
         } else { buildBase() }
         if ![.gym, .ice, .pool, .workshop].contains(map) { buildCells() }
         if map == .moon { for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) } }
         if map == .moon { for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) } }
-        switch map { case .gym: break; case .ice: break; case .pool: break; case .workshop: workshopProps(); case .moon: moonProps() }
+        switch map { case .gym: break; case .ice: break; case .pool: break; case .workshop: break; case .moon: moonProps() }
         root.addChild(fixed.entity(name: "static"))
         root.addChild(numbers())
         let shadow = ModelEntity(mesh: .generatePlane(width: 13.3,depth: 13.3),materials: [SceneMaterials.boardContactShadow])
