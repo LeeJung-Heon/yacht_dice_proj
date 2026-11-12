@@ -64,7 +64,7 @@ struct SnakesBoardView: View {
         .task(id: playback.model.map) {
             if stage?.builder.map != playback.model.map {
                 do {
-                    try await SnakesAssets.preload([.gym, .ice, .pool].contains(playback.model.map) ? ["tokens", playback.model.map.rawValue] : ["tokens"])
+                    try await SnakesAssets.preload([.gym, .ice, .pool, .workshop].contains(playback.model.map) ? ["tokens", playback.model.map.rawValue] : ["tokens"])
                     try Task.checkCancellation()
                     guard stage?.builder.map != playback.model.map else { return }
                     stage = SnakesBoardStage(map: playback.model.map,seats: playback.model.seats)
