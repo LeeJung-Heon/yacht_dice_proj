@@ -246,3 +246,26 @@ def export(name,path=None,render=True,detail=False):
     dest=path or RESOURCES/f"{name}.usdz"
     UsdUtils.CreateNewUsdzPackage(str(usd),str(dest))
     print(json.dumps({"asset":str(dest),**report}))
+
+
+def trough(name,points,width,mat,edge):
+    """두께가 있는 열린 U자 단면과 둥근 입술을 곡선에 잇는다."""
+    profile=[(-0.34,-0.025),(0.34,-0.025),(0.45,0.025),(0.48,0.15),(0.57,0.15),(0.55,0.01),(0.40,-0.08),(-0.40,-0.08),(-0.55,0.01),(-0.57,0.15),(-0.48,0.15),(-0.45,0.025)]
+    vertices,faces,sides=[],[],[]
+    n=len(profile)
+    for i,p in enumerate(points):
+        tangent=Vector(points[min(i+1,len(points)-1)])-Vector(points[max(0,i-1)])
+        side=Vector((-tangent.z,0,tangent.x)).normalized(); sides.append(side)
+        for lateral,up in profile:
+            vertices.append(Vector(p)+side*lateral*width+Vector((0,up,0)))
+    for i in range(len(points)-1):
+        for j in range(n):
+            a=i*n+j;b=i*n+(j+1)%n
+            faces.append((a,b,b+n,a+n))
+    faces.extend([tuple(reversed(range(n))),tuple((len(points)-1)*n+j for j in range(n))])
+    obj=mesh(name,vertices,faces,mat)
+    for p in obj.data.polygons:
+        p.use_smooth=True
+    for sign in [-1,1]:
+        tube(name+" 둥근 가장자리",[Vector(p)+side*sign*0.525*width+Vector((0,0.15,0)) for p,side in zip(points,sides)],0.022,edge)
+    return obj

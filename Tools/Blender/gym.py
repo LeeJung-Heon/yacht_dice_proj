@@ -67,8 +67,29 @@ def ups(board):
                 c.cylinder("고무 받침",bottom,0.075,0.06,rubber,12)
 
 
+
+def downs(board):
+    yellow=c.material("gym.slide.yellow",board["palette"]["down"],0.28,0.08)
+    lip=c.material("gym.slide.lip",0xF6CE60,0.3)
+    red=c.material("gym.frame.red",0xDC5136,0.36,0.15)
+    rubber=c.material("gym.foot.rubber",0x405647,0.9)
+    for route in [r for r in board["routes"] if not r["up"]]:
+        path=[Vector(point(route["points"],i/48)) for i in range(49)]
+        c.trough("노란 미끄럼틀",path,0.52,yellow,lip)
+        for progress in [0.22,0.6]:
+            p=Vector(point(route["points"],progress))
+            bottom=Vector((p.x,max(-0.025,p.y-0.65),p.z))
+            c.rod("미끄럼틀 지주",bottom,p-Vector((0,0.11,0)),0.065,red)
+            c.cylinder("지주 발",bottom,0.11,0.055,rubber,16)
+            tangent=Vector(point(route["points"],progress+0.001))-Vector(point(route["points"],progress-0.001))
+            side=Vector((-tangent.z,0,tangent.x)).normalized()
+            c.rod("수로 받침",p-side*0.25-Vector((0,0.11,0)),p+side*0.25-Vector((0,0.11,0)),0.03,red)
+        c.ring("미끄럼틀 입구",path[0]+Vector((0,-0.015,0)),0.13,0.016,lip)
+
+
 def build():
     board=next(m for m in c.maps() if m["id"] == "gym")
     base(board)
     cells(board)
     ups(board)
+    downs(board)

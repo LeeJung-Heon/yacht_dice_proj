@@ -48,7 +48,7 @@ final class SnakesBoardBuilder {
         } else { buildBase() }
         if map != .gym { buildCells() }
         if map != .gym { for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) } }
-        for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) }
+        if map != .gym { for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) } }
         switch map { case .gym: gymProps(); case .ice: iceProps(); case .pool: poolProps(); case .workshop: workshopProps(); case .moon: moonProps() }
         staticTriangles = fixed.triangles + 386 + imported.triangles
         staticDraws = fixed.draws + 2 + imported.draws
