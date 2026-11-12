@@ -38,6 +38,9 @@ struct SnakesBlenderAssetTests {
     func 판은_파일의_받침을_읽는다(map: Snakes.MapID) throws {
         let board = SnakesBoardBuilder(map: map)
         let model = try #require(board.root.findEntity(named: "asset.\(map.rawValue)"))
+        #expect(model.position == .zero)
+        #expect(abs(model.orientation.real) > 0.99999)
+        #expect(model.scale == SIMD3<Float>(repeating: 1))
         let bounds = model.visualBounds(relativeTo: board.root)
         #expect(bounds.min.y < -1.2)
         #expect(bounds.max.x > 5.5 && bounds.min.x < -5.5)
@@ -56,8 +59,9 @@ struct SnakesBlenderAssetTests {
         }
     }
 
-    @Test func 복제한_메시는_같은_텍스처_자원을_공유한다() {
-        let first = SnakesAssets.copy("gym")
+    @Test(arguments: Snakes.MapID.allCases)
+    func 복제한_메시는_같은_텍스처_자원을_공유한다(map: Snakes.MapID) {
+        let first = SnakesAssets.copy(map.rawValue)
         let single = SnakesAssetMetrics.measure(first)
         #expect(single.textureBytes > 0)
         for mesh in Self.meshes(first) {
