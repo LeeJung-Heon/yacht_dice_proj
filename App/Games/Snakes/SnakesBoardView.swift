@@ -6,6 +6,7 @@ struct SnakesBoardView: View {
     let playback: SnakesPlayback
     let top: Bool
     @State private var stage: SnakesBoardStage?
+    @State private var loadFailed = false
     /// 사람이 핀치로 확대하고 두 손가락으로 돌리며 끌어 옮긴 카메라. 두 번 누르거나 "원래대로"로 돌아간다.
     @State private var camera = SnakesBoardCamera()
     @State private var gestureStart: SnakesBoardCamera?
@@ -47,12 +48,18 @@ struct SnakesBoardView: View {
                     }
                     .onEnded { _ in dragStart = nil }, including: camera.zoom > 1.01 ? .all : .subviews)
                 .onTapGesture(count: 2) { camera.reset() }
+            } else if loadFailed {
+                Text("판을 불러오지 못했다.").foregroundStyle(.secondary)
             } else { Color.clear }
         }
         .task(id: playback.model.map) {
             if stage?.builder.map != playback.model.map {
-                stage = SnakesBoardStage(map: playback.model.map,seats: playback.model.seats)
-                camera.reset()
+                do {
+                    try await SnakesAssets.preload(["tokens"])
+                    stage = SnakesBoardStage(map: playback.model.map,seats: playback.model.seats)
+                    camera.reset()
+                    loadFailed = false
+                } catch { loadFailed = true }
             }
         }
         .accessibilityRepresentation {

@@ -1,28 +1,37 @@
 import RealityKit
 import UIKit
-import simd
 
-/// 낮은 토큰의 윤곽 자체가 원·네모·세모·마름모다. 작은 겹침에서도 색 없이 구별한다.
+/// Blender에서 만든 원·네모·세모·마름모의 윤곽을 읽고 자리 색을 입힌다.
 @MainActor
 enum SnakesTokenMesh {
-    static let triangles = 384
+    static let triangles: Int = {
+        let root = SnakesAssets.copy("tokens")
+        return SnakesToken.allCases.map { token in
+            root.findEntity(named: "token.\(token.rawValue)").map { SnakesAssetMetrics.measure($0).triangles } ?? 0
+        }.max() ?? 0
+    }()
+
     static func make(_ token: SnakesToken, seat: Int) -> Entity {
-        var mesh = SnakesMesh()
-        let segments = token == .circle ? 24 : token == .triangle ? 3 : 4
-        let angle: Float = token == .square ? .pi/4 : token == .triangle ? -.pi/2 : 0
-        let rotation = simd_quatf(angle: angle,axis: [0,1,0])
-        mesh.cylinder([0,0.085,0],radius: 0.27,height: 0.15,top: 0.23,segments: segments,rotation: rotation)
-        let points = (0...segments).map { i -> SIMD3<Float> in
-            let a = Float(i)/Float(segments)*2 * .pi + angle
-            return [cos(a)*0.20,0.165,sin(a)*0.20]
+        let root = SnakesAssets.copy("tokens")
+        guard let shape = root.findEntity(named: "token.\(token.rawValue)") else {
+            preconditionFailure("말 모델에 \(token.rawValue) 꼴이 없다.")
         }
-        mesh.tube(points,radius: 0.014)
-        var material = PhysicallyBasedMaterial()
-        material.baseColor = .init(tint: UIColor(snakesHex: [0xD3B26D,0x82A4ED,0x65C49A,0xBD91DF][max(0,min(3,seat))]))
-        material.roughness = 0.3; material.metallic = 0.16; material.faceCulling = .none
-        guard let resource = try? mesh.resource("token.\(token.rawValue)") else { return Entity() }
-        let entity = ModelEntity(mesh: resource,materials: [material]); entity.name = "token.\(seat)"
-        entity.components.set(GroundingShadowComponent(castsShadow: true))
-        return entity
+        shape.removeFromParent()
+        shape.name = "token.\(seat)"
+        let tint = UIColor(snakesHex: [0xD3B26D,0x82A4ED,0x65C49A,0xBD91DF][max(0,min(3,seat))])
+        func paint(_ entity: Entity) {
+            if var model = entity.components[ModelComponent.self] {
+                model.materials = model.materials.map { original in
+                    var material = original as? PhysicallyBasedMaterial ?? PhysicallyBasedMaterial()
+                    material.baseColor = .init(tint: tint)
+                    return material
+                }
+                entity.components.set(model)
+                entity.components.set(GroundingShadowComponent(castsShadow: true))
+            }
+            for child in entity.children { paint(child) }
+        }
+        paint(shape)
+        return shape
     }
 }
