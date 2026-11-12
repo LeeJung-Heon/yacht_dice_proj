@@ -30,4 +30,13 @@ struct SnakesBlenderAssetTests {
         }
     }
 
+    @Test func 정글짐은_파일의_받침을_읽는다() throws {
+        let board = SnakesBoardBuilder(map: .gym)
+        let model = try #require(board.root.findEntity(named: "asset.gym"))
+        let bounds = model.visualBounds(relativeTo: board.root)
+        #expect(bounds.min.y < -1.2)
+        #expect(bounds.max.x > 5.5 && bounds.min.x < -5.5)
+        #expect(!Self.meshes(model).isEmpty)
+    }
+
 }

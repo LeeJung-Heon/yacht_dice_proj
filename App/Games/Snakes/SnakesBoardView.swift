@@ -55,7 +55,7 @@ struct SnakesBoardView: View {
         .task(id: playback.model.map) {
             if stage?.builder.map != playback.model.map {
                 do {
-                    try await SnakesAssets.preload(["tokens"])
+                    try await SnakesAssets.preload(playback.model.map == .gym ? ["tokens", "gym"] : ["tokens"])
                     stage = SnakesBoardStage(map: playback.model.map,seats: playback.model.seats)
                     camera.reset()
                     loadFailed = false

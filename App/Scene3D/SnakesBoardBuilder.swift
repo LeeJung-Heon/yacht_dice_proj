@@ -41,13 +41,17 @@ final class SnakesBoardBuilder {
     init(map: Snakes.MapID) {
         self.map = map; board = SnakesMap.of(map); palette = .of(map)
         root.name = "snakes.\(map.rawValue)"
-        buildBase()
+        var imported = SnakesAssetMetrics()
+        if map == .gym {
+            let model = SnakesAssets.copy("gym"); model.name = "asset.gym"
+            root.addChild(model); imported.include(model)
+        } else { buildBase() }
         buildCells()
         for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) }
         for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) }
         switch map { case .gym: gymProps(); case .ice: iceProps(); case .pool: poolProps(); case .workshop: workshopProps(); case .moon: moonProps() }
-        staticTriangles = fixed.triangles + 386
-        staticDraws = fixed.draws + 2
+        staticTriangles = fixed.triangles + 386 + imported.triangles
+        staticDraws = fixed.draws + 2 + imported.draws
         root.addChild(fixed.entity(name: "static"))
         root.addChild(numbers())
         let shadow = ModelEntity(mesh: .generatePlane(width: 13.3,depth: 13.3),materials: [SceneMaterials.boardContactShadow])
