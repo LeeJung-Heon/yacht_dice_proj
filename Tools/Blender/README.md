@@ -24,7 +24,9 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender Tools/Blender/build.sh 
 `usdchecker`는 각 내보내기 뒤 자동 실행한다. 전체 파일 계약은 아래 명령으로 검사한다.
 
 ```sh
-blender -b --factory-startup --python Tools/Blender/test_assets.py
+blender -b --factory-startup --python-exit-code 1 --python Tools/Blender/test_assets.py
 ```
 
 `SnakesBlenderTests`, `SnakesBlenderAssetTests`, `SnakesBoardTests`는 좌표·모델·움직임을 검사한다. `SnakesDesignCaptureTests`는 동일한 초기 상태에서 다섯 맵의 기본·위·3배 확대 화면을 XCTest 첨부로 남긴다. 지정된 두 시뮬레이터만 사용한다.
+
+두 기기의 화면은 `Tools/Blender/capture.sh after`로 남긴다. 한 맵만 비교할 때는 `Tools/Blender/capture.sh gym-review gym`처럼 캡처 이름과 맵을 준다. 결과와 원본 PNG는 `build/blender/`에 저장하며 같은 이름의 결과 번들을 덮어쓰지 않는다.
