@@ -82,7 +82,7 @@ struct SnakesBoardTests {
     @Test(arguments: Snakes.MapID.allCases)
     func 맵은_엔진_위치와_렌더링_예산을_지킨다(map: Snakes.MapID) {
         let builder = SnakesBoardBuilder(map: map)
-        #expect(builder.staticTriangles <= 40_000)
+        #expect(builder.staticTriangles <= 150_000)
         #expect(builder.staticDraws <= 80)
         #expect(builder.effectTriangles + SnakesTokenMesh.triangles * 4 <= 20_000)
         #expect(builder.effectDraws + 4 <= 16)

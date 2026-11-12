@@ -1,5 +1,7 @@
 """구름 정글짐을 고무 받침 위의 작은 놀이대로 만든다."""
 import common as c
+from curves import point
+from mathutils import Vector
 
 
 def base(board):
@@ -34,7 +36,39 @@ def cells(board):
             c.ring("도착 표식",(x+0.32,y+0.004,z+0.32),0.06,0.008,gold)
 
 
+
+def ups(board):
+    blue=c.material("gym.ladder.blue",board["palette"]["up"],0.32,0.22)
+    red=c.material("gym.frame.red",0xDC5136,0.36,0.15)
+    cap=c.material("gym.joint.cream",0xF3E4BE,0.4)
+    rubber=c.material("gym.foot.rubber",0x405647,0.9)
+    for route in [r for r in board["routes"] if r["up"]]:
+        path=[Vector(point(route["points"],i/48)) for i in range(49)]
+        delta=path[-1]-path[0]
+        side=Vector((-delta.z,0,delta.x)).normalized()
+        for sign in [-1,1]:
+            rail=[p+side*sign*0.22 for p in path]
+            c.tube("청록 사다리 난간",rail,0.043,blue,10)
+            for p in [rail[0],rail[-1]]:
+                c.ball("난간 끝마개",p,(0.05,0.05,0.05),cap,1)
+        steps=max(7,int(delta.length*4))
+        for i in range(steps+1):
+            p=Vector(point(route["points"],i/steps))
+            c.rod("가로 발디딤 봉",p-side*0.22,p+side*0.22,0.034,blue)
+            if i%3==0:
+                for sign in [-1,1]:
+                    c.ball("사다리 이음",p+side*sign*0.22,(0.052,0.045,0.052),cap,1)
+        for p in [path[0],path[-1]]:
+            c.box("낮은 진입 발판",p+Vector((0.13,-0.10,0.26)),(0.42,0.055,0.24),red,0.018)
+            for sign in [-1,1]:
+                top=p+side*sign*0.22
+                bottom=Vector((top.x,max(-0.025,top.y-0.42),top.z))
+                c.rod("놀이대 다리",bottom,top,0.045,red)
+                c.cylinder("고무 받침",bottom,0.075,0.06,rubber,12)
+
+
 def build():
     board=next(m for m in c.maps() if m["id"] == "gym")
     base(board)
     cells(board)
+    ups(board)
