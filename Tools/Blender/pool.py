@@ -54,7 +54,57 @@ def cells(board):
             c.box('수조 바깥 턱',(sign*5.43,y-.03,z),(.19,.15,.96),cream,.035)
 
 
+def ups(board):
+    steel=c.material('pool.ladder.steel',0xC3CED1,.23,.8)
+    aqua=c.material('pool.ladder.aqua',0x248C9B,.3,.18)
+    cream=c.material('pool.coping.cream',0xF1E4BF,.61)
+    for index,route in enumerate(r for r in board['routes'] if r['up']):
+        path=[Vector(point(route['points'],i/40)) for i in range(41)]
+        delta=path[-1]-path[0]; side=Vector((-delta.z,0,delta.x)).normalized()
+        for sign in [-1,1]:
+            c.tube('은색 사다리 난간',[p+side*sign*.26 for p in path],.047,steel,10)
+            for p in [path[0],path[-1]]:
+                c.cylinder('사다리 고정판',p+side*sign*.26-Vector((0,.1,0)),.10,.06,aqua,12)
+        count=max(6,int(delta.length*3.8))
+        for i in range(count+1):
+            p=Vector(point(route['points'],i/count))
+            c.rod('미끄럼 방지 디딤봉',p-side*.26,p+side*.26,.042 if index%2 else .032,aqua if index==3 else steel,8)
+        for sign in [-1,1]:
+            end=path[-1]+side*sign*.26
+            c.tube('다이빙 손잡이',[end+Vector((0,.24*math.sin(j*math.pi/16),-.20*j/16)) for j in range(17)],.035,steel,8)
+        if index in [1,4]:
+            end=path[-1]
+            c.box('다이빙 발판',end-Vector((0,.055,0)),(.55,.075,.42),aqua,.035)
+            for dx in [-.19,0,.19]: c.box('발판 밝은 줄',end+Vector((dx,-.012,0)),(.035,.008,.32),cream,.003)
+
+
+def downs(board):
+    coral=c.material('pool.slide.coral',0xED7454,.2,.06)
+    cream=c.material('pool.slide.cream',0xFFE6BD,.25)
+    yellow=c.material('pool.slide.yellow',0xEFC34F,.24)
+    steel=c.material('pool.ladder.steel',0xC3CED1,.23,.8)
+    aqua=c.material('pool.ladder.aqua',0x248C9B,.3,.18)
+    for index,route in enumerate(r for r in board['routes'] if not r['up']):
+        path=[Vector(point(route['points'],i/48)) for i in range(49)]
+        width=.78 if index==0 else .62 if index==3 else .54
+        if index==1:
+            c.shell('닫힌 워터슬라이드',[p+Vector((0,.28,0)) for p in path[5:-5]],.32,coral,16)
+            for end in [path[:7],path[-7:]]: c.trough('튜브 입출구',end,.64,coral,cream)
+        else:
+            c.trough('산호색 워터슬라이드',path,width,coral,cream)
+            if index==0: c.tube('두 줄 슬라이드 가운데',[p+Vector((0,.05,0)) for p in path],.027,yellow,8)
+            if index==3:
+                for i in range(8,42,9): c.trough('슬라이드 이음',path[i:i+2],width,yellow,yellow)
+        for progress in [.2,.57,.8]:
+            p=Vector(point(route['points'],progress)); bottom=p-Vector((0,.48,0))
+            c.rod('물놀이장 슬라이드 지주',bottom,p-Vector((0,.10,0)),.063,steel)
+            c.cylinder('슬라이드 발 고정',bottom,.13,.07,aqua,12)
+        for p in [path[0],path[-1]]: c.box('슬라이드 끝 받이',p-Vector((0,.07,0)),(.59,.07,.35),coral,.035)
+
+
 def build():
     board=next(m for m in c.maps() if m['id']=='pool')
     base(board)
     cells(board)
+    ups(board)
+    downs(board)

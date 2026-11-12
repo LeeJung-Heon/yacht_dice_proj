@@ -52,8 +52,8 @@ final class SnakesBoardBuilder {
             }
         } else { buildBase() }
         if ![.gym, .ice, .pool].contains(map) { buildCells() }
-        if map != .gym && map != .ice { for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) } }
-        if map != .gym && map != .ice { for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) } }
+        if ![.gym, .ice, .pool].contains(map) { for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) } }
+        if ![.gym, .ice, .pool].contains(map) { for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) } }
         switch map { case .gym: break; case .ice: break; case .pool: poolProps(); case .workshop: workshopProps(); case .moon: moonProps() }
         root.addChild(fixed.entity(name: "static"))
         root.addChild(numbers())
