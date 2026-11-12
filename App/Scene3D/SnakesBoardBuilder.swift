@@ -41,7 +41,7 @@ final class SnakesBoardBuilder {
     init(map: Snakes.MapID) {
         self.map = map; board = SnakesMap.of(map); palette = .of(map)
         root.name = "snakes.\(map.rawValue)"
-        if map == .gym || map == .ice {
+        if [.gym, .ice, .pool].contains(map) {
             let model = SnakesAssets.copy(map.rawValue); model.name = "asset.\(map.rawValue)"
             root.addChild(model)
             if map == .ice {
@@ -51,7 +51,7 @@ final class SnakesBoardBuilder {
                 }
             }
         } else { buildBase() }
-        if map != .gym && map != .ice { buildCells() }
+        if ![.gym, .ice, .pool].contains(map) { buildCells() }
         if map != .gym && map != .ice { for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) } }
         if map != .gym && map != .ice { for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) } }
         switch map { case .gym: break; case .ice: break; case .pool: poolProps(); case .workshop: workshopProps(); case .moon: moonProps() }
