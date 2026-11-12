@@ -105,9 +105,67 @@ def downs(board):
             c.box('얼음 홈 끝 받이',p-Vector((0,.065,0)),(.60,.08,.32),white,.035)
 
 
+def props(board):
+    blue=c.material('ice.cliff.blue',0x64B2CB,.28,.10)
+    pale=c.material('ice.cliff.pale',0x9AD6E2,.25,.12)
+    deep=c.material('ice.cliff.shadow',0x245B77,.39,.08)
+    snow=c.material('ice.snow',0xEEF5EC,.93)
+    red=c.material('ice.cabin.red',0xE35B46,.3,.18)
+    steel=c.material('ice.cable.steel',0x78959F,.29,.75)
+    window=c.material('ice.cabin.window',0x214B61,.2,.45)
+    # 열린 동굴의 안쪽 벽과 두께까지 만들어 회전해도 뒷면이 비지 않는다.
+    x=-2.5; center=1.0; front=-5.35; back=-6.45
+    for i in range(12):
+        angles=[i*math.pi/12,(i+1)*math.pi/12]
+        v=[(x+math.cos(a)*r,center+math.sin(a)*r,z) for z in [front,back] for r in [1.20,2.02] for a in angles]
+        c.mesh('빙벽 동굴 아치',v,[(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)],pale if i%3 else blue,.045)
+        if i in [2,4,6,8,10]:
+            a=sum(angles)/2
+            c.ball('동굴 위 눈',(x+math.cos(a)*2.02,center+math.sin(a)*2.02+.03,-5.9),(.42,.13,.63),snow,2)
+    for sign in [-1,1]:
+        c.box('동굴 기둥',(x+sign*1.6,.5,-5.9),(.82,1.05,1.1),blue,.13)
+    c.box('동굴 안 어둠',(x,1.0,-6.43),(2.45,1.9,.10),deep,.14)
+    c.box('동굴 눈 바닥',(x,.1,-5.95),(2.5,.18,1.25),snow,.1)
+    for i in range(7):
+        px=x-.88+i*.29; top=2.1+math.sin(i*.7)*.15
+        c.cylinder('동굴 고드름',(px,top-.20,-5.37),.065,.42,pale,5,top=0,bevel=.01).rotation_euler.x=math.pi
+    for px,pz,h,r in [(-5.1,-5.7,3.8,.67),(-4.55,-6.05,3.5,.6),(-.2,-6.0,3.6,.58),(.45,-5.9,2.4,.50),(-5.55,-3.9,1.8,.45),(-5.65,-2.4,1.1,.36),(5.5,-5.6,2.2,.55)]:
+        crystal=c.cylinder('깨진 빙벽 기둥',(px,h/2,pz),r,h,blue if h>3 else pale,5,top=r*.68,bevel=.045)
+        for face in crystal.data.polygons: face.use_smooth=False
+        c.cylinder('빙벽 눈 덮개',(px,h+.025,pz),r*.77,.14,snow,5,top=r*.63,bevel=.025)
+        c.rod('빙벽의 밝은 결',(px-r*.4,.3,pz+r*.65),(px-r*.22,h-.3,pz+r*.65),.024,pale,5)
+    # 큰 빨간 정류장과 옆 케이블이 산악 리프트의 윤곽을 만든다.
+    sx=2.65; sz=-5.8; deck=2.65
+    for dx in [-.90,.90]:
+        for dz in [-.43,.43]:
+            c.rod('정류장 지주',(sx+dx,.08,sz+dz),(sx+dx,3.05,sz+dz),.09,steel)
+            c.cylinder('정류장 발',(sx+dx,.05,sz+dz),.17,.18,deep,12)
+    c.box('정류장 바닥',(sx,deck,sz),(2.4,.18,1.25),red,.06)
+    c.box('정류장 뒷벽',(sx,3.0,sz-.5),(2.05,.65,.10),red,.045)
+    for dx in [-.60,0,.60]: c.box('정류장 창',(sx+dx,3.03,sz-.435),(.48,.35,.04),window,.035)
+    c.box('정류장 눈 지붕',(sx,3.44,sz),(2.65,.20,1.5),snow,.09)
+    for dz in [-.51,.51]:
+        c.rod('정류장 난간',(sx-1.05,deck+.47,sz+dz),(sx+1.05,deck+.47,sz+dz),.035,red)
+        for dx in [-.9,-.45,0,.45,.9]: c.rod('난간 기둥',(sx+dx,deck,sz+dz),(sx+dx,deck+.47,sz+dz),.025,steel,8)
+    cable=[(3.55,3.12,-5.8),(4.35,2.8,-5.4),(5.45,1.5,-3.5)]
+    c.tube('정류장 바깥 케이블',[point(cable,i/32) for i in range(33)],.032,steel,8)
+    c.box('대기 객실',(5.1,1.28,-4.1),(.62,.55,.56),red,.07)
+    c.box('대기 객실 창',(5.1,1.37,-3.806),(.48,.24,.04),window,.04)
+    c.rod('대기 객실 팔',(5.1,1.55,-4.1),(5.1,2.0,-4.1),.035,steel)
+    for side in [-1,1]:
+        for z in [.0,1.4,2.8,4.2]:
+            c.rod('눈길 경계 말뚝',(side*5.45,.05,z),(side*5.45,.55,z),.033,red,8)
+        c.tube('눈길 경계 줄',[(side*5.45,.42,z) for z in [0,1.4,2.8,4.2]],.02,steel,6)
+    for x in [-3.6,-2.4,2.8,4.2]:
+        c.ball('앞쪽 낮은 눈',(x,.03,5.47),(.42,.14,.3),snow,2)
+    for dx in [-.22,.22]: c.tube('구조 썰매 날',[(-.2+dx,.10,5.25),(-.2+dx,.08,5.75),(-.2+dx,.18,5.95)],.035,steel,8)
+    c.box('구조 썰매',(-.2,.21,5.53),(.60,.12,.73),red,.06)
+
+
 def build():
     board=next(m for m in c.maps() if m['id']=='ice')
     base(board)
     cells(board)
     ups(board)
     downs(board)
+    props(board)
