@@ -48,7 +48,50 @@ def cells(board):
             for dx,dz,sx,sz in [(0,.465,.97,.035),(0,-.465,.97,.035),(.465,0,.035,.9),(-.465,0,.035,.9)]: c.box('도착 칸 테',(x+dx,y-.012,z+dz),(sx,.04,sz),brass,.008)
 
 
+def ups(board):
+    brass=c.material('workshop.brass',0xC09955,.3,.72)
+    iron=c.material('workshop.iron',0x354B49,.48,.6)
+    steel=c.material('workshop.roller.steel',0xA3B3AD,.28,.7)
+    for index,route in enumerate(r for r in board['routes'] if r['up']):
+        path=[Vector(point(route['points'],i/40)) for i in range(41)]
+        delta=path[-1]-path[0]; side=Vector((-delta.z,0,delta.x)).normalized()
+        for sign in [-1,1]:
+            c.tube('황동 승강 난간',[p+side*sign*.28 for p in path],.055,brass,10)
+            if index in [1,3]: c.tube('승강 보조 레일',[p+side*sign*.28+Vector((0,.20,0)) for p in path],.028,iron,8)
+        steps=max(6,int(delta.length*3.5))
+        for i in range(steps+1):
+            p=Vector(point(route['points'],i/steps))
+            c.rod('승강 롤러',p-side*.28,p+side*.28,.055,steel if index%2 else iron,10)
+        for p in [path[0],path[-1]]:
+            for sign in [-1,1]:
+                c.box('승강기 발',p+side*sign*.28-Vector((0,.12,0)),(.19,.10,.20),iron,.03)
+                c.cylinder('황동 고정 볼트',p+side*sign*.28-Vector((0,.055,0)),.04,.045,brass,8,bevel=.008)
+            c.ring('승강 시작과 끝 황동 테',p-Vector((0,.055,0)),.19,.035,brass)
+
+
+def downs(board):
+    wood=c.material('workshop.chute.wood',0x986844,.58)
+    dark=c.material('workshop.chute.dark',0x63462E,.65)
+    brass=c.material('workshop.brass',0xC09955,.3,.72)
+    iron=c.material('workshop.iron',0x354B49,.48,.6)
+    grain(wood,7,.12,wood=True); grain(dark,7,.12,wood=True)
+    for index,route in enumerate(r for r in board['routes'] if not r['up']):
+        path=[Vector(point(route['points'],i/48)) for i in range(49)]
+        width=.72 if index in [0,3] else .54
+        c.trough('목재 슈트',path,width,wood if index%2 else dark,brass)
+        if index==0: c.tube('두 줄 슈트 가운데',[p+Vector((0,.045,0)) for p in path],.025,brass,8)
+        for i in range(6,44,7):
+            c.trough('슈트 황동 띠',path[i:i+2],width,brass,brass)
+        for progress in [.24,.64]:
+            p=Vector(point(route['points'],progress))
+            c.rod('슈트 쇠받침',p-Vector((0,.42,0)),p-Vector((0,.1,0)),.07,iron)
+            c.box('쇠받침 발',p-Vector((0,.43,0)),(.23,.075,.23),iron,.025)
+        for p in [path[0],path[-1]]: c.box('목재 끝 받이',p-Vector((0,.07,0)),(.60,.075,.33),wood,.03)
+
+
 def build():
     board=next(m for m in c.maps() if m['id']=='workshop')
     base(board)
     cells(board)
+    ups(board)
+    downs(board)

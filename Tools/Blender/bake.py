@@ -47,7 +47,13 @@ def bake(name):
         for node in active.values(): node.image=image
         if kind=='color':
             scene.render.bake.use_pass_direct=False; scene.render.bake.use_pass_indirect=False; scene.render.bake.use_pass_color=True
-            bpy.ops.object.bake(type='DIFFUSE')
+            # 금속의 반사 비율이 바탕색을 검게 만들지 않도록 색만 따로 굽는다.
+            metals={mat:mat.node_tree.nodes.get('Principled BSDF').inputs['Metallic'].default_value for mat in materials}
+            try:
+                for mat in materials: mat.node_tree.nodes.get('Principled BSDF').inputs['Metallic'].default_value=0
+                bpy.ops.object.bake(type='DIFFUSE')
+            finally:
+                for mat,value in metals.items(): mat.node_tree.nodes.get('Principled BSDF').inputs['Metallic'].default_value=value
         elif kind=='ao':
             # 움직임의 현재 위치가 판에 영구적인 그림자로 구워지지 않게 따로 굽는다.
             groups=[[o for o in objects if o.parent is None],[o for o in objects if o.parent is not None]]
