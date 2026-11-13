@@ -124,6 +124,27 @@ enum SnakesFixtureScene: String, CaseIterable {
         return model
     }
 
+    /// 녹화할 맵과 경로를 고르되 실제 주사위와 엔진 사건으로 재생한다.
+    func model(arguments: [String]) -> SnakesTableModel {
+        guard self == .climb || self == .descend || self == .stackFour else { return model }
+        func argument(_ name: String) -> String? {
+            guard let index = arguments.firstIndex(of: name), arguments.indices.contains(index + 1) else { return nil }
+            return arguments[index + 1]
+        }
+        guard let raw = argument("-snakesFixtureMap"), let map = Snakes.MapID(rawValue: raw) else { return model }
+        let state: Snakes.State
+        if self == .stackFour {
+            state = Self.rolled(Self.table(map, players: 4, positions: [1, 5, 5, 5]), 1, 3)
+        } else {
+            let board = SnakesMap.of(map)
+            let routes = self == .climb ? board.ups : board.downs
+            let from = if let raw = argument("-snakesFixtureFrom") { Int(raw) } else { routes.keys.min() }
+            guard let from, routes[from] != nil else { return model }
+            state = Self.rolled(Self.table(map, positions: [from - 5, 1]), 2, 3)
+        }
+        return SnakesSession.model(state, mySeat: 0, players: Self.players(state.players), introSeen: true, result: nil)
+    }
+
     /// 온라인 장면의 시계: 차례 좌석은 30초 가운데 18초가 남았고, 자리 비움 장면의 하늘은 300초 가운데 45초가 남았다.
     var clock: SnakesClockReading? {
         guard isOnline else { return nil }
