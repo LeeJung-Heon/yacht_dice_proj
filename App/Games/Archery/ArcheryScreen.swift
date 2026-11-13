@@ -226,6 +226,7 @@ struct ArcheryScreen: View {
                     Spacer()
                     if firstShot && !aim.isDragging {
                         Text("당겨서 쏘기").font((typeSize.isAccessibilitySize ? Font.caption : Font.callout).weight(.heavy)).foregroundStyle(theme.ink)
+                            .padding(.horizontal, 10).padding(.vertical, 6).background(theme.table.opacity(0.85), in: Capsule())
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .accessibilityIdentifier("archery.hint")
                     }

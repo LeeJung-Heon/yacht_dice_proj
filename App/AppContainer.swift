@@ -1047,7 +1047,7 @@ final class AppContainer {
         var record = MatchRecord(game: Archery.id, mode: .passAndPlay(names: names),
                                  participants: names.map { .human(name: $0) },
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
-        record.archeryVenue = UserDefaults.standard.string(forKey: "archery.venue")
+        record.archeryVenue = UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 
@@ -1058,7 +1058,7 @@ final class AppContainer {
                                  participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
         if roomGame == nil { beginComputerTicket(game: Archery.id, level: difficulty) }
-        record.archeryVenue = UserDefaults.standard.string(forKey: "archery.venue")
+        record.archeryVenue = UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 

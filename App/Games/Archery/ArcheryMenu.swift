@@ -4,6 +4,8 @@ struct ArcheryMenu: View {
     let container: AppContainer
     @Environment(\.theme) private var inheritedTheme
     private var theme: Theme { inheritedTheme.accented(for: .archery) }
+    @AppStorage("archery.venue") private var selectedVenue = "random"
+    @State private var previewVenue = ArcheryVenue.allCases.randomElement()!
     @State private var names = ["나", "상대"]
     @State private var showingLocalSetup = false
 
@@ -17,6 +19,7 @@ struct ArcheryMenu: View {
                             Text("활쏘기").font(.system(.largeTitle, design: .rounded, weight: .heavy)).foregroundStyle(theme.ivory)
                             Text("세 라운드 · 각 아홉 발").font(.caption.weight(.semibold)).foregroundStyle(theme.brass)
                         }.padding(.top, 8).padding(.bottom, 10)
+                        venuePicker
                         if let saved = container.savedRecord, saved.game == "archery" {
                             ModeCard(icon: "bookmark.fill", title: "이어하기", subtitle: saved.mode.title, identifier: "menu.resume") {
                                 container.resumeSavedGame()
@@ -65,6 +68,37 @@ struct ArcheryMenu: View {
         .tint(theme.brass)
         .preferredColorScheme(.dark)
         // 판을 고르는 동안 들판 텍스처를 메인 스레드 밖에서 미리 그려 두어 첫 판을 열 때 그리지 않는다.
-        .task { await ArcheryFieldTextures.prepare() }
+        .task(id: selectedVenue) {
+            await ArcheryFieldTextures.prepare()
+            try? await ArcheryAssets.prepare(venue: ArcheryVenue(rawValue: selectedVenue) ?? previewVenue)
+        }
+    }
+
+    private var venuePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                venueButton(nil)
+                ForEach(ArcheryVenue.allCases, id: \.self) { venueButton($0) }
+            }.padding(.vertical, 4)
+        }
+        .accessibilityIdentifier("menu.archery.venues")
+    }
+
+    private func venueButton(_ venue: ArcheryVenue?) -> some View {
+        let key = venue?.rawValue ?? "random"
+        return Button { selectedVenue = key } label: {
+            VStack(spacing: 5) {
+                if let venue, let url = Bundle.main.url(forResource: "\(venue.rawValue)-thumb", withExtension: "jpg"),
+                   let image = UIImage(contentsOfFile: url.path) {
+                    Image(uiImage: image).resizable().scaledToFill().frame(width: 104, height: 64).clipped()
+                } else {
+                    Image(systemName: "shuffle").frame(width: 104, height: 64).background(theme.leather)
+                }
+                Text(venue?.title ?? "무작위").font(.caption.weight(.semibold))
+            }.padding(4).background(selectedVenue == key ? theme.brass.opacity(0.25) : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(selectedVenue == key ? theme.brass : .clear, lineWidth: 2))
+        }.buttonStyle(.plain).accessibilityIdentifier("menu.archery.venue.\(key)")
+            .accessibilityAddTraits(selectedVenue == key ? .isSelected : [])
     }
 }
