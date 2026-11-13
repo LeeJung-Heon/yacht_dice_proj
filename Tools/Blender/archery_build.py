@@ -109,14 +109,32 @@ def preview(name):
         camera.location=c.xyz(eye); camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler()
         data.sensor_fit='VERTICAL'; data.angle=math.radians(fov)
         scene.render.filepath=str(c.BUILD/'previews'/f'archery-{name}-{venue}-{label}.png'); bpy.ops.render.render(write_still=True)
-        if name=='range' and label=='aim-1':
-            scene.render.image_settings.file_format='JPEG';scene.render.image_settings.quality=80
-            scene.render.filepath=str(folder/f'{venue}-portrait.jpg');bpy.ops.render.render(write_still=True)
-            scene.render.resolution_x=360;scene.render.resolution_y=240
-            scene.render.filepath=str(folder/f'{venue}-thumb.jpg');bpy.ops.render.render(write_still=True)
-            scene.render.resolution_x=480;scene.render.resolution_y=900;scene.render.image_settings.file_format='PNG'
         for obj in list(scene.objects):
             if obj not in previous: bpy.data.objects.remove(obj,do_unlink=True)
+    if name=='range':
+        # 대표 경관의 넓은 가로 화각에서도 하늘 돔의 바깥이 드러나지 않게 한다.
+        source=next(o for o in scene.objects if o.type=='MESH' and 'sky' in o.name)
+        backdrop_material=source.data.materials[0].copy()
+        nodes=backdrop_material.node_tree.nodes;links=backdrop_material.node_tree.links
+        texture=next(n for n in nodes if n.type=='TEX_IMAGE' and n.image)
+        emission=nodes.new('ShaderNodeEmission');links.new(texture.outputs['Color'],emission.inputs[0]);links.new(emission.outputs[0],nodes.get('Material Output').inputs['Surface'])
+        backdrop=c.mesh('preview.backdrop',[(-500,-20,-155),(500,-20,-155),(500,500,-155),(-500,500,-155)],[(0,1,2,3)],backdrop_material)
+        uv=backdrop.data.uv_layers.new()
+        for loop,point in zip(uv.data,[(0,0),(1,0),(1,1),(0,1)]): loop.uv=(point[0],(-20+point[1]*520)/90)
+        texture.extension='EXTEND'
+        poses={
+            'dusk':((-10.5,3,-57),(-10.5,3.8,-65),50),
+            'forest':((1,4,-10),(-9,8,-48),62),
+            'snow':((2,4,-12),(10,3,-65),62),
+            'coast':((2,3,-32),(15,4,-90),65)}
+        eye,at,fov=poses[venue]
+        camera.location=c.xyz(eye);camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler();data.angle=math.radians(fov)
+        scene.render.image_settings.file_format='JPEG';scene.render.image_settings.quality=85
+        scene.render.filepath=str(folder/f'{venue}-portrait.jpg');bpy.ops.render.render(write_still=True)
+        scene.render.resolution_x=360;scene.render.resolution_y=240
+        scene.render.filepath=str(folder/f'{venue}-thumb.jpg');bpy.ops.render.render(write_still=True)
+        scene.render.resolution_x=480;scene.render.resolution_y=900;scene.render.image_settings.file_format='PNG'
+    if name=='range': bpy.data.objects.remove(backdrop,do_unlink=True)
     bpy.data.objects.remove(camera,do_unlink=True)
     for obj in scene.objects:
         if obj.type=='MESH' and obj.parent and obj.parent.name.startswith('flag_pose_'): obj.hide_render=False
@@ -124,6 +142,9 @@ def preview(name):
 
 for item in (['arrow','target','range'] if name=='archery' else [name.removeprefix('archery-')]):
     c.reset()
+    if '--preview-only' in args:
+        bpy.ops.wm.open_mainfile(filepath=str(c.BUILD/f'archery-range-{venue}.blend'))
+        lighting();preview('range');continue
     if item=='axis':
         for i,p in enumerate([(0,0,0),(0,1.5,-20),(0,1.5,-60),(8,0,-40)]): c.empty(f'marker_{i}',p)
         c.box('axis',(0,0,0),(.01,.01,.01),c.material('axis',0xffffff),0)

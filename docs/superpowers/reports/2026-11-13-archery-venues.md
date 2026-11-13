@@ -92,3 +92,10 @@ caffeinate -dimsu python3 Tools/Blender/archery-venues-report.py
 - `20803f0` 숲 수관을 사로 경계 밖으로 옮긴다.
 - `0dd95a1` 메뉴 선택·이어하기·기록 호환과 검증을 연결한다.
 - 마감 커밋은 이 보고서와 비교 그림·시험 결과·계측을 담는다.
+
+## v2 해 질 녘 복원
+
+하늘을 Standard 보기 변환으로 굽고 높이 기준 UV를 복원했다. 원래 다섯 색의 노을·별 140개·달무리를 유지했다. 1R·3R을 원본 v2 캡처와 비교했다. 두 기기의 해 질 녘 UI 시험이 통과했다. 정자를 가까이 담는 메뉴 그림으로 바꿨다.
+
+![해 질 녘 1R v1/v2](archery-venues/dusk-v1-v2-1.jpg)
+![해 질 녘 3R v1/v2](archery-venues/dusk-v1-v2-3.jpg)
