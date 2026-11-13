@@ -35,6 +35,19 @@ import GameCore
         try await Task.sleep(for: .milliseconds(450))
         #expect(loading.ready && !loading.visible)
     }
+    @Test func 흐림이_끝날_때까지_덮개를_제거하지_않는다() async throws {
+        for reduced in [false, true] {
+            let loading = SnakesLoading()
+            loading.begin()
+            try await Task.sleep(for: .milliseconds(900))
+            var completed = false
+            loading.rendered(reduced: reduced) { completed = true }
+            try await Task.sleep(for: .milliseconds(60))
+            #expect(loading.visible && !loading.ready && !completed)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!loading.visible && loading.ready && completed)
+        }
+    }
     @Test func 실패_재시도와_취소가_이전_완료를_무효화한다() async throws {
         let loading = SnakesLoading()
         loading.begin(); loading.fail()

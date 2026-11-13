@@ -27,6 +27,7 @@ struct SnakesTableView: View {
 
     private var large: Bool { typeSize.isAccessibilitySize }
     private var reduced: Bool { reduceMotion || ProcessInfo.processInfo.arguments.contains("-snakesReduceMotion") }
+    private var darkLoading: Bool { loading.visible && (model.map == .moon || model.map == .workshop) }
     private var shown: SnakesTableModel { playback.model }
 
     var body: some View {
@@ -53,27 +54,19 @@ struct SnakesTableView: View {
                 }
             }
         }
+        .environment(\.colorScheme, .light)
         .overlay {
-            if loading.visible, shown.result == nil {
-                SceneLoadingCover(identifier: "snakes.loading", title: SnakesGuide.title(model.map),
-                    background: SnakesLoadingArt.image("snakes-loading-\(model.map.rawValue).jpg"),
-                    accent: RGB(hex: SnakesPalette.of(model.map).up).color, failed: loading.failed,
-                    retry: { loading.attempt += 1 }, leave: requestLeave) {
-                        SnakesLoadingIndicator(accent: RGB(hex: SnakesPalette.of(model.map).up).color, reduced: reduced)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityAddTraits(.isModal)
-                    .accessibilityHidden(leaving)
-                    .accessibilityLabel("\(SnakesGuide.title(model.map)) 판을 준비하고 있다")
-                    .accessibilityIdentifier("snakes.loading")
+            if shown.result == nil {
+                SnakesLoadingOverlay(loading: loading, map: model.map, reduced: reduced,
+                                     leaving: leaving, leave: requestLeave)
             }
         }
         .overlay {
             if leaving, let online = model.online { onlineLeave(stake: online.stake) }
         }
         .foregroundStyle(SnakesStyle.ink).background(SnakesStyle.paper.ignoresSafeArea())
-        .preferredColorScheme(.light)
-        .preference(key: LightGameSurfacePreference.self,value: true)
+        .preferredColorScheme(darkLoading ? .dark : .light)
+        .preference(key: LightGameSurfacePreference.self,value: !darkLoading)
         .sheet(isPresented: $guide) { SnakesGuideView(map: model.map) }
         .sheet(isPresented: $expanded) {
             VStack {

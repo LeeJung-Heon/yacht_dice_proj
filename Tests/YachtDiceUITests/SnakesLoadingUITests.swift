@@ -53,10 +53,13 @@ final class SnakesLoadingUITests: XCTestCase {
 
     @MainActor func test_실패한_판을_다시_읽는다() {
         let app = XCUIApplication()
-        app.launchArguments = ["-noPush", "-noGameCenter", "-snakesFixture", "two-my-turn", "-snakesLoadFail"]
+        app.launchArguments = ["-noPush", "-noGameCenter", "-snakesFixture", "two-my-turn", "-snakesLoadFail", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         let retry = app.buttons["snakes.loading.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        XCTAssertTrue(retry.isHittable)
+        XCTAssertTrue(app.staticTexts["판을 불러오지 못했다"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "loading-failure"; shot.lifetime = .keepAlways; add(shot)
         retry.tap()
