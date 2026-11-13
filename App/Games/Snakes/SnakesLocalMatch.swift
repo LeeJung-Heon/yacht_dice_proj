@@ -132,6 +132,7 @@ final class SnakesLocalMatch {
         self.state = state
         self.computers = computers
         self.map = map
+        SnakesAssets.warm(map)
         self.introSeen = introSeen
         self.began = began
         self.seed = seed

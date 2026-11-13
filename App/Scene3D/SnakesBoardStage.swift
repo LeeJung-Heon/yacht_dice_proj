@@ -32,11 +32,14 @@ final class SnakesBoardStage {
 
     func attach(to content: some RealityViewContentProtocol) { content.add(builder.root); content.add(camera) }
 
-    func observeFrames(in content: some RealityViewContentProtocol, metrics: SnakesSceneMetrics?) {
-        guard let metrics else { return }
+    func observeFrames(in content: some RealityViewContentProtocol, metrics: SnakesSceneMetrics?, onReady: @escaping @MainActor () -> Void = {}) {
+        var frames = 0
+        var ready: (@MainActor () -> Void)? = onReady
         subscription = content.subscribe(to: SceneEvents.Update.self) { [weak self,weak metrics] event in
-            guard let self,let metrics else { return }
-            metrics.record(event.deltaTime,builder: self.builder,moving: self.motionID != nil)
+            guard let self else { return }
+            frames += 1
+            if frames == 3 { ready?(); ready = nil }
+            metrics?.record(event.deltaTime,builder: self.builder,moving: self.motionID != nil)
         }
     }
 

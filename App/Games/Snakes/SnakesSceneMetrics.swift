@@ -8,6 +8,12 @@ final class SnakesSceneMetrics {
     private var intervals: [Double] = []
     private var movingIntervals: [Double] = []
     private var warmup = 0
+    private var loading: [String: Double] = [:]
+
+    func noteLoading(_ phase: String, since start: ContinuousClock.Instant) {
+        let parts = start.duration(to: .now).components
+        loading[phase] = Double(parts.seconds) * 1000 + Double(parts.attoseconds) / 1e15
+    }
 
     func record(_ seconds: Double, builder: SnakesBoardBuilder, moving: Bool) {
         guard report.isEmpty, seconds.isFinite, seconds > 0 else { return }
@@ -23,7 +29,7 @@ final class SnakesSceneMetrics {
             "staticTriangles": builder.staticTriangles, "staticDraws": builder.staticDraws,
             "effectTriangles": builder.effectTriangles + SnakesTokenMesh.triangles*4,
             "effectDraws": builder.effectDraws + 4, "textureBytes": builder.textureBytes,
-            "assetLoadMs": SnakesAssets.loadMilliseconds
+            "assetLoadMs": SnakesAssets.loadMilliseconds, "loading": loading
         ]
         if !movingIntervals.isEmpty {
             let moving = movingIntervals.sorted()

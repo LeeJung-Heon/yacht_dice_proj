@@ -16,6 +16,7 @@ struct SnakesTableView: View {
     @State private var leaving = false
     @State private var top = false
     @State private var expanded = false
+    @State private var loading = SnakesLoading()
 
     init(model: SnakesTableModel, onAction: @escaping (SnakesTableAction) -> Void,
          onPresented: @escaping () -> Void = {}, onAgain: @escaping () -> Void = {}, clock: SnakesClockReading? = nil) {
@@ -39,7 +40,7 @@ struct SnakesTableView: View {
                     VStack(spacing: 0) {
                         Group {
                             if expanded { Color.clear }
-                            else { SnakesBoardView(playback: playback, top: top) }
+                            else { SnakesBoardView(loading: loading, onReady: { loading.rendered(reduced: reduced) { playback.synchronize(playback.model, notify: true) } }, playback: playback, top: top) }
                         }.frame(maxWidth: .infinity,maxHeight: .infinity)
                         boardTools
                     }.frame(maxWidth: .infinity,maxHeight: .infinity)
@@ -50,6 +51,19 @@ struct SnakesTableView: View {
                 .overlay {
                     if model.showsIntro { SnakesIntroView(map: model.map) { onAction(.dismissIntro) } }
                 }
+            }
+        }
+        .overlay {
+            if loading.visible, shown.result == nil {
+                SceneLoadingCover(identifier: "snakes.loading", title: SnakesGuide.title(model.map),
+                    background: SnakesLoadingArt.image("snakes-loading-\(model.map.rawValue).jpg"),
+                    accent: RGB(hex: SnakesPalette.of(model.map).up).color, failed: loading.failed,
+                    retry: { loading.attempt += 1 }, leave: { leaving = true }) {
+                        SnakesLoadingIndicator(accent: RGB(hex: SnakesPalette.of(model.map).up).color, reduced: reduced)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("\(SnakesGuide.title(model.map)) 판을 준비하고 있다")
+                    .accessibilityIdentifier("snakes.loading")
             }
         }
         .overlay {
@@ -71,9 +85,10 @@ struct SnakesTableView: View {
         } message: {
             Text("진 것으로 끝나고 이어 하기가 지워진다.")
         }
-        .onChange(of: model, initial: true) { _, target in playback.receive(target, reduced: reduced) }
+        .onChange(of: model, initial: true) { _, target in if !loading.ready || target.map != playback.model.map { playback.synchronize(target) }
+            else { playback.receive(target, reduced: reduced) } }
         .onChange(of: reduced) { _, value in playback.setReduceMotion(value) }
-        .onDisappear { playback.cancel() }
+        .onDisappear { playback.cancel(); loading.cancel() }
     }
 
     private var header: some View {
@@ -205,7 +220,7 @@ struct SnakesTableView: View {
         HStack(spacing: 12) {
             SnakesDiceView(playback: playback).frame(maxWidth: .infinity).frame(height: large ? 120 : 112)
             SnakesButton(title: "굴리기", id: "snakes.roll", prominent: true,
-                         enabled: model.canRoll && !playback.isPlaying && !model.showsIntro) { onAction(.roll) }
+                         enabled: loading.ready && model.canRoll && !playback.isPlaying && !model.showsIntro) { onAction(.roll) }
                 .frame(width: large ? 126 : 104)
         }.padding(12).background(SnakesStyle.well, in: RoundedRectangle(cornerRadius: 32))
     }
