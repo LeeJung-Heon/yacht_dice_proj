@@ -1,0 +1,18 @@
+{
+  "17": {
+    "existingUI": 28,
+    "loadingUI": 5,
+    "loadingUnit": 7,
+    "correctedFirstRunFailure": "전환 완료 전에 준비됨 값을 확인하던 새 시험의 대기 조건을 수정한 뒤 재실행해 통과했다.",
+    "finalSnakesUnit": 106,
+    "finalSharedLeaveUI": 1
+  },
+  "17e": {
+    "existingUI": 28,
+    "loadingUI": 5,
+    "loadingUnit": 7,
+    "correctedFirstRunFailure": "전환 완료 전에 준비됨 값을 확인하던 새 시험의 대기 조건을 수정한 뒤 재실행해 통과했다.",
+    "finalSnakesUnit": 106,
+    "finalSharedLeaveUI": 1
+  }
+}

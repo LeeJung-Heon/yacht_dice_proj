@@ -1,0 +1,17 @@
+{
+  "assets": {
+    "snakes-loading-token.square.png": 26040,
+    "snakes-loading-moon.jpg": 62231,
+    "snakes-loading-token.diamond.png": 24613,
+    "snakes-loading-gym.jpg": 93217,
+    "snakes-loading-token.circle.png": 24360,
+    "snakes-loading-workshop.jpg": 97767,
+    "snakes-loading-token.triangle.png": 23334,
+    "snakes-loading-ice.jpg": 91657,
+    "snakes-loading-pool.jpg": 97589
+  },
+  "assetsTotal": 540808,
+  "baselineApp": 124095660,
+  "finalApp": 124950262,
+  "appDelta": 854602
+}
