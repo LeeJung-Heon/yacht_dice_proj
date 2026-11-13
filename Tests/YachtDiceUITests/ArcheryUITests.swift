@@ -239,6 +239,18 @@ final class ArcheryUITests: XCTestCase {
     }
 
     @MainActor
+    func test_디자인_짧은_발의_비행과_지면_탄착을_캡처한다() {
+        let app = start()
+        let bow = app.descendants(matching: .any)["archery.bow"]
+        let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 20)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["archery.impact"].label, "+0")
+        capture(app, "design-ground-flight")
+    }
+
+    @MainActor
     func test_디자인_빗나간_발과_동작_줄이기를_캡처한다() {
         for reduced in [false, true] {
             let app = start(reduceMotion: reduced)

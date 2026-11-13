@@ -104,6 +104,11 @@ struct ArcheryBlenderTests {
     }
 
     @Test func 바람자루는_2D_바람과_같은_방향을_가리킨다() {
+        let half = ArcheryScene.windsockRotation(wind: .init(x: 2000, z: 0), time: 0, reduceMotion: true).act(SIMD3<Float>(1,0,0))
+        #expect(abs(half.x - sqrt(0.5)) < 0.001 && abs(half.y + sqrt(0.5)) < 0.001)
+        let movingA = ArcheryScene.windsockRotation(wind: .init(x: 4000, z: 0), time: 0, reduceMotion: false)
+        let movingB = ArcheryScene.windsockRotation(wind: .init(x: 4000, z: 0), time: 0.5, reduceMotion: false)
+        #expect(simd_distance(movingA.vector, movingB.vector) > 0.001)
         for wind in [Archery.Wind(x: 4000, z: 0), .init(x: 0, z: 4000), .init(x: -3000, z: -4000), .init(x: 0, z: 0)] {
             let visual = ArcheryWindVisual(wind: wind, reduceMotion: true)
             let rotation = ArcheryScene.windsockRotation(wind: wind, time: 1, reduceMotion: true)

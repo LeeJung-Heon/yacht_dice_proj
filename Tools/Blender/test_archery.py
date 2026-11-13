@@ -17,6 +17,7 @@ class ArcheryTests(unittest.TestCase):
             self.assertEqual(UsdGeom.GetStageUpAxis(stage), 'Y')
             self.assertEqual(UsdGeom.GetStageMetersPerUnit(stage), 1)
             cache = UsdGeom.XformCache()
+            backstop_depths = []
             socks = [p for p in stage.Traverse() if p.GetName().startswith('windsock_') and '__' not in p.GetName()]
             if name == 'range': self.assertGreaterEqual(len(socks), 3)
             for prim in stage.Traverse():
@@ -28,6 +29,18 @@ class ArcheryTests(unittest.TestCase):
                 count[1] += 1
                 matrix = cache.GetLocalToWorldTransform(prim)
                 points = [matrix.Transform(p) for p in mesh.GetPointsAttr().Get()]
+                if name == 'target':
+                    indices=mesh.GetFaceVertexIndicesAttr().Get()
+                    offset=0
+                    for count in mesh.GetFaceVertexCountsAttr().Get():
+                        face=indices[offset:offset+count]; offset+=count
+                        for j in range(1,count-1):
+                            a,b,c=[points[k] for k in [face[0],face[j],face[j+1]]]
+                            denominator=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1])
+                            if abs(denominator)<1e-9: continue
+                            u=((b[1]-c[1])*(1.5-c[0])+(c[0]-b[0])*(1.5-c[1]))/denominator
+                            v=((c[1]-a[1])*(1.5-c[0])+(a[0]-c[0])*(1.5-c[1]))/denominator
+                            if min(u,v,1-u-v)>=-1e-6: backstop_depths.append(u*a[2]+v*b[2]+(1-u-v)*c[2])
                 if name == 'range':
                     for x,y,z in points:
                         if abs(x) <= 6 and -72 <= z <= 2:
@@ -37,6 +50,10 @@ class ArcheryTests(unittest.TestCase):
                 if name == 'arrow':
                     self.assertGreaterEqual(min(p[2] for p in points), -.001)
                     self.assertLessEqual(max(p[2] for p in points), .81)
+            if name == 'target':
+                self.assertTrue(backstop_depths)
+                self.assertLessEqual(min(backstop_depths), 0)
+                self.assertGreaterEqual(max(backstop_depths), 0, '빗나간 화살의 촉이 방어벽에 닿아야 한다.')
         self.assertLessEqual(totals['static'][0], 150000)
         self.assertLessEqual(totals['static'][1], 40)
         self.assertLessEqual(totals['moving'][0], 15000)

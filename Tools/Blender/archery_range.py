@@ -1,5 +1,4 @@
 """앱의 미터 좌표로 활쏘기 요소를 만든다."""
-import math
 import random
 import bpy
 import common as c

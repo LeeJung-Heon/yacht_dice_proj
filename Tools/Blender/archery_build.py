@@ -1,7 +1,6 @@
 """활쏘기 전용 조명을 굽고 공용 Y-up 변환으로 내보낸다."""
 import sys
 import math
-import json
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import bpy
