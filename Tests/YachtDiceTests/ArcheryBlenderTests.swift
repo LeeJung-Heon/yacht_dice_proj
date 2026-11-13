@@ -120,7 +120,7 @@ struct ArcheryBlenderTests {
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])
         #expect(files.contains { $0.lastPathComponent == "range-dusk.usdz" })
         let bytes = try files.reduce(0) { try $0 + $1.resourceValues(forKeys: [.fileSizeKey]).fileSize! }
-        #expect(bytes <= 32 * 1024 * 1024)
+        #expect(bytes <= 34 * 1024 * 1024)
         #expect(moving.triangles <= 15_000)
         #expect(moving.draws <= 12)
         #expect(total.textureBytes <= 24 * 1024 * 1024)

@@ -3,11 +3,6 @@ import random
 import bpy
 import common as c
 
-COLORS={
- 'dusk':(0xE6A47C,0x172A4A), 'forest':(0xD8EBD0,0x428FC9),
- 'snow':(0xF5D6AE,0x84B4DA), 'coast':(0xD9EEE9,0x4096B8)}
-
-
 def sky(venue):
     scene=bpy.context.scene
     scene.view_settings.view_transform='Standard'
@@ -30,14 +25,20 @@ def sky(venue):
     color=ramp.outputs['Color']
     if venue!='dusk':
         mapping=nodes.new('ShaderNodeVectorMath');mapping.operation='MULTIPLY'
-        mapping.inputs[1].default_value=(4,18 if venue=='snow' else 7,1)
+        mapping.inputs[1].default_value=(3,9 if venue=='snow' else 2,1)
         links.new(coord.outputs['UV'],mapping.inputs[0])
         noise=nodes.new('ShaderNodeTexNoise');noise.inputs['Scale'].default_value=3;noise.inputs['Detail'].default_value=4
         links.new(mapping.outputs[0],noise.inputs['Vector'])
         cloud=nodes.new('ShaderNodeValToRGB');cloud.color_ramp.elements[0].position=.51;cloud.color_ramp.elements[1].position=.63
         links.new(noise.outputs['Fac'],cloud.inputs[0])
         mix=nodes.new('ShaderNodeMixRGB');mix.inputs[2].default_value=(.92,.94,.96,1)
-        links.new(cloud.outputs['Color'],mix.inputs[0]);links.new(color,mix.inputs[1]);color=mix.outputs[0]
+        fade=nodes.new('ShaderNodeValToRGB')
+        fade.color_ramp.elements[0].position=.7;fade.color_ramp.elements[0].color=(1,1,1,1)
+        fade.color_ramp.elements[1].position=.95;fade.color_ramp.elements[1].color=(0,0,0,1)
+        links.new(split.outputs['Y'],fade.inputs[0])
+        amount=nodes.new('ShaderNodeMath');amount.operation='MULTIPLY'
+        links.new(fade.outputs['Color'],amount.inputs[0]);links.new(cloud.outputs['Color'],amount.inputs[1])
+        links.new(amount.outputs[0],mix.inputs[0]);links.new(color,mix.inputs[1]);color=mix.outputs[0]
     emit=nodes.new('ShaderNodeEmission');links.new(color,emit.inputs[0]);links.new(emit.outputs[0],nodes.get('Material Output').inputs['Surface'])
     plane=c.mesh('sky.bake',[(-1,0,0),(1,0,0),(1,2,0),(-1,2,0)],[(0,1,2,3)],mat)
     uv=plane.data.uv_layers.new()
@@ -62,6 +63,9 @@ def sky(venue):
 
 
 def landscape(venue,m):
+    if venue=='forest':
+        __import__('archery_nature').forest(m)
+        return
     rng=random.Random(713)
     snow=venue=='snow'; forest=venue=='forest'
     foliage=c.material('venue.foliage',0xDDEBF2 if snow else 0x4F7937)

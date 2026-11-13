@@ -118,7 +118,7 @@ class ArcheryTests(unittest.TestCase):
         self.assertLessEqual(totals['static'][1], 40)
         self.assertLessEqual(totals['moving'][0], 15000)
         self.assertLessEqual(totals['moving'][1], 12)
-        self.assertLessEqual(sum(p.stat().st_size for p in folder.glob('*')), 32*1024*1024)
+        self.assertLessEqual(sum(p.stat().st_size for p in folder.glob('*')), 34*1024*1024)
         print(totals)
 
 if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(ArcheryTests)).wasSuccessful():

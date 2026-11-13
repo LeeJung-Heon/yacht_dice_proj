@@ -39,6 +39,14 @@ struct ArcheryVenueTests {
             await ArcheryFieldTextures.prepare()
             let scene = ArcheryScene(venue: venue)
             #expect(SnakesAssetMetrics.measure(scene.root).textureBytes <= 24 * 1024 * 1024)
+            if venue == .forest {
+                let decor = try #require(scene.root.findEntity(named: "venue_backstop"))
+                #expect(decor.parent?.name == "stand")
+                for round in 1...3 {
+                    scene.setRound(round)
+                    #expect(abs(decor.position(relativeTo: scene.root).z + Float(Archery.distance(round: round)) / 1000) < 0.001)
+                }
+            }
             if venue == .coast {
                 let bunting = try #require(scene.root.findEntity(named: "bunting.0"))
                 scene.setWind(.init(x: 4000, z: 0), reduceMotion: true)

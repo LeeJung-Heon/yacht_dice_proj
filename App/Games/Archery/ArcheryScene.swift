@@ -17,6 +17,7 @@ final class ArcheryScene {
     private var flagPoses: [ModelComponent] = []
     private var flagPose = -1
     private var buntings: [Entity] = []
+    private var venueBackstop: Entity?
     private var windsocks: [(Entity, Transform)] = []
     private var wind = Archery.Wind(x: 0, z: 0)
     private var reduceMotion = false
@@ -240,6 +241,9 @@ final class ArcheryScene {
             if let sky { material.color = .init(tint: .white, texture: .init(sky)) }
             backdrop.model?.materials = [material]
         }
+        venueBackstop = range.findEntity(named: "venue_backstop")
+        venueBackstop?.removeFromParent()
+        venueBackstop?.position = .zero
         range.name = "asset.range"
         root.addChild(range)
         buntings = (0..<2).compactMap { range.findEntity(named: "bunting.\($0)") }
@@ -266,6 +270,7 @@ final class ArcheryScene {
         target.addChild(face); root.addChild(target)
         let stand = ArcheryAssets.copy("target"); stand.name = "stand"
         root.addChild(stand)
+        if let venueBackstop { stand.addChild(venueBackstop) }
         // 자세 원본은 장면에서 빼고 천 하나의 메시만 교체한다.
         func cloth(in node: Entity) -> ModelComponent? {
             node.components[ModelComponent.self] ?? node.children.compactMap { cloth(in: $0) }.first

@@ -43,6 +43,7 @@ def bake(name,size,objects=None):
     scene.render.bake.margin=3
     bpy.ops.object.bake(type='COMBINED')
     path=c.BUILD/'textures'/f'archery-{name}.png'; path.parent.mkdir(parents=True,exist_ok=True)
+    if name.startswith('range-') and name.endswith('-detail') and venue!='dusk': image.scale(512,512)
     image.filepath_raw=str(path); image.file_format='PNG'; image.save()
     mat=bpy.data.materials.new('구운 저녁빛'); mat.use_nodes=True
     nodes=mat.node_tree.nodes; links=mat.node_tree.links
@@ -103,12 +104,15 @@ def preview(name):
         if name=='range':
             group=c.group_new('preview.target',(0,0,0),previous)
             group.location=c.xyz((0,0,at[2]))
+            decor=bpy.data.objects.get('venue_backstop')
+            if decor: decor.location=c.xyz((0,0,at[2]))
         for obj in scene.objects:
             if obj.type=='MESH' and obj.parent and obj.parent.name.startswith('flag_pose_'):
                 obj.hide_render=obj.parent.name!='flag_pose_4'
         camera.location=c.xyz(eye); camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler()
         data.sensor_fit='VERTICAL'; data.angle=math.radians(fov)
         scene.render.filepath=str(c.BUILD/'previews'/f'archery-{name}-{venue}-{label}.png'); bpy.ops.render.render(write_still=True)
+        if name=='range' and decor: decor.location=c.xyz((0,0,-220))
         for obj in list(scene.objects):
             if obj not in previous: bpy.data.objects.remove(obj,do_unlink=True)
     if name=='range':
@@ -124,7 +128,7 @@ def preview(name):
         texture.extension='EXTEND'
         poses={
             'dusk':((-10.5,3,-57),(-10.5,3.8,-65),50),
-            'forest':((1,4,-10),(-9,8,-48),62),
+            'forest':((-7,3,-42),(-10,7,-65),48),
             'snow':((2,4,-12),(10,3,-65),62),
             'coast':((2,3,-32),(15,4,-90),65)}
         eye,at,fov=poses[venue]
@@ -144,6 +148,14 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
     c.reset()
     if '--preview-only' in args:
         bpy.ops.wm.open_mainfile(filepath=str(c.BUILD/f'archery-range-{venue}.blend'))
+        # 이미 구운 장면에는 조명을 다시 더하지 않고 앱의 Unlit 표시를 따른다.
+        for mat in bpy.data.materials:
+            if not mat.use_nodes:continue
+            nodes=mat.node_tree.nodes;links=mat.node_tree.links;shader=nodes.get('Principled BSDF')
+            if shader is None or shader.inputs['Alpha'].is_linked:continue
+            emit=nodes.new('ShaderNodeEmission');emit.inputs[0].default_value=shader.inputs['Base Color'].default_value
+            if shader.inputs['Base Color'].is_linked:links.new(shader.inputs['Base Color'].links[0].from_socket,emit.inputs[0])
+            links.new(emit.outputs[0],nodes.get('Material Output').inputs['Surface'])
         lighting();preview('range');continue
     if item=='axis':
         for i,p in enumerate([(0,0,0),(0,1.5,-20),(0,1.5,-60),(8,0,-40)]): c.empty(f'marker_{i}',p)
@@ -165,6 +177,13 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
         sun.rotation_euler=(.3,-.3,-.6) if venue=='forest' else (1.25,-.3,-.6)
 
     c.join_materials()
+    if item=='range' and '--base' not in args:
+        triangles=0
+        for obj in bpy.context.scene.objects:
+            if obj.type=='MESH' and not (obj.parent and obj.parent.name.startswith('windsock.')):
+                obj.data.calc_loop_triangles();triangles+=len(obj.data.loop_triangles)
+        print(f'{venue}: 정적 삼각형 {triangles}',flush=True)
+        assert 90000<=triangles<=150000, f'정적 삼각형 예산을 벗어났다: {triangles}'
     if '--no-render' not in args: preview(item)
     if item=='range':
         meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name and 'moon' not in o.name and 'cover' not in o.name and 'glow' not in o.name]
@@ -183,3 +202,4 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
         if obj.type=='LIGHT': bpy.data.objects.remove(obj,do_unlink=True)
     output=f'range-{venue}' if item=='range' else item
     c.export(f'archery-{output}',path=folder/f'{output}.usdz',render=False)
+    if item=='range': assert (folder/f'{output}.usdz').stat().st_size<=8*1024**2, '사로 파일이 8MiB를 넘는다'

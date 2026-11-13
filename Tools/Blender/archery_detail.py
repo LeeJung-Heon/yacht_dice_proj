@@ -1,25 +1,48 @@
 """카메라 가까운 지면과 활터 주변에 v2의 형상을 배분한다."""
 import math
 import random
+import struct
+import zlib
 import bpy
 import common as c
 
 
 def soil_surface(obj, color=(88,76,65), venue="dusk"):
-    # 긴 길의 UV를 배경과 나누면 가까운 결이 사라지므로 4m마다 작은 색 지도를 반복한다.
+    # 숲·눈은 길 전체에 그림자를 굽고, 나머지는 4m마다 작은 흙 결을 반복한다.
     rng=random.Random(330)
     layers=[(rng.randint(1,4),rng.choice([-1,1])*rng.randint(1,4),rng.random()*math.tau,.035) for _ in range(8)]
     layers += [(rng.randint(9,24),rng.choice([-1,1])*rng.randint(9,24),rng.random()*math.tau,.006) for _ in range(8)]
-    image=bpy.data.images.new('soil-grain',width=512,height=512,alpha=False)
-    pixels=[]
-    for y in range(512):
-        for x in range(512):
+    size=1024 if venue in ['forest','snow'] else 512
+    image=bpy.data.images.new('soil-grain',width=size,height=size,alpha=False)
+    pixels=[];palette={};indices=bytearray()
+    for y in range(size):
+        for x in range(size):
             shade=1+sum(math.sin((a*x+b*y)*math.tau/512+phase)*weight for a,b,phase,weight in layers)
             shade+=rng.gauss(0,.022)
+            if venue in ['forest','snow']:
+                world_x=x/(size-1)*4-2;distance=y/(size-1)*77-2
+                offset=world_x*(.65 if venue=='forest' else 1.8)
+                band=min(abs(distance-(z+offset)) for z in [6,14,24,39,56,74])
+                shade*=1-(.37 if venue=='forest' else .25)*max(0,1-band/1.3)
+                if venue=='forest': shade*=1-.13*max(0,math.sin(world_x*11+distance*3)*math.sin(distance*9))
+            if venue in ['forest','snow']: shade=round(shade*128)/128
             pixels.extend([value/255*shade for value in color]+[1])
+            if venue in ['forest','snow']:
+                rgb=tuple(max(0,min(255,round(value*shade))) for value in color)
+                if rgb not in palette:palette[rgb]=len(palette)
+                indices.append(palette[rgb])
     image.pixels=pixels
     path=c.BUILD/'textures'/('archery-soil.png' if venue == 'dusk' else f'archery-soil-{venue}.png');path.parent.mkdir(parents=True,exist_ok=True)
     image.filepath_raw=str(path);image.file_format='PNG';image.save()
+    if venue in ['forest','snow']:
+        # 같은 108개 안팎의 색을 팔레트 PNG에 담아 해상도 손실 없이 용량을 줄인다.
+        def chunk(kind,data):
+            return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+        rows=b''.join(b'\0'+indices[row*size:(row+1)*size] for row in reversed(range(size)))
+        encoded=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',size,size,8,3,0,0,0))
+        encoded+=chunk(b'PLTE',bytes(v for rgb in palette for v in rgb))+chunk(b'IDAT',zlib.compress(rows,9))+chunk(b'IEND',b'')
+        path.write_bytes(encoded)
+        bpy.data.images.remove(image);image=bpy.data.images.load(str(path))
     mat=c.material('cover.soil',0xFFFFFF)
     tex=mat.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.extension='REPEAT'
     mat.node_tree.links.new(tex.outputs['Color'],mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
@@ -27,7 +50,7 @@ def soil_surface(obj, color=(88,76,65), venue="dusk"):
     uv=obj.data.uv_layers.new()
     for loop in obj.data.loops:
         point=obj.data.vertices[loop.vertex_index].co
-        uv.data[loop.index].uv=(point.x/4,-point.y/4)
+        uv.data[loop.index].uv=((point.x+2)/4,(point.y+2)/77) if venue in ['forest','snow'] else (point.x/4,-point.y/4)
 
 
 def grass_material(venue="dusk"):
@@ -68,7 +91,7 @@ def cover(venue="dusk"):
             x=rng.choice([-1,1])*distance
             h=rng.uniform(.055,.085)
             u=(group+.5+rng.uniform(-.2,.2))/3
-            for blade in range(4):
+            for blade in range(3 if venue=='forest' else 4):
                 a=rng.random()*math.tau;w=rng.uniform(.003,.008)
                 bx=x+rng.uniform(-.018,.018);bz=z+rng.uniform(-.018,.018)
                 dx=math.cos(a)*w;dz=math.sin(a)*w;lean=rng.uniform(.005,.025)

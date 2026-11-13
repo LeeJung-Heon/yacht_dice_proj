@@ -43,6 +43,14 @@ for device in ['17','17e']:
             if path.exists(): canvas.paste(Image.open(path),(480*i,30))
             draw.text((480*i+12,8),venue,fill='white')
         canvas.save(OUT/f'comparison-{device}-{angle}.jpg',quality=90)
+for venue in ['dusk','forest','snow','coast']:
+    for angle in [1,3]:
+        canvas=Image.new('RGB',(1440,1100),'#211b18');draw=ImageDraw.Draw(canvas)
+        paths=[OUT/'reference-dusk-v2.jpg',OUT.parent/'archery-venues-v1'/f'venue-{venue}-aim-{angle}-17.jpg',OUT/f'venue-{venue}-aim-{angle}-17.jpg']
+        for i,(label,path) in enumerate(zip(['dusk reference','v1','v2'],paths)):
+            if path.exists():canvas.paste(Image.open(path),(480*i,30))
+            draw.text((480*i+10,8),label,fill='white')
+        canvas.save(OUT/f'{venue}-v1-v2-{angle}.jpg',quality=90)
 metrics=OUT/'metrics';metrics.mkdir(exist_ok=True)
 for label,device in [('17','67F240F0-E547-4C7F-82DB-2031E90F9D12'),('17e','6617A6F9-ED4C-477E-9509-340FA5ABE71E')]:
     folder=Path(subprocess.check_output(['xcrun','simctl','get_app_container',device,'com.leejungheon.yachtdice.YachtDice','data'],env=env,text=True).strip())
