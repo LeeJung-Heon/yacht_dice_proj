@@ -66,6 +66,26 @@ struct SnakesBlenderAssetTests {
         }
     }
 
+    @Test func 얼음_승하차_기둥은_객실의_통로를_비운다() throws {
+        let model = SnakesFixtureScene.introIce.model
+        let stage = SnakesBoardStage(map: .ice, seats: model.seats)
+        let stationary = try #require(stage.builder.root.findEntity(named: "asset.ice")).clone(recursive: true)
+        // 기존 수직 교차 검사를 옆으로 돌려 객실 안을 가로지르는 기둥을 찾는다.
+        let probe = Entity()
+        let turn = simd_quatf(angle: .pi / 2, axis: [0, 0, 1])
+        stationary.orientation = turn
+        probe.addChild(stationary)
+        for (from, to) in stage.builder.board.ups {
+            for progress in [Float(0), 1] {
+                stage.update(model: model, motion: .init(id: from, event: .climbed(seat: 0, from: from, to: to), progress: progress))
+                let token = try #require(stage.tokens[0])
+                let center = turn.act(token.position + [0, 0.15, 0])
+                let posts = Self.surfaceHeights(probe, at: center).filter { abs($0 - center.y) < 0.30 }
+                #expect(posts.isEmpty, "객실 \(from) 끝 \(progress)의 승하차 공간에 기둥이 있으면 안 된다: \(posts)")
+            }
+        }
+    }
+
     @Test(arguments: [0, 1, 2, 3])
     func 튜브와_유도선_문은_말_머리의_통로를_비운다(seat: Int) throws {
         for (map, from, up) in [(Snakes.MapID.gym, 39, false), (.ice, 62, false), (.moon, 13, true)] {

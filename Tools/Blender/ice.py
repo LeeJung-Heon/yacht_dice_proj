@@ -67,14 +67,17 @@ def ups(board):
     for index,route in enumerate(r for r in board['routes'] if r['up']):
         path=[Vector(point(route['points'],i/48)) for i in range(49)]
         c.tube('리프트 케이블',[p+Vector((0,.63,0)) for p in path],.024,steel,8)
+        delta=path[-1]-path[0]
+        side=Vector((-delta.z,0,delta.x)).normalized()
         for p in [path[0],path[-1]]:
-            c.cylinder('지주 콘크리트 발',p-Vector((0,.15,0)),.16,.10,snow,12)
-            c.rod('리프트 지주',p-Vector((0,.15,0)),p+Vector((0,.80,0)),.066,steel)
-            c.rod('케이블 가로대',p+Vector((-.28,.78,0)),p+Vector((.28,.78,0)),.054,red)
+            post=p+side*.55
+            c.cylinder('지주 콘크리트 발',post-Vector((0,.15,0)),.16,.10,snow,12)
+            c.rod('리프트 지주',post-Vector((0,.15,0)),post+Vector((0,.80,0)),.066,steel)
+            c.rod('케이블 가로대',p-side*.28+Vector((0,.78,0)),post+Vector((0,.78,0)),.054,red)
             for dx in [-.18,.18]:
                 wheel=c.cylinder('케이블 받침 도르래',p+Vector((dx,.69,0)),.09,.055,dark,12)
                 wheel.rotation_euler.x=math.pi/2
-            for dx in [-.1,.1]: c.cylinder('지주 발 볼트',p+Vector((dx,-.085,0)),.026,.035,steel,8,bevel=.004)
+            for dx in [-.1,.1]: c.cylinder('지주 발 볼트',post+Vector((dx,-.085,0)),.026,.035,steel,8,bevel=.004)
         rest=Vector(route['rest']); previous=set(c.bpy.context.scene.objects)
         c.box('빨간 객실 바닥',rest+Vector((0,.045,0)),(.56,.11,.48),red,.045)
         for dx in [-.26,.26]:
