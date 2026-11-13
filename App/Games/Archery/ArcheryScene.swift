@@ -5,6 +5,7 @@ import GameCore
 /// 정적인 들판 위에 카메라·화살·바람 조형을 움직인다. 규칙의 mm를 1m 단위로 옮긴다.
 @MainActor
 final class ArcheryScene {
+    let venue: ArcheryVenue
     let root = Entity()
     private let metrics = ProcessInfo.processInfo.arguments.contains("-archeryMetrics") ? ArcherySceneMetrics() : nil
     let camera = Entity()
@@ -31,11 +32,12 @@ final class ArcheryScene {
     static let groundEye: SIMD3<Float> = [0.8, 1.4, 2.4]
     static let groundFocus: SIMD3<Float> = [0, 0.2, 0]
 
-    init() {
+    init(venue: ArcheryVenue = .dusk) {
+        self.venue = venue
         root.name = "archery.field"
         camera.components.set(PerspectiveCameraComponent())
         let textures = ArcheryFieldTextures.current
-        buildLandscape(sky: textures.sky)
+        buildLandscape(venue: venue, sky: textures.sky)
         buildTarget(face: textures.face)
         buildArrow()
         setRound(1)
@@ -182,7 +184,7 @@ final class ArcheryScene {
 
     func showImpact(_ impact: Archery.Impact?, terminal: Archery.Frame? = nil) {
         metrics?.flying = false
-        metrics?.save(root: root)
+        metrics?.save(root: root, venue: venue)
         prediction = nil; predictedGround = nil
         arrow.isEnabled = impact != nil || terminal != nil
         if let impact {
@@ -221,9 +223,10 @@ final class ArcheryScene {
         return material
     }
 
-    private func buildLandscape(sky: TextureResource?) {
-        let range = ArcheryAssets.copy("range")
-        if let backdrop = range.findEntity(named: "sky") as? ModelEntity {
+    private func buildLandscape(venue: ArcheryVenue, sky: TextureResource?) {
+        let range = ArcheryAssets.copy(venue.assetName)
+        if let backdrop = range.findEntity(named: "static__sky") as? ModelEntity,
+           (backdrop.model?.materials.first as? UnlitMaterial)?.color.texture == nil {
             var material = Self.ink(0x142139)
             if let sky { material.color = .init(tint: .white, texture: .init(sky)) }
             backdrop.model?.materials = [material]
@@ -304,7 +307,6 @@ enum ArcheryFieldTextures {
 
     /// 메뉴가 열릴 때 불러 첫 판이 열리기 전에 준비한다. 그림은 메인 스레드 밖에서 그리고 텍스처는 비동기로 올린다.
     static func prepare() async {
-        try? await ArcheryAssets.prepare()
         if cached != nil { return }
         if let preparation { return await preparation.value }
         let task = Task {

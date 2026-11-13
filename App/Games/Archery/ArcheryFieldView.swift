@@ -17,7 +17,8 @@ struct ArcheryFieldView: View {
         .onDisappear { updates?.cancel(); updates = nil }
         .backgroundStyle(.clear)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("저녁 들판과 과녁")
+        .accessibilityLabel("\(scene.venue.title) 사로와 과녁")
+        .accessibilityValue(scene.venue.rawValue)
         .accessibilityIdentifier("archery.field")
     }
 }

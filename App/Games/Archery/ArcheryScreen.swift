@@ -6,7 +6,9 @@ struct ArcheryScreen: View {
     let match: OnlineMatch<Archery>
     var onReturn: () -> Void
     var onAgain: () -> Void
-    var makeScene: @MainActor () -> ArcheryScene = { ArcheryScene() }
+    var makeScene: (@MainActor () -> ArcheryScene)? = nil
+    @State private var loadError: String?
+    private var venue: ArcheryVenue { ArcheryVenue.resolve(seed: match.state.seed ?? 0, selected: match.archeryVenue) }
     var tournament: TournamentMatchContext? = nil
     var tournamentMatchInProgress = false
     @State private var showingTournamentLeave = false
@@ -64,7 +66,7 @@ struct ArcheryScreen: View {
             if match.outcome != nil && (phase == .aim || match.serverEnd != nil) {
                 ScrollView { resultCard.padding(.horizontal, 16).padding(.bottom, 16) }
             } else {
-                if let scene { field(scene: scene) } else { Color.clear }
+                if let scene { field(scene: scene) } else if let loadError { Text(loadError) } else { Color.clear }
                 rounds.padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
@@ -76,8 +78,18 @@ struct ArcheryScreen: View {
         .environment(\.theme, theme)
         .tournamentMatchTypeSize(tournament)
         .tournamentLeaveConfirmation(isPresented: $showingTournamentLeave, onLeave: onReturn)
-        .onAppear {
-            if scene == nil { scene = makeScene() }
+        .task(id: match.state.seed) {
+            guard scene == nil else { return }
+            guard match.state.seed != nil || match.opening == nil else { return }
+            do {
+                await ArcheryFieldTextures.prepare()
+                try await ArcheryAssets.prepare(venue: venue)
+                try Task.checkCancellation()
+                scene = makeScene?() ?? ArcheryScene(venue: venue)
+            } catch {
+                if !Task.isCancelled { loadError = "사로를 읽지 못했다: \(error.localizedDescription)" }
+                return
+            }
             resetAim()
             match.presentsLocalMoves = true
             guard let scene else { return }

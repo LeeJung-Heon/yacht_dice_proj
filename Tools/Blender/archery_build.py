@@ -6,10 +6,13 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import bpy
 import common as c
 import archery_range
+import archery_venues
 from archery import geometry
 
 args=sys.argv[sys.argv.index('--')+1:]
 name=args[0]
+venue=name.removeprefix('archery-range-') if name.startswith('archery-range-') else 'dusk'
+if name.startswith('archery-range-'): name='archery-range'
 folder=c.ROOT/'App/Resources/Archery3D'
 folder.mkdir(parents=True,exist_ok=True)
 
@@ -105,7 +108,13 @@ def preview(name):
                 obj.hide_render=obj.parent.name!='flag_pose_4'
         camera.location=c.xyz(eye); camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler()
         data.sensor_fit='VERTICAL'; data.angle=math.radians(fov)
-        scene.render.filepath=str(c.BUILD/'previews'/f'archery-{name}-{label}.png'); bpy.ops.render.render(write_still=True)
+        scene.render.filepath=str(c.BUILD/'previews'/f'archery-{name}-{venue}-{label}.png'); bpy.ops.render.render(write_still=True)
+        if name=='range' and label=='aim-1':
+            scene.render.image_settings.file_format='JPEG';scene.render.image_settings.quality=80
+            scene.render.filepath=str(folder/f'{venue}-portrait.jpg');bpy.ops.render.render(write_still=True)
+            scene.render.resolution_x=360;scene.render.resolution_y=240
+            scene.render.filepath=str(folder/f'{venue}-thumb.jpg');bpy.ops.render.render(write_still=True)
+            scene.render.resolution_x=480;scene.render.resolution_y=900;scene.render.image_settings.file_format='PNG'
         for obj in list(scene.objects):
             if obj not in previous: bpy.data.objects.remove(obj,do_unlink=True)
     bpy.data.objects.remove(camera,do_unlink=True)
@@ -121,20 +130,26 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
         c.export('archery-axis',path=c.ROOT/'Tools/Blender/data/archery-axis.usdz',render=False)
         continue
     if item=='range':
-        m=archery_range.range_base()
+        m=archery_range.range_base(venue)
         if "--base" not in args:
-            archery_range.background(m)
+            if venue == "dusk": archery_range.background(m)
+            else: archery_venues.landscape(venue,m)
             archery_range.windsocks(m)
-            archery_range.sky()
+            archery_venues.sky(venue)
     else: __import__(f"archery_{item}").build()
     lighting()
+    if item == 'range' and venue != 'dusk':
+        sun=next(o for o in bpy.context.scene.objects if o.type=='LIGHT' and o.data.type=='SUN')
+        sun.data.color=(1,.94,.8);sun.data.energy=2.5
+        sun.rotation_euler=(.3,-.3,-.6) if venue=='forest' else (1.25,-.3,-.6)
+
     c.join_materials()
     if '--no-render' not in args: preview(item)
     if item=='range':
         meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name and 'moon' not in o.name and 'cover' not in o.name and 'glow' not in o.name]
         ground=[o for o in meshes if 'ground.grass' in o.name]
-        bake('range-ground',1024,ground)
-        bake('range-detail',1024,[o for o in meshes if o not in ground])
+        bake('range-'+venue+'-ground',1024,ground)
+        bake('range-'+venue+'-detail',1024,[o for o in meshes if o not in ground])
     else:
         bake(item,1024 if item=='target' else 256,
              [o for o in bpy.context.scene.objects if o.type=='MESH' and 'flag_pose_' not in o.name])
@@ -145,4 +160,5 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
         for obj in poses: obj.hide_render=False
     for obj in list(bpy.context.scene.objects):
         if obj.type=='LIGHT': bpy.data.objects.remove(obj,do_unlink=True)
-    c.export(f'archery-{item}',path=folder/f'{item}.usdz',render=False)
+    output=f'range-{venue}' if item=='range' else item
+    c.export(f'archery-{output}',path=folder/f'{output}.usdz',render=False)

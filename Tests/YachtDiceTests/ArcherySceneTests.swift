@@ -8,6 +8,10 @@ import GameCore
 @Suite("활쏘기 들판")
 @MainActor
 struct ArcherySceneTests {
+    init() async throws {
+        await ArcheryFieldTextures.prepare()
+        try await ArcheryAssets.prepare()
+    }
     @Test("화면 값의 생성은 장면을 만들지 않고 첫 표시 뒤 갱신에서도 장면을 재사용한다")
     func lazyScene() async throws {
         let match = OnlineMatch(game: Archery.self, mode: .passAndPlay(names: ["A", "B"]),

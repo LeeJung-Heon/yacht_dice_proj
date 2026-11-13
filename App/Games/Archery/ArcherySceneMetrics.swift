@@ -12,7 +12,7 @@ final class ArcherySceneMetrics {
         intervals.append(seconds * 1000)
     }
 
-    func save(root: Entity) {
+    func save(root: Entity, venue: ArcheryVenue) {
         guard !intervals.isEmpty else { return }
         let sorted = intervals.sorted()
         let metrics = SnakesAssetMetrics.measure(root)
@@ -25,5 +25,6 @@ final class ArcherySceneMetrics {
         guard let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]),
               let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
         try? data.write(to: folder.appendingPathComponent("archery-metrics.json"), options: .atomic)
+        try? data.write(to: folder.appendingPathComponent("archery-metrics-\(venue.rawValue).json"), options: .atomic)
     }
 }

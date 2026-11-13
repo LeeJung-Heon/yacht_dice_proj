@@ -8,8 +8,12 @@ from bake import grain
 from archery import palette, geometry
 
 
-def range_base():
+def range_base(venue="dusk"):
     m=palette()
+    if venue != 'dusk':
+        colors = {'forest': (0x678644,0xA3B475), 'snow': (0xDFEAF0,0xD1E1EA), 'coast': (0x8D9E63,0xD4C39B)}[venue]
+        m['grass']=c.material('venue.ground',colors[0])
+        m['soil']=c.material('venue.path',colors[1])
     ground=m['grass'].copy(); ground.name='ground.grass'
     grain(ground,550,.3)
     c.mesh('ground',[(-40,0,10),(40,0,10),(40,0,-105),(-40,0,-105)],[(0,1,2,3)],ground)
@@ -29,8 +33,8 @@ def range_base():
     grain(m['grass'],350,.3)
     grain(m['wood'],35,.12,True)
     detail.grass_detail(m)
-    detail.soil_surface(path)
-    detail.cover()
+    detail.soil_surface(path, {"dusk":(88,76,65),"forest":(116,111,73),"snow":(191,210,224),"coast":(178,163,126)}[venue], venue)
+    if venue != "snow": detail.cover(venue)
     return m
 
 

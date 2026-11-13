@@ -5,7 +5,7 @@ import bpy
 import common as c
 
 
-def soil_surface(obj):
+def soil_surface(obj, color=(88,76,65), venue="dusk"):
     # 긴 길의 UV를 배경과 나누면 가까운 결이 사라지므로 4m마다 작은 색 지도를 반복한다.
     rng=random.Random(330)
     layers=[(rng.randint(1,4),rng.choice([-1,1])*rng.randint(1,4),rng.random()*math.tau,.035) for _ in range(8)]
@@ -16,9 +16,9 @@ def soil_surface(obj):
         for x in range(512):
             shade=1+sum(math.sin((a*x+b*y)*math.tau/512+phase)*weight for a,b,phase,weight in layers)
             shade+=rng.gauss(0,.022)
-            pixels.extend([value/255*shade for value in (88,76,65)]+[1])
+            pixels.extend([value/255*shade for value in color]+[1])
     image.pixels=pixels
-    path=c.BUILD/'textures'/'archery-soil.png';path.parent.mkdir(parents=True,exist_ok=True)
+    path=c.BUILD/'textures'/f'archery-soil-{venue}.png';path.parent.mkdir(parents=True,exist_ok=True)
     image.filepath_raw=str(path);image.file_format='PNG';image.save()
     mat=c.material('cover.soil',0xFFFFFF)
     tex=mat.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.extension='REPEAT'
@@ -30,10 +30,12 @@ def soil_surface(obj):
         uv.data[loop.index].uv=(point.x/4,-point.y/4)
 
 
-def grass_material():
+def grass_material(venue="dusk"):
     # 밑동의 그늘과 끝의 노을빛을 작은 공유 색 텍스처에 미리 굽는다.
     image=bpy.data.images.new('grass-shade',width=64,height=64,alpha=False)
     colors=[(0x3D493F,0x8C9176),(0x485044,0x99927C),(0x3B4B45,0x83917F)]
+    if venue == "forest": colors=[(0x385B28,0x96B34A),(0x456B2D,0xB0BF62),(0x305B35,0x88B657)]
+    if venue == "coast": colors=[(0x596845,0xB7B477),(0x6A754B,0xCBC28B),(0x596F51,0xA8B37B)]
     def rgb(color):
         return [((color>>shift)&255)/255 for shift in (16,8,0)]
     pixels=[]
@@ -43,7 +45,7 @@ def grass_material():
             low,high=map(rgb,colors[min(2,x*3//64)])
             pixels.extend([a+(b-a)*t for a,b in zip(low,high)]+[1])
     image.pixels=pixels
-    path=c.BUILD/'textures'/'archery-grass.png';path.parent.mkdir(parents=True,exist_ok=True)
+    path=c.BUILD/'textures'/f'archery-grass-{venue}.png';path.parent.mkdir(parents=True,exist_ok=True)
     image.filepath_raw=str(path);image.file_format='PNG';image.save()
     mat=c.material('cover.grass',0xFFFFFF)
     tex=mat.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image
@@ -51,9 +53,9 @@ def grass_material():
     return mat
 
 
-def cover():
+def cover(venue="dusk"):
     rng=random.Random(7132)
-    mat=grass_material()
+    mat=grass_material(venue)
     for group in range(3):
         vertices=[];faces=[];uvs=[]
         for i in range(3600):
@@ -66,7 +68,7 @@ def cover():
             x=rng.choice([-1,1])*distance
             h=rng.uniform(.055,.085)
             u=(group+.5+rng.uniform(-.2,.2))/3
-            for blade in range(6):
+            for blade in range(4):
                 a=rng.random()*math.tau;w=rng.uniform(.003,.008)
                 bx=x+rng.uniform(-.018,.018);bz=z+rng.uniform(-.018,.018)
                 dx=math.cos(a)*w;dz=math.sin(a)*w;lean=rng.uniform(.005,.025)
