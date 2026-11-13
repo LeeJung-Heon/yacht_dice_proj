@@ -32,3 +32,9 @@ blender -b --factory-startup --python-exit-code 1 --python Tools/Blender/test_as
 `SnakesBlenderTests`, `SnakesBlenderAssetTests`, `SnakesBoardTests`는 좌표·모델·움직임을 검사한다. `SnakesDesignCaptureTests`는 동일한 초기 상태에서 다섯 맵의 기본·위·3배 확대 화면을 XCTest 첨부로 남긴다. 지정된 두 시뮬레이터만 사용한다.
 
 두 기기의 화면은 `Tools/Blender/capture.sh after`로 남긴다. 한 맵만 비교할 때는 `Tools/Blender/capture.sh gym-review gym`처럼 캡처 이름과 맵을 준다. 결과와 원본 PNG는 `build/blender/`에 저장하며 같은 이름의 결과 번들을 덮어쓰지 않는다.
+
+## 움직임 확인
+
+`SnakesMotionCaptureUITests`는 정상 속도의 고정 장면 22개를 실행해 장면마다 32장의 연속 화면을 XCTest 첨부로 남기고 최종 도착 칸을 확인한다. 전체 시험 명령에 `-only-testing:YachtDiceUITests/SnakesMotionCaptureUITests`를 더하면 이 묶음만 실행한다. 두 지정 기기와 같은 derivedData를 쓰고 `caffeinate -dimsu`로 실행한다. `SnakesMotionFixtureUITests`는 맵·경로 선택과 네 말의 합류를 검사한다.
+
+직접 장면을 열 때는 `-snakesFixture climb -snakesFixtureMap ice -snakesFixtureFrom 7`처럼 인자를 준다. `climb`·`descend`의 시작 칸은 해당 맵의 실제 경로를 고른다. `stack-four`는 맵만 지정한다. 특수 장면은 `ice-slide`·`wave`·`conveyor`·`crater`다. 움직임을 확인할 때 `-snakesReduceMotion`은 주지 않는다. 연속 화면의 번호와 경과 시간은 첨부 이름에 남는다.
