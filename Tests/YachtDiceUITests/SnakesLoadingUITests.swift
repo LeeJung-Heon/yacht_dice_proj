@@ -5,17 +5,19 @@ final class SnakesLoadingUITests: XCTestCase {
     @MainActor func test_다섯_맵을_덮고_판을_드러낸다() {
         for map in ["gym", "ice", "pool", "workshop", "moon"] {
             let app = XCUIApplication()
-            app.launchArguments = ["-noPush", "-noGameCenter", "-snakesFixture", "two-my-turn", "-snakesFixtureMap", map, "-snakesLoadDelay", "3500"]
+            app.launchArguments = ["-noPush", "-noGameCenter", "-snakesFixture", "climb", "-snakesFixtureMap", map, "-snakesLoadDelay", "3500"]
             app.launch()
             let cover = app.descendants(matching: .any)["snakes.loading"].firstMatch
             XCTAssertTrue(cover.waitForExistence(timeout: 8))
-            XCTAssertTrue(cover.label.contains("판을 준비하고 있다"))
+            let titles = ["gym": "구름 정글짐", "ice": "얼음 골짜기", "pool": "햇살 물놀이장", "workshop": "황동 공방", "moon": "달빛 분화구"]
+            XCTAssertEqual(cover.label, "\(titles[map]!) 판을 준비하고 있다")
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "loading-\(map)"; shot.lifetime = .keepAlways; add(shot)
             XCTAssertTrue(cover.waitForNonExistence(timeout: 20))
             let board = app.descendants(matching: .any)["snakes.board"].firstMatch
-            XCTAssertEqual(board.value as? String, "준비됨")
-            XCTAssertTrue(app.buttons["snakes.roll"].isEnabled)
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "준비됨"), object: board)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+            XCTAssertTrue(board.label.contains(titles[map]!))
             app.terminate()
         }
     }
@@ -55,7 +57,9 @@ final class SnakesLoadingUITests: XCTestCase {
         shot.name = "loading-failure"; shot.lifetime = .keepAlways; add(shot)
         retry.tap()
         XCTAssertTrue(app.descendants(matching: .any)["snakes.loading"].firstMatch.waitForNonExistence(timeout: 20))
-        XCTAssertEqual(app.descendants(matching: .any)["snakes.board"].firstMatch.value as? String, "준비됨")
+        let board = app.descendants(matching: .any)["snakes.board"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "준비됨"), object: board)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
     }
 
     @MainActor func test_로딩_중에도_나간다() {

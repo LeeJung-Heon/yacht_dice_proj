@@ -10,6 +10,8 @@ final class SnakesSceneMetrics {
     private var warmup = 0
     private var loading: [String: Double] = [:]
 
+    func noteLoadingCover(_ visible: Bool) { loading["coverShown"] = visible ? 1 : 0 }
+
     func noteLoading(_ phase: String, since start: ContinuousClock.Instant) {
         let parts = start.duration(to: .now).components
         loading[phase] = Double(parts.seconds) * 1000 + Double(parts.attoseconds) / 1e15
@@ -37,7 +39,15 @@ final class SnakesSceneMetrics {
             data["movingMeanMs"] = moving.reduce(0,+)/Double(moving.count)
             data["movingP95Ms"] = moving[min(moving.count-1,Int(Double(moving.count)*0.95))]
         }
-        if let bytes = try? JSONSerialization.data(withJSONObject: data,options: [.sortedKeys]), let text = String(data: bytes,encoding: .utf8) { report = text }
+        if let bytes = try? JSONSerialization.data(withJSONObject: data,options: [.sortedKeys]), let text = String(data: bytes,encoding: .utf8) {
+            report = text
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-snakesMeasureFrames"),
+               let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                try? bytes.write(to: directory.appendingPathComponent("snakes-scene-metrics.json"), options: .atomic)
+            }
+            #endif
+        }
     }
 }
 

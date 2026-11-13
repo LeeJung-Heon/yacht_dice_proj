@@ -15,7 +15,7 @@ enum SnakesAssets {
         return url
     }
 
-    private static var pending: [String: Task<Entity, Error>] = [:]
+    private static var pending: [String: Task<Entity, any Error>] = [:]
     private static var recent: [String] = []
     static var cachedNames: Set<String> { Set(originals.keys) }
 

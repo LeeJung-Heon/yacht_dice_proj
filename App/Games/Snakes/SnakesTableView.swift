@@ -62,6 +62,7 @@ struct SnakesTableView: View {
                         SnakesLoadingIndicator(accent: RGB(hex: SnakesPalette.of(model.map).up).color, reduced: reduced)
                     }
                     .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
                     .accessibilityLabel("\(SnakesGuide.title(model.map)) 판을 준비하고 있다")
                     .accessibilityIdentifier("snakes.loading")
             }

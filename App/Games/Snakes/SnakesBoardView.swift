@@ -28,6 +28,7 @@ struct SnakesBoardView: View {
                     stage.update(model: playback.model, motion: playback.motion, reduced: playback.reduceMotion)
                     stage.observeFrames(in: content,metrics: metrics, onReady: {
                         if let buildFinished { metrics?.noteLoading("firstFramesMs", since: buildFinished) }
+                        metrics?.noteLoadingCover(loading?.visible == true)
                         onReady()
                     })
                 } update: { _ in
