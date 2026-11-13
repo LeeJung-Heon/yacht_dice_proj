@@ -82,11 +82,11 @@ struct SnakesBoardTests {
     @Test(arguments: Snakes.MapID.allCases)
     func 맵은_엔진_위치와_렌더링_예산을_지킨다(map: Snakes.MapID) {
         let builder = SnakesBoardBuilder(map: map)
-        #expect(builder.staticTriangles <= 40_000)
+        #expect(builder.staticTriangles <= 150_000)
         #expect(builder.staticDraws <= 80)
-        #expect(builder.effectTriangles + SnakesTokenMesh.triangles * 4 <= 4_000)
-        #expect(builder.effectDraws + 4 <= 12)
-        #expect(builder.textureBytes <= 8 * 1024 * 1024)
+        #expect(builder.effectTriangles + SnakesTokenMesh.triangles * 4 <= 20_000)
+        #expect(builder.effectDraws + 4 <= 16)
+        #expect(builder.textureBytes <= 24 * 1024 * 1024)
         print("뱀주사위 예산 \(map.rawValue): 정적 \(builder.staticTriangles)삼각형/\(builder.staticDraws)호출, 움직임 \(builder.effectTriangles + SnakesTokenMesh.triangles * 4)삼각형/\(builder.effectDraws + 4)호출, 텍스처 \(builder.textureBytes)바이트다.")
         let data = SnakesMap.of(map)
         for (from,to) in data.ups {

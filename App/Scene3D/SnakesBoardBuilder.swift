@@ -27,7 +27,6 @@ final class SnakesBoardBuilder {
     let board: SnakesMap
     let palette: SnakesPalette
     let root = Entity()
-    let fixed = SnakesMeshBatch()
     var lifts: [Int: Entity] = [:]
     var gears: [Entity] = []
     var waves: [Entity] = []
@@ -35,144 +34,46 @@ final class SnakesBoardBuilder {
     private(set) var staticDraws = 0
     private(set) var effectTriangles = 0
     private(set) var effectDraws = 0
-    /// 숫자 글리프 256²·법선 세 장·환경·그림자와 공용 주사위 텍스처의 밉 포함 상한이다.
-    let textureBytes = (256 * 256 * 4 * 16 + 512 * 256 * 4 * 2 + 128 * 128 * 4) * 4 / 3
+    /// 판의 모델·숫자·접지 그림자에 연결된 텍스처의 실제 크기와 밉을 센다.
+    private(set) var textureBytes = 0
 
     init(map: Snakes.MapID) {
         self.map = map; board = SnakesMap.of(map); palette = .of(map)
         root.name = "snakes.\(map.rawValue)"
-        buildBase()
-        buildCells()
-        for (from, to) in board.ups.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: true) }
-        for (from, to) in board.downs.sorted(by: { $0.key < $1.key }) { buildRoute(from: from, to: to, up: false) }
-        switch map { case .gym: gymProps(); case .ice: iceProps(); case .pool: poolProps(); case .workshop: workshopProps(); case .moon: moonProps() }
-        staticTriangles = fixed.triangles + 386
-        staticDraws = fixed.draws + 2
-        root.addChild(fixed.entity(name: "static"))
+        let model = SnakesAssets.copy(map.rawValue); model.name = "asset.\(map.rawValue)"
+        root.addChild(model)
+        if map == .ice {
+            for from in board.ups.keys.sorted() {
+                guard let lift = model.findEntity(named: "lift.\(from)") else { preconditionFailure("얼음 모델에 리프트가 없다.") }
+                root.addChild(lift, preservingWorldTransform: true); lifts[from] = lift
+            }
+        }
+        if map == .pool {
+            for range in board.water {
+                let row = Snakes.grid(range.lowerBound).row
+                guard let wave = model.findEntity(named: "wave.\(row)") else { preconditionFailure("물놀이장 모델에 파도가 없다.") }
+                root.addChild(wave, preservingWorldTransform: true); waves.append(wave)
+            }
+        }
+        if map == .workshop {
+            for index in 0..<3 {
+                guard let gear = model.findEntity(named: "gear.\(index)") else { preconditionFailure("공방 모델에 기어가 없다.") }
+                root.addChild(gear, preservingWorldTransform: true); gears.append(gear)
+            }
+        }
+
         root.addChild(numbers())
         let shadow = ModelEntity(mesh: .generatePlane(width: 13.3,depth: 13.3),materials: [SceneMaterials.boardContactShadow])
         shadow.position = [0.18,-1.3,0.18]; shadow.name = "boardContactShadow"; root.addChild(shadow)
         root.addChild(lighting())
-    }
-
-    func point(_ cell: Int) -> SIMD3<Float> { SnakesGeometry.point(cell, map: map) }
-
-    private func buildBase() {
-        let material = SnakesMaterial(color: palette.base, roughness: map == .moon ? 0.95 : 0.8, metal: map == .workshop ? 0.08 : 0,
-                                      grain: map == .workshop ? "wood" : "grain")
-        if map == .ice || map == .moon {
-            var outline: [SIMD3<Float>] = []
-            for side in 0..<4 { for i in 0..<8 {
-                let angle = Float(side) * .pi / 2
-                let p = SIMD3<Float>(-5.6 + Float(i)*1.6, 0, -5.6 - (i.isMultiple(of: 2) ? 0 : 0.24))
-                outline.append(simd_quatf(angle: angle, axis: [0,1,0]).act(p))
-            } }
-            fixed.add(material) { mesh in
-                for i in outline.indices {
-                    let a = outline[i], b = outline[(i + 1) % outline.count]
-                    mesh.add([[0,-0.1,0],a + [0,-0.1,0],b + [0,-0.1,0]], [0,2,1])
-                    mesh.add([a + [0,-0.1,0],a + [0,-1.2,0],b + [0,-1.2,0],b + [0,-0.1,0]], [0,1,2,0,2,3])
-                }
-            }
-        } else {
-            // 네 모서리의 짧은 호를 상하로 이어 두꺼운 받침의 모서리를 부드럽게 만든다.
-            fixed.add(material) { mesh in
-                var outline: [SIMD3<Float>] = []
-                for corner in 0..<4 { for i in 0...4 {
-                    let angle = (Float(corner) + Float(i)/4) * .pi / 2
-                    let x: Float = corner == 0 || corner == 3 ? 5.45 : -5.45
-                    let z: Float = corner < 2 ? 5.45 : -5.45
-                    outline.append([x + cos(angle)*0.3,0,z + sin(angle)*0.3])
-                } }
-                for i in outline.indices {
-                    let a = outline[i], b = outline[(i+1)%outline.count]
-                    mesh.add([[0,-0.075,0],a + [0,-0.075,0],b + [0,-0.075,0]], [0,2,1])
-                    mesh.add([a + [0,-0.075,0],a + [0,-1.16,0],b + [0,-1.16,0],b + [0,-0.075,0]], [0,1,2,0,2,3])
-                }
-            }
+        var stationary = SnakesAssetMetrics(), moving = SnakesAssetMetrics()
+        for child in root.children {
+            if ["lift.", "gear.", "wave."].contains(where: child.name.hasPrefix) { moving.include(child) }
+            else { stationary.include(child) }
         }
-        fixed.box([0,-1.2,0], [10.9,0.16,10.9], .init(color: map == .ice ? 0x183F52 : map == .moon ? 0x3C454D : 0x4C5145, roughness: 0.8))
-    }
-
-    private func buildCells() {
-        for n in 1...100 {
-            let v = point(n), row = Snakes.grid(n).row
-            let water = board.isWater(n), icy = board.iceRun(containing: n) != nil
-            let h = 0.18 + Float(row) * SnakesGeometry.height(map)
-            let material = SnakesMaterial(color: icy ? 0xEEFBFF : water ? 0xB4E8DF : palette.tiles[(row + (n-1)%10)%2],
-                                          roughness: icy ? 0.12 : map == .pool ? 0.3 : 0.75, metal: icy ? 0.25 : 0,
-                                          grain: map == .workshop ? "wood" : map == .pool ? "tile" : "grain")
-            fixed.box(v - [0,h/2,0], [water ? 0.65 : 0.96,h,water ? 0.65 : 0.96], material)
-            if water { fixed.box(v - [0,0.12,0], [1,0.035,1], .init(color: 0x1A9DB8, roughness: 0.12, metal: 0.32)) }
-            if icy {
-                for dx: Float in [-0.12,0.12] {
-                    let m = SnakesMaterial(color: 0x65AAC7)
-                    fixed.rod(v + [dx-0.09,0.022,0.12], v + [dx,0.022,-0.02], 0.014, m)
-                    fixed.rod(v + [dx,0.022,-0.02], v + [dx+0.09,0.022,0.12], 0.014, m)
-                }
-            }
-            if board.conveyors.contains(n) {
-                fixed.box(v + [0,0.028,0.08], [0.63,0.05,0.48], .init(color: 0x314D49, roughness: 0.8))
-                for i in 0..<4 { fixed.rod(v + [-0.21+Float(i)*0.14,0.08,-0.12], v + [-0.21+Float(i)*0.14,0.08,0.28], 0.032, .steel) }
-            }
-            if board.craters.contains(n) { crater(v + [0,0.018,0.08], radius: 0.25, height: 0.1) }
-            if n == 100 { fixed.ring(v + [0.17,0.035,0.14], 0.2, 0.025, .gold) }
-        }
-    }
-
-    private func buildRoute(from: Int, to: Int, up: Bool) {
-        let curve = SnakesGeometry.route(from: from, to: to, map: map, up: up)
-        let start = curve.point(0), end = curve.point(1), v = end-start
-        let side = simd_normalize(SIMD3(-v.z,0,v.x))
-        let material = SnakesMaterial(color: up ? palette.up : palette.down, roughness: map == .workshop ? 0.35 : 0.3, metal: map == .workshop ? 0.65 : 0.08)
-        if up {
-            if map == .ice {
-                fixed.pipe((0...30).map { curve.point(Float($0)/30) + [0,0.63,0] }, 0.022, .steel)
-                for p in [start,end] {
-                    fixed.rod(p - [0,0.15,0], p + [0,0.83,0], 0.055, .steel)
-                    fixed.rod(p + [-0.23,0.8,0], p + [0.23,0.8,0], 0.045, .steel)
-                }
-                let car = SnakesMeshBatch()
-                car.box([0,0.15,0], [0.47,0.38,0.43], material)
-                car.rod([0,0.34,0], [0,0.66,0], 0.027, material)
-                let vehicle = addEffect(car, name: "lift.\(from)")
-                vehicle.position = curve.point(0.48); lifts[from] = vehicle
-            } else if map == .moon {
-                for sign: Float in [-1,1] { fixed.pipe((0...30).map { curve.point(Float($0)/30) + side*sign*0.15 }, 0.024, .init(color: 0xC7E6E8, roughness: 0.3, metal: 0.3)) }
-                platform(start, height: 0.35, material: .gold)
-                fixed.cylinder(start + [0,0.19,0], 0.13, 0.32, .white)
-                fixed.cylinder(start + [0,0.42,0], 0.13, 0.18, .gold, top: 0)
-                for d: Float in [-1,1] { fixed.box(start + [d*0.16,0.1,0], [0.08,0.18,0.16], .gold) }
-            } else {
-                for sign: Float in [-1,1] { fixed.pipe((0...30).map { curve.point(Float($0)/30) + side*sign*0.22 }, 0.038, material) }
-                let steps = max(6, Int(simd_length(v)*4))
-                for i in 0...steps { let p = curve.point(Float(i)/Float(steps)); fixed.rod(p-side*0.22, p+side*0.22, map == .workshop ? 0.065 : 0.027, map == .pool ? .steel : material) }
-                for p in [start,end] { platform(p, height: 0.55, material: map == .gym ? .init(color: 0xE45736, roughness: 0.35, metal: 0.12) : material) }
-                if map == .pool { fixed.box(end + [0,0.08,-0.15], [0.6,0.09,0.9], material) }
-                if map == .workshop { for p in [start,end] { fixed.ring(p, 0.19, 0.065, .gold) } }
-            }
-            fixed.cylinder(start + [0,0.045,0], 0.12, 0.04, material, top: 0, segments: 3)
-        } else {
-            fixed.trough(curve, width: map == .moon ? 0.5 : 0.48, material: material, edge: map == .ice ? .white : map == .workshop ? .gold : material)
-            for u: Float in [0.25,0.65] {
-                let p = curve.point(u)
-                fixed.rod([p.x,max(-0.1,p.y-0.7),p.z], p, 0.045, map == .gym ? .init(color: 0xE45736, roughness: 0.4) : .steel)
-            }
-            if map == .moon { crater(start, radius: 0.32, height: 0.17) }
-            fixed.ring(start + [0,0.04,0], 0.14, 0.025, material)
-        }
-    }
-
-    func platform(_ v: SIMD3<Float>, height: Float, material: SnakesMaterial) {
-        for dx: Float in [-0.29,0.29] { for dz: Float in [-0.28,0.28] {
-            fixed.rod([v.x+dx,max(-0.2,v.y-height),v.z+dz], v + [dx,0,dz], 0.045, material)
-        } }
-        fixed.box(v + [0,0.025,0], [0.75,0.1,0.72], material)
-    }
-
-    func addEffect(_ batch: SnakesMeshBatch, name: String) -> Entity {
-        effectTriangles += batch.triangles; effectDraws += batch.draws
-        let entity = batch.entity(name: name); root.addChild(entity); return entity
+        staticTriangles = stationary.triangles; staticDraws = stationary.draws
+        effectTriangles = moving.triangles; effectDraws = moving.draws
+        textureBytes = SnakesAssetMetrics.measure(root).textureBytes
     }
 
     private func numbers() -> Entity {

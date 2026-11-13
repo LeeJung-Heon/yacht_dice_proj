@@ -11,12 +11,14 @@ final class SnakesBoardStage {
     private var motionID: Int?
     private var starts: [Int: SIMD3<Float>] = [:]
     private var subscription: EventSubscription?
+    private let effectRests: [String: Transform]
     private var activeLift: Int?
     private var liftProgress: [Int: Float] = [:]
     private var liftReturns: [Int: Task<Void, Never>] = [:]
 
     init(map: Snakes.MapID, seats: [SnakesTableModel.Seat]) {
         builder = SnakesBoardBuilder(map: map)
+        effectRests = Dictionary(uniqueKeysWithValues: (Array(builder.lifts.values) + builder.gears + builder.waves).map { ($0.name, $0.transform) })
         for seat in seats {
             let token = SnakesTokenMesh.make(seat.token, seat: seat.seat)
             builder.root.addChild(token); tokens[seat.seat] = token
@@ -63,7 +65,7 @@ final class SnakesBoardStage {
         for (seat, token) in tokens {
             token.isEnabled = cells[seat] != nil
             guard token.isEnabled else { continue }
-            token.scale = SIMD3(repeating: cells.values.filter { $0 == cells[seat] }.count > 1 ? 0.74 : 1)
+            token.scale = .one
             token.orientation = simd_quatf(angle: 0,axis: [0,1,0])
             token.position = SnakesGeometry.tokenPoint(seat: seat, cells: cells, map: model.map)
         }
@@ -82,18 +84,22 @@ final class SnakesBoardStage {
             let up = to > from, curve = SnakesGeometry.route(from: from,to: to,map: model.map,up: up)
             let p = curve.point(up ? u : u*u*(3-2*u))
             let lift = up && model.map == .ice
-            tokens[seat]?.position = p + [0,lift ? 0.28 : 0.08,0]
+            // 두 좌석 미끄럼틀은 중앙 받침을 타고, 나머지 내리막은 홈 바닥에 붙인다.
+            let rideHeight: Float = lift ? 0.12 : up || (model.map == .gym && from == 30) ? 0.08 : 0
+            tokens[seat]?.position = p + [0,rideHeight,0]
             tokens[seat]?.scale = SIMD3(repeating: lift ? 0.55 : 1)
             tokens[seat]?.orientation = simd_quatf(angle: up ? 0 : sin(u * .pi)*0.12,axis: [0,0,1])
-            if lift { builder.lifts[from]?.position = p; liftProgress[from] = u }
-            for (i,gear) in builder.gears.enumerated() { gear.orientation = simd_quatf(angle: u * .pi * (i.isMultiple(of: 2) ? 1 : -1),axis: [0,0,1]) }
+            if lift, let vehicle = builder.lifts[from], let rest = effectRests[vehicle.name] {
+                vehicle.position = rest.translation + p - curve.point(0.48); liftProgress[from] = u
+            }
+            for (i,gear) in builder.gears.enumerated() { gear.orientation = effectRests[gear.name]!.rotation * simd_quatf(angle: u * .pi * (i.isMultiple(of: 2) ? 1 : -1),axis: [0,0,1]) }
         case .iceSlid(let seat, let path): move(seat,path: path,hop: 0)
         case .conveyed(let seat, let path):
             move(seat,path: path,hop: 0)
-            for (i,gear) in builder.gears.enumerated() { gear.orientation = simd_quatf(angle: u * .pi * (i.isMultiple(of: 2) ? 1 : -1),axis: [0,0,1]) }
+            for (i,gear) in builder.gears.enumerated() { gear.orientation = effectRests[gear.name]!.rotation * simd_quatf(angle: u * .pi * (i.isMultiple(of: 2) ? 1 : -1),axis: [0,0,1]) }
         case .cratered(let seat, _, let to): move(seat,path: [to],hop: 0.08)
         case .wave(let pushes):
-            for wave in builder.waves { wave.isEnabled = true; wave.position.z = u*1.7 }
+            for wave in builder.waves { wave.isEnabled = true; wave.position = effectRests[wave.name]!.translation + [0, 0, u*1.7] }
             for push in pushes { move(push.seat,path: [push.to],hop: 0.18) }
         case .stacked(_,let seats):
             for seat in seats { if let token = tokens[seat], let start = starts[seat] { token.position = simd_mix(start,token.position,SIMD3(repeating: u*u*(3-2*u))) } }
@@ -109,11 +115,11 @@ final class SnakesBoardStage {
 
     private func returnLift(_ from: Int, immediately: Bool) {
         liftReturns.removeValue(forKey: from)?.cancel()
-        guard let vehicle = builder.lifts[from], let to = builder.board.ups[from] else { return }
+        guard let vehicle = builder.lifts[from], let to = builder.board.ups[from], let resting = effectRests[vehicle.name] else { return }
         let curve = SnakesGeometry.route(from: from, to: to, map: .ice, up: true)
         let rest: Float = 0.48
         guard !immediately else {
-            vehicle.position = curve.point(rest); liftProgress[from] = rest
+            vehicle.transform = resting; liftProgress[from] = rest
             return
         }
         let start = liftProgress[from] ?? rest
@@ -126,7 +132,7 @@ final class SnakesBoardStage {
                     let elapsed = began.duration(to: .now)
                     let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
                     let u = Float(min(1, seconds / 0.32))
-                    vehicle.position = curve.point(start + (rest - start) * u * u * (3 - 2 * u))
+                    vehicle.position = resting.translation + curve.point(start + (rest - start) * u * u * (3 - 2 * u)) - curve.point(rest)
                     if u >= 1 { self?.liftReturns[from] = nil; return }
                     try await Task.sleep(for: .milliseconds(16))
                 }

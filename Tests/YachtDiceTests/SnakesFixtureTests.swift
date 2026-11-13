@@ -6,6 +6,19 @@ import GameCore
 struct SnakesFixtureTests {
     private func has(_ scene: SnakesFixtureScene, _ match: (Snakes.Event) -> Bool) -> Bool { scene.model.events.contains(where: match) }
 
+    @Test func 녹화_선택이_없거나_잘못되면_기존_장면을_유지한다() {
+        for arguments in [[], ["-snakesFixtureMap"], ["-snakesFixtureMap", "unknown"],
+                          ["-snakesFixtureMap", "ice", "-snakesFixtureFrom", "999"],
+                          ["-snakesFixtureMap", "ice", "-snakesFixtureFrom", "invalid"]] {
+            let model = SnakesFixtureScene.climb.model(arguments: arguments)
+            #expect(model.map == .gym && model.seats[0].cell == 27)
+            #expect(model.events.contains(.climbed(seat: 0, from: 6, to: 27)))
+        }
+        let wave = SnakesFixtureScene.wave.model(arguments: ["-snakesFixtureMap", "gym"])
+        #expect(wave.map == .pool)
+        #expect(wave.events.contains { if case .wave = $0 { true } else { false } })
+    }
+
     @Test("장면마다 좌석 수와 차례, 팝업이 맞다")
     func 좌석_수와_차례와_팝업() {
         let four: Set<SnakesFixtureScene> = [.fourMyTurn, .stackFour, .wave, .wonFour, .rewardCapped, .onlineMyTurn, .onlineAway, .onlineLeft, .onlineLeave,

@@ -17,7 +17,7 @@ struct SnakesFixtureScreen: View {
         clock = SnakesFixtureScene(rawValue: scene)?.clock
         _lobby = State(initialValue: scene == "menu" && ProcessInfo.processInfo.arguments.contains("-fakeLobby")
                        ? AppContainer(arguments: ProcessInfo.processInfo.arguments) : nil)
-        _model = State(initialValue: (SnakesFixtureScene(rawValue: scene) ?? .twoMyTurn).model)
+        _model = State(initialValue: (SnakesFixtureScene(rawValue: scene) ?? .twoMyTurn).model(arguments: ProcessInfo.processInfo.arguments))
     }
 
     static func requested(_ arguments: [String]) -> String? {
