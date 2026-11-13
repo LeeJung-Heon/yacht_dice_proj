@@ -4,12 +4,15 @@ import random
 import bpy
 import common as c
 from bake import grain
-from archery import palette
+from archery import palette, geometry
 
 
 def build():
     m=palette()
-    body=c.cylinder('straw',(0,1.5,-.085),.68,.26,m['straw'],segments=64,bevel=.012)
+    data=geometry()
+    height=data["targetHeight"]
+    radius=data["targetRadius"]
+    body=c.cylinder('straw',(0,height,-.085),radius+.04,.26,m['straw'],segments=64,bevel=.012)
     body.rotation_euler.x=math.pi/2
     for x in [-.5,.5]:
         c.rod('leg',(x*1.35,.025,.25),(x,1.9,-.22),.055,m['wood'])

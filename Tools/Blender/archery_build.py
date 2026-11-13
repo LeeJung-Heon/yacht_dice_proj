@@ -6,7 +6,8 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import bpy
 import common as c
-import archery
+import archery_range
+from archery import geometry
 
 args=sys.argv[sys.argv.index('--')+1:]
 name=args[0]
@@ -23,9 +24,9 @@ def lighting():
     light=bpy.data.objects.new(data.name,data); scene.collection.objects.link(light); light.rotation_euler=(.45,-.5,-.65)
 
 
-def bake(name,size):
+def bake(name,size,objects=None):
     scene=bpy.context.scene
-    meshes=[o for o in scene.objects if o.type=='MESH']
+    meshes=objects if objects is not None else [o for o in scene.objects if o.type=='MESH']
     bpy.ops.object.select_all(action='DESELECT')
     for obj in meshes: obj.select_set(True)
     bpy.context.view_layer.objects.active=meshes[0]
@@ -84,11 +85,24 @@ def preview(name):
     scene.render.engine='CYCLES'; scene.cycles.samples=16; scene.cycles.use_denoising=True
     scene.render.resolution_x=480; scene.render.resolution_y=900; scene.render.resolution_percentage=100
     data=bpy.data.cameras.new('앱 카메라'); camera=bpy.data.objects.new('앱 카메라',data); scene.collection.objects.link(camera); scene.camera=camera
-    poses=[('aim-1',(0,1.65,0),(0,1.5,-20),35),('aim-3',(0,1.65,0),(0,1.5,-60),35)] if name=='range' else [('impact',(0,1.5,3.1),(0,1.5,0),40)] if name=='target' else [('detail',(.8,.6,1.5),(0,0,.4),40)]
+    g=geometry()
+    poses=[(f'aim-{i+1}',g['aimEye'],(0,g['targetHeight'],-g['distances'][i]),g['aimFOV']) for i in [0,2]] if name=='range' else [('impact',(0,g['targetHeight'],g['impactBack']),(0,g['targetHeight'],0),g['flightFOV'])] if name=='target' else [('detail',(.8,.6,1.5),(0,0,.4),40)]
     for label,eye,at,fov in poses:
+        previous=set(scene.objects)
+        if name=='range': __import__('archery_target').build()
+        if name in ['range','target']:
+            for i,color in enumerate([0xEEEBDD,0xEEEBDD,0x23313A,0x23313A,0x438DB0,0x438DB0,0xD85D60,0xD85D60,0xF2D56D,0xF2D56D]):
+                radius=g['faceRadius']*(10-i)/10
+                points=[(radius*math.cos(j*math.tau/64),g['targetHeight']+radius*math.sin(j*math.tau/64),.051+i*.001) for j in range(64)]
+                c.mesh('preview.face',points,[tuple(range(64))],c.material(f'preview.ring.{i}',color))
+        if name=='range':
+            group=c.group_new('preview.target',(0,0,0),previous)
+            group.location=c.xyz((0,0,at[2]))
         camera.location=c.xyz(eye); camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler()
         data.sensor_fit='VERTICAL'; data.angle=math.radians(fov)
         scene.render.filepath=str(c.BUILD/'previews'/f'archery-{name}-{label}.png'); bpy.ops.render.render(write_still=True)
+        for obj in list(scene.objects):
+            if obj not in previous: bpy.data.objects.remove(obj,do_unlink=True)
     bpy.data.objects.remove(camera,do_unlink=True)
 
 
@@ -100,15 +114,22 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
         c.export('archery-axis',path=c.ROOT/'Tools/Blender/data/archery-axis.usdz',render=False)
         continue
     if item=='range':
-        m=archery.range_base()
+        m=archery_range.range_base()
         if "--base" not in args:
-            archery.background(m)
-            archery.windsocks(m)
-    else: getattr(archery,item)()
+            archery_range.background(m)
+            archery_range.windsocks(m)
+            archery_range.sky()
+    else: __import__(f"archery_{item}").build()
     lighting()
     c.join_materials()
     if '--no-render' not in args: preview(item)
-    bake(item,2048 if item=='range' else 512 if item=='target' else 256)
+    if item=='range':
+        meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name]
+        ground=[o for o in meshes if 'ground.grass' in o.name]
+        bake('range-ground',1024,ground)
+        bake('range-detail',1024,[o for o in meshes if o not in ground])
+    else:
+        bake(item,1024 if item=='target' else 256)
     if item=='target': shadow()
     for obj in list(bpy.context.scene.objects):
         if obj.type=='LIGHT': bpy.data.objects.remove(obj,do_unlink=True)

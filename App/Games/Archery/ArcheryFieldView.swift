@@ -3,13 +3,18 @@ import RealityKit
 
 struct ArcheryFieldView: View {
     let scene: ArcheryScene
+    @State private var updates: EventSubscription?
 
     var body: some View {
         RealityView { content in
             content.environment = .default
             content.add(scene.root)
             content.add(scene.camera)
+            updates = content.subscribe(to: SceneEvents.Update.self) { event in
+                scene.updateWind(deltaTime: event.deltaTime)
+            }
         }
+        .onDisappear { updates?.cancel(); updates = nil }
         .backgroundStyle(.clear)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("저녁 들판과 과녁")

@@ -330,6 +330,7 @@ struct ArcheryScreen: View {
         let state = match.state
         aim = ArcheryAimSession(round: state.round)
         scene?.setRound(match.state.round)
+        scene?.setWind(wind, reduceMotion: reduceMotion)
         scene?.showAim(elevatedTarget: typeSize.isAccessibilitySize)
     }
 
@@ -341,6 +342,7 @@ struct ArcheryScreen: View {
             jitter: Archery.jitter(seed: before.seed ?? 0, turn: before.turnIndex, holdMillis: shot.holdMillis, distance: Archery.distance(round: before.round)))
         presented.wrappedValue = before
         scene.setRound(before.round)
+        scene.setWind(Archery.wind(seed: before.seed ?? 0, round: before.round, turn: before.turnIndex), reduceMotion: reduceMotion)
         if !reduceMotion {
             phase.wrappedValue = .flight
             let start = ContinuousClock.now

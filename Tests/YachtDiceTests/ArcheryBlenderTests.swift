@@ -1,0 +1,113 @@
+import Foundation
+import Testing
+import RealityKit
+import GameCore
+@testable import YachtDice
+
+@MainActor
+struct ArcheryBlenderTests {
+    static let workspace = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    @Test func 모델_JSON은_실제_카메라와_엔진_수치에_일치한다() throws {
+        func xyz(_ p: SIMD3<Float>) -> [Float] { [p.x,p.y,p.z] }
+        let values: [String: Any] = [
+            "distances": (1...3).map { Float(Archery.distance(round: $0)) / 1000 },
+            "targetHeight": ArcheryScene.targetHeight,
+            "launch": [0, ArcheryScene.targetHeight, 0],
+            "targetRadius": ArcheryScene.targetRadius, "faceRadius": ArcheryScene.faceRadius,
+            "aimEye": xyz(ArcheryScene.aimEye), "aimFOV": ArcheryScene.aimFieldOfView,
+            "flightFOV": ArcheryScene.flightFieldOfView, "followBack": ArcheryScene.followBack,
+            "followOffset": xyz(ArcheryScene.followOffset), "followAhead": ArcheryScene.followAhead,
+            "impactBack": ArcheryScene.impactBack,
+            "groundEye": xyz(ArcheryScene.groundEye), "groundFocus": xyz(ArcheryScene.groundFocus)
+        ]
+        let data = try JSONSerialization.data(withJSONObject: values, options: [.sortedKeys, .prettyPrinted])
+        let url = Self.workspace.appendingPathComponent("Tools/Blender/data/archery.json")
+        if ProcessInfo.processInfo.environment["ARCHERY_EXPORT_JSON"] == "1" {
+            try data.write(to: url, options: .atomic)
+        }
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        #expect(try Data(contentsOf: url) == data)
+    }
+
+    @Test func 실제_모델은_예산과_축_계약을_지킨다() async throws {
+        let folder = Self.workspace.appendingPathComponent("App/Resources/Archery3D")
+        var total = SnakesAssetMetrics()
+        var moving = SnakesAssetMetrics()
+        for name in ["range", "target", "arrow"] {
+            let url = folder.appendingPathComponent("\(name).usdz")
+            #expect(FileManager.default.fileExists(atPath: url.path))
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            let model = try await Entity(contentsOf: url)
+            total.include(model)
+            if name == "range" {
+                let metric = SnakesAssetMetrics.measure(model)
+                #expect(metric.triangles <= 150_000)
+                #expect(metric.draws <= 40)
+                for entity in SnakesBlenderAssetTests.meshes(model) {
+                    for mesh in entity.model!.mesh.contents.models {
+                        for part in mesh.parts {
+                            for vertex in part.positions.elements {
+                                let p = entity.convert(position: vertex, to: model)
+                                if abs(p.x) <= 6 && (-72...2).contains(p.z) {
+                                    #expect(p.y <= 0.05, "사로 안에 높은 정점이 있다: \(p)")
+                                }
+                            }
+                        }
+                    }
+                }
+                for z: Float in [0,-10,-20,-40,-60,-72] {
+                    for x: Float in [-10,-5,0,5,10] {
+                        let heights = SnakesBlenderAssetTests.surfaceHeights(model, at: [x,0,z])
+                        #expect(heights.contains { abs($0) <= 0.005 })
+                    }
+                }
+                for i in 0..<3 {
+                    let sock = try #require(model.findEntity(named: "windsock_\(i)"))
+                    moving.include(sock)
+                    #expect(abs(sock.position(relativeTo: model).x) >= 6.5)
+                }
+            } else { moving.include(model) }
+            if name == "arrow" {
+                let bounds = model.visualBounds(relativeTo: model)
+                #expect(abs(bounds.min.z) < 0.001)
+                #expect(bounds.max.z > 0.7 && bounds.max.z < 0.81)
+            }
+        }
+        #expect(moving.triangles <= 15_000)
+        #expect(moving.draws <= 12)
+        #expect(total.textureBytes <= 24 * 1024 * 1024)
+        print("활쏘기 실제 예산: \(total.triangles)삼각형, \(total.draws)호출, \(total.textureBytes)바이트")
+    }
+
+    @Test func 바람자루는_2D_바람과_같은_방향을_가리킨다() {
+        for wind in [Archery.Wind(x: 4000, z: 0), .init(x: 0, z: 4000), .init(x: -3000, z: -4000), .init(x: 0, z: 0)] {
+            let visual = ArcheryWindVisual(wind: wind, reduceMotion: true)
+            let rotation = ArcheryScene.windsockRotation(wind: wind, time: 1, reduceMotion: true)
+            let direction = rotation.act(SIMD3<Float>(1,0,0))
+            if wind.x == 0 && wind.z == 0 {
+                #expect(simd_distance(direction, [0,-1,0]) < 0.001)
+            } else {
+                let horizontal = simd_normalize(SIMD2<Float>(direction.x, direction.z))
+                #expect(abs(horizontal.x - Float(visual.direction.dx)) < 0.001)
+                #expect(abs(horizontal.y - Float(visual.direction.dy)) < 0.001)
+                #expect(abs(direction.y) < 0.001)
+            }
+            let still = ArcheryScene.windsockRotation(wind: wind, time: 5, reduceMotion: true)
+            #expect(simd_distance(still.vector, rotation.vector) < 0.001)
+        }
+    }
+
+    @Test func 축_표지는_미터_좌표와_일치한다() async throws {
+        let url = Self.workspace.appendingPathComponent("Tools/Blender/data/archery-axis.usdz")
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let root = try await Entity(contentsOf: url)
+        let points: [SIMD3<Float>] = [[0,0,0], [0,1.5,-20], [0,1.5,-60], [8,0,-40]]
+        for (i,point) in points.enumerated() {
+            let marker = try #require(root.findEntity(named: "marker_\(i)"))
+            #expect(simd_distance(marker.position(relativeTo: root), point) < 0.001)
+        }
+    }
+}
