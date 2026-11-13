@@ -1,5 +1,4 @@
 """공통 사로 바깥에 계절별 풍경을 만들고 하늘을 텍스처로 굽는다."""
-import math
 import random
 import bpy
 import common as c

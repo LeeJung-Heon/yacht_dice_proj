@@ -1,5 +1,4 @@
 """앱의 미터 좌표로 활쏘기 요소를 만든다."""
-import math
 import random
 import archery_detail as detail
 import bpy
@@ -88,17 +87,3 @@ def windsocks(m):
             points=[(x+j*.22,3,-d),(x+(j+1)*.22,3,-d)]
             c.tube('sock',points,.16-j*.022,m['peach' if j%2==0 else 'cream'],sides=10)
         c.group_new(f'windsock.{i}',p,previous)
-
-
-def sky():
-    mat=c.material('sky',0x142139)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,radius=200,location=c.xyz((0,0,-360)))
-    obj=bpy.context.object; obj.name='sky'; obj.data.name='sky'
-    c.finish(obj,mat,smooth=True)
-    for loop in obj.data.loops:
-        height=obj.data.vertices[loop.vertex_index].co.z
-        obj.data.uv_layers.active.data[loop.index].uv.y=max(0,min(1,height/90))
-    obj.visible_shadow=False; obj.visible_diffuse=False; obj.visible_glossy=False
-    shader=mat.node_tree.nodes.get('Principled BSDF')
-    shader.inputs['Emission Color'].default_value=shader.inputs['Base Color'].default_value
-    shader.inputs['Emission Strength'].default_value=1
