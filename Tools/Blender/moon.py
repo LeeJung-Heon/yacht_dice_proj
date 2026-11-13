@@ -81,7 +81,7 @@ def ups(board):
         else: c.tube('옅은 추진 유도선',[p+side*.18 for p in path],.032,blue,8)
         if index in [1,4]:
             p=Vector(point(route['points'],.52))
-            c.tube('추진 경로 원형 문',[p+side*(.30*math.cos(i*math.tau/32))+Vector((0,.31+.30*math.sin(i*math.tau/32),0)) for i in range(33)],.025,blue,8)
+            c.tube('추진 경로 원형 문',[p+side*(.36*math.cos(i*math.tau/32))+Vector((0,.35+.36*math.sin(i*math.tau/32),0)) for i in range(33)],.025,blue,8)
         for p in [path[0],path[-1]]:
             pad=p+Vector((.15,-.15,.33))
             c.cylinder('발사 받침',pad,.17,.0404,dark,16)

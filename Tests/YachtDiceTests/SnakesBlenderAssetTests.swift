@@ -12,6 +12,23 @@ struct SnakesBlenderAssetTests {
         ((root as? ModelEntity).map { [$0] } ?? []) + root.children.flatMap { meshes($0) }
     }
 
+    @Test(arguments: [0, 1, 2, 3])
+    func 정글짐_사다리_양끝은_말_몸통의_통로를_비운다(seat: Int) throws {
+        let model = SnakesFixtureScene.stackFour.model
+        let stage = SnakesBoardStage(map: .gym, seats: model.seats)
+        let asset = try #require(stage.builder.root.findEntity(named: "asset.gym"))
+        let token = try #require(stage.tokens[seat])
+        for (from, to) in SnakesMap.of(.gym).ups {
+            for progress in [Float(0), 1] {
+                stage.update(model: model, motion: .init(id: from, event: .climbed(seat: seat, from: from, to: to), progress: progress))
+                let bounds = token.visualBounds(relativeTo: asset)
+                let obstacles = Self.surfaceHeights(asset, at: token.position(relativeTo: asset))
+                    .filter { $0 > bounds.min.y + 0.03 && $0 < bounds.max.y - 0.02 }
+                #expect(obstacles.isEmpty, "사다리 \(from)→\(to) 끝 \(progress)의 봉이 말 몸통을 지나면 안 된다: \(obstacles)")
+            }
+        }
+    }
+
     @Test func 말은_파일의_네_꼴을_읽고_자리별로_채색한다() throws {
         for (seat, token) in SnakesToken.allCases.enumerated() {
             let entity = SnakesTokenMesh.make(token, seat: seat)
@@ -31,6 +48,57 @@ struct SnakesBlenderAssetTests {
             #expect(abs(red - CGFloat((hex >> 16) & 255) / 255) < 0.001)
             #expect(abs(green - CGFloat((hex >> 8) & 255) / 255) < 0.001)
             #expect(abs(blue - CGFloat(hex & 255) / 255) < 0.001)
+        }
+    }
+
+    @Test(arguments: [0, 1, 2, 3])
+    func 얼음_객실은_탑승한_말의_내부_공간을_비운다(seat: Int) throws {
+        let model = SnakesFixtureScene.stackFour.model(arguments: ["-snakesFixtureMap", "ice"])
+        let stage = SnakesBoardStage(map: .ice, seats: model.seats)
+        let token = try #require(stage.tokens[seat])
+        for (from, to) in SnakesMap.of(.ice).ups {
+            let vehicle = try #require(stage.builder.lifts[from])
+            stage.update(model: model, motion: .init(id: from, event: .climbed(seat: seat, from: from, to: to), progress: 0.5))
+            let bounds = token.visualBounds(relativeTo: vehicle)
+            let obstacles = Self.surfaceHeights(vehicle, at: token.position(relativeTo: vehicle))
+                .filter { $0 > bounds.min.y + 0.01 && $0 < bounds.max.y - 0.01 }
+            #expect(obstacles.isEmpty, "객실 \(from)의 벽과 창은 탑승 공간을 채우면 안 된다: \(obstacles)")
+        }
+    }
+
+    @Test(arguments: [0, 1, 2, 3])
+    func 튜브와_유도선_문은_말_머리의_통로를_비운다(seat: Int) throws {
+        for (map, from, up) in [(Snakes.MapID.gym, 39, false), (.ice, 62, false), (.moon, 13, true)] {
+            let model = SnakesFixtureScene.stackFour.model(arguments: ["-snakesFixtureMap", map.rawValue])
+            let stage = SnakesBoardStage(map: map, seats: model.seats)
+            let asset = try #require(stage.builder.root.findEntity(named: "asset.\(map.rawValue)"))
+            let token = try #require(stage.tokens[seat])
+            let to = try #require((up ? stage.builder.board.ups : stage.builder.board.downs)[from])
+            for progress: Float in [0.2, 0.35, 0.5, 0.52, 0.65, 0.8] {
+                let event: Snakes.Event = up ? .climbed(seat: seat, from: from, to: to) : .descended(seat: seat, from: from, to: to)
+                stage.update(model: model, motion: .init(id: from, event: event, progress: progress))
+                let bounds = token.visualBounds(relativeTo: asset)
+                let obstacles = Self.surfaceHeights(asset, at: token.position(relativeTo: asset))
+                    .filter { $0 > bounds.min.y + 0.05 && $0 < bounds.max.y - 0.005 }
+                #expect(obstacles.isEmpty, "\(map) \(from) 경로 \(progress)에서 덮개가 말 몸통과 머리를 지나면 안 된다: \(obstacles)")
+            }
+        }
+    }
+
+    @Test(arguments: [0, 1, 2, 3])
+    func 내려가는_말의_받침은_홈_표면에서_뜨지_않는다(seat: Int) throws {
+        for (map, from) in [(Snakes.MapID.gym, 30), (.ice, 29), (.pool, 28), (.workshop, 26), (.moon, 27)] {
+            let model = SnakesFixtureScene.stackFour.model(arguments: ["-snakesFixtureMap", map.rawValue])
+            let stage = SnakesBoardStage(map: map, seats: model.seats)
+            let asset = try #require(stage.builder.root.findEntity(named: "asset.\(map.rawValue)"))
+            let token = try #require(stage.tokens[seat])
+            let to = try #require(stage.builder.board.downs[from])
+            for progress: Float in [0.25, 0.5, 0.75] {
+                stage.update(model: model, motion: .init(id: from, event: .descended(seat: seat, from: from, to: to), progress: progress))
+                let bottom = token.visualBounds(relativeTo: asset).min.y
+                let floor = try #require(Self.surfaceHeights(asset, at: token.position(relativeTo: asset)).filter { $0 <= bottom + 0.01 }.max())
+                #expect(bottom - floor <= 0.05, "\(map) \(from) 경로 \(progress)에서 말이 홈보다 높이 떠 있다: \(bottom - floor)")
+            }
         }
     }
 

@@ -77,8 +77,15 @@ def ups(board):
             for dx in [-.1,.1]: c.cylinder('지주 발 볼트',p+Vector((dx,-.085,0)),.026,.035,steel,8,bevel=.004)
         rest=Vector(route['rest']); previous=set(c.bpy.context.scene.objects)
         c.box('빨간 객실 바닥',rest+Vector((0,.045,0)),(.56,.11,.48),red,.045)
-        c.box('객실 아래 몸통',rest+Vector((0,.155,0)),(.56,.16,.48),red,.04)
-        c.box('객실 짙은 유리',rest+Vector((0,.335,0)),(.50,.23,.43),dark,.045)
+        for dx in [-.26,.26]:
+            c.box('객실 옆벽',rest+Vector((dx,.155,0)),(.04,.16,.48),red,.012)
+        for dz in [-.22,.22]:
+            c.box('객실 앞뒤 벽',rest+Vector((0,.155,dz)),(.48,.16,.04),red,.012)
+        for y in [.245,.425]:
+            for dx in [-.24,.24]:
+                c.box('열린 창 옆 테',rest+Vector((dx,y,0)),(.024,.018,.42),dark,.006)
+            for dz in [-.20,.20]:
+                c.box('열린 창 앞뒤 테',rest+Vector((0,y,dz)),(.48,.018,.024),dark,.006)
         for dx in [-.24,.24]:
             for dz in [-.20,.20]: c.rod('객실 창틀',rest+Vector((dx,.2,dz)),rest+Vector((dx,.46,dz)),.022,red,8)
         c.box('객실 둥근 지붕',rest+Vector((0,.475,0)),(.59,.075,.51),red,.035)

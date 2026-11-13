@@ -84,7 +84,9 @@ def ups(board):
                 foot=p+side*sign*.28-Vector((0,.10,0))
                 c.box('사다리 고정 발',foot,(.17,.05,.19),red,.02)
                 c.cylinder('발의 볼트',foot+Vector((0,.033,0)),.027,.035,steel,8,bevel=.004)
-            c.tube('꼭대기 손잡이',[p+side*(.27*math.cos(a))+Vector((0,.22*math.sin(a),0)) for a in [j*math.pi/12 for j in range(13)]],.031,cap,8)
+            forward=Vector((delta.x,0,delta.z)).normalized()
+            for sign in [-1,1]:
+                c.tube('양옆 꼭대기 손잡이',[p+side*sign*.27+forward*(.12*math.cos(a))+Vector((0,.22*math.sin(a),0)) for a in [j*math.pi/12 for j in range(13)]],.031,cap,8)
 
 
 def downs(board):

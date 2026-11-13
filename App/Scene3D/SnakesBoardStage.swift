@@ -84,7 +84,9 @@ final class SnakesBoardStage {
             let up = to > from, curve = SnakesGeometry.route(from: from,to: to,map: model.map,up: up)
             let p = curve.point(up ? u : u*u*(3-2*u))
             let lift = up && model.map == .ice
-            tokens[seat]?.position = p + [0,lift ? 0.12 : 0.08,0]
+            // 두 좌석 미끄럼틀은 중앙 받침을 타고, 나머지 내리막은 홈 바닥에 붙인다.
+            let rideHeight: Float = lift ? 0.12 : up || (model.map == .gym && from == 30) ? 0.08 : 0
+            tokens[seat]?.position = p + [0,rideHeight,0]
             tokens[seat]?.scale = SIMD3(repeating: lift ? 0.55 : 1)
             tokens[seat]?.orientation = simd_quatf(angle: up ? 0 : sin(u * .pi)*0.12,axis: [0,0,1])
             if lift, let vehicle = builder.lifts[from], let rest = effectRests[vehicle.name] {
