@@ -1,20 +1,24 @@
 """실제 캡처와 녹화에서 전후 비교와 여섯 프레임 띠를 만든다."""
 import json
+import sys
 import subprocess
 from pathlib import Path
 from PIL import Image, ImageDraw
 root=Path(__file__).resolve().parents[2]
 captures=root/'build/blender/captures'
 video=root/'build/blender/video'
-output=root/'docs/superpowers/reports/archery-blender'
+version=sys.argv[1] if len(sys.argv)>1 else 'final'
+recording=sys.argv[2] if len(sys.argv)>2 else 'final-review'
+output=root/('docs/superpowers/reports/archery-blender-v2' if version=='v2' else 'docs/superpowers/reports/archery-blender')
 output.mkdir(parents=True,exist_ok=True)
-start=json.loads((video/'final-review-start.json').read_text())['start']
-manifest=json.loads((captures/'final/manifest.json').read_text())
+start=json.loads((video/f'{recording}-start.json').read_text())['start']
+manifest=json.loads((captures/version/'manifest.json').read_text())
 for device in ['17','17e']:
     prefix=f'archeryiphone{device}'
     names=['aim-1r','aim-2r','aim-3r','fix-flight','fix-impact-3r','fix-miss']
-    canvas=Image.new('RGB',(1440,1044),'#142139')
-    for row,phase in enumerate(['before','final']):
+    phases=['before','v1',version] if version=='v2' else ['before','final']
+    canvas=Image.new('RGB',(1440,522*len(phases)),'#142139')
+    for row,phase in enumerate(phases):
         for column,name in enumerate(names):
             im=Image.open(captures/phase/f'{prefix}-{name}.png'); im.thumbnail((240,522))
             canvas.paste(im,(column*240,row*522))
@@ -31,7 +35,7 @@ for device in ['17','17e']:
         for i,delta in enumerate(offsets):
             seconds=max(0,times[anchor]+delta)
             frame=root/f'build/blender/video/frame-{device}-{scene}-{i}.png'
-            subprocess.run(['ffmpeg','-v','error','-y','-ss',str(seconds),'-i',str(video/f'final-review-{device}.mp4'),'-vf','scale=240:-1','-frames:v','1',str(frame)],check=True)
+            subprocess.run(['ffmpeg','-v','error','-y','-ss',str(seconds),'-i',str(video/f'{recording}-{device}.mp4'),'-vf','scale=240:-1','-frames:v','1',str(frame)],check=True)
             im=Image.open(frame).convert('RGB'); frames.append((im,seconds))
         height=max(im.height for im,_ in frames)
         canvas=Image.new('RGB',(1440,height+24),'#142139'); draw=ImageDraw.Draw(canvas)
