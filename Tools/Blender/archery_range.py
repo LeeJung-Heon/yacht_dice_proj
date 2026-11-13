@@ -37,8 +37,10 @@ def background(m):
         for x in range(-100,101,15): c.ball('mountain',(x,0,z),(18,rng.uniform(6,14),12),mat,1)
     for side in [-1,1]:
         for i in range(15):
+            if side<0 and i>=11: continue
             previous=set(bpy.context.scene.objects)
             x=side*rng.uniform(7.8,17); z=-8-i*5; h=rng.uniform(3,6)
+            if side<0 and i==10: x=-17
             c.cylinder('trunk',(x,h/2,z),.14,h,m['wood'],segments=8)
             for level in range(3):
                 c.cylinder('pine',(x,h*.5+level*h*.18,z),h*(.3-level*.055),h*.55,m['pine'],segments=9,top=0,bevel=0)
@@ -54,12 +56,12 @@ def background(m):
             c.cylinder('lantern.cap',(x,1.4,z),.29,.14,m['roof'],segments=4,top=.03)
             data=bpy.data.lights.new('따뜻한 등불','POINT'); data.energy=95; data.color=(1,.44,.2); data.shadow_soft_size=.6
             light=bpy.data.objects.new(data.name,data); bpy.context.collection.objects.link(light); light.location=c.xyz((x,1.3,z))
-    c.ball('pavilion.hill',(-12,0,-70),(4.5,2.1,6),m['grass'],2)
-    c.box('pavilion.deck',(-12,2,-70),(5,.25,4),m['wood'])
+    c.ball('pavilion.hill',(-12,0,-82),(4.5,2.1,6),m['grass'],2)
+    c.box('pavilion.deck',(-12,2,-82),(5,.25,4),m['wood'])
     for x in [-14,-10]:
-        for z in [-71.5,-68.5]: c.box('pavilion.post',(x,3.3,z),(.18,2.6,.18),m['wood'])
-    c.mesh('pavilion.roof',[(-15,4.4,-72.5),(-9,4.4,-72.5),(-9,4.4,-67.5),(-15,4.4,-67.5),(-12,5.7,-70)],[(0,1,4),(1,2,4),(2,3,4),(3,0,4),(3,2,1,0)],m['roof'])
-    c.ball('pavilion.lamp',(-12,4,-70),(.22,.35,.22),m['peach'])
+        for z in [-83.5,-80.5]: c.box('pavilion.post',(x,3.3,z),(.18,2.6,.18),m['wood'])
+    c.mesh('pavilion.roof',[(-15,4.4,-84.5),(-9,4.4,-84.5),(-9,4.4,-79.5),(-15,4.4,-79.5),(-12,5.7,-82)],[(0,1,4),(1,2,4),(2,3,4),(3,0,4),(3,2,1,0)],m['roof'])
+    c.ball('pavilion.lamp',(-12,4,-82),(.22,.35,.22),m['peach'])
     moon=c.material('moon',0xE4E0CA)
     shader=moon.node_tree.nodes.get('Principled BSDF'); shader.inputs['Emission Color'].default_value=shader.inputs['Base Color'].default_value; shader.inputs['Emission Strength'].default_value=1
     c.ball('moon',(18,26,-140),(2.3,2.3,.6),moon,2)
@@ -68,12 +70,12 @@ def background(m):
 
 
 def windsocks(m):
-    for i,d in enumerate(geometry()["distances"]):
-        p=(7,3,-d)
-        c.cylinder('windsock.pole',(7,1.5,-d),.045,3,m['iron'],segments=10)
+    for i,(x,d) in enumerate((x,d) for d in geometry()["distances"] for x in [-7.8,7.8]):
+        p=(x,3,-d)
+        c.cylinder('windsock.pole',(x,1.5,-d),.045,3,m['iron'],segments=10)
         previous=set(bpy.context.scene.objects)
         for j in range(5):
-            points=[(7+j*.22,3,-d),(7+(j+1)*.22,3,-d)]
+            points=[(x+j*.22,3,-d),(x+(j+1)*.22,3,-d)]
             c.tube('sock',points,.16-j*.022,m['peach' if j%2==0 else 'cream'],sides=10)
         c.group_new(f'windsock.{i}',p,previous)
 

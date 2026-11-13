@@ -198,7 +198,7 @@ final class ArcheryScene {
         }
         range.name = "asset.range"
         root.addChild(range)
-        windsocks = (0..<3).compactMap { range.findEntity(named: "windsock.\($0)") }.map { ($0, $0.transform) }
+        windsocks = (0..<6).compactMap { range.findEntity(named: "windsock.\($0)") }.map { ($0, $0.transform) }
     }
 
     private func buildTarget(face texture: TextureResource?) {

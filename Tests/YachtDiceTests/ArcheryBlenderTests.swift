@@ -63,18 +63,40 @@ struct ArcheryBlenderTests {
                         #expect(heights.contains { abs($0) <= 0.005 })
                     }
                 }
-                for i in 0..<3 {
+                for i in 0..<6 {
                     let sock = try #require(model.findEntity(named: "windsock_\(i)"))
                     moving.include(sock)
                     #expect(abs(sock.position(relativeTo: model).x) >= 6.5)
                 }
             } else { moving.include(model) }
+            #expect(model.position == .zero)
+            #expect(abs(model.orientation.real) > 0.99999)
+            if name == "target" {
+                let bounds = model.visualBounds(relativeTo: model)
+                #expect(bounds.min.y >= -0.005)
+                for entity in SnakesBlenderAssetTests.meshes(model) {
+                    for mesh in entity.model!.mesh.contents.models {
+                        for part in mesh.parts {
+                            for vertex in part.positions.elements {
+                                let p = entity.convert(position: vertex, to: model)
+                                if hypot(p.x, p.y - 1.5) <= 0.64 {
+                                    #expect(p.z <= 0.046, "점수 면 앞쪽을 모델이 가린다: \(p)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if name == "arrow" {
                 let bounds = model.visualBounds(relativeTo: model)
                 #expect(abs(bounds.min.z) < 0.001)
                 #expect(bounds.max.z > 0.7 && bounds.max.z < 0.81)
             }
         }
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+        #expect(files.map(\.lastPathComponent).sorted() == ["arrow.usdz", "range.usdz", "target.usdz"])
+        let bytes = try files.reduce(0) { try $0 + $1.resourceValues(forKeys: [.fileSizeKey]).fileSize! }
+        #expect(bytes <= 20 * 1024 * 1024)
         #expect(moving.triangles <= 15_000)
         #expect(moving.draws <= 12)
         #expect(total.textureBytes <= 24 * 1024 * 1024)

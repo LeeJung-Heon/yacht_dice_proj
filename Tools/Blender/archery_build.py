@@ -89,7 +89,10 @@ def preview(name):
     poses=[(f'aim-{i+1}',g['aimEye'],(0,g['targetHeight'],-g['distances'][i]),g['aimFOV']) for i in [0,2]] if name=='range' else [('impact',(0,g['targetHeight'],g['impactBack']),(0,g['targetHeight'],0),g['flightFOV'])] if name=='target' else [('detail',(.8,.6,1.5),(0,0,.4),40)]
     for label,eye,at,fov in poses:
         previous=set(scene.objects)
-        if name=='range': __import__('archery_target').build()
+        if name=='range':
+            saved_materials=c.MATERIALS.copy(); c.MATERIALS.clear()
+            __import__('archery_target').build()
+            c.MATERIALS.clear(); c.MATERIALS.update(saved_materials)
         if name in ['range','target']:
             for i,color in enumerate([0xEEEBDD,0xEEEBDD,0x23313A,0x23313A,0x438DB0,0x438DB0,0xD85D60,0xD85D60,0xF2D56D,0xF2D56D]):
                 radius=g['faceRadius']*(10-i)/10
@@ -124,7 +127,7 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
     c.join_materials()
     if '--no-render' not in args: preview(item)
     if item=='range':
-        meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name]
+        meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name and 'moon' not in o.name]
         ground=[o for o in meshes if 'ground.grass' in o.name]
         bake('range-ground',1024,ground)
         bake('range-detail',1024,[o for o in meshes if o not in ground])
