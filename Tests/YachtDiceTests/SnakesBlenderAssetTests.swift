@@ -12,6 +12,31 @@ struct SnakesBlenderAssetTests {
         ((root as? ModelEntity).map { [$0] } ?? []) + root.children.flatMap { meshes($0) }
     }
 
+    @Test(arguments: Snakes.MapID.allCases)
+    func 합류한_네_말의_몸통은_길_끝과_겹치지_않는다(map: Snakes.MapID) throws {
+        let model = SnakesFixtureScene.stackFour.model(arguments: ["-snakesFixtureMap", map.rawValue])
+        let stage = SnakesBoardStage(map: map, seats: model.seats)
+        stage.update(model: model, motion: nil)
+        let asset = try #require(stage.builder.root.findEntity(named: "asset.\(map.rawValue)"))
+        for seat in 0..<4 {
+            let token = try #require(stage.tokens[seat])
+            let bounds = token.visualBounds(relativeTo: asset)
+            let obstacles = Self.surfaceHeights(asset, at: token.position(relativeTo: asset))
+                .filter { $0 > bounds.min.y + 0.05 && $0 < bounds.max.y - 0.02 }
+            #expect(obstacles.isEmpty, "\(map) 합류 칸의 \(seat)번 말 몸통을 길 끝이 지나면 안 된다: \(obstacles)")
+            if map == .pool {
+                let floor = SnakesGeometry.point(5, map: map).y
+                for index in 0..<8 {
+                    let angle = Float(index) * .pi / 4
+                    let p = token.position(relativeTo: asset) + [cos(angle) * 0.18, 0, sin(angle) * 0.18]
+                    let surfaces = Self.surfaceHeights(asset, at: p).filter { abs($0 - floor) < 0.5 }
+                    let top = try #require(surfaces.max())
+                    #expect(abs(top - floor) < 0.001, "물놀이장 합류 칸의 말 받침 자리도 평평해야 한다: \(seat), \(index), \(top - floor)")
+                }
+            }
+        }
+    }
+
     @Test(arguments: [0, 1, 2, 3])
     func 정글짐_사다리_양끝은_말_몸통의_통로를_비운다(seat: Int) throws {
         let model = SnakesFixtureScene.stackFour.model

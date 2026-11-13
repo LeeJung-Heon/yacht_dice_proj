@@ -85,6 +85,7 @@ def downs(board):
     steel=c.material('pool.ladder.steel',0xC3CED1,.23,.8)
     aqua=c.material('pool.ladder.aqua',0x248C9B,.3,.18)
     for index,route in enumerate(r for r in board['routes'] if not r['up']):
+        previous=set(c.bpy.context.scene.objects)
         path=[Vector(point(route['points'],i/48)) for i in range(49)]
         width=.78 if index==0 else .62 if index==3 else .54
         if index==1:
@@ -100,6 +101,23 @@ def downs(board):
             c.rod('물놀이장 슬라이드 지주',bottom,p-Vector((0,.10,0)),.063,steel)
             c.cylinder('슬라이드 발 고정',bottom,.13,.07,aqua,12)
         for p in [path[0],path[-1]]: c.box('슬라이드 끝 받이',p-Vector((0,.07,0)),(.59,.07,.35),coral,.035)
+        if route['to']==5:
+            # 넓은 출구에 네 말 받침 모양의 홈을 내어 합류 자리를 비운다.
+            parts=set(c.bpy.context.scene.objects)-previous
+            landing=Vector(next(cell['point'] for cell in board['cells'] if cell['number']==route['to']))
+            for dx,dz in [(-.21,-.21),(.21,-.21),(-.21,.21),(.21,.21)]:
+                cut=c.cylinder('말 받침 여유',landing+Vector((dx,.30,dz)),.19,.70,coral,24,bevel=0)
+                for obj in sorted(parts,key=lambda item:item.name):
+                    modifier=obj.modifiers.new('합류 자리 비우기','BOOLEAN')
+                    modifier.operation='DIFFERENCE'; modifier.solver='EXACT'; modifier.object=cut
+                    c.bpy.context.view_layer.objects.active=obj
+                    c.bpy.ops.object.modifier_apply(modifier=modifier.name)
+                c.bpy.data.objects.remove(cut,do_unlink=True)
+            # 홈의 오목한 면을 먼저 나누어 읽는 쪽이 빈 공간을 다시 메우지 않게 한다.
+            for obj in sorted(parts,key=lambda item:item.name):
+                modifier=obj.modifiers.new('출구 홈 삼각화','TRIANGULATE')
+                c.bpy.context.view_layer.objects.active=obj
+                c.bpy.ops.object.modifier_apply(modifier=modifier.name)
 
 
 def waves(board):
