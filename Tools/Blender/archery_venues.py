@@ -52,9 +52,10 @@ def landscape(venue,m):
     for layer in range(3):
         ridge=c.material(f'venue.ridge.{layer}',[0xB7CFDA,0x8AA9B7,0x637E83][layer] if not snow else [0xE0ECF3,0xC6DAE8,0xA0BED4][layer])
         for x in range(-100,101,20):
-            if venue=='coast' and x>5: continue
+            if venue=='coast' and x>-30: continue
             c.ball('ridge',(x,2,-150+layer*18),(22,rng.uniform(8,20),16),ridge,2)
     if venue=='coast':
+        c.mesh('sea.horizon',[(-200,-.2,-78),(210,-.2,-78),(210,1.4,-170),(-200,1.4,-170)],[(0,1,2,3)],water)
         c.mesh('sea',[(12,-.2,8),(210,-.2,8),(210,-.2,-180),(12,-.2,-180)],[(0,1,2,3)],water)
         for i in range(24):
             z=-i*6
@@ -68,14 +69,16 @@ def landscape(venue,m):
         c.cylinder('lighthouse.cap',(12,11,-90),1.8,1,m['roof'],16,top=0)
         for side in [-1,1]:
             c.rod('bunting.rope',(side*9,3,-8),(side*9,3,-52),.025,m['wood'],6)
+            previous=set(bpy.context.scene.objects)
             for i in range(20):
                 z=-9-i*2
                 c.mesh('bunting',[(side*9,3,z),(side*9,3,z-.7),(side*9+.3,2.4,z-.35)],[(0,1,2)],m['cream' if i%2 else 'peach'])
+            c.group_new(f'bunting.{0 if side<0 else 1}',(side*9,3,-30),previous)
     else:
         c.mesh('water',[(18,.003,-35),(26,.003,-35),(36,.003,-100),(13,.003,-100)],[(0,1,2,3)],water)
         for side in [-1,1]:
             for i in range(22):
-                x=side*rng.uniform(9,20);z=2-i*4;h=rng.uniform(7,12)
+                x=side*rng.uniform(11 if forest else 9,20);z=2-i*4;h=rng.uniform(7,12)
                 c.cylinder('trunk',(x,h/2,z),.23,h,m['wood'],8)
                 if forest and i%2:
                     for j in range(3): c.ball('canopy',(x+(j-1)*1.5,h-j*.5,z),(2.7,2.1,2.6),leaf if j==1 else foliage,2)

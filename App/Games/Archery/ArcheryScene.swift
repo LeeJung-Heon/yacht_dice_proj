@@ -16,6 +16,7 @@ final class ArcheryScene {
     private let flag = ModelEntity()
     private var flagPoses: [ModelComponent] = []
     private var flagPose = -1
+    private var buntings: [Entity] = []
     private var windsocks: [(Entity, Transform)] = []
     private var wind = Archery.Wind(x: 0, z: 0)
     private var reduceMotion = false
@@ -72,6 +73,10 @@ final class ArcheryScene {
 
     func updateWind(deltaTime: TimeInterval) {
         metrics?.record(deltaTime)
+        for bunting in buntings {
+            let flutter: Float = reduceMotion || wind.x == 0 ? 0 : sin(Float(windTime) * 5) * 0.025
+            bunting.orientation = simd_quatf(angle: Float(wind.x) / 4000 * 0.35 + flutter, axis: [0,0,1])
+        }
         windTime += deltaTime
         let pose = Self.flagFrame(wind: wind, time: windTime, reduceMotion: reduceMotion)
         if pose != flagPose, flagPoses.indices.contains(pose) {
@@ -105,6 +110,7 @@ final class ArcheryScene {
     }
 
     func showAim(elevatedTarget: Bool = false) {
+        metrics?.aiming = true
         setCamera(fieldOfView: Self.aimFieldOfView, eye: Self.aimEye, at: Self.aimFocus(meters: meters, elevatedTarget: elevatedTarget))
         arrow.isEnabled = false
         prediction = nil; predictedGround = nil
@@ -171,6 +177,7 @@ final class ArcheryScene {
     }
 
     func follow(_ frame: Archery.Frame) {
+        metrics?.aiming = false
         metrics?.flying = true
         prediction = nil; predictedGround = nil
         arrow.isEnabled = true
@@ -183,6 +190,7 @@ final class ArcheryScene {
     }
 
     func showImpact(_ impact: Archery.Impact?, terminal: Archery.Frame? = nil) {
+        metrics?.aiming = false
         metrics?.flying = false
         metrics?.save(root: root, venue: venue)
         prediction = nil; predictedGround = nil
@@ -225,7 +233,8 @@ final class ArcheryScene {
 
     private func buildLandscape(venue: ArcheryVenue, sky: TextureResource?) {
         let range = ArcheryAssets.copy(venue.assetName)
-        if let backdrop = range.findEntity(named: "static__sky") as? ModelEntity,
+        let skyRoot = range.findEntity(named: "static__sky")
+        if let backdrop = (skyRoot as? ModelEntity) ?? skyRoot?.children.compactMap({ $0 as? ModelEntity }).first,
            (backdrop.model?.materials.first as? UnlitMaterial)?.color.texture == nil {
             var material = Self.ink(0x142139)
             if let sky { material.color = .init(tint: .white, texture: .init(sky)) }
@@ -233,6 +242,7 @@ final class ArcheryScene {
         }
         range.name = "asset.range"
         root.addChild(range)
+        buntings = (0..<2).compactMap { range.findEntity(named: "bunting.\($0)") }
         windsocks = (0..<6).compactMap { range.findEntity(named: "windsock.\($0)") }.map { ($0, $0.transform) }
     }
 
