@@ -24,12 +24,16 @@ final class SnakesLoadingUITests: XCTestCase {
 
     @MainActor func test_덮개_중_도착한_온라인_수를_즉시_반영한다() {
         let app = XCUIApplication()
-        app.launchArguments = ["-noPush", "-noGameCenter", "-snakesFixture", "online-my-turn", "-snakesLoadDelay", "3500", "-snakesLoadIncoming"]
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeSnakesOnline", "-snakesLoadDelay", "3500", "-snakesLoadIncoming"]
         app.launch()
         let cover = app.descendants(matching: .any)["snakes.loading"].firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 10))
         XCTAssertTrue(cover.waitForNonExistence(timeout: 20))
-        XCTAssertEqual(app.descendants(matching: .any)["snakes.seat.0.cell"].firstMatch.label, "27칸")
+        app.buttons["snakes.intro.start"].tap()
+        let cells = (0..<4).map { app.descendants(matching: .any)["snakes.seat.\($0).cell"].firstMatch.label }
+        XCTAssertTrue(cells.allSatisfy { $0 != "1칸" })
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual((0..<4).map { app.descendants(matching: .any)["snakes.seat.\($0).cell"].firstMatch.label }, cells)
     }
 
     @MainActor func test_미리_읽은_판의_구간_시간을_기록한다() throws {
@@ -68,8 +72,8 @@ final class SnakesLoadingUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["snakes.loading.leave"].waitForExistence(timeout: 10))
         app.buttons["snakes.loading.leave"].tap()
-        XCTAssertTrue(app.alerts.buttons["나가기"].waitForExistence(timeout: 3))
-        app.alerts.buttons["나가기"].tap()
+        XCTAssertTrue(app.alerts["판에서 나가겠는가?"].buttons["나가기"].waitForExistence(timeout: 3))
+        app.alerts["판에서 나가겠는가?"].buttons["나가기"].tap()
         XCTAssertEqual(app.descendants(matching: .any)["snakes.fixture.choice"].firstMatch.value as? String, "leave")
     }
 }

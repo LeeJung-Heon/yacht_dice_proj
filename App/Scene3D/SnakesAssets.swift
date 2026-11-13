@@ -17,6 +17,24 @@ enum SnakesAssets {
 
     private static var pending: [String: Task<Entity, any Error>] = [:]
     private static var recent: [String] = []
+    private static var studioLight: Entity?
+    private static var lightTask: Task<Void, Never>?
+
+    static func copyStudioLight() -> Entity? {
+        studioLight?.clone(recursive: true) ?? SceneLighting.makeImageBasedLight()
+    }
+
+    private static func prepareLighting() async {
+        if lightTask == nil {
+            lightTask = Task {
+                let image = await Task.detached(priority: .userInitiated) {
+                    SceneLighting.makeStudioEnvironment().makeImage()
+                }.value
+                if let image { studioLight = SceneLighting.makeImageBasedLight(image: image) }
+            }
+        }
+        await lightTask?.value
+    }
     static var cachedNames: Set<String> { Set(originals.keys) }
 
     static func warm(_ map: Snakes.MapID) {
@@ -47,6 +65,7 @@ enum SnakesAssets {
             do { _ = try await task.value; pending[name] = nil }
             catch { pending[name] = nil; throw error }
         }
+        await prepareLighting()
     }
 
     /// 동기 생성자는 시험과 이미 읽은 장면의 복제에 사용한다.

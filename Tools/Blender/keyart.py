@@ -8,7 +8,7 @@ import common as c
 OUT = c.ROOT / 'App/Resources/SnakesLoading'
 OUT.mkdir(parents=True, exist_ok=True)
 
-def setup(detail=False):
+def setup(detail=False, name=None):
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = 24
@@ -35,11 +35,15 @@ def setup(detail=False):
     target = c.xyz((0,.26,0) if detail else (0,0,-1.5))
     camera.location = c.xyz((1, .7, 3) if detail else (3,14,23))
     camera.rotation_euler = (target-camera.location).to_track_quat('-Z','Y').to_euler()
+    if name == 'moon':
+        data.ortho_scale = 23
+        camera.location = c.xyz((0, 11, 26))
+        camera.rotation_euler = (target-camera.location).to_track_quat('-Z','Y').to_euler()
     data.shift_y = 0 if detail else -.14
     return scene
 
 for name in ['gym','ice','pool','workshop','moon']:
-    c.reset(); __import__(name).build(); scene = setup()
+    c.reset(); __import__(name).build(); scene = setup(name=name)
     for obj in scene.objects:
         if obj.parent and obj.parent.name.startswith('wave.'):
             obj.hide_render = True

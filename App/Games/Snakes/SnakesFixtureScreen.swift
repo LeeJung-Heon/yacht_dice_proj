@@ -72,12 +72,6 @@ struct SnakesFixtureScreen: View {
                 try? await SnakesAssets.preload(["tokens", model.map.rawValue])
                 prewarmed = true
             }
-            if ProcessInfo.processInfo.arguments.contains("-snakesLoadIncoming") {
-                try? await Task.sleep(for: .milliseconds(900))
-                guard !Task.isCancelled else { return }
-                model.seats[0].cell = 27
-                model.events = [.walked(seat: 0, path: [5, 6]), .climbed(seat: 0, from: 6, to: 27)]
-            }
             #endif
         }
         .environment(\.snakesSceneMetrics,ProcessInfo.processInfo.arguments.contains("-snakesMeasureFrames") ? metrics : nil)

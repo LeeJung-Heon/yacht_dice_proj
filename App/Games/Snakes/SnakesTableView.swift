@@ -58,11 +58,12 @@ struct SnakesTableView: View {
                 SceneLoadingCover(identifier: "snakes.loading", title: SnakesGuide.title(model.map),
                     background: SnakesLoadingArt.image("snakes-loading-\(model.map.rawValue).jpg"),
                     accent: RGB(hex: SnakesPalette.of(model.map).up).color, failed: loading.failed,
-                    retry: { loading.attempt += 1 }, leave: { leaving = true }) {
+                    retry: { loading.attempt += 1 }, leave: requestLeave) {
                         SnakesLoadingIndicator(accent: RGB(hex: SnakesPalette.of(model.map).up).color, reduced: reduced)
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityAddTraits(.isModal)
+                    .accessibilityHidden(leaving)
                     .accessibilityLabel("\(SnakesGuide.title(model.map)) 판을 준비하고 있다")
                     .accessibilityIdentifier("snakes.loading")
             }
@@ -92,11 +93,15 @@ struct SnakesTableView: View {
         .onDisappear { playback.cancel(); loading.cancel() }
     }
 
+    private func requestLeave() {
+        if model.online?.isFinished == true { onAction(.leave) } else { leaving = true }
+    }
+
     private var header: some View {
         VStack(spacing: 4) {
             HStack(spacing: 8) {
                 // 끝난 온라인 판(정산을 기다리는 몇 초)은 잃을 판돈이 없으므로 확인 없이 대기실로 간다.
-                Button { if model.online?.isFinished == true { onAction(.leave) } else { leaving = true } } label: {
+                Button(action: requestLeave) {
                     Image(systemName: "chevron.left").frame(width: 44, height: 44)
                 }
                     .accessibilityLabel("나가기").accessibilityIdentifier("snakes.leave")
