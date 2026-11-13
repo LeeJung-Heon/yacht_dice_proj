@@ -43,7 +43,7 @@ enum ArcheryAssets {
     }
 
     private static func normalize(_ entity: Entity) {
-        for prefix in ["windsock", "tree"] where entity.name.hasPrefix(prefix + "_") && !entity.name.contains("__") {
+        for prefix in ["windsock", "tree", "distance"] where entity.name.hasPrefix(prefix + "_") && !entity.name.contains("__") {
             entity.name = entity.name.replacingOccurrences(of: prefix + "_", with: prefix + ".")
         }
         if var model = entity.components[ModelComponent.self] {
@@ -52,7 +52,7 @@ enum ArcheryAssets {
                 var unlit = UnlitMaterial()
                 unlit.color = .init(tint: pbr.baseColor.tint, texture: pbr.baseColor.texture)
                 unlit.faceCulling = .none
-                if pbr.name?.contains("shadow") == true {
+                if pbr.name?.contains("shadow") == true || pbr.name?.contains("glow") == true {
                     unlit.blending = .transparent(opacity: .init(floatLiteral: 1))
                 }
                 return unlit

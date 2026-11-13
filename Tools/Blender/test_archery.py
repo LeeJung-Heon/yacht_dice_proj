@@ -44,7 +44,7 @@ class ArcheryTests(unittest.TestCase):
                 if name == 'range':
                     for x,y,z in points:
                         if abs(x) <= 6 and -72 <= z <= 2:
-                            self.assertLessEqual(y, .05, str(prim.GetPath()))
+                            self.assertLessEqual(y, .15, str(prim.GetPath()))
                         if 'ground' in prim.GetName() and abs(x) <= 10 and -72 <= z <= 2:
                             self.assertLessEqual(abs(y), .005)
                 if name == 'arrow':
@@ -54,7 +54,8 @@ class ArcheryTests(unittest.TestCase):
                 self.assertTrue(backstop_depths)
                 self.assertLessEqual(min(backstop_depths), 0)
                 self.assertGreaterEqual(max(backstop_depths), 0, '빗나간 화살의 촉이 방어벽에 닿아야 한다.')
-        self.assertLessEqual(totals['static'][0], 150000)
+        self.assertGreaterEqual(totals['static'][0], 80000)
+        self.assertLessEqual(totals['static'][0], 120000)
         self.assertLessEqual(totals['static'][1], 40)
         self.assertLessEqual(totals['moving'][0], 15000)
         self.assertLessEqual(totals['moving'][1], 12)

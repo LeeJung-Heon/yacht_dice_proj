@@ -126,7 +126,7 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
     c.join_materials()
     if '--no-render' not in args: preview(item)
     if item=='range':
-        meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name and 'moon' not in o.name]
+        meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name and 'moon' not in o.name and 'cover' not in o.name and 'glow' not in o.name]
         ground=[o for o in meshes if 'ground.grass' in o.name]
         bake('range-ground',1024,ground)
         bake('range-detail',1024,[o for o in meshes if o not in ground])

@@ -66,8 +66,20 @@ final class ArcheryScene {
 
     func setRound(_ round: Int) {
         meters = Float(Archery.distance(round: round)) / 1000
+        if root.findEntity(named: "target.distance.\(Int(meters))") == nil {
+            for child in target.children where child.name.hasPrefix("target.distance.") { child.removeFromParent() }
+            let mesh = MeshResource.generateText("\(Int(meters)) m", extrusionDepth: 0.001,
+                font: .systemFont(ofSize: 0.19, weight: .bold))
+            let label = ModelEntity(mesh: mesh, materials: [Self.ink(0xD7C8A8)])
+            label.name = "target.distance.\(Int(meters))"
+            label.position = [-mesh.bounds.center.x, -1.1, 0.10]
+            target.addChild(label)
+        }
         target.position = [0, Self.targetHeight, -meters]
         root.findEntity(named: "stand")?.position.z = -meters
+        for distance in [20,40,60] {
+            root.findEntity(named: "distance.\(distance)")?.isEnabled = Int(meters) == distance
+        }
     }
 
     func showAim(elevatedTarget: Bool = false) {
@@ -287,8 +299,8 @@ private struct ArcheryFieldImages: Sendable {
 
     static func draw() -> ArcheryFieldImages {
         let sky = canvas(width: 8, height: 512) { context in
-            let colors = [color(0x142139), color(0x142139), color(0x62788D)] as CFArray
-            guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.5, 1]) else { return }
+            let colors = [color(0x142139), color(0x27334E), color(0x6C576E), color(0xB37D79), color(0xCFAD85)] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.35, 0.64, 0.85, 1]) else { return }
             context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 512), options: [])
         }
         let side = ArcheryFieldTextures.faceSide

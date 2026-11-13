@@ -51,7 +51,7 @@ struct ArcheryBlenderTests {
                             for vertex in part.positions.elements {
                                 let p = entity.convert(position: vertex, to: model)
                                 if abs(p.x) <= 6 && (-72...2).contains(p.z) {
-                                    #expect(p.y <= 0.05, "사로 안에 높은 정점이 있다: \(p)")
+                                    #expect(p.y <= 0.15, "사로 안에 높은 정점이 있다: \(p)")
                                 }
                             }
                         }
@@ -63,11 +63,14 @@ struct ArcheryBlenderTests {
                         #expect(heights.contains { abs($0) <= 0.005 })
                     }
                 }
+                var windTriangles = 0
                 for i in 0..<6 {
                     let sock = try #require(model.findEntity(named: "windsock_\(i)"))
                     moving.include(sock)
+                    windTriangles += SnakesAssetMetrics.measure(sock).triangles
                     #expect(abs(sock.position(relativeTo: model).x) >= 6.5)
                 }
+                #expect((80_000...120_000).contains(metric.triangles - windTriangles))
             } else { moving.include(model) }
             #expect(model.position == .zero)
             #expect(abs(model.orientation.real) > 0.99999)
@@ -123,6 +126,28 @@ struct ArcheryBlenderTests {
             }
             let still = ArcheryScene.windsockRotation(wind: wind, time: 5, reduceMotion: true)
             #expect(simd_distance(still.vector, rotation.vector) < 0.001)
+        }
+    }
+
+    @Test func 현재_과녁에는_그_라운드_거리만_표시한다() throws {
+        let scene = ArcheryScene()
+        for (round, meters) in [(1,20),(2,40),(3,60)] {
+            scene.setRound(round)
+            #expect(scene.root.findEntity(named: "target.distance.\(meters)") != nil)
+            for distance in [20,40,60] {
+                let marking = try #require(scene.root.findEntity(named: "distance.\(distance)"))
+                #expect(marking.isEnabled == (distance == meters))
+            }
+            for other in [20,40,60] where other != meters {
+                #expect(scene.root.findEntity(named: "target.distance.\(other)") == nil)
+            }
+            var moving = SnakesAssetMetrics()
+            for name in ["target", "stand", "arrow"] + (0..<6).map({ "windsock.\($0)" }) {
+                moving.include(try #require(scene.root.findEntity(named: name)))
+            }
+            #expect(moving.triangles <= 15_000)
+            #expect(moving.draws <= 12)
+            #expect(SnakesAssetMetrics.measure(scene.root).textureBytes <= 24 * 1024 * 1024)
         }
     }
 
