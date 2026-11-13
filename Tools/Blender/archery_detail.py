@@ -18,7 +18,7 @@ def soil_surface(obj, color=(88,76,65), venue="dusk"):
             shade+=rng.gauss(0,.022)
             pixels.extend([value/255*shade for value in color]+[1])
     image.pixels=pixels
-    path=c.BUILD/'textures'/f'archery-soil-{venue}.png';path.parent.mkdir(parents=True,exist_ok=True)
+    path=c.BUILD/'textures'/('archery-soil.png' if venue == 'dusk' else f'archery-soil-{venue}.png');path.parent.mkdir(parents=True,exist_ok=True)
     image.filepath_raw=str(path);image.file_format='PNG';image.save()
     mat=c.material('cover.soil',0xFFFFFF)
     tex=mat.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.extension='REPEAT'
@@ -45,7 +45,7 @@ def grass_material(venue="dusk"):
             low,high=map(rgb,colors[min(2,x*3//64)])
             pixels.extend([a+(b-a)*t for a,b in zip(low,high)]+[1])
     image.pixels=pixels
-    path=c.BUILD/'textures'/f'archery-grass-{venue}.png';path.parent.mkdir(parents=True,exist_ok=True)
+    path=c.BUILD/'textures'/('archery-grass.png' if venue == 'dusk' else f'archery-grass-{venue}.png');path.parent.mkdir(parents=True,exist_ok=True)
     image.filepath_raw=str(path);image.file_format='PNG';image.save()
     mat=c.material('cover.grass',0xFFFFFF)
     tex=mat.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image

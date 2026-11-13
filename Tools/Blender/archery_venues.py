@@ -29,7 +29,7 @@ def sky(venue):
     emit=nodes.new('ShaderNodeEmission');links.new(mix.outputs[0],emit.inputs[0]);links.new(emit.outputs[0],nodes.get('Material Output').inputs['Surface'])
     bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,radius=200,location=c.xyz((0,0,-360)))
     obj=bpy.context.object;obj.name='sky';c.finish(obj,mat, smooth=True)
-    image=bpy.data.images.new('sky-'+venue,width=512,height=256,alpha=False)
+    image=bpy.data.images.new('sky-'+venue,width=256,height=128,alpha=False)
     tex=nodes.new('ShaderNodeTexImage');tex.image=image;nodes.active=tex
     bpy.context.scene.render.engine='CYCLES';bpy.context.scene.cycles.samples=8
     bpy.ops.object.select_all(action='DESELECT');obj.select_set(True);bpy.context.view_layer.objects.active=obj
@@ -63,9 +63,9 @@ def landscape(venue,m):
                 x=rng.uniform(8,12);zz=z+rng.uniform(-2,2)
                 c.rod('reed',(x,0,zz),(x+.3,1.3,zz),.025,m['wood'],6)
                 c.cylinder('reed.head',(x+.3,1.35,zz),.08,.4,m['cream'],6)
-        c.cylinder('lighthouse',(27,5,-85),1.4,10,m['cream'],16,top=.9)
-        c.cylinder('lighthouse.band',(27,8.5,-85),1.1,1,m['peach'],16)
-        c.cylinder('lighthouse.cap',(27,11,-85),1.8,1,m['roof'],16,top=0)
+        c.cylinder('lighthouse',(12,5,-90),1.4,10,m['cream'],16,top=.9)
+        c.cylinder('lighthouse.band',(12,8.5,-90),1.1,1,m['peach'],16)
+        c.cylinder('lighthouse.cap',(12,11,-90),1.8,1,m['roof'],16,top=0)
         for side in [-1,1]:
             c.rod('bunting.rope',(side*9,3,-8),(side*9,3,-52),.025,m['wood'],6)
             for i in range(20):
@@ -87,10 +87,10 @@ def landscape(venue,m):
                 for z in range(0,-75,-4):
                     c.box('fence.post',(side*7,.6,z),(.15,1.2,.15),m['wood'])
                     c.box('fence.rail',(side*7,.8,z-2),(.12,.15,4),m['wood'])
-            c.box('cabin',(-17,2,-30),(6,4,5),m['wood'])
-            c.mesh('cabin.roof',[(-21,4,-26),(-17,6,-26),(-13,4,-26),(-21,4,-34),(-17,6,-34),(-13,4,-34)],[(0,1,4,3),(1,2,5,4)],foliage)
-            c.box('chimney',(-18,6,-31),(.7,3,.7),rock)
+            c.box('cabin',(-12,2,-68),(6,4,5),m['wood'])
+            c.mesh('cabin.roof',[(-16,4,-64),(-12,6,-64),(-8,4,-64),(-16,4,-72),(-12,6,-72),(-8,4,-72)],[(0,1,4,3),(1,2,5,4)],foliage)
+            c.box('chimney',(-13,6,-69),(.7,3,.7),rock)
             smoke=c.material('venue.smoke',0xCEDAE0)
-            for i in range(6): c.ball('smoke',(-18+i*.3,7+i*.8,-31),( .35+i*.1,.6,.4+i*.1),smoke,2)
+            for i in range(6): c.ball('smoke',(-13+i*.3,7+i*.8,-69),( .35+i*.1,.6,.4+i*.1),smoke,2)
         else:
             for z in [0,-2,-4]: c.rod('log',(-10,.4,z),(-7,.4,z),.4,m['wood'],12)

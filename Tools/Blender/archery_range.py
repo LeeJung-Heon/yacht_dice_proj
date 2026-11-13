@@ -16,7 +16,8 @@ def range_base(venue="dusk"):
         m['soil']=c.material('venue.path',colors[1])
     ground=m['grass'].copy(); ground.name='ground.grass'
     grain(ground,550,.3)
-    c.mesh('ground',[(-40,0,10),(40,0,10),(40,0,-105),(-40,0,-105)],[(0,1,2,3)],ground)
+    right = 11 if venue == 'coast' else 40
+    c.mesh('ground',[(-40,0,10),(right,0,10),(right,0,-105),(-40,0,-105)],[(0,1,2,3)],ground)
     path=c.mesh('path',[(-1.15,.001,2),(1.15,.001,2),(1.7,.001,-75),(-1.7,.001,-75)],[(0,1,2,3)],m['soil'])
     for x in [-2.5,2.5]:
         for i in range(140):

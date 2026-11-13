@@ -2,6 +2,8 @@
 from pathlib import Path
 import sys
 import unittest
+import zipfile
+import struct
 from pxr import Usd, UsdGeom
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -14,6 +16,15 @@ class Venues(unittest.TestCase):
                 path=folder/f'range-{venue}.usdz'
                 self.assertTrue(path.exists())
                 self.assertLessEqual(path.stat().st_size,7*1024**2)
+                texture_bytes=1024*1024*4*4/3
+                for asset in [path,folder/'target.usdz',folder/'arrow.usdz']:
+                    with zipfile.ZipFile(asset) as archive:
+                        for name in archive.namelist():
+                            if name.endswith('.png'):
+                                width,height=struct.unpack('>II',archive.read(name)[16:24])
+                                texture_bytes+=width*height*4*4/3
+                        if asset==path: self.assertTrue(any('sky' in n and n.endswith('.png') for n in archive.namelist()))
+                self.assertLessEqual(texture_bytes,24*1024**2)
                 stage=Usd.Stage.Open(str(path)); cache=UsdGeom.XformCache()
                 self.assertEqual(UsdGeom.GetStageUpAxis(stage),'Y')
                 self.assertEqual(UsdGeom.GetStageMetersPerUnit(stage),1)
@@ -27,11 +38,12 @@ class Venues(unittest.TestCase):
                         triangles+=sum(n-2 for n in mesh.GetFaceVertexCountsAttr().Get());draws+=1
                     for v in mesh.GetPointsAttr().Get():
                         x,y,z=cache.GetLocalToWorldTransform(p).Transform(v)
+                        if 'ground_grass' in p.GetName(): self.assertLessEqual(abs(y),.005)
                         if abs(x)<=6 and -72<=z<=2: self.assertLessEqual(y,.15,str(p.GetPath()))
                 self.assertLessEqual(triangles,150000);self.assertLessEqual(draws,40)
                 for suffix,limit in [('thumb',120000),('portrait',300000)]:
                     image=folder/f'{venue}-{suffix}.jpg'
                     self.assertTrue(image.exists());self.assertLessEqual(image.stat().st_size,limit)
-                print(venue,triangles,draws,path.stat().st_size)
+                print(venue,triangles,draws,path.stat().st_size,texture_bytes)
 
 if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(Venues)).wasSuccessful(): sys.exit(1)
