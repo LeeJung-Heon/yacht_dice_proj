@@ -188,7 +188,7 @@ struct ArcheryScreen: View {
             ZStack(alignment: .top) {
                 ArcheryFieldView(scene: scene)
                 if phase == .aim {
-                    ArcheryWindView(wind: wind, target: target, reduceMotion: reduceMotion, active: scenePhase == .active)
+                    ArcheryWindView(wind: wind, reduceMotion: reduceMotion, active: scenePhase == .active)
                 }
                 if ready {
                     Color.clear.frame(width: target.width, height: target.height)
@@ -246,7 +246,10 @@ struct ArcheryScreen: View {
         .foregroundStyle(theme.ink).padding(.horizontal, 12).padding(.vertical, 8)
         .background(Color(red: 0.08, green: 0.14, blue: 0.22), in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 2))
-        .accessibilityElement(children: .combine).accessibilityIdentifier("archery.wind")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("바람")
+        .accessibilityValue(ArcheryWindVisual.description(wind: wind))
+        .accessibilityIdentifier("archery.wind")
     }
 
     private func bow(center: CGPoint, fieldSize: CGSize, scale: CGFloat) -> some View {
@@ -330,6 +333,7 @@ struct ArcheryScreen: View {
         let state = match.state
         aim = ArcheryAimSession(round: state.round)
         scene?.setRound(match.state.round)
+        scene?.setWind(wind, reduceMotion: reduceMotion)
         scene?.showAim(elevatedTarget: typeSize.isAccessibilitySize)
     }
 
@@ -341,6 +345,7 @@ struct ArcheryScreen: View {
             jitter: Archery.jitter(seed: before.seed ?? 0, turn: before.turnIndex, holdMillis: shot.holdMillis, distance: Archery.distance(round: before.round)))
         presented.wrappedValue = before
         scene.setRound(before.round)
+        scene.setWind(Archery.wind(seed: before.seed ?? 0, round: before.round, turn: before.turnIndex), reduceMotion: reduceMotion)
         if !reduceMotion {
             phase.wrappedValue = .flight
             let start = ContinuousClock.now

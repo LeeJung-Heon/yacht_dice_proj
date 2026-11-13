@@ -1,0 +1,44 @@
+{
+  "tokens": {
+    "usdEqual": true,
+    "differentPrims": [],
+    "texturesEqual": true,
+    "fileEqual": false,
+    "sha256": "2dca5051991130bb0f4178e8fced54324f997a37f373317cafdfd9ba23abcba4"
+  },
+  "gym": {
+    "usdEqual": true,
+    "differentPrims": [],
+    "texturesEqual": true,
+    "fileEqual": false,
+    "sha256": "aaa6fc2ba291bb75e84dca577f853b713f468ad06307ad38fbd16603db85b87b"
+  },
+  "ice": {
+    "usdEqual": true,
+    "differentPrims": [],
+    "texturesEqual": true,
+    "fileEqual": false,
+    "sha256": "710e8689d3f07423797c606e2921cf4ad618a8451404a354dcfde2625a7edd36"
+  },
+  "pool": {
+    "usdEqual": true,
+    "differentPrims": [],
+    "texturesEqual": true,
+    "fileEqual": false,
+    "sha256": "5dced1677bdb8a9b5cd00b315ac2da1a95a58ac7a692d5727e008a5c045682c6"
+  },
+  "workshop": {
+    "usdEqual": true,
+    "differentPrims": [],
+    "texturesEqual": true,
+    "fileEqual": false,
+    "sha256": "1ab9cc2d25826c6982b0e8cb55a490a6b29b5283263523fd4417d6c6c0868cbe"
+  },
+  "moon": {
+    "usdEqual": true,
+    "differentPrims": [],
+    "texturesEqual": true,
+    "fileEqual": false,
+    "sha256": "231c9434d563a993132397384337f41435fce137aa592531d18dfb227e3212ca"
+  }
+}

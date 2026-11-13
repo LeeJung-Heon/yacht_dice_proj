@@ -1,0 +1,148 @@
+"""활쏘기 전용 조명을 굽고 공용 Y-up 변환으로 내보낸다."""
+import sys
+import math
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import bpy
+import common as c
+import archery_range
+from archery import geometry
+
+args=sys.argv[sys.argv.index('--')+1:]
+name=args[0]
+folder=c.ROOT/'App/Resources/Archery3D'
+folder.mkdir(parents=True,exist_ok=True)
+
+
+def lighting():
+    scene=bpy.context.scene
+    scene.world.use_nodes=True
+    scene.world.node_tree.nodes['Background'].inputs['Color'].default_value=(.35,.47,.65,1)
+    scene.world.node_tree.nodes['Background'].inputs['Strength'].default_value=.7
+    data=bpy.data.lights.new('저녁 해','SUN'); data.energy=2.0; data.angle=.18; data.color=(1,.72,.5)
+    light=bpy.data.objects.new(data.name,data); scene.collection.objects.link(light); light.rotation_euler=(.45,-.5,-.65)
+
+
+def bake(name,size,objects=None):
+    scene=bpy.context.scene
+    meshes=objects if objects is not None else [o for o in scene.objects if o.type=='MESH']
+    bpy.ops.object.select_all(action='DESELECT')
+    for obj in meshes: obj.select_set(True)
+    bpy.context.view_layer.objects.active=meshes[0]
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(75),island_margin=.003)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    materials={m for obj in meshes for m in obj.data.materials}
+    image=bpy.data.images.new(f'archery-{name}',width=size,height=size,alpha=False)
+    for mat in materials:
+        node=mat.node_tree.nodes.new('ShaderNodeTexImage'); node.image=image; mat.node_tree.nodes.active=node
+    scene.render.engine='CYCLES'; scene.cycles.samples=16
+    scene.render.bake.margin=3
+    bpy.ops.object.bake(type='COMBINED')
+    path=c.BUILD/'textures'/f'archery-{name}.png'; path.parent.mkdir(parents=True,exist_ok=True)
+    image.filepath_raw=str(path); image.file_format='PNG'; image.save()
+    mat=bpy.data.materials.new('구운 저녁빛'); mat.use_nodes=True
+    nodes=mat.node_tree.nodes; links=mat.node_tree.links
+    tex=nodes.new('ShaderNodeTexImage'); tex.image=image
+    shader=nodes.get('Principled BSDF'); links.new(tex.outputs['Color'],shader.inputs['Base Color'])
+    shader.inputs['Roughness'].default_value=1
+    for obj in meshes:
+        obj.data.materials.clear(); obj.data.materials.append(mat)
+        for face in obj.data.polygons: face.material_index=0
+
+
+def shadow():
+    scene=bpy.context.scene
+    meshes=[o for o in scene.objects if o.type=='MESH']
+    plane=c.mesh('shadow',[(-3,.002,2),(3,.002,2),(3,.002,-4),(-3,.002,-4)],[(0,1,2,3)],c.material('shadow.surface',0xFFFFFF))
+    plane.is_shadow_catcher=True
+    for obj in meshes: obj.visible_camera=False
+    scene.render.film_transparent=True
+    scene.render.resolution_x=256; scene.render.resolution_y=256
+    data=bpy.data.cameras.new('접지 그림자'); camera=bpy.data.objects.new(data.name,data); scene.collection.objects.link(camera)
+    data.type='ORTHO'; data.ortho_scale=6
+    camera.location=c.xyz((0,10,-1)); camera.rotation_euler=(0,0,0); scene.camera=camera
+    path=c.BUILD/'textures'/'archery-shadow.png'; scene.render.filepath=str(path)
+    scene.render.image_settings.color_mode='RGBA'
+    bpy.ops.render.render(write_still=True)
+    for obj in meshes: obj.visible_camera=True
+    scene.render.film_transparent=False
+    bpy.data.objects.remove(camera,do_unlink=True)
+    plane.is_shadow_catcher=False
+    mat=bpy.data.materials.new('shadow.alpha'); mat.use_nodes=True
+    tex=mat.node_tree.nodes.new('ShaderNodeTexImage'); tex.image=bpy.data.images.load(str(path))
+    shader=mat.node_tree.nodes.get('Principled BSDF')
+    mat.node_tree.links.new(tex.outputs['Color'],shader.inputs['Base Color'])
+    mat.node_tree.links.new(tex.outputs['Alpha'],shader.inputs['Alpha'])
+    plane.data.materials.clear(); plane.data.materials.append(mat)
+    uv=plane.data.uv_layers.new()
+    for loop,point in zip(uv.data,[(0,0),(1,0),(1,1),(0,1)]): loop.uv=point
+
+
+def preview(name):
+    scene=bpy.context.scene
+    scene.render.engine='CYCLES'; scene.cycles.samples=16; scene.cycles.use_denoising=True
+    scene.render.resolution_x=480; scene.render.resolution_y=900; scene.render.resolution_percentage=100
+    data=bpy.data.cameras.new('앱 카메라'); camera=bpy.data.objects.new('앱 카메라',data); scene.collection.objects.link(camera); scene.camera=camera
+    g=geometry()
+    poses=[(f'aim-{i+1}',g['aimEye'],(0,g['targetHeight'],-g['distances'][i]),g['aimFOV']) for i in [0,2]] if name=='range' else [('impact',(0,g['targetHeight'],g['impactBack']),(0,g['targetHeight'],0),g['flightFOV'])] if name=='target' else [('detail',(.8,.6,1.5),(0,0,.4),40)]
+    for label,eye,at,fov in poses:
+        previous=set(scene.objects)
+        if name=='range':
+            saved_materials=c.MATERIALS.copy(); c.MATERIALS.clear()
+            __import__('archery_target').build()
+            c.MATERIALS.clear(); c.MATERIALS.update(saved_materials)
+        if name in ['range','target']:
+            for i,color in enumerate([0xEEEBDD,0xEEEBDD,0x23313A,0x23313A,0x438DB0,0x438DB0,0xD85D60,0xD85D60,0xF2D56D,0xF2D56D]):
+                radius=g['faceRadius']*(10-i)/10
+                points=[(radius*math.cos(j*math.tau/64),g['targetHeight']+radius*math.sin(j*math.tau/64),.051+i*.001) for j in range(64)]
+                c.mesh('preview.face',points,[tuple(range(64))],c.material(f'preview.ring.{i}',color))
+        if name=='range':
+            group=c.group_new('preview.target',(0,0,0),previous)
+            group.location=c.xyz((0,0,at[2]))
+        for obj in scene.objects:
+            if obj.type=='MESH' and obj.parent and obj.parent.name.startswith('flag_pose_'):
+                obj.hide_render=obj.parent.name!='flag_pose_4'
+        camera.location=c.xyz(eye); camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler()
+        data.sensor_fit='VERTICAL'; data.angle=math.radians(fov)
+        scene.render.filepath=str(c.BUILD/'previews'/f'archery-{name}-{label}.png'); bpy.ops.render.render(write_still=True)
+        for obj in list(scene.objects):
+            if obj not in previous: bpy.data.objects.remove(obj,do_unlink=True)
+    bpy.data.objects.remove(camera,do_unlink=True)
+    for obj in scene.objects:
+        if obj.type=='MESH' and obj.parent and obj.parent.name.startswith('flag_pose_'): obj.hide_render=False
+
+
+for item in (['arrow','target','range'] if name=='archery' else [name.removeprefix('archery-')]):
+    c.reset()
+    if item=='axis':
+        for i,p in enumerate([(0,0,0),(0,1.5,-20),(0,1.5,-60),(8,0,-40)]): c.empty(f'marker_{i}',p)
+        c.box('axis',(0,0,0),(.01,.01,.01),c.material('axis',0xffffff),0)
+        c.export('archery-axis',path=c.ROOT/'Tools/Blender/data/archery-axis.usdz',render=False)
+        continue
+    if item=='range':
+        m=archery_range.range_base()
+        if "--base" not in args:
+            archery_range.background(m)
+            archery_range.windsocks(m)
+            archery_range.sky()
+    else: __import__(f"archery_{item}").build()
+    lighting()
+    c.join_materials()
+    if '--no-render' not in args: preview(item)
+    if item=='range':
+        meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name and 'moon' not in o.name and 'cover' not in o.name and 'glow' not in o.name]
+        ground=[o for o in meshes if 'ground.grass' in o.name]
+        bake('range-ground',1024,ground)
+        bake('range-detail',1024,[o for o in meshes if o not in ground])
+    else:
+        bake(item,1024 if item=='target' else 256,
+             [o for o in bpy.context.scene.objects if o.type=='MESH' and 'flag_pose_' not in o.name])
+    if item=='target':
+        poses=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'flag_pose_' in o.name]
+        for obj in poses: obj.hide_render=not obj.name.startswith('flag_pose_4__')
+        shadow()
+        for obj in poses: obj.hide_render=False
+    for obj in list(bpy.context.scene.objects):
+        if obj.type=='LIGHT': bpy.data.objects.remove(obj,do_unlink=True)
+    c.export(f'archery-{item}',path=folder/f'{item}.usdz',render=False)

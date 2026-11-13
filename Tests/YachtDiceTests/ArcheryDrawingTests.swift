@@ -28,7 +28,7 @@ struct ArcheryDrawingTests {
         #expect(small.handle == CGPoint(x: 10, y: 20) && small.nock == CGPoint(x: 10, y: 70))
     }
 
-    @Test("바람의 x와 반대 z 방향으로 깃발과 줄이 흐른다")
+    @Test("바람의 x와 반대 z 방향으로 줄이 흐른다")
     func windDirection() {
         let wind = ArcheryWindVisual(wind: .init(x: 3000, z: -4000), reduceMotion: false)
         #expect(abs(wind.direction.dx - 0.6) < 0.001 && abs(wind.direction.dy - 0.8) < 0.001)
@@ -38,17 +38,15 @@ struct ArcheryDrawingTests {
         #expect(next[0].start.x > first[0].start.x && next[0].start.y > first[0].start.y)
         #expect(first[0].end.x > first[0].start.x && first[0].end.y > first[0].start.y)
         let reverse = ArcheryWindVisual(wind: .init(x: -3000, z: 4000), reduceMotion: false)
-        #expect(reverse.flagTip.x < 0 && reverse.flagTip.y < 0)
+        #expect(reverse.direction.dx < 0 && reverse.direction.dy < 0)
     }
 
-    @Test("강한 바람은 더 많은 줄과 길이·속도·펄럭임을 만든다")
+    @Test("강한 바람은 더 많은 줄과 길이·속도를 만든다")
     func windStrength() {
         let weak = ArcheryWindVisual(wind: .init(x: 1200, z: 0), reduceMotion: false)
         let strong = ArcheryWindVisual(wind: .init(x: 3600, z: 0), reduceMotion: false)
         #expect((4...8).contains(weak.streakCount) && strong.streakCount > weak.streakCount)
         #expect(strong.speed > weak.speed && strong.length > weak.length)
-        #expect(strong.flutterFrequency > weak.flutterFrequency && strong.flagTip.x > weak.flagTip.x)
-        #expect(strong.flag(time: 0) != strong.flag(time: 0.13))
     }
 
     @Test("바람 줄은 4–8개 모두 들판 안에서 보인다", arguments: [-3200, 3200])
@@ -63,44 +61,17 @@ struct ArcheryDrawingTests {
         }
     }
 
-    @Test("좌우 어느 바람에서도 깃발 천의 외곽선이 교차하지 않는다", arguments: [-3200, 3200])
-    func clothDoesNotCross(x: Int) {
-        let visual = ArcheryWindVisual(wind: .init(x: x, z: 450), reduceMotion: false)
-        for time in [0.0, 0.13, 0.4] {
-            let points = visual.flag(time: time)
-            func cross(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> CGFloat {
-                (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x)
-            }
-            for i in points.indices {
-                for j in points.indices where j > i + 1 && !(i == 0 && j == points.count - 1) {
-                    let a = points[i], b = points[(i+1) % points.count]
-                    let c = points[j], d = points[(j+1) % points.count]
-                    #expect(!(cross(a,b,c)*cross(a,b,d) < 0 && cross(c,d,a)*cross(c,d,b) < 0))
-                }
-            }
-        }
+    @Test("VoiceOver는 바람의 방향과 세기를 읽는다")
+    func windAccessibility() {
+        #expect(ArcheryWindVisual.description(wind: .init(x: 0, z: 0)) == "무풍")
+        #expect(ArcheryWindVisual.description(wind: .init(x: 3000, z: -4000)) == "오른쪽 뒤쪽, 초속 5.0미터")
     }
 
-    @Test("큰 글자 바람 칩이 좌우로 펴진 깃발을 가리지 않는다", arguments: [-3200, 3200])
-    func flagClearsLargeWindChip(x: Int) {
-        let visual = ArcheryWindVisual(wind: .init(x: x, z: 450), reduceMotion: false)
-        let base = ArcheryWindVisual.flagBase(target: CGRect(x: 195, y: 90, width: 12, height: 12),
-                                             in: CGSize(width: 402, height: 240), largeType: true)
-        let chip = CGRect(x: 16, y: 10, width: 274, height: 70)
-        for time in [0.0, 0.13, 0.4] {
-            let cloth = visual.flag(time: time).map { CGPoint(x: base.x + $0.x, y: base.y - 58 + $0.y) }
-            #expect(cloth.allSatisfy { !chip.contains($0) && $0.x > chip.maxX })
-        }
-    }
-
-    @Test("무풍은 늘어진 깃발만 두고 동작 줄이기에서는 깃발도 움직이지 않는다")
+    @Test("무풍과 동작 줄이기에서는 바람 줄을 멈춘다")
     func calmAndReduced() {
         let calm = ArcheryWindVisual(wind: .init(x: 0, z: 0), reduceMotion: false)
         #expect(!calm.animates && calm.streakCount == 0)
-        #expect(calm.flagTip.x == 0 && calm.flagTip.y > 0)
-        #expect(calm.flag(time: 0) == calm.flag(time: 1))
         let reduced = ArcheryWindVisual(wind: .init(x: 3200, z: 500), reduceMotion: true)
         #expect(!reduced.animates && reduced.streaks(in: CGSize(width: 400, height: 500), time: 1).isEmpty)
-        #expect(reduced.flag(time: 0) == reduced.flag(time: 1) && reduced.flagTip.x > 0)
     }
 }

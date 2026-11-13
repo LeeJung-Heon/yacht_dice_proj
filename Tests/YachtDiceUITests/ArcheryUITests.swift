@@ -6,7 +6,7 @@ final class ArcheryUITests: XCTestCase {
     @MainActor
     private func start(bot: Bool = false, reduceMotion: Bool = false, largest: Bool = false, level: String = "easy") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer"]
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-archeryMetrics"]
         if reduceMotion { app.launchArguments += ["-archeryReduceMotion"] }
         if largest { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launchArguments += ["-openingNoTimeout", "-openingComputerHand", "scissors"]
@@ -24,7 +24,11 @@ final class ArcheryUITests: XCTestCase {
         }
         app.finishOpening(local: !bot)
         XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.otherElements["archery.wind.flag"].waitForExistence(timeout: 3))
+        let wind = app.otherElements["archery.wind"]
+        XCTAssertTrue(wind.waitForExistence(timeout: 3))
+        XCTAssertEqual(wind.label, "바람")
+        XCTAssertFalse((wind.value as? String ?? "").isEmpty)
+        XCTAssertFalse(app.otherElements["archery.wind.flag"].exists)
         return app
     }
 
@@ -236,6 +240,33 @@ final class ArcheryUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: fired, object: nil)], timeout: 10), .completed)
         XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["players.seat.0"].label.contains("남은 3발"))
+    }
+
+    @MainActor
+    func test_디자인_짧은_발의_비행과_지면_탄착을_캡처한다() {
+        let app = start()
+        let bow = app.descendants(matching: .any)["archery.bow"]
+        let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 20)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["archery.impact"].label, "+0")
+        capture(app, "design-ground-flight")
+    }
+
+    @MainActor
+    func test_디자인_빗나간_발과_동작_줄이기를_캡처한다() {
+        for reduced in [false, true] {
+            let app = start(reduceMotion: reduced)
+            let bow = app.descendants(matching: .any)["archery.bow"]
+            let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 55, dy: 90)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+            XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
+            XCTAssertEqual(app.staticTexts["archery.impact"].label, "+0")
+            capture(app, reduced ? "design-reduced-miss" : "design-outside")
+            app.terminate()
+        }
     }
 
     @MainActor
