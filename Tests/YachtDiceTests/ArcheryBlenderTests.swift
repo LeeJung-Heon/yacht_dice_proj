@@ -74,7 +74,21 @@ struct ArcheryBlenderTests {
                     #expect(abs(sock.position(relativeTo: model).x) >= 6.5)
                 }
                 #expect((80_000...120_000).contains(metric.triangles - windTriangles))
-            } else { moving.include(model) }
+            } else {
+                if name == "target" {
+                    // 파일의 자세 보관 노드는 실제 장면에 동시에 붙지 않는다.
+                    var poseTriangles: [Int] = []
+                    for i in 0..<12 {
+                        let pose = try #require(model.findEntity(named: "flag_pose_\(i)"))
+                        let metric = SnakesAssetMetrics.measure(pose)
+                        #expect(metric.draws == 1)
+                        poseTriangles.append(metric.triangles)
+                        if i != 0 { pose.removeFromParent() }
+                    }
+                    #expect(Set(poseTriangles).count == 1 && poseTriangles[0] > 0)
+                }
+                moving.include(model)
+            }
             #expect(model.position == .zero)
             #expect(abs(model.orientation.real) > 0.99999)
             if name == "target" {
@@ -152,6 +166,44 @@ struct ArcheryBlenderTests {
             #expect(moving.draws <= 12)
             #expect(SnakesAssetMetrics.measure(scene.root).textureBytes <= 24 * 1024 * 1024)
         }
+    }
+
+    @Test func 깃발은_과녁과_이동하며_바람별_자세와_방향을_지킨다() throws {
+        let scene = ArcheryScene()
+        let flag = try #require(scene.root.findEntity(named: "flag") as? ModelEntity)
+        for round in 1...3 {
+            scene.setRound(round)
+            #expect(abs(flag.position(relativeTo: scene.root).z + Float(round * 20) - 0.32) < 0.001)
+            for wind in [Archery.Wind(x: 0, z: 0), .init(x: 1000, z: 2000), .init(x: -4000, z: 0), .init(x: 0, z: 4000)] {
+                let speed = hypot(Double(wind.x), Double(wind.z)) / 1000
+                let base = speed == 0 ? 0 : speed < 4 ? 4 : 8
+                let frames = (0..<4).map { ArcheryScene.flagFrame(wind: wind, time: Double($0) * (base == 4 ? 0.18 : 0.11), reduceMotion: false) }
+                #expect(Set(frames) == Set(base == 0 ? [0] : Array(base..<base+4)))
+                #expect(ArcheryScene.flagFrame(wind: wind, time: 19, reduceMotion: true) == base)
+                let direction = ArcheryScene.flagRotation(wind: wind).act(SIMD3<Float>(1,0,0))
+                if speed > 0 {
+                    let visual = ArcheryWindVisual(wind: wind, reduceMotion: true)
+                    #expect(abs(direction.x - Float(visual.direction.dx)) < 0.001)
+                    #expect(abs(direction.z - Float(visual.direction.dy)) < 0.001)
+                }
+                scene.setWind(wind, reduceMotion: true)
+                let stillMesh = flag.model?.mesh
+                let stillTransform = flag.transform
+                scene.updateWind(deltaTime: 1)
+                #expect(flag.model?.mesh === stillMesh)
+                #expect(flag.transform == stillTransform)
+                scene.setWind(wind, reduceMotion: false)
+                for _ in 0..<4 {
+                    scene.updateWind(deltaTime: base == 4 ? 0.18 : 0.11)
+                    var moving = SnakesAssetMetrics()
+                    for name in ["target", "stand", "arrow"] + (0..<6).map({ "windsock.\($0)" }) {
+                        moving.include(try #require(scene.root.findEntity(named: name)))
+                    }
+                    #expect(moving.triangles <= 15_000 && moving.draws <= 12)
+                }
+            }
+        }
+        for i in 0..<12 { #expect(scene.root.findEntity(named: "flag_pose_\(i)") == nil) }
     }
 
     @Test func 축_표지는_미터_좌표와_일치한다() async throws {

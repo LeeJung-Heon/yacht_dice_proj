@@ -13,7 +13,7 @@ def range_base():
     ground=m['grass'].copy(); ground.name='ground.grass'
     grain(ground,550,.3)
     c.mesh('ground',[(-40,0,10),(40,0,10),(40,0,-105),(-40,0,-105)],[(0,1,2,3)],ground)
-    c.mesh('path',[(-1.15,.001,2),(1.15,.001,2),(1.7,.001,-75),(-1.7,.001,-75)],[(0,1,2,3)],m['soil'])
+    path=c.mesh('path',[(-1.15,.001,2),(1.15,.001,2),(1.7,.001,-75),(-1.7,.001,-75)],[(0,1,2,3)],m['soil'])
     for x in [-2.5,2.5]:
         for i in range(140):
             if i%13==0: continue
@@ -27,9 +27,9 @@ def range_base():
         c.group_new(f'distance.{int(d)}',(0,0,-d),previous)
     for i in range(11): c.box('shooting.deck',(-2.5+i*.5,.016,1.25),(.48,.028,1.4),m['wood'],.006)
     grain(m['grass'],350,.3)
-    grain(m['soil'],200,.15)
     grain(m['wood'],35,.12,True)
-    detail.soil_detail(m)
+    detail.grass_detail(m)
+    detail.soil_surface(path)
     detail.cover()
     return m
 

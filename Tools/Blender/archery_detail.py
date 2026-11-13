@@ -5,10 +5,35 @@ import bpy
 import common as c
 
 
+def soil_surface(obj):
+    # 긴 길의 UV를 배경과 나누면 가까운 결이 사라지므로 4m마다 작은 색 지도를 반복한다.
+    rng=random.Random(330)
+    layers=[(rng.randint(1,4),rng.choice([-1,1])*rng.randint(1,4),rng.random()*math.tau,.035) for _ in range(8)]
+    layers += [(rng.randint(9,24),rng.choice([-1,1])*rng.randint(9,24),rng.random()*math.tau,.006) for _ in range(8)]
+    image=bpy.data.images.new('soil-grain',width=512,height=512,alpha=False)
+    pixels=[]
+    for y in range(512):
+        for x in range(512):
+            shade=1+sum(math.sin((a*x+b*y)*math.tau/512+phase)*weight for a,b,phase,weight in layers)
+            shade+=rng.gauss(0,.022)
+            pixels.extend([value/255*shade for value in (88,76,65)]+[1])
+    image.pixels=pixels
+    path=c.BUILD/'textures'/'archery-soil.png';path.parent.mkdir(parents=True,exist_ok=True)
+    image.filepath_raw=str(path);image.file_format='PNG';image.save()
+    mat=c.material('cover.soil',0xFFFFFF)
+    tex=mat.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.extension='REPEAT'
+    mat.node_tree.links.new(tex.outputs['Color'],mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+    obj.data.materials.clear();obj.data.materials.append(mat)
+    uv=obj.data.uv_layers.new()
+    for loop in obj.data.loops:
+        point=obj.data.vertices[loop.vertex_index].co
+        uv.data[loop.index].uv=(point.x/4,-point.y/4)
+
+
 def grass_material():
     # 밑동의 그늘과 끝의 노을빛을 작은 공유 색 텍스처에 미리 굽는다.
     image=bpy.data.images.new('grass-shade',width=64,height=64,alpha=False)
-    colors=[(0x333E37,0x696C58),(0x3C4339,0x79735F),(0x353F3C,0x656A5E)]
+    colors=[(0x3D493F,0x8C9176),(0x485044,0x99927C),(0x3B4B45,0x83917F)]
     def rgb(color):
         return [((color>>shift)&255)/255 for shift in (16,8,0)]
     pixels=[]
@@ -31,14 +56,15 @@ def cover():
     mat=grass_material()
     for group in range(3):
         vertices=[];faces=[];uvs=[]
-        for i in range(2800):
-            # 중앙은 비우고 흙길 가장자리에서 바깥 잔디로 갈수록 밀도를 높인다.
-            while True:
-                distance=rng.uniform(1.08,10)
-                if rng.random()<min(1,(distance-1)/1.5)**2: break
+        for i in range(3600):
+            # 가까운 흙길 경계의 풀 띠와 흰 선 밖 잔디에 잎을 집중한다.
+            z=rng.uniform(-30,2) if i<2880 else rng.uniform(-74,-30)
+            edge=1.15+(2-z)*.55/77
+            band=rng.random()
+            distance=(edge+rng.uniform(-.04,.26) if band<.55 else
+                      rng.uniform(2.65,6.5) if band<.92 else rng.uniform(6.5,10))
             x=rng.choice([-1,1])*distance
-            z=rng.uniform(-30,2) if i<1800 else rng.uniform(-74,-30)
-            h=rng.uniform(.035,.085)
+            h=rng.uniform(.055,.085)
             u=(group+.5+rng.uniform(-.2,.2))/3
             for blade in range(6):
                 a=rng.random()*math.tau;w=rng.uniform(.003,.008)
@@ -52,12 +78,28 @@ def cover():
         obj=c.mesh(f'cover.grass.{group}',vertices,faces,mat)
         uv=obj.data.uv_layers.new()
         for loop in obj.data.loops: uv.data[loop.index].uv=uvs[loop.vertex_index]
-    for group,color in enumerate([0x57524A,0x686055,0x4C4A43]):
+    # 같은 크기의 네모 대신 크기와 간격이 다른 둥근 자갈을 작은 무리로 둔다.
+    clusters=[(rng.uniform(-5.8,5.8),rng.uniform(-72,2)) for _ in range(90)]
+    for group,color in enumerate([0x625B50,0x827767,0x514E46]):
         vertices=[];faces=[]
-        for i in range(90):
-            x=rng.uniform(-5.8,5.8);z=rng.uniform(-72,2);r=rng.uniform(.008,.022)
-            n=len(vertices);vertices.extend([(x-r,0,z-r),(x+r,0,z-r),(x,0,z+r),(x,rng.uniform(.005,.018),z)])
-            faces.extend([(n,n+1,n+3),(n+1,n+2,n+3),(n+2,n,n+3),(n+2,n+1,n)])
+        for i in range(135):
+            cx,cz=rng.choice(clusters)
+            x=cx+rng.gauss(0,.14);z=cz+rng.gauss(0,.22)
+            r=rng.uniform(.012,.038);h=r*rng.uniform(.4,.8)
+            angle=rng.random()*math.tau;stretch=rng.uniform(.65,1.3)
+            n=len(vertices)
+            vertices.append((x,h,z))
+            for level,y in [(.72,h*.68),(1,0)]:
+                for j in range(8):
+                    a=j*math.tau/8;rad=r*level*rng.uniform(.86,1.12)
+                    dx=rad*math.cos(a);dz=rad*math.sin(a)*stretch
+                    vertices.append((x+dx*math.cos(angle)-dz*math.sin(angle),y,
+                                     z+dx*math.sin(angle)+dz*math.cos(angle)))
+            vertices.append((x,-.003,z))
+            for j in range(8):
+                k=(j+1)%8
+                faces.extend([(n,n+1+j,n+1+k),(n+1+j,n+9+j,n+9+k,n+1+k),
+                              (n+17,n+9+k,n+9+j)])
         c.mesh(f'cover.pebble.{group}',vertices,faces,c.material(f'cover.pebble.{group}',color))
     for group,color in enumerate([0x9B8B6D,0x8C7C88]):
         vertices=[];faces=[]
@@ -69,22 +111,17 @@ def cover():
         c.mesh(f'cover.flower.{group}',vertices,faces,c.material(f'cover.flower.{group}',color))
 
 
-def soil_detail(m):
-    rng=random.Random(330)
-    for i in range(95):
-        x=rng.uniform(-.6,.6);z=-i*.7
-        for side in [-1,1]:
-            c.box('footprint',(x+side*.14,.003,z+side*.17),(.1,.002,.25),c.material('cover.footprint',0x4A443B),.001)
-    # 월드 크기의 잡음을 사용해 길이만큼 늘어나는 표면 결을 피한다.
-    for mat in [m['soil'],m['grass']]:
-        nodes=mat.node_tree.nodes;links=mat.node_tree.links;shader=nodes.get('Principled BSDF')
-        tex=nodes.new('ShaderNodeTexNoise');tex.inputs['Scale'].default_value=32
-        coord=nodes.new('ShaderNodeTexCoord');links.new(coord.outputs['Object'],tex.inputs['Vector'])
-        ramp=nodes.new('ShaderNodeValToRGB')
-        base=shader.inputs['Base Color'].default_value[:]
-        ramp.color_ramp.elements[0].color=tuple(v*.48 for v in base[:3])+(1,)
-        ramp.color_ramp.elements[1].color=tuple(min(1,v*1.65) for v in base[:3])+(1,)
-        links.new(tex.outputs['Fac'],ramp.inputs[0]);links.new(ramp.outputs[0],shader.inputs['Base Color'])
+def grass_detail(m):
+    # 잔디 조형의 표면 결을 월드 크기로 유지한다.
+    mat=m['grass']
+    nodes=mat.node_tree.nodes;links=mat.node_tree.links;shader=nodes.get('Principled BSDF')
+    tex=nodes.new('ShaderNodeTexNoise');tex.inputs['Scale'].default_value=.8
+    coord=nodes.new('ShaderNodeTexCoord');links.new(coord.outputs['Object'],tex.inputs['Vector'])
+    ramp=nodes.new('ShaderNodeValToRGB')
+    base=shader.inputs['Base Color'].default_value[:]
+    ramp.color_ramp.elements[0].color=tuple(v*.72 for v in base[:3])+(1,)
+    ramp.color_ramp.elements[1].color=tuple(min(1,v*1.28) for v in base[:3])+(1,)
+    links.new(tex.outputs['Fac'],ramp.inputs[0]);links.new(ramp.outputs[0],shader.inputs['Base Color'])
 
 
 def neighboring(m):

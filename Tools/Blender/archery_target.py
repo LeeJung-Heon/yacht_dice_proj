@@ -25,6 +25,7 @@ def build():
     for row in range(8):
         z=-.18+row*.028
         c.tube('straw.binding',[(.681*math.cos(i*math.tau/64),height+.681*math.sin(i*math.tau/64),z) for i in range(65)],.006,m['cream'],4)
+    __import__('archery_flag').build(m)
     grain(m['straw'],120,.18)
     grain(m['wood'],30,.15,True)
     grain(m['soil'],60,.12)

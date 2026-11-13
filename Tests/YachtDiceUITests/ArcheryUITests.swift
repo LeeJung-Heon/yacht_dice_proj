@@ -24,7 +24,11 @@ final class ArcheryUITests: XCTestCase {
         }
         app.finishOpening(local: !bot)
         XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.otherElements["archery.wind.flag"].waitForExistence(timeout: 3))
+        let wind = app.otherElements["archery.wind"]
+        XCTAssertTrue(wind.waitForExistence(timeout: 3))
+        XCTAssertEqual(wind.label, "바람")
+        XCTAssertFalse((wind.value as? String ?? "").isEmpty)
+        XCTAssertFalse(app.otherElements["archery.wind.flag"].exists)
         return app
     }
 

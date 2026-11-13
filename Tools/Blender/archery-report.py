@@ -30,17 +30,24 @@ for device in ['17','17e']:
                    'outside':('design-outside',[-3.8,-3,-2.3,-1.6,-1,-.5]),
                    'reduced':('design-reduced-miss',[-2.4,-2,-1.7,-1.4,-1.1,-.8]),
                    'round-change':('aim-2r',[-7,-5,-3,-1,.5,1.8])})
+    if version=='v2':
+        scenes['flag']=('aim-2r',[-2,-1.82,-1.64,-1.46,-1.28,-1.1])
     if recording=='v2-ground-video' and device=='17e':
         # 각 라운드의 조준·비행·탄착이 읽히는 실제 녹화 시점을 골랐다.
         scenes['round-2']=('aim-2r',[-2.85,-2.15,-1.75,-1.35,-.85,1.15])
         scenes['round-3']=('aim-3r',[-2.9,-1.9,-.5,-.4,1.1,1.4])
         scenes['round-change']=('aim-2r',[-7,-5,-2.85,-1.75,-.85,1.15])
+    if recording=='v2-soil-review' and device=='17':
+        # 다음 차례의 조준으로 돌아가기 전 탄착 구간까지 고른다.
+        scenes['round-3']=('aim-3r',[-1.5,-.5,.1,.6,1.1,1.25])
+        scenes['ground']=('design-ground-flight',[-3.5,-3,-2.3,-1.6,-1,-.85])
     for scene,(anchor,offsets) in scenes.items():
         frames=[]
         for i,delta in enumerate(offsets):
             seconds=max(0,times[anchor]+delta)
             frame=root/f'build/blender/video/frame-{device}-{scene}-{i}.png'
-            subprocess.run(['ffmpeg','-v','error','-y','-ss',str(seconds),'-i',str(video/f'{recording}-{device}.mp4'),'-vf','scale=240:-1','-frames:v','1',str(frame)],check=True)
+            crop='crop=iw*0.29:ih*0.10:iw*0.40:ih*0.53,' if scene=='flag' else ''
+            subprocess.run(['ffmpeg','-v','error','-y','-ss',str(seconds),'-i',str(video/f'{recording}-{device}.mp4'),'-vf',crop+'scale=240:-1','-frames:v','1',str(frame)],check=True)
             im=Image.open(frame).convert('RGB'); frames.append((im,seconds))
         height=max(im.height for im,_ in frames)
         canvas=Image.new('RGB',(1440,height+24),'#142139'); draw=ImageDraw.Draw(canvas)

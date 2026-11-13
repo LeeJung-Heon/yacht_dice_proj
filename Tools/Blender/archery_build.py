@@ -100,12 +100,17 @@ def preview(name):
         if name=='range':
             group=c.group_new('preview.target',(0,0,0),previous)
             group.location=c.xyz((0,0,at[2]))
+        for obj in scene.objects:
+            if obj.type=='MESH' and obj.parent and obj.parent.name.startswith('flag_pose_'):
+                obj.hide_render=obj.parent.name!='flag_pose_4'
         camera.location=c.xyz(eye); camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler()
         data.sensor_fit='VERTICAL'; data.angle=math.radians(fov)
         scene.render.filepath=str(c.BUILD/'previews'/f'archery-{name}-{label}.png'); bpy.ops.render.render(write_still=True)
         for obj in list(scene.objects):
             if obj not in previous: bpy.data.objects.remove(obj,do_unlink=True)
     bpy.data.objects.remove(camera,do_unlink=True)
+    for obj in scene.objects:
+        if obj.type=='MESH' and obj.parent and obj.parent.name.startswith('flag_pose_'): obj.hide_render=False
 
 
 for item in (['arrow','target','range'] if name=='archery' else [name.removeprefix('archery-')]):
@@ -131,8 +136,13 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
         bake('range-ground',1024,ground)
         bake('range-detail',1024,[o for o in meshes if o not in ground])
     else:
-        bake(item,1024 if item=='target' else 256)
-    if item=='target': shadow()
+        bake(item,1024 if item=='target' else 256,
+             [o for o in bpy.context.scene.objects if o.type=='MESH' and 'flag_pose_' not in o.name])
+    if item=='target':
+        poses=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'flag_pose_' in o.name]
+        for obj in poses: obj.hide_render=not obj.name.startswith('flag_pose_4__')
+        shadow()
+        for obj in poses: obj.hide_render=False
     for obj in list(bpy.context.scene.objects):
         if obj.type=='LIGHT': bpy.data.objects.remove(obj,do_unlink=True)
     c.export(f'archery-{item}',path=folder/f'{item}.usdz',render=False)

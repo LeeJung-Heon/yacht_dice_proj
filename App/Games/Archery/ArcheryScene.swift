@@ -2,7 +2,7 @@ import RealityKit
 import UIKit
 import GameCore
 
-/// 정적인 들판 위에 카메라와 화살만 움직인다. 규칙의 mm를 1m 단위로 옮긴다.
+/// 정적인 들판 위에 카메라·화살·바람 조형을 움직인다. 규칙의 mm를 1m 단위로 옮긴다.
 @MainActor
 final class ArcheryScene {
     let root = Entity()
@@ -12,6 +12,9 @@ final class ArcheryScene {
     private let arrow = Entity()
     private var prediction: Archery.Impact?
     private var predictedGround: Archery.Frame?
+    private let flag = ModelEntity()
+    private var flagPoses: [ModelComponent] = []
+    private var flagPose = -1
     private var windsocks: [(Entity, Transform)] = []
     private var wind = Archery.Wind(x: 0, z: 0)
     private var reduceMotion = false
@@ -48,6 +51,17 @@ final class ArcheryScene {
             simd_quatf(angle: -(1 - strength) * .pi / 2, axis: [0,0,1])
     }
 
+    static func flagRotation(wind: Archery.Wind) -> simd_quatf {
+        simd_quatf(angle: atan2(Float(wind.z), Float(wind.x)), axis: [0,1,0])
+    }
+
+    static func flagFrame(wind: Archery.Wind, time: TimeInterval, reduceMotion: Bool) -> Int {
+        let speed = hypot(Double(wind.x), Double(wind.z)) / 1000
+        let strength = speed == 0 ? 0 : speed < 4 ? 1 : 2
+        let frame = reduceMotion || strength == 0 ? 0 : Int(max(0, time) * (strength == 1 ? 6 : 10)) % 4
+        return strength * 4 + frame
+    }
+
     func setWind(_ value: Archery.Wind, reduceMotion: Bool) {
         wind = value
         self.reduceMotion = reduceMotion
@@ -57,6 +71,12 @@ final class ArcheryScene {
     func updateWind(deltaTime: TimeInterval) {
         metrics?.record(deltaTime)
         windTime += deltaTime
+        let pose = Self.flagFrame(wind: wind, time: windTime, reduceMotion: reduceMotion)
+        if pose != flagPose, flagPoses.indices.contains(pose) {
+            flag.model = flagPoses[pose]
+            flagPose = pose
+        }
+        flag.orientation = Self.flagRotation(wind: wind)
         let rotation = Self.windsockRotation(wind: wind, time: windTime, reduceMotion: reduceMotion)
         for (node, rest) in windsocks {
             node.transform = rest
@@ -97,7 +117,7 @@ final class ArcheryScene {
     private let aimViewer = Entity()
 
     /// 그 라운드의 조준 카메라로 본 과녁 사각형이다. 지금 카메라가 비행·탄착을 비추고 있어도 바꾸지 않고 따로 계산한다.
-    /// 활·과녁 영역·바람 깃발은 조준 화면에만 있으므로, 카메라가 그린 뒤에야 조준으로 돌아와도 이 값으로 자리를 잡는다.
+    /// 활·과녁 영역은 조준 화면에만 있으므로, 카메라가 그린 뒤에야 조준으로 돌아와도 이 값으로 자리를 잡는다.
     func aimTargetRect(round: Int, elevatedTarget: Bool = false, in size: CGSize) -> CGRect {
         let meters = Float(Archery.distance(round: round)) / 1000
         aimViewer.look(at: Self.aimFocus(meters: meters, elevatedTarget: elevatedTarget), from: Self.aimEye, relativeTo: nil)
@@ -233,6 +253,21 @@ final class ArcheryScene {
         target.addChild(face); root.addChild(target)
         let stand = ArcheryAssets.copy("target"); stand.name = "stand"
         root.addChild(stand)
+        // 자세 원본은 장면에서 빼고 천 하나의 메시만 교체한다.
+        func cloth(in node: Entity) -> ModelComponent? {
+            node.components[ModelComponent.self] ?? node.children.compactMap { cloth(in: $0) }.first
+        }
+        for i in 0..<12 {
+            guard let pose = stand.findEntity(named: "flag_pose_\(i)"), let model = cloth(in: pose) else {
+                preconditionFailure("깃발 자세가 없다: \(i)")
+            }
+            if i == 0 { flag.position = pose.position(relativeTo: stand) }
+            flagPoses.append(model)
+            pose.removeFromParent()
+        }
+        flag.name = "flag"
+        stand.addChild(flag)
+        updateWind(deltaTime: 0)
     }
 
     private func buildArrow() {
