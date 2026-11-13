@@ -30,6 +30,11 @@ for device in ['17','17e']:
                    'outside':('design-outside',[-3.8,-3,-2.3,-1.6,-1,-.5]),
                    'reduced':('design-reduced-miss',[-2.4,-2,-1.7,-1.4,-1.1,-.8]),
                    'round-change':('aim-2r',[-7,-5,-3,-1,.5,1.8])})
+    if recording=='v2-ground-video' and device=='17e':
+        # 각 라운드의 조준·비행·탄착이 읽히는 실제 녹화 시점을 골랐다.
+        scenes['round-2']=('aim-2r',[-2.85,-2.15,-1.75,-1.35,-.85,1.15])
+        scenes['round-3']=('aim-3r',[-2.9,-1.9,-.5,-.4,1.1,1.4])
+        scenes['round-change']=('aim-2r',[-7,-5,-2.85,-1.75,-.85,1.15])
     for scene,(anchor,offsets) in scenes.items():
         frames=[]
         for i,delta in enumerate(offsets):

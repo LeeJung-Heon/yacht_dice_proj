@@ -53,6 +53,9 @@ struct ArcheryBlenderTests {
                                 if abs(p.x) <= 6 && (-72...2).contains(p.z) {
                                     #expect(p.y <= 0.15, "사로 안에 높은 정점이 있다: \(p)")
                                 }
+                                if entity.name.contains("cover_grass") {
+                                    #expect(abs(p.x) >= 1 && p.y <= 0.09, "중앙 흙길을 비우고 풀을 짧게 유지해야 한다: \(p)")
+                                }
                             }
                         }
                     }

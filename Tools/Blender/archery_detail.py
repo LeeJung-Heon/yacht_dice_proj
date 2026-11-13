@@ -5,42 +5,67 @@ import bpy
 import common as c
 
 
+def grass_material():
+    # 밑동의 그늘과 끝의 노을빛을 작은 공유 색 텍스처에 미리 굽는다.
+    image=bpy.data.images.new('grass-shade',width=64,height=64,alpha=False)
+    colors=[(0x333E37,0x696C58),(0x3C4339,0x79735F),(0x353F3C,0x656A5E)]
+    def rgb(color):
+        return [((color>>shift)&255)/255 for shift in (16,8,0)]
+    pixels=[]
+    for y in range(64):
+        t=(y/63)**.8
+        for x in range(64):
+            low,high=map(rgb,colors[min(2,x*3//64)])
+            pixels.extend([a+(b-a)*t for a,b in zip(low,high)]+[1])
+    image.pixels=pixels
+    path=c.BUILD/'textures'/'archery-grass.png';path.parent.mkdir(parents=True,exist_ok=True)
+    image.filepath_raw=str(path);image.file_format='PNG';image.save()
+    mat=c.material('cover.grass',0xFFFFFF)
+    tex=mat.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image
+    mat.node_tree.links.new(tex.outputs['Color'],mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+    return mat
+
+
 def cover():
     rng=random.Random(7132)
-    for group,color in enumerate([0x55715A,0x748464,0x89916D]):
+    mat=grass_material()
+    for group in range(3):
+        vertices=[];faces=[];uvs=[]
+        for i in range(2800):
+            # 중앙은 비우고 흙길 가장자리에서 바깥 잔디로 갈수록 밀도를 높인다.
+            while True:
+                distance=rng.uniform(1.08,10)
+                if rng.random()<min(1,(distance-1)/1.5)**2: break
+            x=rng.choice([-1,1])*distance
+            z=rng.uniform(-30,2) if i<1800 else rng.uniform(-74,-30)
+            h=rng.uniform(.035,.085)
+            u=(group+.5+rng.uniform(-.2,.2))/3
+            for blade in range(6):
+                a=rng.random()*math.tau;w=rng.uniform(.003,.008)
+                bx=x+rng.uniform(-.018,.018);bz=z+rng.uniform(-.018,.018)
+                dx=math.cos(a)*w;dz=math.sin(a)*w;lean=rng.uniform(.005,.025)
+                n=len(vertices)
+                vertices.extend([(bx-dx,0,bz-dz),(bx+dx,0,bz+dz),
+                                 (bx-math.sin(a)*lean,h*rng.uniform(.65,1),bz+math.cos(a)*lean)])
+                faces.append((n,n+1,n+2))
+                uvs.extend([(u,.02),(u,.02),(u,rng.uniform(.7,.98))])
+        obj=c.mesh(f'cover.grass.{group}',vertices,faces,mat)
+        uv=obj.data.uv_layers.new()
+        for loop in obj.data.loops: uv.data[loop.index].uv=uvs[loop.vertex_index]
+    for group,color in enumerate([0x57524A,0x686055,0x4C4A43]):
         vertices=[];faces=[]
-        def triangle(points):
-            n=len(vertices);vertices.extend(points);faces.append((n,n+1,n+2))
-        for i in range(1700):
-            x=rng.uniform(-10,10);z=rng.uniform(-74,2)
-            if i<200: x=rng.uniform(-1.8,1.8);z=rng.uniform(-28,1)
-            elif i<800: x=rng.choice([-1,1])*rng.uniform(1.15,2.2);z=rng.uniform(-35,1)
-            h=rng.uniform(.045,.14)
-            for blade in range(3):
-                a=rng.random()*math.tau;dx=math.cos(a)*.035;dz=math.sin(a)*.035
-                triangle([(x-dx,0,z-dz),(x+dx,0,z+dz),(x+dx*.8,h*.65,z+dz*.8)])
-                triangle([(x+dx,0,z+dz),(x+dx*1.4,h,z+dz*1.4),(x+dx*.8,h*.65,z+dz*.8)])
-        for i in range(850):
-            x=rng.uniform(-9,9);z=rng.uniform(-72,2);h=rng.uniform(.035,.095)
-            for leaf in range(4):
-                a=leaf*math.pi/2;dx=math.cos(a)*.07;dz=math.sin(a)*.07
-                triangle([(x,h,z),(x+dx-dz*.45,h+.015,z+dz+dx*.45),(x+dx+dz*.45,h,z+dz-dx*.45)])
-                triangle([(x+dx-dz*.45,h+.015,z+dz+dx*.45),(x+dx*1.5,h-.01,z+dz*1.5),(x+dx+dz*.45,h,z+dz-dx*.45)])
-        c.mesh(f'cover.grass.{group}',vertices,faces,c.material(f'cover.grass.{group}',color))
-    for group,color in enumerate([0x9A927B,0xBDA98A,0xD6C9A5]):
-        vertices=[];faces=[]
-        for i in range(350):
-            x=rng.uniform(-5.8,5.8);z=rng.uniform(-72,2);r=rng.uniform(.015,.065)
-            n=len(vertices);vertices.extend([(x-r,0,z-r),(x+r,0,z-r),(x,0,z+r),(x,.04,z)])
+        for i in range(90):
+            x=rng.uniform(-5.8,5.8);z=rng.uniform(-72,2);r=rng.uniform(.008,.022)
+            n=len(vertices);vertices.extend([(x-r,0,z-r),(x+r,0,z-r),(x,0,z+r),(x,rng.uniform(.005,.018),z)])
             faces.extend([(n,n+1,n+3),(n+1,n+2,n+3),(n+2,n,n+3),(n+2,n+1,n)])
         c.mesh(f'cover.pebble.{group}',vertices,faces,c.material(f'cover.pebble.{group}',color))
-    for group,color in enumerate([0xD2B88B,0xB6A2B5]):
+    for group,color in enumerate([0x9B8B6D,0x8C7C88]):
         vertices=[];faces=[]
-        for i in range(220):
+        for i in range(80):
             x=rng.choice([-1,1])*rng.uniform(1.5,9);z=rng.uniform(-74,1)
             for petal in range(5):
                 a=petal*math.tau/5;n=len(vertices)
-                vertices.extend([(x,.11,z),(x+.045*math.cos(a),.12,z+.045*math.sin(a)),(x+.045*math.cos(a+.8),.105,z+.045*math.sin(a+.8))]);faces.append((n,n+1,n+2))
+                vertices.extend([(x,.035,z),(x+.015*math.cos(a),.04,z+.015*math.sin(a)),(x+.015*math.cos(a+.8),.03,z+.015*math.sin(a+.8))]);faces.append((n,n+1,n+2))
         c.mesh(f'cover.flower.{group}',vertices,faces,c.material(f'cover.flower.{group}',color))
 
 

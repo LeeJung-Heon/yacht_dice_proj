@@ -7,6 +7,26 @@ from pxr import Usd, UsdGeom
 ROOT = Path(__file__).resolve().parents[2]
 
 class ArcheryTests(unittest.TestCase):
+    def test_lane_cover(self):
+        stage = Usd.Stage.Open(str(ROOT / 'App/Resources/Archery3D/range.usdz'))
+        cache = UsdGeom.XformCache()
+        blades = 0
+        for prim in stage.Traverse():
+            if not prim.IsA(UsdGeom.Mesh) or 'cover_grass' not in prim.GetName(): continue
+            mesh = UsdGeom.Mesh(prim)
+            matrix = cache.GetLocalToWorldTransform(prim)
+            points = [matrix.Transform(p) for p in mesh.GetPointsAttr().Get()]
+            self.assertGreaterEqual(min(abs(p[0]) for p in points), 1, '사로 중앙 2m는 풀 없이 비워야 한다.')
+            self.assertLessEqual(max(p[1] for p in points), .09, '풀은 9cm 이하로 짧아야 한다.')
+            indices = mesh.GetFaceVertexIndicesAttr().Get()
+            offset = 0
+            for count in mesh.GetFaceVertexCountsAttr().Get():
+                face = sorted((points[i] for i in indices[offset:offset+count]), key=lambda p: p[1])
+                offset += count
+                self.assertLessEqual((face[0]-face[1]).GetLength(), .025, '풀잎 밑동은 2.5cm 이하로 가늘어야 한다.')
+                blades += 1
+        self.assertGreater(blades, 0)
+
     def test_assets(self):
         folder = ROOT / 'App/Resources/Archery3D'
         totals = {'static': [0, 0], 'moving': [0, 0]}
