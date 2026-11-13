@@ -18,10 +18,13 @@ def build():
     for y in [.38,.9]: c.box('brace',(0,y,-.18),(1.3,.09,.12),m['wood'])
     for x in [-.5,.5]:
         for y in [.38,.9]: c.ball('bolt',(x,y,-.10),(.025,.025,.012),m['iron'],1)
-    c.box('backstop',(0,1.25,-.075),(4.4,2.5,.18),m['soil'],.06)
+    c.box('backstop',(0,1.25,-.125),(4.4,2.5,.18),m['soil'],.06)
     for x in [-2.3,2.3]: c.box('backstop.post',(x,1.35,-.14),(.14,2.7,.14),m['wood'])
-    for i in range(23): c.rod('net.vertical',(-2.2+i*.2,.06,.018),(-2.2+i*.2,2.48,.018),.006,m['iron'],6)
-    for i in range(13): c.rod('net.horizontal',(-2.2,.05+i*.2,.023),(2.2,.05+i*.2,.023),.006,m['iron'],6)
+    for i in range(22):
+        c.box('backstop.plank',(-2.1+i*.2,1.25,-.045),(.19,2.46,.12),m['wood'],.009)
+    for row in range(8):
+        z=-.18+row*.028
+        c.tube('straw.binding',[(.681*math.cos(i*math.tau/64),height+.681*math.sin(i*math.tau/64),z) for i in range(65)],.006,m['cream'],4)
     grain(m['straw'],120,.18)
     grain(m['wood'],30,.15,True)
     grain(m['soil'],60,.12)
