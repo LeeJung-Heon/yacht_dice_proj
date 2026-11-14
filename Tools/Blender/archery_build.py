@@ -130,7 +130,7 @@ def preview(name):
         poses={
             'dusk':((-10.5,3,-57),(-10.5,3.8,-65),50),
             'forest':((-10.5,1.65,-43),(-10.5,3.5,-65),60),
-            'snow':((16,3,-28),(17,8,-95),48),
+            'snow':((14,3,-28),(12,4,-78),52),
             'coast':((8,4,-62),(12,6,-90),48)}
         eye,at,fov=poses[venue]
         if venue=='forest':
@@ -138,10 +138,16 @@ def preview(name):
             forest_canopy()
             sun=next(o for o in scene.objects if o.type=='LIGHT' and o.data.type=='SUN')
             sun.data.color=(1,.96,.80);sun.rotation_euler=(.25,-.45,-.6)
+        if venue=='snow':
+            from archery_portrait import snow_shore
+            snow_shore()
+            sun=next(o for o in scene.objects if o.type=='LIGHT' and o.data.type=='SUN')
+            sun.data.color=(1,.94,.85);sun.rotation_euler=(.25,-.45,-.6)
         camera.location=c.xyz(eye);camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler();data.angle=math.radians(fov)
         scene.render.image_settings.file_format='JPEG';scene.render.image_settings.quality=85
         scene.render.filepath=str(folder/f'{venue}-portrait.jpg');bpy.ops.render.render(write_still=True)
         scene.render.resolution_x=360;scene.render.resolution_y=240
+        if venue=='snow':data.angle=math.radians(42)
         scene.render.filepath=str(folder/f'{venue}-thumb.jpg');bpy.ops.render.render(write_still=True)
         scene.render.resolution_x=480;scene.render.resolution_y=900;scene.render.image_settings.file_format='PNG'
     if name=='range': bpy.data.objects.remove(backdrop,do_unlink=True)

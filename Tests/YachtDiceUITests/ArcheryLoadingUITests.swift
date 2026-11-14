@@ -25,6 +25,7 @@ final class ArcheryLoadingUITests: XCTestCase {
             app.scrollViews["menu.archery.venues"].swipeLeft()
         }
         choice.tap()
+        capture(app, "loading-menu-\(venue)")
         app.buttons["menu.archery.local"].tap()
         app.buttons["menu.archery.local.start"].tap()
         app.finishOpening(local: true)
