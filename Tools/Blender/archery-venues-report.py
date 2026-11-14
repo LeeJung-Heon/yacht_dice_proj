@@ -46,7 +46,7 @@ for device in ['17','17e']:
 for venue in ['dusk','forest','snow','coast']:
     for angle in [1,3]:
         canvas=Image.new('RGB',(1440,1100),'#211b18');draw=ImageDraw.Draw(canvas)
-        paths=[OUT/'reference-dusk-v2.jpg',OUT.parent/'archery-venues-v1'/f'venue-{venue}-aim-{angle}-17.jpg',OUT/f'venue-{venue}-aim-{angle}-17.jpg']
+        paths=[OUT/('reference-dusk-v2.jpg' if angle==1 else 'reference-dusk-v2-3.jpg'),OUT.parent/'archery-venues-v1'/f'venue-{venue}-aim-{angle}-17.jpg',OUT/f'venue-{venue}-aim-{angle}-17.jpg']
         for i,(label,path) in enumerate(zip(['dusk reference','v1','v2'],paths)):
             if path.exists():canvas.paste(Image.open(path),(480*i,30))
             draw.text((480*i+10,8),label,fill='white')

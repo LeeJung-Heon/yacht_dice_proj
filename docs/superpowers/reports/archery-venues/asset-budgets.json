@@ -1,0 +1,39 @@
+{
+  "dusk": {
+    "staticTriangles": 96533,
+    "staticDraws": 22,
+    "fileBytes": 6648921,
+    "textureRGBAWithMipsBytes": 24881834.66666666,
+    "sha256": "07927c316588fc774492300a348e5a5086a2bc8e1551316137320753e29dabb3",
+    "portraitBytes": 30297,
+    "thumbnailBytes": 10466
+  },
+  "forest": {
+    "staticTriangles": 105524,
+    "staticDraws": 21,
+    "fileBytes": 7949695,
+    "textureRGBAWithMipsBytes": 24947370.666666657,
+    "sha256": "6bcd8fa1d5b8688297d006591ace77af87d3c8bcef538ae3f5978aef727f80c6",
+    "portraitBytes": 53456,
+    "thumbnailBytes": 18659
+  },
+  "snow": {
+    "staticTriangles": 105845,
+    "staticDraws": 19,
+    "fileBytes": 7492799,
+    "textureRGBAWithMipsBytes": 25034751.999999996,
+    "sha256": "f293e3d9e4bbc17e7216c444336c679434873c02077a3c6ed01b0c715ed32f7a",
+    "portraitBytes": 44993,
+    "thumbnailBytes": 19529
+  },
+  "coast": {
+    "staticTriangles": 95605,
+    "staticDraws": 26,
+    "fileBytes": 7280024,
+    "textureRGBAWithMipsBytes": 21037055.999999996,
+    "sha256": "e6bdb4073a469a2bcf871a8e3ffb3b06817bea5d5dfd5a63e71fe1641252c247",
+    "portraitBytes": 37405,
+    "thumbnailBytes": 13014
+  },
+  "folderBytes": 30592423
+}
