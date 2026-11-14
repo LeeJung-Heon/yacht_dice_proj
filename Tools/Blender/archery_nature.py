@@ -73,6 +73,7 @@ def ground_clusters(venue,m):
     colors=[0xA6BECE,0xD3E0E8,0xDFE8EB] if snow else [0x476535,0x657946,0x889250] if forest else [0xA69A73,0x7F865B,0xC5B98D]
     for i in range(120 if snow else 20):
         x=rng.choice([-1,1])*rng.uniform(8.5,25);z=rng.uniform(-88,1)
+        if snow and x>0 and z<-25:x=27+(-z-25)*9/80+1.8+(x-8.5)*.1
         if venue=='coast' and x>coast_edge(z)-.4:x=-x
         c.ball('snow.drift' if snow else 'ground.bank',(x,-.1,z),(rng.uniform(.6,1.6),rng.uniform(.22,.65),rng.uniform(.8,2.2)),c.material(f'bank.{i%3}',colors[i%3]),2)
     for k in range(3):
@@ -114,7 +115,7 @@ def backstop(venue,m):
         for side in [-1,1]:
             for i in range(3): c.box('straw.bale',(side*2.6,.2+i*.4,-.3),(.65,.38,.6),m['straw'],.08)
     elif venue=='snow':
-        snow=c.material('snow.wall',0xDBE6ED)
+        snow=c.material('cover.snow.wall',0xDBE6ED)
         for i in range(11): c.ball('wall.snow',(-2+i*.4,2.52,-.08),(.32,.13,.2),snow,2)
     else:
         for i in range(22): c.box('weathered.plank',(-2.1+i*.2,1.25,-.03),(.19,2.46,.1),c.material(f'weathered.{i%3}',[0x777F7B,0x88918A,0x65736F][i%3]),.005)
@@ -186,34 +187,35 @@ def forest(m):
     backstop('forest',m)
 
 
-def smoke_core():
-    # 얇은 연속 곡면으로 연기의 중심을 남기고, 가장자리는 투명도 지도로 푼다.
-    vertices=[];faces=[]
-    for i in range(29):
-        t=i/28;x=-8.8+.65*math.sin(t*7);y=5.65+t*5.8
-        width=(.07+.20*t)*math.sin(math.pi*(.08+.92*t))
-        vertices.extend([(x-width,y,-41.98),(x+width,y,-41.98)])
-        if i:faces.append((2*i-2,2*i,2*i+1,2*i-1))
-    c.mesh('smoke.wisp',vertices,faces,c.material('cover.smoke.core',0x8C9CAB))
-
-
 def chimney_smoke():
-    smoke_core()
-    image=bpy.data.images.new('chimney-smoke',width=64,height=256,alpha=False);image.colorspace_settings.name='Non-Color';pixels=[]
+    # 겹친 연기 마디는 위로 갈수록 넓고 옅어지며 딱딱한 중심선을 남기지 않는다.
+    image=bpy.data.images.new('chimney-smoke',width=64,height=256,alpha=True);pixels=[]
+    rgb=[((0x62788B>>shift)&255)/255 for shift in [16,8,0]]
+    linear=[((v+.055)/1.055)**2.4 for v in rgb]
     for row in range(256):
-        t=row/255;center=.40+.18*math.sin(t*7);width=.055+.18*t
+        t=row/255;center=.456-.10*t+.025*math.sin(t*13);width=.08+.35*t
         for col in range(64):
-            u=col/63;cloud=math.exp(-((u-center)/width)**2*2)
-            alpha=cloud*(.45+.12*math.sin(t*24+u*13))*min(1,t*14)*max(0,1-t)**.5
-            pixels.extend((alpha,alpha,alpha,1))
+            u=col/63;cloud=math.exp(-((u-center)/width)**2*1.5)
+            lobes=.78+.22*math.cos(t*math.tau*3-u*4)
+            alpha=cloud*lobes*.95*min(1,t*35)*max(0,1-t)**.35
+            pixels.extend((*linear,alpha))
     image.pixels=pixels;path=c.BUILD/'textures'/'archery-smoke-snow.png'
     image.filepath_raw=str(path);image.file_format='PNG';image.save()
-    mat=c.material('glow.smoke',0x7A8C9C);nodes=mat.node_tree.nodes;links=mat.node_tree.links
+    mat=c.material('glow.smoke',0xFFFFFF);nodes=mat.node_tree.nodes;links=mat.node_tree.links
     tex=nodes.new('ShaderNodeTexImage');tex.image=image;shader=nodes.get('Principled BSDF')
-    links.new(tex.outputs['Color'],shader.inputs['Alpha'])
-    obj=c.mesh('chimney.smoke',[(-10.4,5.5,-42),(-6.4,5.5,-42),(-6.4,12,-42),(-10.4,12,-42)],[(0,1,2,3)],mat)
+    links.new(tex.outputs['Color'],shader.inputs['Base Color']);links.new(tex.outputs['Alpha'],shader.inputs['Alpha'])
+    obj=c.mesh('chimney.smoke',[(-10.8,5.65,-42),(-6.2,5.65,-42),(-6.2,11,-42),(-10.8,11,-42)],[(0,1,2,3)],mat)
     uv=obj.data.uv_layers.new()
     for loop,point in zip(uv.data,[(0,0),(1,0),(1,1),(0,1)]):loop.uv=point
+
+    # 작은 조준 화면에서도 읽히도록 넓은 연무를 겹친다. 위쪽은 중심층을 덜어 옅게 한다.
+    for layer,(scale,alpha) in enumerate([(1,.10),(.82,.20),(.62,.45)]):
+        haze=c.material(f'glow.smoke.haze.{layer}',0x526476)
+        haze.node_tree.nodes.get('Principled BSDF').inputs['Alpha'].default_value=alpha
+        for i,(x,y,rx,ry) in enumerate([(-8.7,6.3,.28,.75),(-8.9,7.1,.5,1),(-9.2,8.25,.8,1.3),(-9.55,9.5,1.1,1.55)]):
+            if i==3 and layer==2:continue
+            points=[(x+rx*scale*math.cos(j*math.tau/48),y+ry*scale*math.sin(j*math.tau/48),-41.95+layer*.005) for j in range(48)]
+            c.mesh('chimney.smoke.haze',points,[tuple(range(48))],haze)
 
 
 def mountain_surface(name,vertices,faces,layer,upper,x,width,height):
@@ -272,13 +274,27 @@ def snow(m):
         c.mesh('snow.crust',vertices,faces,c.material(f'cover.crust.{k}',color))
     ice=c.material('cover.lake.ice',0x78ADC8);crack=c.material('cover.lake.crack',0xC9DFEB)
     c.mesh('frozen.lake',[(7.6,.08,-25),(27,.08,-25),(36,.08,-105),(7,.08,-105),(6.8,.08,-60)],[(0,1,2,3,4)],ice)
-    for i in range(45):
-        z=-26-i*1.75
-        c.ball('lake.near.snow',(7.1,.01,z),(.32,.045,.7),white,2)
-        c.ball('lake.far.snow',(29,.1,z),(rng.uniform(1,2),.55,1.5),white,2)
+    for side in ['near','far']:
+        vertices=[];faces=[]
+        for i in range(49):
+            z=-25-i*80/48
+            edge=(7.6+(6.8-7.6)*min(1,(-z-25)/35)) if side=='near' else 27+(-z-25)*9/80
+            outer=edge+(-.35 if side=='near' else 2.4)
+            vertices.extend([(edge,.09,z),(outer,.20 if side=='near' else .65+.12*math.sin(i*.8),z)])
+            if i:faces.append((2*i-2,2*i,2*i+1,2*i-1))
+        c.mesh('lake.snow.bank',vertices,faces,white)
     for i in range(100):
         x=rng.uniform(8,27);z=rng.uniform(-100,-28)
         c.tube('ice.crack',[(x,.09,z),(x+.5,.09,z-.7),(x+.2,.09,z-1.2),(x+1.1,.09,z-2)],.013,crack,4)
+    for i in range(45):
+        x=rng.uniform(9,25);z=rng.uniform(-96,-30);length=rng.uniform(2,5)
+        vertices=[];faces=[]
+        for j in range(13):
+            t=j/12;xx=x+t*length;zz=z+t*.5+.12*math.sin(t*5)
+            width=math.sin(t*math.pi)*rng.uniform(.035,.11)
+            vertices.extend([(xx,.092,zz-width),(xx,.092,zz+width)])
+            if j:faces.append((2*j-2,2*j,2*j+1,2*j-1))
+        c.mesh('wind.swept.snow',vertices,faces,crack)
     for side in [-1,1]:
         for z in range(0,-75,-4):
             c.box('fence.post',(side*7,.6,z),(.15,1.2,.15),m['wood'])

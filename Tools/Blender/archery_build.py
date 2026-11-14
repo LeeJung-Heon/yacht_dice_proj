@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import bpy
+from pxr import Usd, UsdUtils, Tf
 import common as c
 import archery_range
 import archery_venues
@@ -128,10 +129,15 @@ def preview(name):
         texture.extension='EXTEND'
         poses={
             'dusk':((-10.5,3,-57),(-10.5,3.8,-65),50),
-            'forest':((-7,3,-42),(-10,7,-65),48),
-            'snow':((4,4,-18),(13,12,-95),48),
+            'forest':((-10.5,1.65,-43),(-10.5,3.5,-65),60),
+            'snow':((16,3,-28),(17,8,-95),48),
             'coast':((8,4,-62),(12,6,-90),48)}
         eye,at,fov=poses[venue]
+        if venue=='forest':
+            from archery_portrait import forest_canopy
+            forest_canopy()
+            sun=next(o for o in scene.objects if o.type=='LIGHT' and o.data.type=='SUN')
+            sun.data.color=(1,.96,.80);sun.rotation_euler=(.25,-.45,-.6)
         camera.location=c.xyz(eye);camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler();data.angle=math.radians(fov)
         scene.render.image_settings.file_format='JPEG';scene.render.image_settings.quality=85
         scene.render.filepath=str(folder/f'{venue}-portrait.jpg');bpy.ops.render.render(write_still=True)
@@ -151,11 +157,24 @@ def preview_saved_range():
     for mat in bpy.data.materials:
         if not mat.use_nodes:continue
         nodes=mat.node_tree.nodes;links=mat.node_tree.links;shader=nodes.get('Principled BSDF')
-        if shader is None or shader.inputs['Alpha'].is_linked:continue
+        if shader is None or shader.inputs['Alpha'].is_linked or shader.inputs['Alpha'].default_value<1:continue
         emit=nodes.new('ShaderNodeEmission');emit.inputs[0].default_value=shader.inputs['Base Color'].default_value
         if shader.inputs['Base Color'].is_linked:links.new(shader.inputs['Base Color'].links[0].from_socket,emit.inputs[0])
         links.new(emit.outputs[0],nodes.get('Material Output').inputs['Surface'])
     lighting();preview('range')
+
+
+def preserve_smoke_opacity(output):
+    # Blender 5.3이 고정 알파를 1로 내보내므로 원본 재질의 연무 알파를 복원한다.
+    usd=c.BUILD/f'archery-{output}.usdc'
+    stage=Usd.Stage.Open(str(usd))
+    for material in bpy.data.materials:
+        if not material.name.startswith('glow.smoke.haze.'):continue
+        alpha=material.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value
+        path=f'/root/_materials/{Tf.MakeValidIdentifier(material.name)}/Principled_BSDF'
+        stage.GetPrimAtPath(path).GetAttribute('inputs:opacity').Set(alpha)
+    stage.GetRootLayer().Save()
+    UsdUtils.CreateNewUsdzPackage(str(usd),str(folder/f'{output}.usdz'))
 
 
 for item in (['arrow','target','range'] if name=='archery' else [name.removeprefix('archery-')]):
@@ -207,5 +226,6 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
         if obj.type=='LIGHT': bpy.data.objects.remove(obj,do_unlink=True)
     output=f'range-{venue}' if item=='range' else item
     c.export(f'archery-{output}',path=folder/f'{output}.usdz',render=False)
+    if item=='range' and venue=='snow':preserve_smoke_opacity(output)
     if item=='range': assert (folder/f'{output}.usdz').stat().st_size<=8*1024**2, '사로 파일이 8MiB를 넘는다'
     if item=='range' and '--no-render' not in args: preview_saved_range()

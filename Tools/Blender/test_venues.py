@@ -10,6 +10,16 @@ from pxr import Usd, UsdGeom
 ROOT = Path(__file__).resolve().parents[2]
 
 class Venues(unittest.TestCase):
+    def test_snow_smoke_transparency(self):
+        # Blender의 고정 알파가 USD에서 1로 바뀌어 연무가 불투명해지는 회귀를 잡는다.
+        stage=Usd.Stage.Open(str(ROOT/'App/Resources/Archery3D/range-snow.usdz'))
+        layers=[p.GetAttribute('inputs:opacity') for p in stage.Traverse()
+                if 'glow_smoke_haze_' in str(p.GetPath()) and p.GetAttribute('inputs:opacity')]
+        self.assertTrue(layers)
+        for opacity in layers:
+            self.assertGreater(opacity.Get(),0)
+            self.assertLess(opacity.Get(),.5)
+
     def test_dusk_sky_colors(self):
         # 실제 USDZ에 실린 색을 확인해 보기 변환·감마 회귀를 잡는다.
         with tempfile.TemporaryDirectory() as directory:
