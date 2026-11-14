@@ -6,7 +6,9 @@ struct ArcheryScreen: View {
     let match: OnlineMatch<Archery>
     var onReturn: () -> Void
     var onAgain: () -> Void
-    var makeScene: @MainActor () -> ArcheryScene = { ArcheryScene() }
+    var makeScene: (@MainActor () -> ArcheryScene)? = nil
+    @State private var loading = ArcheryLoading()
+    private var venue: ArcheryVenue { ArcheryVenue.resolve(seed: match.state.seed ?? 0, selected: match.archeryVenue) }
     var tournament: TournamentMatchContext? = nil
     var tournamentMatchInProgress = false
     @State private var showingTournamentLeave = false
@@ -32,7 +34,7 @@ struct ArcheryScreen: View {
     private var reduceMotion: Bool { systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-archeryReduceMotion") }
     private var display: Archery.State { presented ?? match.state }
     private var names: [String] { match.participants.map(\.displayName) }
-    private var ready: Bool { !spectating && phase == .aim && match.isLocalTurn && match.outcome == nil && !match.isComputerThinking }
+    private var ready: Bool { loading.ready && !spectating && phase == .aim && match.isLocalTurn && match.outcome == nil && !match.isComputerThinking }
     private var firstShot: Bool { ready && match.state.shotsTaken(by: match.state.nextSeat) == 0 }
     private var wind: Archery.Wind {
         let state = display
@@ -68,7 +70,17 @@ struct ArcheryScreen: View {
                 rounds.padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
+        .allowsHitTesting(loading.ready || match.outcome != nil)
+        .accessibilityHidden(!loading.ready && match.outcome == nil)
         .background { FeltBackground() }
+        .overlay {
+            if match.outcome == nil {
+                ArcheryLoadingOverlay(loading: loading, venue: venue, reduced: reduceMotion,
+                                      leaving: showingTournamentLeave, leave: requestReturn)
+            }
+        }
+        .preferredColorScheme(loading.visible && (venue == .snow || venue == .coast) ? .light : .dark)
+        .preference(key: LightGameSurfacePreference.self, value: loading.visible && (venue == .snow || venue == .coast))
         .ignoresSafeArea(.keyboard)
         .overlay { if !spectating, let reactions = match.reactions { ReactionOverlay(board: reactions) } }
         .clockScreenPresence(match.setOnScreen)
@@ -76,23 +88,43 @@ struct ArcheryScreen: View {
         .environment(\.theme, theme)
         .tournamentMatchTypeSize(tournament)
         .tournamentLeaveConfirmation(isPresented: $showingTournamentLeave, onLeave: onReturn)
-        .onAppear {
-            if scene == nil { scene = makeScene() }
+        .task(id: "\(match.log.needsOpening)-\(match.state.seed.map(String.init) ?? "opening")-\(loading.attempt)") {
+            guard scene == nil, match.outcome == nil else { return }
+            guard !match.log.needsOpening, match.state.seed != nil else { return }
+            loading.begin()
+            do {
+                #if DEBUG
+                if loading.attempt == 0, ProcessInfo.processInfo.arguments.contains("-archeryLoadFail") {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                #endif
+                await ArcheryFieldTextures.prepare()
+                try await ArcheryAssets.prepare(venue: venue)
+                try Task.checkCancellation()
+                scene = makeScene?() ?? ArcheryScene(venue: venue)
+            } catch {
+                if !Task.isCancelled { loading.fail() }
+                return
+            }
             resetAim()
             match.presentsLocalMoves = true
             guard let scene else { return }
-            match.onRemoteMove = { [weak match, scene, reduceMotion, presented = $presented, phase = $phase, points = $impactPoints] move, _ in
-                guard let match, case .shoot(let shot) = move else { return }
+            match.onRemoteMove = { [weak match, scene, loading, reduceMotion, presented = $presented, phase = $phase, points = $impactPoints] move, _ in
+                guard loading.ready, let match, case .shoot(let shot) = move else { return }
                 await Self.present(shot, before: match.state, scene: scene, reduceMotion: reduceMotion,
                                    presented: presented, phase: phase, points: points)
             }
         }
         .onDisappear {
+            loading.cancel()
             shotTask?.cancel()
             match.publishLive(ArcheryAimSession.Live?.none)
             match.onRemoteMove = nil
             match.presentsLocalMoves = false
             match.didFinishPresenting()
+        }
+        .onChange(of: match.outcome) { _, outcome in
+            if outcome != nil { loading.cancel(); loading.visible = false }
         }
         .onChange(of: match.log.opening) { _, _ in resetAim() }
         .onChange(of: match.state.turnIndex) { _, _ in
@@ -186,7 +218,11 @@ struct ArcheryScreen: View {
             let target = scene.aimTargetRect(round: match.state.round, elevatedTarget: typeSize.isAccessibilitySize, in: geometry.size)
             let center = CGPoint(x: geometry.size.width / 2, y: target.maxY + 66 * scale + 14)
             ZStack(alignment: .top) {
-                ArcheryFieldView(scene: scene)
+                ArcheryFieldView(scene: scene, ready: loading.ready, onReady: {
+                    loading.rendered(reduced: reduceMotion) {
+                        presented = nil; phase = .aim; resetAim()
+                    }
+                })
                 if phase == .aim {
                     ArcheryWindView(wind: wind, reduceMotion: reduceMotion, active: scenePhase == .active)
                 }
@@ -214,6 +250,7 @@ struct ArcheryScreen: View {
                     Spacer()
                     if firstShot && !aim.isDragging {
                         Text("당겨서 쏘기").font((typeSize.isAccessibilitySize ? Font.caption : Font.callout).weight(.heavy)).foregroundStyle(theme.ink)
+                            .padding(.horizontal, 10).padding(.vertical, 6).background(theme.table.opacity(0.85), in: Capsule())
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .accessibilityIdentifier("archery.hint")
                     }

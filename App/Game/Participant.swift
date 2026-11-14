@@ -78,6 +78,7 @@ struct MatchRecord: Codable, Equatable, Sendable {
     var log: MatchLog
     /// 요트가 아닌 게임의 `MoveLog` JSON.
     var moveLog: Data?
+    var archeryVenue: String? = nil
 
     init(mode: GameMode) {
         let participants = mode.participants
@@ -116,5 +117,6 @@ struct MatchRecord: Codable, Equatable, Sendable {
         participants = try c.decode([Participant].self, forKey: .participants)
         log = try c.decode(MatchLog.self, forKey: .log)
         moveLog = try c.decodeIfPresent(Data.self, forKey: .moveLog)
+        archeryVenue = try c.decodeIfPresent(String.self, forKey: .archeryVenue) ?? (game == "archery" ? "dusk" : nil)
     }
 }

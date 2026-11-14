@@ -17,5 +17,5 @@ fi
 caffeinate -dimsu xcodebuild -project YachtDice.xcodeproj -scheme YachtDice \
  -destination id=67F240F0-E547-4C7F-82DB-2031E90F9D12 \
  -destination id=6617A6F9-ED4C-477E-9509-340FA5ABE71E \
- -derivedDataPath "$HOME/Library/Developer/Xcode/DerivedData/codex-archery-blender" \
+ -derivedDataPath "$HOME/Library/Developer/Xcode/DerivedData/codex-archery-venues" \
  -collect-test-diagnostics never -parallel-testing-enabled NO "$@" test

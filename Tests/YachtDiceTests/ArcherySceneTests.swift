@@ -8,6 +8,10 @@ import GameCore
 @Suite("활쏘기 들판")
 @MainActor
 struct ArcherySceneTests {
+    init() async throws {
+        await ArcheryFieldTextures.prepare()
+        try await ArcheryAssets.prepare()
+    }
     @Test("화면 값의 생성은 장면을 만들지 않고 첫 표시 뒤 갱신에서도 장면을 재사용한다")
     func lazyScene() async throws {
         let match = OnlineMatch(game: Archery.self, mode: .passAndPlay(names: ["A", "B"]),
@@ -86,7 +90,8 @@ struct ArcherySceneTests {
         let builds = ArcheryFieldTextures.builds
         #expect(builds == 1, "준비와 장면 생성이 텍스처를 한 번만 만들어야 한다")
         func texture(_ name: String, in scene: ArcheryScene) throws -> TextureResource {
-            let model = try #require(scene.root.findEntity(named: name) as? ModelEntity)
+            let entity = try #require(scene.root.findEntity(named: name))
+            let model = try #require((entity as? ModelEntity) ?? entity.children.compactMap { $0 as? ModelEntity }.first)
             let material = try #require(model.model?.materials.first as? UnlitMaterial)
             return try #require(material.color.texture?.resource)
         }
@@ -99,10 +104,12 @@ struct ArcherySceneTests {
         await ArcheryFieldTextures.prepare()
         #expect(ArcheryFieldTextures.builds == builds)
         let cached = ArcheryFieldTextures.current
-        for (name, shared) in [("target.face", cached.face), ("sky", cached.sky)] {
+        for (name, shared) in [("target.face", cached.face)] {
             #expect(try texture(name, in: first) == texture(name, in: second), "\(name) 텍스처를 판마다 새로 만들었다")
             #expect(try texture(name, in: first) == shared, "\(name) 텍스처가 캐시의 것이 아니다")
         }
+        #expect(try texture("static__sky", in: first) == texture("static__sky", in: second))
+        #expect(try texture("static__sky", in: first) != cached.sky, "정상 자산은 코드 하늘 대신 구운 하늘을 써야 한다")
         let face = try texture("target.face", in: first)
         #expect(face.width == ArcheryFieldTextures.faceSide && face.height == ArcheryFieldTextures.faceSide)
         #expect(ArcheryFieldTextures.faceSide == 1024, "화면 배율을 곱한 3072px로 돌아가면 판을 열 때마다 그림과 업로드가 아홉 배가 된다")

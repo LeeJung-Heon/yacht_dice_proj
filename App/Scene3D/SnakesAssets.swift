@@ -134,6 +134,11 @@ struct SnakesAssetMetrics {
                 } else if let unlit = material as? UnlitMaterial, let texture = unlit.color.texture?.resource {
                     if !textures.contains(texture) { textures.append(texture) }
                 }
+                let blending = (material as? PhysicallyBasedMaterial)?.blending ?? (material as? UnlitMaterial)?.blending
+                if case .transparent(let opacity)? = blending,
+                   let texture = opacity.texture?.resource, !textures.contains(texture) {
+                    textures.append(texture)
+                }
             }
         }
         for child in root.children { include(child) }

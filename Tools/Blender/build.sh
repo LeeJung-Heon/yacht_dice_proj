@@ -10,7 +10,9 @@ if [[ "${1:-all}" == archery* ]]; then
     if [[ "$1" == archery-axis ]]; then
         usdchecker Tools/Blender/data/archery-axis.usdz
     elif [[ "$1" == archery ]]; then
-        for asset in arrow target range; do usdchecker "App/Resources/Archery3D/$asset.usdz"; done
+        for asset in arrow target range-dusk; do usdchecker "App/Resources/Archery3D/$asset.usdz"; done
+    elif [[ "$1" == archery-range ]]; then
+        usdchecker App/Resources/Archery3D/range-dusk.usdz
     else
         usdchecker "App/Resources/Archery3D/${1#archery-}.usdz"
     fi

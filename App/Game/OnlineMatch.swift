@@ -74,6 +74,7 @@ final class OnlineMatch<G: Game> {
     private(set) var isComputerThinking = false
     /// 참이면 화면이 사람의 수를 연출한 뒤 `didFinishPresenting()`을 부르고, 컴퓨터는 그때부터 생각한다.
     /// 컵퐁 던지기와 알까기 튕김은 수가 먼저 기록되고 연출이 뒤따르기 때문이다.
+    var archeryVenue: String?
     var presentsLocalMoves = false
     /// 연출 알림을 기다리는 가장 긴 시간. 화면이 알리지 못해도 컴퓨터가 멈춰 있지 않게 한다.
     var presentationTimeout: Duration = .seconds(8)

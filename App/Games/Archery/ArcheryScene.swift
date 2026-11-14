@@ -5,6 +5,7 @@ import GameCore
 /// 정적인 들판 위에 카메라·화살·바람 조형을 움직인다. 규칙의 mm를 1m 단위로 옮긴다.
 @MainActor
 final class ArcheryScene {
+    let venue: ArcheryVenue
     let root = Entity()
     private let metrics = ProcessInfo.processInfo.arguments.contains("-archeryMetrics") ? ArcherySceneMetrics() : nil
     let camera = Entity()
@@ -15,6 +16,8 @@ final class ArcheryScene {
     private let flag = ModelEntity()
     private var flagPoses: [ModelComponent] = []
     private var flagPose = -1
+    private var buntings: [Entity] = []
+    private var venueBackstop: Entity?
     private var windsocks: [(Entity, Transform)] = []
     private var wind = Archery.Wind(x: 0, z: 0)
     private var reduceMotion = false
@@ -31,11 +34,12 @@ final class ArcheryScene {
     static let groundEye: SIMD3<Float> = [0.8, 1.4, 2.4]
     static let groundFocus: SIMD3<Float> = [0, 0.2, 0]
 
-    init() {
+    init(venue: ArcheryVenue = .dusk) {
+        self.venue = venue
         root.name = "archery.field"
         camera.components.set(PerspectiveCameraComponent())
         let textures = ArcheryFieldTextures.current
-        buildLandscape(sky: textures.sky)
+        buildLandscape(venue: venue, sky: textures.sky)
         buildTarget(face: textures.face)
         buildArrow()
         setRound(1)
@@ -70,6 +74,10 @@ final class ArcheryScene {
 
     func updateWind(deltaTime: TimeInterval) {
         metrics?.record(deltaTime)
+        for bunting in buntings {
+            let flutter: Float = reduceMotion || wind.x == 0 ? 0 : sin(Float(windTime) * 5) * 0.025
+            bunting.orientation = simd_quatf(angle: Float(wind.x) / 4000 * 0.35 + flutter, axis: [0,0,1])
+        }
         windTime += deltaTime
         let pose = Self.flagFrame(wind: wind, time: windTime, reduceMotion: reduceMotion)
         if pose != flagPose, flagPoses.indices.contains(pose) {
@@ -103,6 +111,7 @@ final class ArcheryScene {
     }
 
     func showAim(elevatedTarget: Bool = false) {
+        metrics?.aiming = true
         setCamera(fieldOfView: Self.aimFieldOfView, eye: Self.aimEye, at: Self.aimFocus(meters: meters, elevatedTarget: elevatedTarget))
         arrow.isEnabled = false
         prediction = nil; predictedGround = nil
@@ -169,6 +178,7 @@ final class ArcheryScene {
     }
 
     func follow(_ frame: Archery.Frame) {
+        metrics?.aiming = false
         metrics?.flying = true
         prediction = nil; predictedGround = nil
         arrow.isEnabled = true
@@ -181,8 +191,9 @@ final class ArcheryScene {
     }
 
     func showImpact(_ impact: Archery.Impact?, terminal: Archery.Frame? = nil) {
+        metrics?.aiming = false
         metrics?.flying = false
-        metrics?.save(root: root)
+        metrics?.save(root: root, venue: venue)
         prediction = nil; predictedGround = nil
         arrow.isEnabled = impact != nil || terminal != nil
         if let impact {
@@ -221,15 +232,21 @@ final class ArcheryScene {
         return material
     }
 
-    private func buildLandscape(sky: TextureResource?) {
-        let range = ArcheryAssets.copy("range")
-        if let backdrop = range.findEntity(named: "sky") as? ModelEntity {
+    private func buildLandscape(venue: ArcheryVenue, sky: TextureResource?) {
+        let range = ArcheryAssets.copy(venue.assetName)
+        let skyRoot = range.findEntity(named: "static__sky")
+        if let backdrop = (skyRoot as? ModelEntity) ?? skyRoot?.children.compactMap({ $0 as? ModelEntity }).first,
+           (backdrop.model?.materials.first as? UnlitMaterial)?.color.texture == nil {
             var material = Self.ink(0x142139)
             if let sky { material.color = .init(tint: .white, texture: .init(sky)) }
             backdrop.model?.materials = [material]
         }
+        venueBackstop = range.findEntity(named: "venue_backstop")
+        venueBackstop?.removeFromParent()
+        venueBackstop?.position = .zero
         range.name = "asset.range"
         root.addChild(range)
+        buntings = (0..<2).compactMap { range.findEntity(named: "bunting.\($0)") }
         windsocks = (0..<6).compactMap { range.findEntity(named: "windsock.\($0)") }.map { ($0, $0.transform) }
     }
 
@@ -253,6 +270,7 @@ final class ArcheryScene {
         target.addChild(face); root.addChild(target)
         let stand = ArcheryAssets.copy("target"); stand.name = "stand"
         root.addChild(stand)
+        if let venueBackstop { stand.addChild(venueBackstop) }
         // 자세 원본은 장면에서 빼고 천 하나의 메시만 교체한다.
         func cloth(in node: Entity) -> ModelComponent? {
             node.components[ModelComponent.self] ?? node.children.compactMap { cloth(in: $0) }.first
@@ -304,7 +322,6 @@ enum ArcheryFieldTextures {
 
     /// 메뉴가 열릴 때 불러 첫 판이 열리기 전에 준비한다. 그림은 메인 스레드 밖에서 그리고 텍스처는 비동기로 올린다.
     static func prepare() async {
-        try? await ArcheryAssets.prepare()
         if cached != nil { return }
         if let preparation { return await preparation.value }
         let task = Task {

@@ -4,7 +4,7 @@ final class ArcheryUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     @MainActor
-    private func start(bot: Bool = false, reduceMotion: Bool = false, largest: Bool = false, level: String = "easy") -> XCUIApplication {
+    private func start(bot: Bool = false, reduceMotion: Bool = false, largest: Bool = false, level: String = "easy", venue: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-instantComputer", "-archeryMetrics"]
         if reduceMotion { app.launchArguments += ["-archeryReduceMotion"] }
@@ -15,6 +15,13 @@ final class ArcheryUITests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
         tile.tap()
+        if let venue {
+            if venue == "snow" || venue == "coast" { app.scrollViews["menu.archery.venues"].swipeLeft() }
+            let choice = app.buttons["menu.archery.venue.\(venue)"]
+            for _ in 0..<4 where !choice.isHittable || choice.frame.maxX > app.frame.maxX - 8 { app.scrollViews["menu.archery.venues"].swipeLeft() }
+            choice.tap()
+            capture(app, "venue-\(venue)-menu")
+        }
         if bot {
             app.buttons["menu.archery.bot"].tap()
             app.buttons["menu.archery.bot.\(level)"].tap()
@@ -24,12 +31,49 @@ final class ArcheryUITests: XCTestCase {
         }
         app.finishOpening(local: !bot)
         XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 10))
+        if let venue, venue != "random" { XCTAssertEqual(app.otherElements["archery.field"].value as? String, venue) }
         let wind = app.otherElements["archery.wind"]
         XCTAssertTrue(wind.waitForExistence(timeout: 3))
         XCTAssertEqual(wind.label, "바람")
         XCTAssertFalse((wind.value as? String ?? "").isEmpty)
         XCTAssertFalse(app.otherElements["archery.wind.flag"].exists)
         return app
+    }
+
+    @MainActor
+    private func reviewVenue(_ venue: String) {
+        let app = start(venue: venue)
+        for turn in 0..<13 {
+            let bow = app.descendants(matching: .any)["archery.bow"]
+            XCTAssertTrue(bow.waitForExistence(timeout: 12))
+            if turn == 0 || turn == 12 { capture(app, "venue-\(venue)-aim-\(turn == 0 ? 1 : 3)") }
+            if turn == 0 {
+                let from = bow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 20)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            } else { shoot(app) }
+            if turn == 1 { capture(app, "venue-\(venue)-flight") }
+            XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 4))
+            if turn == 0 || turn == 12 { capture(app, "venue-\(venue)-\(turn == 0 ? "ground" : "impact")") }
+        }
+        app.terminate()
+    }
+
+    @MainActor func test_사로_dusk() { reviewVenue("dusk") }
+    @MainActor func test_사로_forest() { reviewVenue("forest") }
+    @MainActor func test_사로_snow() { reviewVenue("snow") }
+    @MainActor func test_사로_coast() { reviewVenue("coast") }
+
+    @MainActor func test_무작위와_온라인_씨앗_사로를_연다() {
+        let app = start(venue: "random")
+        XCTAssertTrue(["dusk", "forest", "snow", "coast"].contains(app.otherElements["archery.field"].value as? String ?? ""))
+        app.terminate()
+        for scenario in ["mine", "opponent"] {
+            app.launchArguments = ["-noPush", "-noGameCenter", "-resetMatch", "-fakeOnlineClock", "archery", "-fakeClockScenario", scenario]
+            app.launch()
+            XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 15))
+            XCTAssertEqual(app.otherElements["archery.field"].value as? String, "forest")
+            app.terminate()
+        }
     }
 
     @MainActor
@@ -114,7 +158,7 @@ final class ArcheryUITests: XCTestCase {
 
     @MainActor
     func test_각자_첫_발_안내와_저장_복원() {
-        let app = start(reduceMotion: true)
+        let app = start(reduceMotion: true, venue: "snow")
         XCTAssertTrue(app.staticTexts["archery.hint"].exists)
         shoot(app)
         XCTAssertTrue(app.staticTexts["archery.impact"].waitForExistence(timeout: 3))
@@ -133,6 +177,7 @@ final class ArcheryUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["archery.bow"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.descendants(matching: .any)["players.seat.0"].label, score)
         XCTAssertEqual(app.staticTexts["header.status"].label, round)
+        XCTAssertEqual(app.otherElements["archery.field"].value as? String, "snow")
         XCTAssertFalse(app.staticTexts["archery.hint"].exists)
     }
 

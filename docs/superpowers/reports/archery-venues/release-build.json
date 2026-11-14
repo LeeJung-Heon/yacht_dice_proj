@@ -1,0 +1,12 @@
+{
+  "configuration": "Release",
+  "destination": "Archery iPhone 17",
+  "commit": "35a94a8b581a8fe1ffad1ab0134e272fa5fd2b4e",
+  "build": "SUCCEEDED",
+  "executableSha256": "74acd39212abc48048507d7f5561871865d58e3250f6ee4c3101032da17eb7ab",
+  "debugArgumentsPresent": {
+    "-archeryLoadDelay": false,
+    "-archeryLoadFail": false,
+    "-archeryLoadIncoming": false
+  }
+}

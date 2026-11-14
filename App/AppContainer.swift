@@ -1044,19 +1044,21 @@ final class AppContainer {
     func startArcheryLocal(names: [String]) {
         try? store.clear()
         savedRecord = nil
-        let record = MatchRecord(game: Archery.id, mode: .passAndPlay(names: names),
+        var record = MatchRecord(game: Archery.id, mode: .passAndPlay(names: names),
                                  participants: names.map { .human(name: $0) },
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
+        record.archeryVenue = UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 
     func startArcheryBot(_ difficulty: BotDifficulty) {
         try? store.clear()
         savedRecord = nil
-        let record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
+        var record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
                                  participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
         if roomGame == nil { beginComputerTicket(game: Archery.id, level: difficulty) }
+        record.archeryVenue = UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 
@@ -1079,6 +1081,7 @@ final class AppContainer {
                                     var random = SystemRandomNumberGenerator()
                                     return ArcheryBot.move(for: state, level: .easy, using: &random)
                                 }, spectating: spectating, stake: stake, balances: balances)
+        match.archeryVenue = record.mode.isOnline ? nil : record.archeryVenue
         match.onFinished = { [weak self, weak match] in
             Task { await self?.records.reload() }
             if let match { Task { await self?.trackMoney(match) } }

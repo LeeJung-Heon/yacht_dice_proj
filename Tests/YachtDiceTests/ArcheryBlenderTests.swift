@@ -6,6 +6,10 @@ import GameCore
 
 @MainActor
 struct ArcheryBlenderTests {
+    init() async throws {
+        await ArcheryFieldTextures.prepare()
+        try await ArcheryAssets.prepare()
+    }
     static let workspace = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     @Test func 모델_JSON은_실제_카메라와_엔진_수치에_일치한다() throws {
@@ -35,13 +39,13 @@ struct ArcheryBlenderTests {
         let folder = Self.workspace.appendingPathComponent("App/Resources/Archery3D")
         var total = SnakesAssetMetrics()
         var moving = SnakesAssetMetrics()
-        for name in ["range", "target", "arrow"] {
+        for name in ["range-dusk", "target", "arrow"] {
             let url = folder.appendingPathComponent("\(name).usdz")
             #expect(FileManager.default.fileExists(atPath: url.path))
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             let model = try await Entity(contentsOf: url)
             total.include(model)
-            if name == "range" {
+            if name == "range-dusk" {
                 let metric = SnakesAssetMetrics.measure(model)
                 #expect(metric.triangles <= 150_000)
                 #expect(metric.draws <= 40)
@@ -114,9 +118,9 @@ struct ArcheryBlenderTests {
             }
         }
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])
-        #expect(files.map(\.lastPathComponent).sorted() == ["arrow.usdz", "range.usdz", "target.usdz"])
+        #expect(files.contains { $0.lastPathComponent == "range-dusk.usdz" })
         let bytes = try files.reduce(0) { try $0 + $1.resourceValues(forKeys: [.fileSizeKey]).fileSize! }
-        #expect(bytes <= 20 * 1024 * 1024)
+        #expect(bytes <= 34 * 1024 * 1024)
         #expect(moving.triangles <= 15_000)
         #expect(moving.draws <= 12)
         #expect(total.textureBytes <= 24 * 1024 * 1024)

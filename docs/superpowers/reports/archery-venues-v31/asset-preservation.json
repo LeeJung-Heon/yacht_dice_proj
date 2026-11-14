@@ -1,0 +1,42 @@
+{
+  "usdzUnchanged": true,
+  "usdzBefore": {
+    "range-forest.usdz": "6bcd8fa1d5b8688297d006591ace77af87d3c8bcef538ae3f5978aef727f80c6",
+    "target.usdz": "3acf6a2a5a4c7ded439fa2bdaec163de57f26767be62b8cd9054490dc9f364da",
+    "arrow.usdz": "27c639917ea6f30f158ccab3458e64508549580e8f01e6358972358704656b82",
+    "range-coast.usdz": "e6bdb4073a469a2bcf871a8e3ffb3b06817bea5d5dfd5a63e71fe1641252c247",
+    "range-snow.usdz": "fe5dde297ac3e3803bde1b98969622fd9eae8afd2b0951c52a3387c21fe42bcf",
+    "range-dusk.usdz": "07927c316588fc774492300a348e5a5086a2bc8e1551316137320753e29dabb3"
+  },
+  "usdzAfter": {
+    "range-forest.usdz": "6bcd8fa1d5b8688297d006591ace77af87d3c8bcef538ae3f5978aef727f80c6",
+    "target.usdz": "3acf6a2a5a4c7ded439fa2bdaec163de57f26767be62b8cd9054490dc9f364da",
+    "arrow.usdz": "27c639917ea6f30f158ccab3458e64508549580e8f01e6358972358704656b82",
+    "range-coast.usdz": "e6bdb4073a469a2bcf871a8e3ffb3b06817bea5d5dfd5a63e71fe1641252c247",
+    "range-snow.usdz": "fe5dde297ac3e3803bde1b98969622fd9eae8afd2b0951c52a3387c21fe42bcf",
+    "range-dusk.usdz": "07927c316588fc774492300a348e5a5086a2bc8e1551316137320753e29dabb3"
+  },
+  "images": {
+    "forest-portrait.jpg": {
+      "bytes": 90445,
+      "limitBytes": 300000,
+      "sha256": "e1ffd29a5188ba8277dc696ae1852858e7d8f34f175917c6829faafefde1eea5"
+    },
+    "forest-thumb.jpg": {
+      "bytes": 23787,
+      "limitBytes": 120000,
+      "sha256": "ef8c5dcc3ea7844b435cae862f544d7537e9aaf38f490a235091750be8d2c38e"
+    },
+    "snow-portrait.jpg": {
+      "bytes": 35779,
+      "limitBytes": 300000,
+      "sha256": "dde3ef17640154bb81c7e56eb76327af9b6a13edf0c877f27b6a985167e2ab37"
+    },
+    "snow-thumb.jpg": {
+      "bytes": 17135,
+      "limitBytes": 120000,
+      "sha256": "34054a0ba27866209c42a71e823f995623df30cc17c3379c5b993238566d8016"
+    }
+  },
+  "folderBytes": 30381557
+}

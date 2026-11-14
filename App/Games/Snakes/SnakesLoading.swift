@@ -114,7 +114,9 @@ struct SnakesLoadingOverlay: View {
             SceneLoadingCover(identifier: "snakes.loading", title: SnakesGuide.title(map),
                 background: SnakesLoadingArt.image("snakes-loading-\(map.rawValue).jpg"),
                 surface: SnakesLoadingArt.palette(map).base,
-                foreground: SnakesLoadingArt.palette(map).ink, failed: loading.failed,
+                foreground: SnakesLoadingArt.palette(map).ink,
+                retryForeground: map == .workshop || map == .moon ? SnakesLoadingArt.palette(map).base : .white,
+                failed: loading.failed,
                 retry: { loading.attempt += 1 }, leave: leave) {
                     SnakesLoadingIndicator(accent: SnakesLoadingArt.palette(map).accent, reduced: reduced)
                 }

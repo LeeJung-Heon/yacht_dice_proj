@@ -1,0 +1,39 @@
+{
+  "dusk": {
+    "staticTriangles": 96533,
+    "staticDraws": 22,
+    "fileBytes": 6648921,
+    "textureBytes": 24881834.66666666,
+    "sha256": "07927c316588fc774492300a348e5a5086a2bc8e1551316137320753e29dabb3",
+    "portraitBytes": 30297,
+    "thumbnailBytes": 10466
+  },
+  "forest": {
+    "staticTriangles": 105524,
+    "staticDraws": 21,
+    "fileBytes": 7949695,
+    "textureBytes": 24947370.666666657,
+    "sha256": "6bcd8fa1d5b8688297d006591ace77af87d3c8bcef538ae3f5978aef727f80c6",
+    "portraitBytes": 81997,
+    "thumbnailBytes": 20343
+  },
+  "snow": {
+    "staticTriangles": 100367,
+    "staticDraws": 21,
+    "fileBytes": 7251424,
+    "textureBytes": 25034751.999999996,
+    "sha256": "fe5dde297ac3e3803bde1b98969622fd9eae8afd2b0951c52a3387c21fe42bcf",
+    "portraitBytes": 34509,
+    "thumbnailBytes": 17229
+  },
+  "coast": {
+    "staticTriangles": 95605,
+    "staticDraws": 26,
+    "fileBytes": 7280024,
+    "textureBytes": 21037055.999999996,
+    "sha256": "e6bdb4073a469a2bcf871a8e3ffb3b06817bea5d5dfd5a63e71fe1641252c247",
+    "portraitBytes": 37405,
+    "thumbnailBytes": 13014
+  },
+  "folderBytes": 30368489
+}

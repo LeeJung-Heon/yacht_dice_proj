@@ -1,0 +1,6 @@
+00:01.484  render           | Saved: '/Users/leejungheon/orca/workspaces/yacht_dice_proj/archery-venues/build/blender/previews/archery-range-forest-aim-1.png'
+00:02.395  render           | Saved: '/Users/leejungheon/orca/workspaces/yacht_dice_proj/archery-venues/build/blender/previews/archery-range-forest-aim-3.png'
+00:10.158  render           | Saved: '/Users/leejungheon/orca/workspaces/yacht_dice_proj/archery-venues/App/Resources/Archery3D/forest-portrait.jpg'
+00:10.677  render           | Saved: '/Users/leejungheon/orca/workspaces/yacht_dice_proj/archery-venues/App/Resources/Archery3D/forest-thumb.jpg'
+Blender 5.3.0 (hash 02f0899d78e3 built 2026-11-10 01:31:21)
+Success!

@@ -1,5 +1,4 @@
 """앱의 미터 좌표로 활쏘기 요소를 만든다."""
-import math
 import random
 import archery_detail as detail
 import bpy
@@ -8,11 +7,21 @@ from bake import grain
 from archery import palette, geometry
 
 
-def range_base():
+def range_base(venue="dusk"):
     m=palette()
+    if venue != 'dusk':
+        colors = {'forest': (0x678644,0xA3B475), 'snow': (0xDFEAF0,0xD1E1EA), 'coast': (0xB3AA7E,0xD4C39B)}[venue]
+        m['grass']=c.material('venue.ground',colors[0])
+        m['soil']=c.material('venue.path',colors[1])
     ground=m['grass'].copy(); ground.name='ground.grass'
     grain(ground,550,.3)
-    c.mesh('ground',[(-40,0,10),(40,0,10),(40,0,-105),(-40,0,-105)],[(0,1,2,3)],ground)
+    right = 11 if venue == 'coast' else 40
+    far = -78 if venue == 'coast' else -105
+    if venue=='coast':
+        from archery_nature import coast_edge
+        points=[(-40,0,10)]+[(coast_edge(z),0,z) for z in [10,0,-10,-20,-25,-30,-35,-40,-45,-50,-55,-60,-65,-70,-75,-78]]+[(-40,0,-78)]
+    else:points=[(-40,0,10),(right,0,10),(right,0,far),(-40,0,far)]
+    c.mesh('ground',points,[tuple(range(len(points)))],ground)
     path=c.mesh('path',[(-1.15,.001,2),(1.15,.001,2),(1.7,.001,-75),(-1.7,.001,-75)],[(0,1,2,3)],m['soil'])
     for x in [-2.5,2.5]:
         for i in range(140):
@@ -29,8 +38,8 @@ def range_base():
     grain(m['grass'],350,.3)
     grain(m['wood'],35,.12,True)
     detail.grass_detail(m)
-    detail.soil_surface(path)
-    detail.cover()
+    detail.soil_surface(path, {"dusk":(88,76,65),"forest":(116,111,73),"snow":(191,210,224),"coast":(178,163,126)}[venue], venue)
+    if venue != "snow": detail.cover(venue)
     return m
 
 
@@ -82,17 +91,3 @@ def windsocks(m):
             points=[(x+j*.22,3,-d),(x+(j+1)*.22,3,-d)]
             c.tube('sock',points,.16-j*.022,m['peach' if j%2==0 else 'cream'],sides=10)
         c.group_new(f'windsock.{i}',p,previous)
-
-
-def sky():
-    mat=c.material('sky',0x142139)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,radius=200,location=c.xyz((0,0,-360)))
-    obj=bpy.context.object; obj.name='sky'; obj.data.name='sky'
-    c.finish(obj,mat,smooth=True)
-    for loop in obj.data.loops:
-        height=obj.data.vertices[loop.vertex_index].co.z
-        obj.data.uv_layers.active.data[loop.index].uv.y=max(0,min(1,height/90))
-    obj.visible_shadow=False; obj.visible_diffuse=False; obj.visible_glossy=False
-    shader=mat.node_tree.nodes.get('Principled BSDF')
-    shader.inputs['Emission Color'].default_value=shader.inputs['Base Color'].default_value
-    shader.inputs['Emission Strength'].default_value=1

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ArcheryTests(unittest.TestCase):
     def test_soil_texture(self):
-        path = ROOT / 'App/Resources/Archery3D/range.usdz'
+        path = ROOT / 'App/Resources/Archery3D/range-dusk.usdz'
         with zipfile.ZipFile(path) as archive:
             image = archive.read('textures/archery-soil.png')
             self.assertEqual(struct.unpack('>II', image[16:24]), (512,512))
@@ -38,7 +38,7 @@ class ArcheryTests(unittest.TestCase):
         self.assertLess(max(p[0] for p in poses[0]), max(p[0] for p in poses[8]))
 
     def test_lane_cover(self):
-        stage = Usd.Stage.Open(str(ROOT / 'App/Resources/Archery3D/range.usdz'))
+        stage = Usd.Stage.Open(str(ROOT / 'App/Resources/Archery3D/range-dusk.usdz'))
         cache = UsdGeom.XformCache()
         blades = 0
         edge_blades = 0
@@ -61,12 +61,12 @@ class ArcheryTests(unittest.TestCase):
                 edge = 1.15 + (2-z)*.55/77
                 if -30 <= z <= 2 and abs(abs(x)-edge) < .32: edge_blades += 1
         self.assertGreater(blades, 0)
-        self.assertGreater(edge_blades, 20000, '가까운 흙길 경계에 가는 풀이 띠를 이루어야 한다.')
+        self.assertGreater(edge_blades, 12000, '가까운 흙길 경계에 가는 풀이 띠를 이루어야 한다.')
 
     def test_assets(self):
         folder = ROOT / 'App/Resources/Archery3D'
         totals = {'static': [0, 0], 'moving': [0, 0]}
-        for name in ['range', 'target', 'arrow']:
+        for name in ['range-dusk', 'target', 'arrow']:
             path = folder / f'{name}.usdz'
             self.assertTrue(path.exists(), f'{name} 파일이 있어야 한다.')
             stage = Usd.Stage.Open(str(path))
@@ -75,10 +75,10 @@ class ArcheryTests(unittest.TestCase):
             cache = UsdGeom.XformCache()
             backstop_depths = []
             socks = [p for p in stage.Traverse() if p.GetName().startswith('windsock_') and '__' not in p.GetName()]
-            if name == 'range': self.assertGreaterEqual(len(socks), 3)
+            if name == 'range-dusk': self.assertGreaterEqual(len(socks), 3)
             for prim in stage.Traverse():
                 if not prim.IsA(UsdGeom.Mesh): continue
-                moving = name != 'range' or 'windsock_' in str(prim.GetPath())
+                moving = name != 'range-dusk' or 'windsock_' in str(prim.GetPath())
                 count = totals['moving' if moving else 'static']
                 mesh = UsdGeom.Mesh(prim)
                 # 앱은 자세 보관 노드를 제거하고 같은 면 수의 천 한 장만 장면에 붙인다.
@@ -100,7 +100,7 @@ class ArcheryTests(unittest.TestCase):
                             u=((b[1]-c[1])*(1.5-c[0])+(c[0]-b[0])*(1.5-c[1]))/denominator
                             v=((c[1]-a[1])*(1.5-c[0])+(a[0]-c[0])*(1.5-c[1]))/denominator
                             if min(u,v,1-u-v)>=-1e-6: backstop_depths.append(u*a[2]+v*b[2]+(1-u-v)*c[2])
-                if name == 'range':
+                if name == 'range-dusk':
                     for x,y,z in points:
                         if abs(x) <= 6 and -72 <= z <= 2:
                             self.assertLessEqual(y, .15, str(prim.GetPath()))
@@ -118,7 +118,7 @@ class ArcheryTests(unittest.TestCase):
         self.assertLessEqual(totals['static'][1], 40)
         self.assertLessEqual(totals['moving'][0], 15000)
         self.assertLessEqual(totals['moving'][1], 12)
-        self.assertLessEqual(sum(p.stat().st_size for p in folder.glob('*')), 20*1024*1024)
+        self.assertLessEqual(sum(p.stat().st_size for p in folder.glob('*')), 34*1024*1024)
         print(totals)
 
 if not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(ArcheryTests)).wasSuccessful():

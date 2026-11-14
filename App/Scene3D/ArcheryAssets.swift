@@ -8,10 +8,13 @@ enum ArcheryAssets {
     private static var preparation: Task<Void, Error>?
     private(set) static var loadMilliseconds: [String: Double] = [:]
 
-    static func prepare() async throws {
-        if let preparation { return try await preparation.value }
+    static var retainedRanges: [String] { originals.keys.filter { $0.hasPrefix("range-") }.sorted() }
+
+    static func prepare(venue: ArcheryVenue = .dusk) async throws {
+        while let preparation { try await preparation.value }
         let task = Task<Void, Error> {
-            for name in ["arrow", "target", "range"] where originals[name] == nil {
+            defer { preparation = nil }
+            for name in ["arrow", "target", venue.assetName] where originals[name] == nil {
                 let start = ContinuousClock.now
                 let entity = try await Entity(contentsOf: url(name))
                 normalize(entity)
@@ -19,10 +22,10 @@ enum ArcheryAssets {
                 let elapsed = start.duration(to: .now).components
                 loadMilliseconds[name] = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
             }
+            originals = originals.filter { !$0.key.hasPrefix("range-") || $0.key == venue.assetName }
         }
         preparation = task
-        do { try await task.value; preparation = nil }
-        catch { preparation = nil; throw error }
+        try await task.value
     }
 
     private static func url(_ name: String) throws -> URL {
@@ -34,16 +37,11 @@ enum ArcheryAssets {
 
     static func copy(_ name: String) -> Entity {
         if let original = originals[name] { return original.clone(recursive: true) }
-        do {
-            let entity = try Entity.load(contentsOf: url(name))
-            normalize(entity)
-            originals[name] = entity
-            return entity.clone(recursive: true)
-        } catch { preconditionFailure("활쏘기 모델을 읽지 못했다: \(name), \(error)") }
+        preconditionFailure("미리 읽지 않은 활쏘기 모델이다: \(name)")
     }
 
     private static func normalize(_ entity: Entity) {
-        for prefix in ["windsock", "tree", "distance"] where entity.name.hasPrefix(prefix + "_") && !entity.name.contains("__") {
+        for prefix in ["windsock", "tree", "distance", "bunting"] where entity.name.hasPrefix(prefix + "_") && !entity.name.contains("__") {
             entity.name = entity.name.replacingOccurrences(of: prefix + "_", with: prefix + ".")
         }
         if var model = entity.components[ModelComponent.self] {
@@ -52,7 +50,9 @@ enum ArcheryAssets {
                 var unlit = UnlitMaterial()
                 unlit.color = .init(tint: pbr.baseColor.tint, texture: pbr.baseColor.texture)
                 unlit.faceCulling = .none
-                if pbr.name?.contains("shadow") == true || pbr.name?.contains("glow") == true {
+                unlit.blending = pbr.blending
+                if case .opaque = pbr.blending,
+                   pbr.name?.contains("shadow") == true || pbr.name?.contains("glow") == true {
                     unlit.blending = .transparent(opacity: .init(floatLiteral: 1))
                 }
                 return unlit
