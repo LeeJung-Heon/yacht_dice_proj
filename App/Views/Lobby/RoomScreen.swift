@@ -1,5 +1,6 @@
 import SwiftUI
 import YachtBot
+import GameCore
 
 /// 대기실. 맨 위 한 줄에 제목과 조건 상자(색으로 구분), 가운데에 가로를 꽉 채운 좌석, 맨 아래에 나가기·판돈·준비(방장은 시작)가 있다.
 struct RoomScreen: View {
@@ -85,6 +86,11 @@ struct RoomScreen: View {
         .tint(theme.brass)
         .onAppear { rooms.startPolling() }
         .task { await container.wallet.refresh() }
+        .task(id: room?.snakesMap) {
+            if game == .snakes, let name = room?.snakesMap, let map = Snakes.MapID(rawValue: name) {
+                try? await SnakesAssets.preload(["tokens", map.rawValue])
+            }
+        }
         .onDisappear { rooms.stopPolling() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { rooms.startPolling() } else { rooms.stopPolling() } }
         // 방이 닫혔거나 내가 빠졌으면 로비로, 판이 열리면 그 판으로 간다.

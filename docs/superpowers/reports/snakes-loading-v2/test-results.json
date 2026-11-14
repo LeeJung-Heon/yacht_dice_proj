@@ -1,0 +1,38 @@
+{
+  "17": {
+    "snakesUnit": 107,
+    "existingUI": 28,
+    "loadingUI": 5,
+    "uiSuites": {
+      "SnakesDesignCaptureTests": 1,
+      "SnakesFlowUITests": 3,
+      "SnakesLoadingUITests": 5,
+      "SnakesMotionCaptureUITests": 1,
+      "SnakesMotionFixtureUITests": 2,
+      "SnakesOnlineUITests": 4,
+      "SnakesUITests": 17
+    },
+    "unitResult": "/tmp/snakes-v2-accepted-unit-17.xcresult",
+    "uiResult": "/tmp/snakes-v2-accepted-ui-17.xcresult"
+  },
+  "17e": {
+    "snakesUnit": 107,
+    "existingUI": 28,
+    "loadingUI": 5,
+    "uiSuites": {
+      "SnakesDesignCaptureTests": 1,
+      "SnakesFlowUITests": 3,
+      "SnakesLoadingUITests": 5,
+      "SnakesMotionCaptureUITests": 1,
+      "SnakesMotionFixtureUITests": 2,
+      "SnakesOnlineUITests": 4,
+      "SnakesUITests": 17
+    },
+    "unitResult": "/tmp/snakes-v2-accepted-unit-17e.xcresult",
+    "uiResult": "/tmp/snakes-v2-accepted-ui-17e.xcresult"
+  },
+  "gameCore": 61,
+  "debugBuild": "통과",
+  "releaseBuild": "통과",
+  "manualVoiceOver": false
+}

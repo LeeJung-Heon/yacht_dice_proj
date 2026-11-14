@@ -24,6 +24,14 @@ extension AppContainer {
                                           transport: mine, backend: await server.backend(seat: 0), groupSeats: nil, needsOpening: false,
                                           balances: balances(for: id))
             launchSnakesOnline(match)
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-snakesLoadIncoming") {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(900))
+                    await server.timeout()
+                }
+            }
+            #endif
             if rivalReactions { playFixtureReactions(over: theirs, seat: 2, first: firstReaction) { [weak match] in match?.revision } }
         }
     }

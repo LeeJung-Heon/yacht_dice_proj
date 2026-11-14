@@ -118,7 +118,7 @@ final class SnakesBoardBuilder {
         let fill = Entity()
         fill.components.set(DirectionalLightComponent(color: UIColor(snakesHex: 0xB2DFFF), intensity: map == .moon ? 300 : 650))
         fill.look(at: [0,0,0], from: [8,6,-10], relativeTo: nil); rig.addChild(fill)
-        if let ibl = SceneLighting.makeImageBasedLight() {
+        if let ibl = SnakesAssets.copyStudioLight() {
             var component = ibl.components[ImageBasedLightComponent.self]!
             component.intensityExponent = map == .moon ? -1.1 : -0.4
             ibl.components.set(component); rig.addChild(ibl)

@@ -233,6 +233,7 @@ final class SnakesOnlineMatch {
             receivedView = true
             introSeen = next.rolls > 0 && snapshot.revision > 1
         }
+        if let state = next?.state(), view?.state()?.map != state.map { SnakesAssets.warm(state.map) }
         view = next
         if let next {
             if let state = next.state() {

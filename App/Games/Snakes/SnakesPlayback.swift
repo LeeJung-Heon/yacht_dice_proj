@@ -45,6 +45,13 @@ final class SnakesPlayback {
         task = Task { [weak self] in await self?.drain(run) }
     }
 
+    /// 덮개 뒤의 사건은 현재 상태로 바로 반영하고 재생 대기열을 비운다.
+    func synchronize(_ target: SnakesTableModel, notify: Bool = false) {
+        cancel()
+        model = target; lastReceived = target
+        if notify { onPresented() }
+    }
+
     func cancel() {
         generation += 1; task?.cancel(); task = nil; queue = []
         isPlaying = false; motion = nil; waveWarning = false; lastReceived = nil

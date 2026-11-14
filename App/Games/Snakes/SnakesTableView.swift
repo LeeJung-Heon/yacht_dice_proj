@@ -16,6 +16,7 @@ struct SnakesTableView: View {
     @State private var leaving = false
     @State private var top = false
     @State private var expanded = false
+    @State private var loading = SnakesLoading()
 
     init(model: SnakesTableModel, onAction: @escaping (SnakesTableAction) -> Void,
          onPresented: @escaping () -> Void = {}, onAgain: @escaping () -> Void = {}, clock: SnakesClockReading? = nil) {
@@ -26,6 +27,7 @@ struct SnakesTableView: View {
 
     private var large: Bool { typeSize.isAccessibilitySize }
     private var reduced: Bool { reduceMotion || ProcessInfo.processInfo.arguments.contains("-snakesReduceMotion") }
+    private var darkLoading: Bool { loading.visible && (model.map == .moon || model.map == .workshop) }
     private var shown: SnakesTableModel { playback.model }
 
     var body: some View {
@@ -39,7 +41,7 @@ struct SnakesTableView: View {
                     VStack(spacing: 0) {
                         Group {
                             if expanded { Color.clear }
-                            else { SnakesBoardView(playback: playback, top: top) }
+                            else { SnakesBoardView(loading: loading, onReady: { loading.rendered(reduced: reduced) { playback.synchronize(playback.model, notify: true) } }, playback: playback, top: top) }
                         }.frame(maxWidth: .infinity,maxHeight: .infinity)
                         boardTools
                     }.frame(maxWidth: .infinity,maxHeight: .infinity)
@@ -52,12 +54,19 @@ struct SnakesTableView: View {
                 }
             }
         }
+        .environment(\.colorScheme, .light)
+        .overlay {
+            if shown.result == nil {
+                SnakesLoadingOverlay(loading: loading, map: model.map, reduced: reduced,
+                                     leaving: leaving, leave: requestLeave)
+            }
+        }
         .overlay {
             if leaving, let online = model.online { onlineLeave(stake: online.stake) }
         }
         .foregroundStyle(SnakesStyle.ink).background(SnakesStyle.paper.ignoresSafeArea())
-        .preferredColorScheme(.light)
-        .preference(key: LightGameSurfacePreference.self,value: true)
+        .preferredColorScheme(darkLoading ? .dark : .light)
+        .preference(key: LightGameSurfacePreference.self,value: !darkLoading)
         .sheet(isPresented: $guide) { SnakesGuideView(map: model.map) }
         .sheet(isPresented: $expanded) {
             VStack {
@@ -71,16 +80,21 @@ struct SnakesTableView: View {
         } message: {
             Text("진 것으로 끝나고 이어 하기가 지워진다.")
         }
-        .onChange(of: model, initial: true) { _, target in playback.receive(target, reduced: reduced) }
+        .onChange(of: model, initial: true) { _, target in if !loading.ready || target.map != playback.model.map { playback.synchronize(target) }
+            else { playback.receive(target, reduced: reduced) } }
         .onChange(of: reduced) { _, value in playback.setReduceMotion(value) }
-        .onDisappear { playback.cancel() }
+        .onDisappear { playback.cancel(); loading.cancel() }
+    }
+
+    private func requestLeave() {
+        if model.online?.isFinished == true { onAction(.leave) } else { leaving = true }
     }
 
     private var header: some View {
         VStack(spacing: 4) {
             HStack(spacing: 8) {
                 // 끝난 온라인 판(정산을 기다리는 몇 초)은 잃을 판돈이 없으므로 확인 없이 대기실로 간다.
-                Button { if model.online?.isFinished == true { onAction(.leave) } else { leaving = true } } label: {
+                Button(action: requestLeave) {
                     Image(systemName: "chevron.left").frame(width: 44, height: 44)
                 }
                     .accessibilityLabel("나가기").accessibilityIdentifier("snakes.leave")
@@ -205,7 +219,7 @@ struct SnakesTableView: View {
         HStack(spacing: 12) {
             SnakesDiceView(playback: playback).frame(maxWidth: .infinity).frame(height: large ? 120 : 112)
             SnakesButton(title: "굴리기", id: "snakes.roll", prominent: true,
-                         enabled: model.canRoll && !playback.isPlaying && !model.showsIntro) { onAction(.roll) }
+                         enabled: loading.ready && model.canRoll && !playback.isPlaying && !model.showsIntro) { onAction(.roll) }
                 .frame(width: large ? 126 : 104)
         }.padding(12).background(SnakesStyle.well, in: RoundedRectangle(cornerRadius: 32))
     }
