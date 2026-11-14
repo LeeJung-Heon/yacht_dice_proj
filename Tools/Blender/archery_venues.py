@@ -63,6 +63,9 @@ def sky(venue):
 
 
 def landscape(venue,m):
+    if venue=='snow':
+        __import__('archery_nature').snow(m)
+        return
     if venue=='forest':
         __import__('archery_nature').forest(m)
         return

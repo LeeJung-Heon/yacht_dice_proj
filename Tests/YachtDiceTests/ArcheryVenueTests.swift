@@ -39,7 +39,7 @@ struct ArcheryVenueTests {
             await ArcheryFieldTextures.prepare()
             let scene = ArcheryScene(venue: venue)
             #expect(SnakesAssetMetrics.measure(scene.root).textureBytes <= 24 * 1024 * 1024)
-            if venue == .forest {
+            if venue == .forest || venue == .snow {
                 let decor = try #require(scene.root.findEntity(named: "venue_backstop"))
                 #expect(decor.parent?.name == "stand")
                 for round in 1...3 {
@@ -56,6 +56,27 @@ struct ArcheryVenueTests {
             }
         }
         try await ArcheryAssets.prepare()
+    }
+
+    @MainActor @Test func 연기의_투명도_지도를_보존한다() async throws {
+        func material(in node: Entity) -> (any Material)? {
+            node.components[ModelComponent.self]?.materials.first ?? node.children.compactMap { material(in: $0) }.first
+        }
+        let url = try #require(Bundle.main.url(forResource: "range-snow", withExtension: "usdz"))
+        let source = try await Entity(contentsOf: url)
+        let raw = try #require(source.findEntity(named: "static__glow_smoke"))
+        let pbr = try #require(material(in: raw) as? PhysicallyBasedMaterial)
+        guard case .transparent(let original) = pbr.blending else { Issue.record("연기 원본이 불투명하다"); return }
+        #expect(original.texture != nil)
+        #expect(original.scale > 0)
+        try await ArcheryAssets.prepare(venue: .snow)
+        let smoke = try #require(ArcheryAssets.copy("range-snow").findEntity(named: "static__glow_smoke"))
+        let unlit = try #require(material(in: smoke) as? UnlitMaterial)
+        guard case .transparent(let converted) = unlit.blending else { Issue.record("변환한 연기가 불투명하다"); return }
+        #expect(converted.texture != nil)
+        #expect(unlit.color.tint.cgColor.alpha > 0)
+        #expect(unlit.opacityThreshold == nil)
+        #expect(converted.scale == original.scale)
     }
 
     @MainActor @Test func 온라인_양쪽과_관전은_같은_씨앗을_쓴다() throws {

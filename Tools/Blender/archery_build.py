@@ -129,7 +129,7 @@ def preview(name):
         poses={
             'dusk':((-10.5,3,-57),(-10.5,3.8,-65),50),
             'forest':((-7,3,-42),(-10,7,-65),48),
-            'snow':((2,4,-12),(10,3,-65),62),
+            'snow':((4,4,-18),(13,12,-95),48),
             'coast':((2,3,-32),(15,4,-90),65)}
         eye,at,fov=poses[venue]
         camera.location=c.xyz(eye);camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler();data.angle=math.radians(fov)

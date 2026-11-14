@@ -78,8 +78,9 @@ def ground_clusters(venue,m):
         vertices=[];faces=[]
         for i in range(1800 if snow else 1000):
             x=rng.choice([-1,1])*rng.uniform(6.5,24);z=rng.uniform(-86,1)
+            if snow and x>7 and z<-25:x+=24
             h=rng.uniform(.12,.5) if not snow else rng.uniform(.08,.28)
-            for j in range(2 if forest else 3):
+            for j in range(2 if forest or snow else 3):
                 a=rng.random()*math.tau;w=.008;lean=.25 if venue=='coast' else .035
                 n=len(vertices);vertices += [(x-w*math.cos(a),.005,z-w*math.sin(a)),(x+w*math.cos(a),.005,z+w*math.sin(a)),(x+lean,h,z+.03)]
                 faces.append((n,n+1,n+2))
@@ -120,7 +121,7 @@ def backstop(venue,m):
 
 
 def sunlight(venue):
-    x,y,z={'forest':(-20,35,-140),'snow':(25,21,-140),'coast':(30,29,-140)}[venue]
+    x,y,z={'forest':(-20,35,-140),'snow':(25,24,-140),'coast':(30,29,-140)}[venue]
     mat=c.material('glow.sun',0xFFF5D9)
     shader=mat.node_tree.nodes.get('Principled BSDF')
     shader.inputs['Emission Color'].default_value=mat.diffuse_color;shader.inputs['Emission Strength'].default_value=1
@@ -181,3 +182,120 @@ def forest(m):
         c.ball('mossy.stone',(x,.4,z),(1,.65,.8),m['rock'],2)
         c.ball('moss.cap',(x,.7,z),(.8,.2,.65),m['pine'],1)
     backstop('forest',m)
+
+
+def smoke_core():
+    # 얇은 연속 곡면으로 연기의 중심을 남기고, 가장자리는 투명도 지도로 푼다.
+    vertices=[];faces=[]
+    for i in range(29):
+        t=i/28;x=-8.8+.65*math.sin(t*7);y=5.65+t*5.8
+        width=(.07+.20*t)*math.sin(math.pi*(.08+.92*t))
+        vertices.extend([(x-width,y,-41.98),(x+width,y,-41.98)])
+        if i:faces.append((2*i-2,2*i,2*i+1,2*i-1))
+    c.mesh('smoke.wisp',vertices,faces,c.material('cover.smoke.core',0x8C9CAB))
+
+
+def chimney_smoke():
+    smoke_core()
+    image=bpy.data.images.new('chimney-smoke',width=64,height=256,alpha=False);image.colorspace_settings.name='Non-Color';pixels=[]
+    for row in range(256):
+        t=row/255;center=.40+.18*math.sin(t*7);width=.055+.18*t
+        for col in range(64):
+            u=col/63;cloud=math.exp(-((u-center)/width)**2*2)
+            alpha=cloud*(.45+.12*math.sin(t*24+u*13))*min(1,t*14)*max(0,1-t)**.5
+            pixels.extend((alpha,alpha,alpha,1))
+    image.pixels=pixels;path=c.BUILD/'textures'/'archery-smoke-snow.png'
+    image.filepath_raw=str(path);image.file_format='PNG';image.save()
+    mat=c.material('glow.smoke',0x7A8C9C);nodes=mat.node_tree.nodes;links=mat.node_tree.links
+    tex=nodes.new('ShaderNodeTexImage');tex.image=image;shader=nodes.get('Principled BSDF')
+    links.new(tex.outputs['Color'],shader.inputs['Alpha'])
+    obj=c.mesh('chimney.smoke',[(-10.4,5.5,-42),(-6.4,5.5,-42),(-6.4,12,-42),(-10.4,12,-42)],[(0,1,2,3)],mat)
+    uv=obj.data.uv_layers.new()
+    for loop,point in zip(uv.data,[(0,0),(1,0),(1,1),(0,1)]):loop.uv=point
+
+
+def mountain_surface(name,vertices,faces,layer,upper,x,width,height):
+    material_name='cover.snow.mountains'
+    if material_name not in c.MATERIALS:
+        palette=[[0xAEC5D8,0x86A6BF,0x6385A5],[0xE4ECF3,0xD8E5F0,0xCBDDEB]]
+        image=bpy.data.images.new('mountain-ridges',width=128,height=128,alpha=False);pixels=[]
+        for row in range(128):
+            top=row//64;v=(row%64)/63
+            for col in range(128):
+                band=min(2,col//43);u=(col%43)/42
+                shade=.90+(.045 if top else .10)*math.sin(u*30+v*5)+.035*math.sin(u*67-v*8)+v*.05
+                color=palette[top][band]
+                pixels.extend([((color>>shift)&255)/255*shade for shift in [16,8,0]]+[1])
+        image.pixels=pixels;path=c.BUILD/'textures'/'archery-snow-ridges.png'
+        image.filepath_raw=str(path);image.file_format='PNG';image.save()
+        mat=c.material(material_name,0xFFFFFF);tex=mat.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image
+        mat.node_tree.links.new(tex.outputs['Color'],mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+    obj=c.mesh(name,vertices,faces,c.MATERIALS[material_name]);uv=obj.data.uv_layers.new()
+    for loop in obj.data.loops:
+        p=obj.data.vertices[loop.vertex_index].co;u=max(0,min(1,(p.x-x+width)/(width*2)));v=max(0,min(1,p.z/height))
+        uv.data[loop.index].uv=((layer*43+1+u*39)/128,(64*upper+1+v*61)/128)
+
+
+def snow(m):
+    rng=random.Random(218)
+    white=c.material('snow.branch',0xE0EAF1)
+    for layer in range(3):
+        z=-152+layer*16
+        for i,x in enumerate(range(-140,141,28)):
+            h=[27,39,25,43,30,35,26,40,32,24,29][i]*(1-layer*.12)*.8
+            x+=layer*8+rng.uniform(-6,6);w=rng.uniform(16,23)
+            tip=(x+rng.uniform(-3,3),h,z-5);left=(x-w,0,z);right=(x+w,0,z);ridge=(x+3,h*.48,z+6)
+            mountain_surface('mountain.face',[left,tip,right,ridge],[(0,3,1),(1,3,2),(2,3,0)],layer,0,x,w,h)
+            def along(a,b,t):return tuple(v+(q-v)*t for v,q in zip(a,b))
+            l=along(tip,left,.42);r=along(tip,right,.42);front=along(tip,ridge,.82)
+            mountain_surface('snow.peak',[(p[0],p[1],p[2]+.04) for p in [tip,l,front,r]],[(0,1,2),(0,2,3)],layer,1,x,w,h)
+            for base in [left,right]:
+                a=along(tip,base,.38);b=along(tip,ridge,.9)
+                mountain_surface('snow.slope',[(a[0]-.3,a[1],a[2]+.025),(a[0]+.3,a[1],a[2]+.025),(b[0],b[1],b[2]+.025)],[(0,1,2)],layer,1,x,w,h)
+    c.mesh('snow.distance',[(-160,-.01,-100),(160,-.01,-100),(160,-.01,-165),(-160,-.01,-165)],[(0,1,2,3)],white)
+    for side in [-1,1]:
+        for i in range(24):
+            z=-5-i*3.7;x=side*rng.uniform(10.8,19)
+            if side<0 and -72<z<-28:x-=7
+            if side>0 and z<-24:x+=18
+            pine(x,z,rng.uniform(7,12),m,snow=True,seed=i+50*(side+1))
+    ground_clusters('snow',m);sunlight('snow')
+    # 눈 알갱이는 조준 카메라에 가까운 흰 평면에 얕은 결을 준다.
+    for k,color in enumerate([0xCFDFEA,0xE7EBEC,0xB8CFDF]):
+        vertices=[];faces=[]
+        for i in range(1000):
+            x=rng.choice([-1,1])*rng.uniform(1.8,6.4);z=rng.uniform(-34,1);r=rng.uniform(.025,.075)
+            n=len(vertices);vertices += [(x-r,0,z-r),(x+r,0,z-r),(x,0,z+r),(x,.02,z)]
+            faces += [(n,n+1,n+3),(n+1,n+2,n+3),(n+2,n,n+3),(n+2,n+1,n)]
+        c.mesh('snow.crust',vertices,faces,c.material(f'cover.crust.{k}',color))
+    ice=c.material('cover.lake.ice',0x78ADC8);crack=c.material('cover.lake.crack',0xC9DFEB)
+    c.mesh('frozen.lake',[(7.6,.08,-25),(27,.08,-25),(36,.08,-105),(7,.08,-105),(6.8,.08,-60)],[(0,1,2,3,4)],ice)
+    for i in range(45):
+        z=-26-i*1.75
+        c.ball('lake.near.snow',(7.1,.01,z),(.32,.045,.7),white,2)
+        c.ball('lake.far.snow',(29,.1,z),(rng.uniform(1,2),.55,1.5),white,2)
+    for i in range(100):
+        x=rng.uniform(8,27);z=rng.uniform(-100,-28)
+        c.tube('ice.crack',[(x,.09,z),(x+.5,.09,z-.7),(x+.2,.09,z-1.2),(x+1.1,.09,z-2)],.013,crack,4)
+    for side in [-1,1]:
+        for z in range(0,-75,-4):
+            c.box('fence.post',(side*7,.6,z),(.15,1.2,.15),m['wood'])
+            c.box('fence.rail',(side*7,.8,z-2),(.12,.15,4),m['wood'])
+            c.ball('post.snow',(side*7,1.25,z),(.22,.12,.23),white,2)
+    cabin_before=set(bpy.context.scene.objects)
+    for i in range(14):
+        y=.15+i*.25
+        for z in [-40,-44]:c.rod('cabin.log',(-12.8,y,z),(-7.2,y,z),.14,m['wood'],10)
+        for x in [-12.7,-7.3]:c.rod('cabin.log',(x,y,-39.8),(x,y,-44.2),.14,m['wood'],10)
+    c.mesh('cabin.roof',[(-13.3,3.5,-39),(-10,5.2,-39),(-6.7,3.5,-39),(-13.3,3.5,-45),(-10,5.2,-45),(-6.7,3.5,-45)],[(0,1,4,3),(1,2,5,4)],white)
+    c.box('cabin.door',(-10,.95,-39.82),(1.05,1.9,.08),c.material('cabin.door',0x463B34))
+    warm=c.material('glow.window',0xFFD89B)
+    for x in [-11.8,-8.2]:
+        c.box('window.frame',(x,2,-39.8),(1,.95,.1),m['cream'],.02)
+        c.box('window.light',(x,2,-39.73),(.8,.75,.03),warm,0)
+        c.box('window.cross',(x,2,-39.7),(.05,.8,.02),m['wood'],0)
+        c.box('window.cross',(x,2,-39.7),(.85,.05,.02),m['wood'],0)
+    c.box('chimney',(-8.7,4.9,-42),(.65,1.7,.65),m['rock'])
+    chimney_smoke()
+    for obj in set(bpy.context.scene.objects)-cabin_before:obj.location.y+=16
+    backstop('snow',m)

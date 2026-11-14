@@ -50,7 +50,9 @@ enum ArcheryAssets {
                 var unlit = UnlitMaterial()
                 unlit.color = .init(tint: pbr.baseColor.tint, texture: pbr.baseColor.texture)
                 unlit.faceCulling = .none
-                if pbr.name?.contains("shadow") == true || pbr.name?.contains("glow") == true {
+                unlit.blending = pbr.blending
+                if case .opaque = pbr.blending,
+                   pbr.name?.contains("shadow") == true || pbr.name?.contains("glow") == true {
                     unlit.blending = .transparent(opacity: .init(floatLiteral: 1))
                 }
                 return unlit
