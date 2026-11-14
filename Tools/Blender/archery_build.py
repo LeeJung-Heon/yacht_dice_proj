@@ -130,7 +130,7 @@ def preview(name):
             'dusk':((-10.5,3,-57),(-10.5,3.8,-65),50),
             'forest':((-7,3,-42),(-10,7,-65),48),
             'snow':((4,4,-18),(13,12,-95),48),
-            'coast':((2,3,-32),(15,4,-90),65)}
+            'coast':((8,4,-62),(12,6,-90),48)}
         eye,at,fov=poses[venue]
         camera.location=c.xyz(eye);camera.rotation_euler=(c.xyz(at)-camera.location).to_track_quat('-Z','Y').to_euler();data.angle=math.radians(fov)
         scene.render.image_settings.file_format='JPEG';scene.render.image_settings.quality=85
@@ -144,19 +144,24 @@ def preview(name):
         if obj.type=='MESH' and obj.parent and obj.parent.name.startswith('flag_pose_'): obj.hide_render=False
 
 
+def preview_saved_range():
+    bpy.ops.wm.open_mainfile(filepath=str(c.BUILD/f'archery-range-{venue}.blend'))
+    c.MATERIALS.clear()
+    # 이미 구운 장면에는 조명을 다시 더하지 않고 앱의 Unlit 표시를 따른다.
+    for mat in bpy.data.materials:
+        if not mat.use_nodes:continue
+        nodes=mat.node_tree.nodes;links=mat.node_tree.links;shader=nodes.get('Principled BSDF')
+        if shader is None or shader.inputs['Alpha'].is_linked:continue
+        emit=nodes.new('ShaderNodeEmission');emit.inputs[0].default_value=shader.inputs['Base Color'].default_value
+        if shader.inputs['Base Color'].is_linked:links.new(shader.inputs['Base Color'].links[0].from_socket,emit.inputs[0])
+        links.new(emit.outputs[0],nodes.get('Material Output').inputs['Surface'])
+    lighting();preview('range')
+
+
 for item in (['arrow','target','range'] if name=='archery' else [name.removeprefix('archery-')]):
     c.reset()
     if '--preview-only' in args:
-        bpy.ops.wm.open_mainfile(filepath=str(c.BUILD/f'archery-range-{venue}.blend'))
-        # 이미 구운 장면에는 조명을 다시 더하지 않고 앱의 Unlit 표시를 따른다.
-        for mat in bpy.data.materials:
-            if not mat.use_nodes:continue
-            nodes=mat.node_tree.nodes;links=mat.node_tree.links;shader=nodes.get('Principled BSDF')
-            if shader is None or shader.inputs['Alpha'].is_linked:continue
-            emit=nodes.new('ShaderNodeEmission');emit.inputs[0].default_value=shader.inputs['Base Color'].default_value
-            if shader.inputs['Base Color'].is_linked:links.new(shader.inputs['Base Color'].links[0].from_socket,emit.inputs[0])
-            links.new(emit.outputs[0],nodes.get('Material Output').inputs['Surface'])
-        lighting();preview('range');continue
+        preview_saved_range();continue
     if item=='axis':
         for i,p in enumerate([(0,0,0),(0,1.5,-20),(0,1.5,-60),(8,0,-40)]): c.empty(f'marker_{i}',p)
         c.box('axis',(0,0,0),(.01,.01,.01),c.material('axis',0xffffff),0)
@@ -184,7 +189,7 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
                 obj.data.calc_loop_triangles();triangles+=len(obj.data.loop_triangles)
         print(f'{venue}: 정적 삼각형 {triangles}',flush=True)
         assert 90000<=triangles<=150000, f'정적 삼각형 예산을 벗어났다: {triangles}'
-    if '--no-render' not in args: preview(item)
+    if item!='range' and '--no-render' not in args: preview(item)
     if item=='range':
         meshes=[o for o in bpy.context.scene.objects if o.type=='MESH' and 'sky' not in o.name and 'moon' not in o.name and 'cover' not in o.name and 'glow' not in o.name]
         ground=[o for o in meshes if 'ground.grass' in o.name]
@@ -203,3 +208,4 @@ for item in (['arrow','target','range'] if name=='archery' else [name.removepref
     output=f'range-{venue}' if item=='range' else item
     c.export(f'archery-{output}',path=folder/f'{output}.usdz',render=False)
     if item=='range': assert (folder/f'{output}.usdz').stat().st_size<=8*1024**2, '사로 파일이 8MiB를 넘는다'
+    if item=='range' and '--no-render' not in args: preview_saved_range()

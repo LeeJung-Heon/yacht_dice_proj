@@ -73,12 +73,14 @@ def ground_clusters(venue,m):
     colors=[0xA6BECE,0xD3E0E8,0xDFE8EB] if snow else [0x476535,0x657946,0x889250] if forest else [0xA69A73,0x7F865B,0xC5B98D]
     for i in range(120 if snow else 20):
         x=rng.choice([-1,1])*rng.uniform(8.5,25);z=rng.uniform(-88,1)
+        if venue=='coast' and x>coast_edge(z)-.4:x=-x
         c.ball('snow.drift' if snow else 'ground.bank',(x,-.1,z),(rng.uniform(.6,1.6),rng.uniform(.22,.65),rng.uniform(.8,2.2)),c.material(f'bank.{i%3}',colors[i%3]),2)
     for k in range(3):
         vertices=[];faces=[]
         for i in range(1800 if snow else 1000):
             x=rng.choice([-1,1])*rng.uniform(6.5,24);z=rng.uniform(-86,1)
             if snow and x>7 and z<-25:x+=24
+            if venue=='coast' and x>coast_edge(z)-.4:x=-x
             h=rng.uniform(.12,.5) if not snow else rng.uniform(.08,.28)
             for j in range(2 if forest or snow else 3):
                 a=rng.random()*math.tau;w=.008;lean=.25 if venue=='coast' else .035
@@ -121,7 +123,7 @@ def backstop(venue,m):
 
 
 def sunlight(venue):
-    x,y,z={'forest':(-20,35,-140),'snow':(25,24,-140),'coast':(30,29,-140)}[venue]
+    x,y,z={'forest':(-20,35,-140),'snow':(25,24,-140),'coast':(22,27,-140)}[venue]
     mat=c.material('glow.sun',0xFFF5D9)
     shader=mat.node_tree.nodes.get('Principled BSDF')
     shader.inputs['Emission Color'].default_value=mat.diffuse_color;shader.inputs['Emission Strength'].default_value=1
@@ -299,3 +301,96 @@ def snow(m):
     chimney_smoke()
     for obj in set(bpy.context.scene.objects)-cabin_before:obj.location.y+=16
     backstop('snow',m)
+
+
+def coast_edge(z):
+    if z>-20:return 8.8+(z+20)/30*2.2
+    return 7.1+1.7*abs(math.cos(math.pi*(z+20)/20))
+
+
+def coast(m):
+    rng=random.Random(572)
+    sea=c.material('cover.sea',0xFFFFFF)
+    image=bpy.data.images.new('coast-water',width=256,height=256,alpha=False);pixels=[]
+    for row in range(256):
+        t=row/255
+        for col in range(256):
+            u=col/255
+            wave=math.sin(t*470+math.sin(u*90)*2)*.045+math.sin(t*950+u*60)*.018
+            reflection=math.exp(-((u-.085)/(.018+.025*(1-t)))**2)*max(0,math.sin(t*740+u*50))*.19
+            pixels.extend((.20+wave+reflection,.55-t*.12+wave+reflection,.60-t*.02+wave+reflection,1))
+    image.pixels=pixels;path=c.BUILD/'textures'/'archery-sea-coast.png'
+    image.filepath_raw=str(path);image.file_format='PNG';image.save()
+    tex=sea.node_tree.nodes.new('ShaderNodeTexImage');tex.image=image;tex.extension='EXTEND'
+    sea.node_tree.links.new(tex.outputs['Color'],sea.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+    def water_height(z):return .08+max(0,-z-78)/102*1.12
+    def water(name,points):
+        obj=c.mesh(name,[(x,water_height(z),z) for x,z in points],[tuple(range(len(points)))],sea)
+        uv=obj.data.uv_layers.new()
+        for loop in obj.data.loops:
+            point=obj.data.vertices[loop.vertex_index].co
+            uv.data[loop.index].uv=(point.x/210,(point.y+10)/190)
+    water('sea.near',[(coast_edge(10)+.05,10),(210,10),(210,-78)]+[(coast_edge(z)+.05,z) for z in [-78,-75,-70,-65,-60,-55,-50,-45,-40,-35,-30,-25,-20,-10,0]])
+    water('sea.horizon',[(-210,-78),(210,-78),(210,-180),(-210,-180)])
+    foam=c.material('cover.sea.foam',0xE6F3E5);glint=c.material('cover.sea.glint',0xC5E1CB)
+    rock=c.material('coast.rock',0x877E6C)
+    for i in range(32):
+        z=4-i*2.6;x=coast_edge(z)
+        c.ball('shore.cliff',(x+.65,-1.15,z),(1.15,1.2,1.8),rock,2)
+        for band in range(3):
+            vertices=[];faces=[]
+            for j in range(9):
+                zz=z-j*.35;xx=coast_edge(zz)+.8+band*.65+.15*math.sin(j*.9+i)
+                y=water_height(zz)+.18+(.08 if band==0 else 0)
+                n=len(vertices);vertices.extend([(xx,y,zz),(xx+.12+band*.06,y,zz)])
+                if j:faces.append((n-2,n,n+1,n-1))
+            c.mesh('breaking.foam',vertices,faces,foam)
+    for z in [-35,-46,-58,-72,-88,-108]:
+        vertices=[];faces=[]
+        for j in range(80):
+            x=coast_edge(z)+.25+j*.3;y=water_height(z)+.12+.06*math.sin(j*.7+z)
+            n=len(vertices);vertices.extend([(x,y,z),(x,y+.10,z)])
+            if j:faces.append((n-2,n,n+1,n-1))
+        c.mesh('wave.crest',vertices,faces,foam)
+    for i in range(500):
+        z=rng.uniform(-135,-20);x=rng.uniform(max(9,coast_edge(z)+1),65);y=water_height(z)+.02
+        w=rng.uniform(.2,.8)
+        c.mesh('sea.sparkle',[(x,y,z),(x+w,y,z),(x+w*.65,y,z-.07)],[(0,1,2)],glint)
+    for i in range(80):
+        z=rng.uniform(-76,1);x=-rng.uniform(7.5,25) if i<60 else coast_edge(z)-.45
+        size=(rng.uniform(.5,1.2),rng.uniform(.3,.8),rng.uniform(.6,1.3))
+        c.ball('shore.boulder',(x,.12,z),size if i<60 else (.3,.3,.6),rock,2)
+    ground_clusters('coast',m)
+    for i in range(140):
+        z=rng.uniform(-75,0);x=-rng.uniform(7,20) if i%2 else max(6.6,coast_edge(z)-.9)
+        h=rng.uniform(.65,1.5);lean=rng.uniform(.45,.8)
+        points=[(x,0,z),(x+lean*.3,h*.55,z+.05),(x+lean,h,z+.12)]
+        c.tube('bent.reed',points,.018,m['wood'],4)
+        c.tube('reed.head',[(x+lean,h,z+.12),(x+lean+.15,h+.24,z+.15)],.055,m['cream'],5)
+        for side in [-1,1]:
+            c.mesh('reed.leaf',[(x+lean*.2,h*.4,z),(x+lean*.6+side*.1,h*.8,z+.1),(x+lean+side*.2,h*.6,z+.2)],[(0,1,2)],m['grass'])
+    # 수평선의 낮은 곶과 섬은 산맥과 다른 실루엣을 이룬다.
+    for i,(x,z,w,h) in enumerate([(-58,-133,37,6),(-27,-145,17,3),(38,-144,13,2.5),(73,-155,25,4)]):
+        color=c.material(f'cover.cape.{i%2}',0x7DA5AD if i%2 else 0x668B91)
+        c.mesh('distant.cape',[(x-w,1,z),(x-w*.55,h*.6,z),(x-w*.2,h,z),(x+w*.3,h*.72,z),(x+w,1,z)],[(0,1,2,3,4)],color)
+    white=c.material('cover.lighthouse.white',0xE7E5CD)
+    red=c.material('cover.lighthouse.coral',0xC76F52)
+    dark=c.material('cover.lighthouse.dark',0x415B64)
+    c.ball('lighthouse.island',(12,-.2,-90),(5,1,5),rock,2)
+    c.cylinder('lighthouse',(12,5,-90),1.4,10,white,20,top=.9,bevel=0)
+    c.cylinder('lighthouse.band',(12,8,-90),1.08,1.2,red,20,top=1.02,bevel=0)
+    c.cylinder('lighthouse.lantern',(12,10.35,-90),.85,.7,dark,16,bevel=0)
+    c.cylinder('lighthouse.roof',(12,11,-90),1.65,.6,dark,16,top=0,bevel=0)
+    c.cylinder('lighthouse.balcony',(12,9.9,-90),1.5,.14,white,20,bevel=0)
+    for y in [2.5,5.5]:c.box('lighthouse.window',(12,y,-88.72),(.35,.7,.08),dark,0)
+    for side in [-1,1]:
+        for z in [-8,-52]:
+            c.cylinder('bunting.post',(side*9,1.5,z),.07,3,m['wood'],8,bevel=0)
+            if side>0:c.ball('post.rock',(9,-.12,z),(1.5,.3,1.7),rock,2)
+        c.tube('bunting.rope',[(side*9,3,-8),(side*9,2.7,-30),(side*9,3,-52)],.025,m['wood'],6)
+        previous=set(bpy.context.scene.objects)
+        for i in range(20):
+            z=-9-i*2;y=3-.3*math.sin((i+1)/22*math.pi)
+            c.mesh('bunting',[(side*9,y,z),(side*9,y,z-.7),(side*9+.3,y-.6,z-.35)],[(0,1,2)],m['cream' if i%2 else 'peach'])
+        c.group_new(f'bunting.{0 if side<0 else 1}',(side*9,3,-30),previous)
+    sunlight('coast');backstop('coast',m)

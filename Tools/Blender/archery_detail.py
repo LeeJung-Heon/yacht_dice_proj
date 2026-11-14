@@ -89,6 +89,7 @@ def cover(venue="dusk"):
             distance=(edge+rng.uniform(-.04,.26) if band<.55 else
                       rng.uniform(2.65,6.5) if band<.92 else rng.uniform(6.5,10))
             x=rng.choice([-1,1])*distance
+            if venue=='coast' and x>__import__('archery_nature').coast_edge(z)-.2:x=-x
             h=rng.uniform(.055,.085)
             u=(group+.5+rng.uniform(-.2,.2))/3
             for blade in range(3 if venue=='forest' else 4):
@@ -130,6 +131,7 @@ def cover(venue="dusk"):
         vertices=[];faces=[]
         for i in range(80):
             x=rng.choice([-1,1])*rng.uniform(1.5,9);z=rng.uniform(-74,1)
+            if venue=='coast' and x>__import__('archery_nature').coast_edge(z)-.2:x=-x
             for petal in range(5):
                 a=petal*math.tau/5;n=len(vertices)
                 vertices.extend([(x,.035,z),(x+.015*math.cos(a),.04,z+.015*math.sin(a)),(x+.015*math.cos(a+.8),.03,z+.015*math.sin(a+.8))]);faces.append((n,n+1,n+2))

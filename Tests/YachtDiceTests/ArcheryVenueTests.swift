@@ -39,7 +39,7 @@ struct ArcheryVenueTests {
             await ArcheryFieldTextures.prepare()
             let scene = ArcheryScene(venue: venue)
             #expect(SnakesAssetMetrics.measure(scene.root).textureBytes <= 24 * 1024 * 1024)
-            if venue == .forest || venue == .snow {
+            if venue != .dusk {
                 let decor = try #require(scene.root.findEntity(named: "venue_backstop"))
                 #expect(decor.parent?.name == "stand")
                 for round in 1...3 {

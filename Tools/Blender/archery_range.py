@@ -10,14 +10,18 @@ from archery import palette, geometry
 def range_base(venue="dusk"):
     m=palette()
     if venue != 'dusk':
-        colors = {'forest': (0x678644,0xA3B475), 'snow': (0xDFEAF0,0xD1E1EA), 'coast': (0x8D9E63,0xD4C39B)}[venue]
+        colors = {'forest': (0x678644,0xA3B475), 'snow': (0xDFEAF0,0xD1E1EA), 'coast': (0xB3AA7E,0xD4C39B)}[venue]
         m['grass']=c.material('venue.ground',colors[0])
         m['soil']=c.material('venue.path',colors[1])
     ground=m['grass'].copy(); ground.name='ground.grass'
     grain(ground,550,.3)
     right = 11 if venue == 'coast' else 40
     far = -78 if venue == 'coast' else -105
-    c.mesh('ground',[(-40,0,10),(right,0,10),(right,0,far),(-40,0,far)],[(0,1,2,3)],ground)
+    if venue=='coast':
+        from archery_nature import coast_edge
+        points=[(-40,0,10)]+[(coast_edge(z),0,z) for z in [10,0,-10,-20,-25,-30,-35,-40,-45,-50,-55,-60,-65,-70,-75,-78]]+[(-40,0,-78)]
+    else:points=[(-40,0,10),(right,0,10),(right,0,far),(-40,0,far)]
+    c.mesh('ground',points,[tuple(range(len(points)))],ground)
     path=c.mesh('path',[(-1.15,.001,2),(1.15,.001,2),(1.7,.001,-75),(-1.7,.001,-75)],[(0,1,2,3)],m['soil'])
     for x in [-2.5,2.5]:
         for i in range(140):
