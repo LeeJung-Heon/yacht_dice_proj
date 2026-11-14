@@ -1,5 +1,7 @@
 # 뱀주사위 맵 로딩 화면
 
+추가 지시의 배경·실패 화면·전환 수정과 전후 비교는 [후속 보고서](2026-11-13-snakes-loading-v2.md)에 기록했다.
+
 2026-11-13, `feat/snakes-loading`에서 작업했다. 기준은 main `f3f8b67`, 빌드 번호는 33이다. Xcode 27.1과 전용 `codex-snakes-loading` derivedData를 사용했다. 지정된 iPhone 17과 iPhone 17e(iOS 26.5)에서만 실행했다.
 
 ## 구현
