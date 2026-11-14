@@ -31,6 +31,18 @@ extension AppContainer {
                            log: log, eventCount: 0, status: "playing", totals: nil, turnSeat: actor, game: game.rawValue)
         row.stake = 100_000
         guard let transport = openFakeOnlineClock(row: row, localUid: host) else { return }
+        #if DEBUG
+        if game == .archery, scenario == "opponent", ProcessInfo.processInfo.arguments.contains("-archeryLoadIncoming") {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                var incoming = MoveLog<Archery>(opening: .init(firstSeat: 1, seed: 1))
+                incoming.append(.shoot(.init(yaw: 0, pitch: 360, power: 600, holdMillis: 1000)))
+                if let data = try? incoming.encoded() {
+                    transport.emitIncoming(.init(log: data, eventCount: 1, hints: []))
+                }
+            }
+        }
+        #endif
         let now = Date()
         var clock = MatchClock(phase: pending ? .opening : .play, actors: pending ? [0, 1] : [actor],
                                limitMs: pending ? 8000 : game == .yacht ? 60000 : 30000, deadline: now.addingTimeInterval(pending ? 8 : 25),
