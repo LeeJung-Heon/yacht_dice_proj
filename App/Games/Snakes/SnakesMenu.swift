@@ -91,7 +91,7 @@ struct SnakesMenu: View {
     private func mapButton(_ item: SnakesMapChoice) -> some View {
         let map: Snakes.MapID? = if case .map(let map) = item { map } else { nil }
         let selected = choice == item
-        return Button { choice = item } label: {
+        return Button { choice = item; if case .map(let map) = item { SnakesAssets.warm(map) } } label: {
             HStack(spacing: 8) {
                 Group {
                     if let map { SnakesMapThumbnail(map: map) }

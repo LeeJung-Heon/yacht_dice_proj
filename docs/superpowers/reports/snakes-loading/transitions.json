@@ -1,0 +1,52 @@
+{
+  "gym-17": {
+    "startSeconds": 9.8,
+    "frameStepMs": 33.333,
+    "peakDifference": 2776575
+  },
+  "ice-17": {
+    "startSeconds": 9.1,
+    "frameStepMs": 33.333,
+    "peakDifference": 2628123
+  },
+  "pool-17": {
+    "startSeconds": 9.233,
+    "frameStepMs": 33.333,
+    "peakDifference": 2089375
+  },
+  "workshop-17": {
+    "startSeconds": 10.0,
+    "frameStepMs": 33.333,
+    "peakDifference": 724567
+  },
+  "moon-17": {
+    "startSeconds": 9.2,
+    "frameStepMs": 33.333,
+    "peakDifference": 1592799
+  },
+  "gym-17e": {
+    "startSeconds": 10.5,
+    "frameStepMs": 33.333,
+    "peakDifference": 1989214
+  },
+  "ice-17e": {
+    "startSeconds": 9.467,
+    "frameStepMs": 33.333,
+    "peakDifference": 3079106
+  },
+  "pool-17e": {
+    "startSeconds": 10.267,
+    "frameStepMs": 33.333,
+    "peakDifference": 2881043
+  },
+  "workshop-17e": {
+    "startSeconds": 9.7,
+    "frameStepMs": 33.333,
+    "peakDifference": 2999490
+  },
+  "moon-17e": {
+    "startSeconds": 9.1,
+    "frameStepMs": 33.333,
+    "peakDifference": 899976
+  }
+}

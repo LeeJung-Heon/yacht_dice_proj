@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+if [[ "${1:-all}" == keyart ]]; then
+    "${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python-exit-code 1 --python Tools/Blender/keyart.py
+    exit
+fi
 if [[ "${1:-all}" == archery* ]]; then
     "${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}" -b --factory-startup --python-exit-code 1 --python Tools/Blender/archery_build.py -- "$@"
     if [[ "$1" == archery-axis ]]; then

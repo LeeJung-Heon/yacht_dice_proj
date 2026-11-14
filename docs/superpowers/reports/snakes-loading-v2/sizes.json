@@ -1,0 +1,18 @@
+{
+  "assets": {
+    "snakes-loading-gym.jpg": 96176,
+    "snakes-loading-ice.jpg": 92336,
+    "snakes-loading-moon.jpg": 78049,
+    "snakes-loading-pool.jpg": 101648,
+    "snakes-loading-token.circle.png": 24360,
+    "snakes-loading-token.diamond.png": 24613,
+    "snakes-loading-token.square.png": 26040,
+    "snakes-loading-token.triangle.png": 23334,
+    "snakes-loading-workshop.jpg": 113248
+  },
+  "assetsTotal": 579804,
+  "v1AssetsTotal": 540808,
+  "v1DebugApp": 124950262,
+  "v2DebugApp": 125073754,
+  "appDelta": 123492
+}

@@ -15,15 +15,57 @@ enum SnakesAssets {
         return url
     }
 
-    static func preload(_ names: [String]) async throws {
-        for name in names where originals[name] == nil {
-            let start = ContinuousClock.now
-            let root = try await Entity(contentsOf: url(name))
-            normalize(root)
-            originals[name] = root
-            let elapsed = start.duration(to: .now).components
-            loadMilliseconds[name] = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+    private static var pending: [String: Task<Entity, any Error>] = [:]
+    private static var recent: [String] = []
+    private static var studioLight: Entity?
+    private static var lightTask: Task<Void, Never>?
+
+    static func copyStudioLight() -> Entity? {
+        studioLight?.clone(recursive: true) ?? SceneLighting.makeImageBasedLight()
+    }
+
+    private static func prepareLighting() async {
+        if lightTask == nil {
+            lightTask = Task {
+                let image = await Task.detached(priority: .userInitiated) {
+                    SceneLighting.makeStudioEnvironment().makeImage()
+                }.value
+                if let image { studioLight = SceneLighting.makeImageBasedLight(image: image) }
+            }
         }
+        await lightTask?.value
+    }
+    static var cachedNames: Set<String> { Set(originals.keys) }
+
+    static func warm(_ map: Snakes.MapID) {
+        Task { try? await preload(["tokens", map.rawValue]) }
+    }
+
+    private static func retain(_ name: String, root: Entity) {
+        originals[name] = root
+        guard name != "tokens" else { return }
+        recent.removeAll { $0 == name }; recent.append(name)
+        while recent.count > 2 { originals.removeValue(forKey: recent.removeFirst()) }
+    }
+
+    static func preload(_ names: [String]) async throws {
+        for name in names {
+            if let root = originals[name] { retain(name, root: root); continue }
+            if let task = pending[name] { _ = try await task.value; continue }
+            let task = Task { @MainActor in
+                let start = ContinuousClock.now
+                let root = try await Entity(contentsOf: url(name))
+                normalize(root)
+                retain(name, root: root)
+                let elapsed = start.duration(to: .now).components
+                loadMilliseconds[name] = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+                return root
+            }
+            pending[name] = task
+            do { _ = try await task.value; pending[name] = nil }
+            catch { pending[name] = nil; throw error }
+        }
+        await prepareLighting()
     }
 
     /// 동기 생성자는 시험과 이미 읽은 장면의 복제에 사용한다.
@@ -33,7 +75,7 @@ enum SnakesAssets {
             let start = ContinuousClock.now
             let root = try Entity.load(contentsOf: url(name))
             normalize(root)
-            originals[name] = root
+            retain(name, root: root)
             let elapsed = start.duration(to: .now).components
             loadMilliseconds[name] = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
             return root.clone(recursive: true)

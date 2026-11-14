@@ -43,8 +43,8 @@ enum SceneLighting {
 
     /// 스튜디오 환경광. 외부 HDR 파일 없이 코드로 등장방형 이미지를 만든다 (스펙 §13).
     /// 수신 컴포넌트는 여기 붙이지 않는다 — 비출 대상의 조상(root)에 붙는다 (DiceSceneBuilder 참고).
-    static func makeImageBasedLight() -> Entity? {
-        guard let image = makeStudioEnvironment().makeImage(),
+    static func makeImageBasedLight(image: CGImage? = nil) -> Entity? {
+        guard let image = image ?? makeStudioEnvironment().makeImage(),
               let resource = try? EnvironmentResource(equirectangular: image, withName: "studio")
         else { return nil }
 

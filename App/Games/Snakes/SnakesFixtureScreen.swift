@@ -9,11 +9,15 @@ struct SnakesFixtureScreen: View {
     @State private var model: SnakesTableModel
     @State private var choice = ""
     @State private var ready = false
+    @State private var prewarmed = true
     @State private var guide = false
     @State private var metrics = SnakesSceneMetrics()
 
     init(scene: String) {
         self.scene = scene
+        #if DEBUG
+        _prewarmed = State(initialValue: !ProcessInfo.processInfo.arguments.contains("-snakesPrewarm"))
+        #endif
         clock = SnakesFixtureScene(rawValue: scene)?.clock
         _lobby = State(initialValue: scene == "menu" && ProcessInfo.processInfo.arguments.contains("-fakeLobby")
                        ? AppContainer(arguments: ProcessInfo.processInfo.arguments) : nil)
@@ -28,7 +32,9 @@ struct SnakesFixtureScreen: View {
 
     var body: some View {
         Group {
-            if scene.hasPrefix("invite") {
+            if !prewarmed {
+                SnakesStyle.paper.ignoresSafeArea()
+            } else if scene.hasPrefix("invite") {
                 FeltBackground().overlay {
                     DimmedPopup(onDismiss: { choice = "close" }) {
                         RoomInviteCard(invite: RoomInvite(id: UUID(), roomId: FixtureRoomBackend.roomID, fromName: "하늘",
@@ -59,6 +65,14 @@ struct SnakesFixtureScreen: View {
                     }
                 },onPresented: { ready = true },onAgain: { choice = "again" },clock: clock)
             }
+        }
+        .task {
+            #if DEBUG
+            if !prewarmed {
+                try? await SnakesAssets.preload(["tokens", model.map.rawValue])
+                prewarmed = true
+            }
+            #endif
         }
         .environment(\.snakesSceneMetrics,ProcessInfo.processInfo.arguments.contains("-snakesMeasureFrames") ? metrics : nil)
         .overlay(alignment: .topLeading) {

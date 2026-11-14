@@ -3,10 +3,13 @@ import RealityKit
 import GameCore
 
 struct SnakesBoardView: View {
+    var loading: SnakesLoading? = nil
+    var onReady: @MainActor @Sendable () -> Void = {}
+    @AccessibilityFocusState private var boardFocused: Bool
     let playback: SnakesPlayback
     let top: Bool
+    @State private var buildFinished: ContinuousClock.Instant?
     @State private var stage: SnakesBoardStage?
-    @State private var loadFailed = false
     /// 사람이 핀치로 확대하고 두 손가락으로 돌리며 끌어 옮긴 카메라. 두 번 누르거나 "원래대로"로 돌아간다.
     @State private var camera = SnakesBoardCamera()
     @State private var gestureStart: SnakesBoardCamera?
@@ -22,7 +25,12 @@ struct SnakesBoardView: View {
                     content.environment = .default
                     stage.setCamera(top: top,aspect: aspect,view: camera)
                     stage.attach(to: content)
-                    stage.observeFrames(in: content,metrics: metrics)
+                    stage.update(model: playback.model, motion: playback.motion, reduced: playback.reduceMotion)
+                    stage.observeFrames(in: content,metrics: metrics, onReady: {
+                        if let buildFinished { metrics?.noteLoading("firstFramesMs", since: buildFinished) }
+                        metrics?.noteLoadingCover(loading?.visible == true)
+                        onReady()
+                    })
                 } update: { _ in
                     stage.setCamera(top: top,aspect: aspect,view: camera)
                     stage.update(model: playback.model,motion: playback.motion,reduced: playback.reduceMotion)
@@ -57,32 +65,40 @@ struct SnakesBoardView: View {
                     }
                     .onEnded { _ in dragStart = nil }, including: camera.zoom > 1.01 ? .all : .subviews)
                 .onTapGesture(count: 2) { camera.reset() }
-            } else if loadFailed {
-                Text("판을 불러오지 못했다.").foregroundStyle(.secondary)
-            } else { ProgressView("판을 준비하고 있다.") }
+            } else { Color.clear }
         }
-        .task(id: playback.model.map) {
+        .task(id: "\(playback.model.map.rawValue)-\(loading?.attempt ?? 0)") {
             if stage?.builder.map != playback.model.map {
+                stage = nil
+                loading?.begin()
                 do {
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-snakesLoadFail"), loading?.attempt == 0 { throw CocoaError(.fileReadUnknown) }
+                    #endif
+                    let readStarted = ContinuousClock.now
                     try await SnakesAssets.preload(["tokens", playback.model.map.rawValue])
                     try Task.checkCancellation()
                     guard stage?.builder.map != playback.model.map else { return }
+                    metrics?.noteLoading("readMs", since: readStarted)
+                    let buildStarted = ContinuousClock.now
                     stage = SnakesBoardStage(map: playback.model.map,seats: playback.model.seats)
+                    metrics?.noteLoading("buildMs", since: buildStarted)
+                    buildFinished = .now
                     camera.reset()
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("-snakesFixture"),
                        ProcessInfo.processInfo.arguments.contains("-snakesCaptureZoom3") { camera.setZoom(3) }
                     #endif
-                    loadFailed = false
                 } catch is CancellationError {
-                } catch { loadFailed = true }
+                } catch { loading?.fail() }
             }
         }
         .accessibilityRepresentation {
             VStack {
                 Text(SnakesGuide.title(playback.model.map)).accessibilityLabel("\(SnakesGuide.title(playback.model.map)), 1부터 100칸까지 판")
                     .accessibilityIdentifier("snakes.board")
-                    .accessibilityValue(stage == nil ? "불러오는 중" : "준비됨")
+                    .accessibilityValue(stage == nil || loading?.ready == false ? "불러오는 중" : "준비됨")
+                    .accessibilityFocused($boardFocused)
                 ForEach(1...100, id: \.self) { cell in
                     let names = playback.model.seats.filter { !$0.left && $0.cell == cell }.map(\.name)
                     Text("\(cell)칸").accessibilityLabel("\(cell)칸\(names.isEmpty ? "" : ", " + names.joined(separator: "와 "))")
@@ -96,6 +112,7 @@ struct SnakesBoardView: View {
                 }
             }
         }
+        .onChange(of: loading?.ready) { _, ready in if ready == true { boardFocused = true } }
         .overlay(alignment: .topTrailing) {
             if !camera.isDefault {
                 Button { camera.reset() } label: {
