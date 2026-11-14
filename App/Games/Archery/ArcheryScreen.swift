@@ -79,8 +79,8 @@ struct ArcheryScreen: View {
                                       leaving: showingTournamentLeave, leave: requestReturn)
             }
         }
-        .preferredColorScheme(loading.visible && venue == .snow ? .light : .dark)
-        .preference(key: LightGameSurfacePreference.self, value: loading.visible && venue == .snow)
+        .preferredColorScheme(loading.visible && venue != .dusk ? .light : .dark)
+        .preference(key: LightGameSurfacePreference.self, value: loading.visible && venue != .dusk)
         .ignoresSafeArea(.keyboard)
         .overlay { if !spectating, let reactions = match.reactions { ReactionOverlay(board: reactions) } }
         .clockScreenPresence(match.setOnScreen)
