@@ -104,7 +104,8 @@ struct ArcheryLoadingOverlay: View {
             let palette = ArcheryLoadingArt.palette(venue)
             SceneLoadingCover(identifier: "archery.loading", title: venue.title,
                 background: ArcheryLoadingArt.image(venue), surface: palette.base,
-                foreground: palette.ink, failed: loading.failed,
+                foreground: palette.ink, retryForeground: venue == .snow ? .white : palette.base,
+                failed: loading.failed,
                 retry: { loading.attempt += 1 }, leave: leave) {
                     ArcheryLoadingIndicator(accent: palette.accent, reduced: reduced)
                 }

@@ -7,6 +7,7 @@ struct SceneLoadingCover<Indicator: View>: View {
     let background: Image
     let surface: Color
     let foreground: Color
+    let retryForeground: Color
     let failed: Bool
     let retry: () -> Void
     let leave: () -> Void
@@ -34,7 +35,7 @@ struct SceneLoadingCover<Indicator: View>: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .padding(.horizontal, 24).padding(.vertical, 10)
                         }
-                            .buttonStyle(.plain).foregroundStyle(surface)
+                            .buttonStyle(.plain).foregroundStyle(retryForeground)
                             .background(foreground, in: RoundedRectangle(cornerRadius: 20))
                             .accessibilityIdentifier("\(identifier).retry")
                     } else { indicator() }
