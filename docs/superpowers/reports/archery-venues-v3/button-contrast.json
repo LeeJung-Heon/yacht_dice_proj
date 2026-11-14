@@ -1,0 +1,62 @@
+[
+  {
+    "screen": "loading-failure-large",
+    "device": "Archery iPhone 17",
+    "background": [
+      22,
+      55,
+      74
+    ],
+    "foreground": [
+      255,
+      255,
+      255
+    ],
+    "contrast": 12.503926641359952
+  },
+  {
+    "screen": "loading-failure-large",
+    "device": "Archery iPhone 17e",
+    "background": [
+      22,
+      55,
+      74
+    ],
+    "foreground": [
+      255,
+      255,
+      255
+    ],
+    "contrast": 12.503926641359952
+  },
+  {
+    "screen": "loading-failure",
+    "device": "Archery iPhone 17",
+    "background": [
+      32,
+      61,
+      56
+    ],
+    "foreground": [
+      255,
+      255,
+      255
+    ],
+    "contrast": 11.758004269997524
+  },
+  {
+    "screen": "loading-failure",
+    "device": "Archery iPhone 17e",
+    "background": [
+      32,
+      61,
+      56
+    ],
+    "foreground": [
+      255,
+      255,
+      255
+    ],
+    "contrast": 11.758004269997524
+  }
+]

@@ -1,4 +1,61 @@
-# 활쏘기 사로 v2와 로딩 덮개
+# 활쏘기 사로 v3 마무리
+
+v3는 숲·눈 대표 그림, 눈 호수·굴뚝 연기, 실패 단추 대비만 다듬었다. 통과한 조준 구도와 경기 규칙은 유지했다. 숲·해 질 녘·해안의 경기용 USDZ는 v2와 바이트 단위로 같다. push·merge는 하지 않았다.
+
+## v3 그림과 세부 수정
+
+숲 대표 그림은 낮은 시점에서 작은 잎이 겹친 수관과 그 사이의 하늘·빛을 담는다. 개별 잎의 윤곽과 잎맥 텍스처, 가늘어지는 줄기, 먼 수관 층을 대표 그림 렌더에만 더했다. 가까운 기존 벤치·굵은 수관과 그 소품의 구운 접지 그림자는 대표 그림에서 제외하고 아래 1/3을 그늘진 풀밭으로 두었다. 이 전용 메시와 재질은 USDZ에 내보내지 않는다. 수관 뒤의 상태 막대는 밝게 표시한다.
+
+![숲 로딩 v2·v3, 17](archery-venues-v3/loading-forest-comparison-17.jpg)
+![숲 로딩 v2·v3, 17e](archery-venues-v3/loading-forest-comparison-17e.jpg)
+
+눈 호수 안에 놓였던 둔덕과 원판 모양 눈 덩어리를 없앴다. 둔덕은 오른쪽 물가 밖으로 옮기고, 연속된 눈 가장자리·가는 균열·길쭉한 바람 자국을 넣었다. 대표 카메라는 얼음 위에서 설산을 보도록 옮겨 아래 가운데의 제목·표시기 자리에 울타리가 오지 않게 했다.
+
+![눈 로딩 v2·v3, 17](archery-venues-v3/loading-snow-comparison-17.jpg)
+![눈 로딩 v2·v3, 17e](archery-venues-v3/loading-snow-comparison-17e.jpg)
+
+굴뚝 위 불투명 곡선은 제거했다. 위로 갈수록 넓고 옅어지는 연기를 색·알파가 함께 있는 RGBA 텍스처로 만들었다. 텍스처만 쓴 수정본은 앱에서 설산과 섞여 너무 옅었으므로 가장자리가 옅은 반투명 연무 네 덩어리를 겹쳤다. 위쪽 덩어리는 중심층을 덜어 점차 흩어지게 했다. Blender 5.3이 고정 알파를 USD에서 1로 기록하는 문제는 내보낸 결과의 회귀 검사로 [실패](archery-venues-v3/smoke-opacity-red.txt)를 먼저 확인하고 [수정 후 통과](archery-venues-v3/smoke-opacity-green.txt)를 확인했다. 눈 사로 내보내기에서 원본 연무 알파를 복원했고, 대표 그림 렌더에서도 고정 투명도를 보존한다. 재굽기에서 눈 모자에 생긴 검은 얼룩은 원래 밝은 색을 직접 쓰도록 고쳤다. 최종 1R·3R을 두 기기에서 확인했다.
+
+![눈 1R v2·v3](archery-venues-v3/snow-aim-1-comparison.jpg)
+![눈 3R v2·v3](archery-venues-v3/snow-aim-3-comparison.jpg)
+
+![숲·눈 썸네일 v2·v3](archery-venues-v3/thumbnail-comparison.jpg)
+![숲 메뉴](archery-venues-v3/venue-forest-menu-17.jpg)
+![눈 메뉴](archery-venues-v3/venue-snow-menu-17.jpg)
+
+## v3 실패 단추
+
+공용 `SceneLoadingCover`가 재시도 글자색을 별도로 받는다. 눈 사로와 밝은 뱀주사위 맵은 흰 글자를 쓴다. 밝은 단추를 쓰는 어두운 맵은 기존 어두운 글자를 유지한다. 최대 글자 PNG의 단추 영역에서 실제 색을 재어 눈은 12.50:1, 정글짐은 11.76:1임을 두 기기에서 확인했다. [픽셀 대비 기록](archery-venues-v3/button-contrast.json)을 보관했다.
+
+![눈 실패 v2·v3](archery-venues-v3/loading-failure-large-comparison-17.jpg)
+![뱀주사위 최대 글자 실패](archery-venues-v3/loading-failure-17.jpg)
+
+## v3 예산과 검증
+
+| 자산 | 정적 삼각형 / 호출 | USDZ MiB | 텍스처 MiB | 세로 / 썸네일 KB |
+|---|---:|---:|---:|---:|
+| 숲 | 105,524 / 21 | 7.58 | 23.79 | 82.0 / 20.3 |
+| 눈 | 100,367 / 21 | 6.92 | 23.87 | 34.5 / 17.2 |
+
+전체 `Archery3D`는 28.96MiB다. 세로 300KB·썸네일 120KB·사로 8MiB·폴더 34MiB와 기존 삼각형·호출·텍스처 한도를 통과했다. [자산 검사](archery-venues-v3/asset-contract.txt)와 [최종 크기·해시](archery-venues-v3/asset-budgets.json)를 보관했다.
+
+- 지정한 Archery iPhone 17·17e와 `codex-archery-venues` derivedData를 사용했다. Blender 5.3.0·Xcode 27.1이며 오래 걸리는 작업은 caffeinate로 감쌌다.
+- 최종 자산으로 단위 시험 12개와 활쏘기 로딩 UI 5개·눈 1R/3R UI 1개를 두 기기에서 통과했다(18개, 실행 36회). [최종 결과](archery-venues-v3/final-loading-snow-tests.json)를 보관했다. 숲 1R/3R UI는 앞선 [19개 검증 결과](archery-venues-v3/final-archery-tests.json)에서 두 기기 모두 통과했다. 이후 숲 경기 자산은 바뀌지 않았다. Blender 자산 검사 3개도 통과했다.
+- 공용 덮개 변경 뒤 뱀주사위 로딩 UI 5개를 두 기기에서 통과했다. [뱀주사위 결과](archery-venues-v3/snakes-loading-tests.json)를 보관했다.
+- 숲·눈의 메뉴·로딩, 최대 글자 실패, 눈 1R·3R을 두 기기에서 캡처했다. 이미지와 단추 대비를 직접 검토했다. VoiceOver 직접 낭독은 이번에도 실시하지 않았다.
+- Supabase 초기 세션 알림 경고는 v2와 같은 기존 경고다. 전체 앱 시험은 이번 범위에 포함하지 않았다.
+
+## v3 커밋
+
+- `1a6f3fa` 밝은 배경의 재시도 단추를 흰 글자로 표시한다.
+- `45d739f` 숲 수관과 눈 호수 및 연기를 다듬는다.
+- 마감 커밋에 v2·v3 비교와 최종 검증 기록을 담는다.
+
+---
+
+## v2 작업 기록
+
+아래는 v2 완료 시점의 기록이다. v3에서 바뀐 그림·예산·검증 결과는 위 내용과 `archery-venues-v3/`를 기준으로 한다.
 
 네 사로의 하늘·원경·중경·방어벽과 대표 그림을 다듬었다. 이후 main `4e183f1`을 `63381f9`로 합쳐 공용 `SceneLoadingCover`를 연결했다. 겨루기의 좌표·거리·바람·물리·점수·카메라는 유지했다. push는 하지 않았다.
 
