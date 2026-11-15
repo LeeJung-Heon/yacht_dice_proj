@@ -86,10 +86,9 @@ struct MatgoTableView: View {
                         tableContent(floorHeight: min(386, max(300, geometry.size.height - 258)))
                     }
                 }
-                controls
+                controls.allowsHitTesting(!blocked)
             }
             .environment(\.matgoMovingCards, playback.hiddenCards)
-            .allowsHitTesting(!blocked)
             .accessibilityElement(children: .contain).accessibilityHidden(blocked)
             MatgoEventView(current: playback.badge)
                 .accessibilityHidden(blocked)
@@ -195,13 +194,13 @@ struct MatgoTableView: View {
                 player(model.opponent, mine: false)
                 opponentHand
             }
-            capturedRow(.opponent)
+            capturedRow(.opponent).allowsHitTesting(!blocked)
             MatgoFloorRing(slots: highlightedFloor,
                            deckCount: max(0, model.deckCount - playback.flights.filter { $0.source == "deck" }.count), motion: cardMotion,
-                           reduceMotion: reduceMotion, cyclePaused: playback.isPlaying || blocked || showingGuide || capturedOwner != nil,
+                           reduceMotion: reduceMotion,
                            height: floorHeight)
-            capturedRow(.me)
-            hand
+            capturedRow(.me).allowsHitTesting(!blocked)
+            hand.allowsHitTesting(!blocked)
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
     }
@@ -493,10 +492,10 @@ struct MatgoFloorRing: View {
     let deckCount: Int
     let motion: Namespace.ID
     let reduceMotion: Bool
-    let cyclePaused: Bool
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var cycleTick = 0
-    private var paused: Bool { cyclePaused || scenePhase != .active }
+    @State private var cycle = MatgoFloorCycle()
+    private var cardsByMonth: [Int: [HwatuCard]] {
+        Dictionary(uniqueKeysWithValues: slots.map { ($0.month, $0.cards) })
+    }
     var height: CGFloat = 290
 
     var body: some View {
@@ -510,7 +509,7 @@ struct MatgoFloorRing: View {
             ZStack {
                 ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
                     let angle = -Double.pi / 2 + Double(index) * 2 * .pi / Double(max(1, slots.count))
-                    let ordered = MatgoFloorCycle.order(slot.cards, tick: cycleTick)
+                    let ordered = cycle.order(slot.cards, month: slot.month)
                     ZStack {
                         ForEach(Array(slot.cards.enumerated()), id: \.element.id) { index, card in
                             let layer = ordered.firstIndex(of: card) ?? index
@@ -522,7 +521,7 @@ struct MatgoFloorRing: View {
                                 .zIndex(Double(reduceMotion ? index : layer))
                         }
                     }
-                    .animation(reduceMotion ? .easeInOut(duration: 0.45) : .easeInOut(duration: 0.28), value: cycleTick)
+                    .animation(reduceMotion ? .easeInOut(duration: 0.45) : .easeInOut(duration: 0.28), value: ordered)
                     .frame(width: cardWidth, height: cardWidth * 144 / 92)
                     .matgoAnchor("floor.\(slot.month)")
                     .background(slot.isTarget ? MatgoStyle.theme.brass.opacity(0.35) : .clear, in: RoundedRectangle(cornerRadius: 10))
@@ -533,10 +532,24 @@ struct MatgoFloorRing: View {
                                 .foregroundStyle(Theme.felt.ink).background(Theme.felt.raised, in: Circle())
                         } else if slot.isTarget { Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(Theme.felt.ink) }
                     }
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 20).onEnded { value in
+                        let delta = value.translation
+                        guard abs(delta.width) >= 20, abs(delta.width) > abs(delta.height) * 1.5 else { return }
+                        advance(slot, by: delta.width < 0 ? 1 : -1)
+                    }, including: slot.cards.count > 1 ? .all : .none)
                     .position(x: center.x + cos(angle) * radiusX, y: center.y + sin(angle) * radiusY)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(slot.month)월, \(slot.cards.map(\.spokenName).joined(separator: ", "))\(slot.isPpeok ? ", 뻑" : "")")
                     .accessibilityValue(ordered.last?.spokenName ?? "")
+                    .accessibilityHint(slot.cards.count > 1 ? "좌우로 쓸어 겹친 패를 넘긴다" : "")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: advance(slot, by: 1)
+                        case .decrement: advance(slot, by: -1)
+                        @unknown default: break
+                        }
+                    }
                     .accessibilityIdentifier("matgo.floor.\(slot.month)")
                     .accessibilityHidden(slot.cards.isEmpty)
                 }
@@ -559,15 +572,14 @@ struct MatgoFloorRing: View {
             }
         }
         .frame(height: height)
-        .task(id: paused) {
-            guard !paused else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
-                guard !Task.isCancelled else { return }
-                // 모든 자리가 같은 박자를 쓰며 멈춘 동안의 박자를 몰아서 적용하지 않는다.
-                cycleTick += 1
-            }
-        }
+        .onChange(of: cardsByMonth, initial: true) { _, cards in cycle.sync(cards) }
+    }
+
+    private func advance(_ slot: MatgoTableModel.FloorSlot, by step: Int) {
+        guard slot.cards.count > 1 else { return }
+        cycle.sync(cardsByMonth)
+        cycle.advance(month: slot.month, by: step)
+        Haptics.shared.play(.selection)
     }
 }
 

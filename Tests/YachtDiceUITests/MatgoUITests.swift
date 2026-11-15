@@ -57,6 +57,9 @@ final class MatgoUITests: XCTestCase {
             XCTAssertTrue(slot.waitForExistence(timeout: 8))
             let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: item(app, "matgo.event"))
             XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
+            // 두 피의 읽는 이름이 같으므로 광을 맨 위에 두고 한 장 이동을 비교한다.
+            slot.swipeRight()
+            XCTAssertEqual(slot.value as? String, "3월 광")
             let initial = slot.value as? String ?? ""
             XCTAssertFalse(initial.isEmpty, "맨 위 패 이름을 접근성 값으로 읽는다")
             let label = slot.label
