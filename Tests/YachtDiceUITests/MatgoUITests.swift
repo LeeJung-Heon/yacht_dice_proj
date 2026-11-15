@@ -50,7 +50,7 @@ final class MatgoUITests: XCTestCase {
     }
 
     @MainActor
-    func test_겹친_바닥의_맨_위_패가_박자마다_바뀐다() {
+    func test_겹친_바닥은_가만히_있다가_좌우로_쓸면_넘어간다() {
         for reduced in [false, true] {
             let app = launch("event-ppeok", reduced: reduced)
             let slot = item(app, "matgo.floor.3")
@@ -61,13 +61,21 @@ final class MatgoUITests: XCTestCase {
             XCTAssertFalse(initial.isEmpty, "맨 위 패 이름을 접근성 값으로 읽는다")
             let label = slot.label
             let bounds = slot.frame
-            capture(app, reduced ? "floor-cycle-reduced-first" : "floor-cycle-first")
+            capture(app, reduced ? "floor-swipe-reduced-first" : "floor-swipe-first")
+            let unchanged = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", initial), object: slot)
+            unchanged.isInverted = true
+            XCTAssertEqual(XCTWaiter.wait(for: [unchanged], timeout: 4), .completed)
+            slot.swipeLeft()
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", initial), object: slot)
-            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 3), .completed)
             XCTAssertEqual(slot.label, label, "모든 패를 읽는 라벨은 순환 중에도 바뀌지 않는다")
             XCTAssertEqual(slot.frame, bounds, "비행 도착 자리는 움직이지 않는다")
             XCTAssertTrue(slot.label.contains("뻑"))
-            capture(app, reduced ? "floor-cycle-reduced-second" : "floor-cycle-second")
+            capture(app, reduced ? "floor-swipe-reduced-second" : "floor-swipe-second")
+            slot.swipeRight()
+            XCTAssertEqual(slot.value as? String, initial)
+            XCTAssertEqual(slot.label, label)
+            XCTAssertEqual(slot.frame, bounds)
             app.terminate()
         }
     }
