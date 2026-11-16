@@ -204,6 +204,7 @@ final class ArcheryUITests: XCTestCase {
     private func completeComputerGame(level: String) {
         let app = start(bot: true, reduceMotion: true, level: level)
         XCTAssertTrue(app.staticTexts["archery.hint"].exists)
+        let venue = app.otherElements["archery.field"].value as? String
         capture(app, "task6-aim")
         for _ in 0..<15 {
             if app.staticTexts["archery.result"].exists { break }
@@ -225,6 +226,7 @@ final class ArcheryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 5))
         app.finishOpening()
         XCTAssertTrue(app.staticTexts["archery.hint"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.otherElements["archery.field"].value as? String, venue)
     }
 
     @MainActor

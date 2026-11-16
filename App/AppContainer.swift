@@ -1041,25 +1041,36 @@ final class AppContainer {
         MoveLog<Archery>.awaitingOpening()
     }
 
-    func startArcheryLocal(names: [String]) {
+    func startArcheryLocal(names: [String], venue: String? = nil) {
         try? store.clear()
         savedRecord = nil
         var record = MatchRecord(game: Archery.id, mode: .passAndPlay(names: names),
                                  participants: names.map { .human(name: $0) },
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
-        record.archeryVenue = UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
+        record.archeryVenue = venue ?? UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
         if !launchArchery(record, transport: nil) { discardSavedGame() }
     }
 
-    func startArcheryBot(_ difficulty: BotDifficulty) {
+    func startArcheryBot(_ difficulty: BotDifficulty, venue: String? = nil) {
         try? store.clear()
         savedRecord = nil
         var record = MatchRecord(game: Archery.id, mode: .versusBot(difficulty),
                                  participants: [.human(name: "나"), .bot(difficulty)],
                                  moveLog: (try? newArcheryLog().encoded()) ?? Data())
         if roomGame == nil { beginComputerTicket(game: Archery.id, level: difficulty) }
-        record.archeryVenue = UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
+        record.archeryVenue = venue ?? UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
         if !launchArchery(record, transport: nil) { discardSavedGame() }
+    }
+
+    /// 다음 판은 방금 경기의 실제 사로를 유지한다.
+    func archeryAgain() {
+        guard case .playingArchery(let match) = status else { return }
+        let venue = ArcheryVenue.resolve(seed: match.state.seed ?? 0, selected: match.archeryVenue).rawValue
+        switch match.mode {
+        case .versusBot(let difficulty): startArcheryBot(difficulty, venue: venue)
+        case .passAndPlay(let names): startArcheryLocal(names: names, venue: venue)
+        default: returnToMenu()
+        }
     }
 
     /// 기록을 읽어 활쏘기 판을 연다. 규칙에 어긋나는 로그면 열지 않고 이유를 남긴 채 거짓이다.
