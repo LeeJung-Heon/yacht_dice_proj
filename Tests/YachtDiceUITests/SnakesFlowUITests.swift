@@ -57,8 +57,8 @@ final class SnakesFlowUITests: XCTestCase {
         bot.tap()
         let count = item(app, "snakes.menu.computers.\(computers)")
         app.revealMenuElement(count); count.tap()
-        let choice = item(app, "snakes.menu.map.\(map)")
-        app.revealMenuElement(choice); choice.tap()
+        let choice = item(app, "menu.snakes.map.\(map)")
+        app.revealSnakesMap(choice); choice.tap()
         let begin = item(app, "snakes.menu.start")
         app.revealMenuElement(begin); begin.tap()
         if computers == 1 {
@@ -91,6 +91,21 @@ final class SnakesFlowUITests: XCTestCase {
             XCTAssertTrue(moved(app, seat: 0), map)
             app.terminate()
         }
+    }
+
+    @MainActor func test_선택은_재실행해도_남고_무작위도_시작한다() {
+        let app = launch()
+        openMenu(app)
+        let moon = app.buttons["menu.snakes.map.moon"]
+        app.revealSnakesMap(moon); moon.tap()
+        app.terminate(); app.launch()
+        openMenu(app)
+        app.revealSnakesMap(moon)
+        XCTAssertTrue(moon.isSelected)
+        start(app, computers: 1, map: "random")
+        let intro = item(app, "snakes.intro")
+        XCTAssertTrue(intro.waitForExistence(timeout: 15))
+        XCTAssertTrue(titles.values.contains(intro.label))
     }
 
     @MainActor func test_컴퓨터_둘과_굴리면_컴퓨터가_이어_굴리고_다시_내_차례가_온다() {

@@ -8,7 +8,8 @@ struct SnakesMenu: View {
     var resume: (subtitle: String, action: () -> Void)? = nil
     var onOnline: (() -> Void)? = nil
     @State private var computers = 1
-    @State private var choice = SnakesMapChoice.map(.gym)
+    @AppStorage("snakes.map") private var selectedMap = "random"
+    private var choice: SnakesMapChoice { SnakesMapChoice(wire: selectedMap) ?? .random }
     @State private var expanded = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,6 +25,7 @@ struct SnakesMenu: View {
                     VStack(spacing: 14) {
                         Text("뱀주사위").font(.largeTitle.weight(.heavy)).foregroundStyle(theme.ivory)
                             .accessibilityAddTraits(.isHeader).padding(.vertical, 16)
+                        mapPicker
                         if let resume {
                             ModeCard(icon: "bookmark.fill", title: "이어하기", subtitle: resume.subtitle,
                                      identifier: "snakes.menu.resume", action: resume.action)
@@ -50,6 +52,9 @@ struct SnakesMenu: View {
         .environment(\.theme, theme)
         .environment(\.isNarrowScreen, typeSize.isAccessibilitySize)
         .tint(theme.brass).preferredColorScheme(.dark)
+        .task(id: selectedMap) {
+            if case .map(let map) = choice { SnakesAssets.warm(map) }
+        }
     }
 
     private var computerCard: some View {
@@ -76,10 +81,6 @@ struct SnakesMenu: View {
                             .accessibilityAddTraits(computers == count ? .isSelected : [])
                         }
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
-                        ForEach(Snakes.MapID.allCases, id: \.self) { map in mapButton(.map(map)) }
-                        mapButton(.random)
-                    }
                     Button { onStart(computers, choice) } label: {
                         Text("시작").frame(maxWidth: .infinity, minHeight: 26).brassButton(compact: true)
                     }.buttonStyle(.plain).accessibilityIdentifier("snakes.menu.start")
@@ -88,28 +89,12 @@ struct SnakesMenu: View {
         }
     }
 
-    private func mapButton(_ item: SnakesMapChoice) -> some View {
-        let map: Snakes.MapID? = if case .map(let map) = item { map } else { nil }
-        let selected = choice == item
-        return Button { choice = item; if case .map(let map) = item { SnakesAssets.warm(map) } } label: {
-            HStack(spacing: 8) {
-                Group {
-                    if let map { SnakesMapThumbnail(map: map) }
-                    else { Image(systemName: "shuffle").font(.system(size: 24, weight: .bold)) }
-                }.frame(width: 44, height: 40).accessibilityHidden(true)
-                Text(map.map(SnakesGuide.title) ?? "무작위")
-                    .font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "checkmark").font(.system(size: 14, weight: .bold))
-                    .opacity(selected ? 1 : 0).accessibilityHidden(true)
-            }
-            .padding(10).frame(maxWidth: .infinity)
-            .foregroundStyle(selected ? theme.brassInk : theme.ink)
-            .background(selected ? theme.brass : theme.raised, in: RoundedRectangle(cornerRadius: 20))
+    private var mapPicker: some View {
+        MenuMapPicker(keys: ["random"] + Snakes.MapID.allCases.map(\.rawValue),
+                      selection: $selectedMap, identifier: "menu.snakes.maps", itemPrefix: "menu.snakes.map",
+                      title: { Snakes.MapID(rawValue: $0).map(SnakesGuide.title) ?? "무작위" }) { key in
+            if let map = Snakes.MapID(rawValue: key) { SnakesMapThumbnail(map: map) }
+            else { Image(systemName: "shuffle").frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.leather) }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("snakes.menu.map.\(map?.rawValue ?? "random")")
-        .accessibilityLabel(map.map(SnakesGuide.title) ?? "무작위")
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

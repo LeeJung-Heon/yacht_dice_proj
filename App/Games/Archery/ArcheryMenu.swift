@@ -21,7 +21,7 @@ struct ArcheryMenu: View {
                         }.padding(.top, 8).padding(.bottom, 10)
                         venuePicker
                         if let saved = container.savedRecord, saved.game == "archery" {
-                            ModeCard(icon: "bookmark.fill", title: "이어하기", subtitle: saved.mode.title, identifier: "menu.resume") {
+                            ModeCard(icon: "bookmark.fill", title: "이어하기", subtitle: saved.archerySubtitle, identifier: "menu.resume") {
                                 container.resumeSavedGame()
                             }
                         }
@@ -75,30 +75,20 @@ struct ArcheryMenu: View {
     }
 
     private var venuePicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                venueButton(nil)
-                ForEach(ArcheryVenue.allCases, id: \.self) { venueButton($0) }
-            }.padding(.vertical, 4)
-        }
-        .accessibilityIdentifier("menu.archery.venues")
-    }
-
-    private func venueButton(_ venue: ArcheryVenue?) -> some View {
-        let key = venue?.rawValue ?? "random"
-        return Button { selectedVenue = key } label: {
-            VStack(spacing: 5) {
-                if let venue, let url = Bundle.main.url(forResource: "\(venue.rawValue)-thumb", withExtension: "jpg"),
+        VStack(alignment: .leading, spacing: 6) {
+            Text("로컬·컴퓨터 대전 사로 · 온라인·토너먼트는 자동 선택")
+                .font(.caption).foregroundStyle(theme.ivory)
+                .fixedSize(horizontal: false, vertical: true)
+            MenuMapPicker(keys: ["random"] + ArcheryVenue.allCases.map(\.rawValue),
+                          selection: $selectedVenue, identifier: "menu.archery.venues", itemPrefix: "menu.archery.venue",
+                          title: { ArcheryVenue(rawValue: $0)?.title ?? "무작위" }) { key in
+                if let url = Bundle.main.url(forResource: "\(key)-thumb", withExtension: "jpg"),
                    let image = UIImage(contentsOfFile: url.path) {
-                    Image(uiImage: image).resizable().scaledToFill().frame(width: 104, height: 64).clipped()
+                    Image(uiImage: image).resizable().scaledToFill()
                 } else {
-                    Image(systemName: "shuffle").frame(width: 104, height: 64).background(theme.leather)
+                    Image(systemName: "shuffle").frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.leather)
                 }
-                Text(venue?.title ?? "무작위").font(.caption.weight(.semibold))
-            }.padding(4).background(selectedVenue == key ? theme.brass.opacity(0.25) : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(selectedVenue == key ? theme.brass : .clear, lineWidth: 2))
-        }.buttonStyle(.plain).accessibilityIdentifier("menu.archery.venue.\(key)")
-            .accessibilityAddTraits(selectedVenue == key ? .isSelected : [])
+            }
+        }
     }
 }

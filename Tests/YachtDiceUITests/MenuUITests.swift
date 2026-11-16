@@ -435,3 +435,18 @@ extension XCUIApplication {
         XCTFail("메뉴 요소가 스크롤 뒤에도 화면 안에 들어오지 않았다", file: file, line: line)
     }
 }
+
+
+extension XCUIApplication {
+    @MainActor
+    func revealSnakesMap(_ element: XCUIElement) {
+        let row = scrollViews["menu.snakes.maps"]
+        for _ in 0..<12 where !row.isHittable || row.frame.minY < 80 { scrollViews.firstMatch.swipeDown() }
+        for _ in 0..<8 {
+            if element.isHittable && row.frame.contains(element.frame) { return }
+            if element.frame.minX < row.frame.minX { row.swipeRight() }
+            else { row.swipeLeft() }
+        }
+        XCTFail("맵 썸네일이 화면 안에 들어오지 않았다")
+    }
+}
