@@ -319,7 +319,24 @@ extension MenuUITests {
     @MainActor
     func test_뱀주사위_메뉴가_카드_순서와_접힘_펼침을_지킨다() {
         checkGameMenu("snakes", title: "뱀주사위", cards: ["snakes.menu.resume", "menu.snakes.bot", "menu.snakes.online", "snakes.menu.guide"],
-                      choices: (1...3).map { "snakes.menu.computers.\($0)" } + ["gym", "ice", "pool", "workshop", "moon", "random"].map { "snakes.menu.map.\($0)" } + ["snakes.menu.start"])
+                      choices: (1...3).map { "snakes.menu.computers.\($0)" } + ["snakes.menu.start"])
+    }
+
+    @MainActor
+    func test_뱀주사위_맵_줄은_카드_밖_맨_위에_늘_보인다() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-snakesFixture", "menu"]
+        app.launch()
+        let row = app.scrollViews["menu.snakes.maps"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        // 접힌 컴퓨터 카드 위에 있으며 예전 카드 안 격자 식별자는 없다.
+        XCTAssertLessThan(row.frame.maxY, app.buttons["menu.snakes.bot"].frame.minY)
+        XCTAssertFalse(app.buttons["snakes.menu.map.gym"].exists)
+        for key in ["random", "gym", "ice", "pool", "workshop", "moon"] {
+            let choice = app.buttons["menu.snakes.map.\(key)"]
+            app.revealSnakesMap(choice)
+            XCTAssertGreaterThanOrEqual(choice.frame.height, 44, key)
+        }
     }
 
     @MainActor
@@ -443,7 +460,8 @@ extension XCUIApplication {
         let row = scrollViews["menu.snakes.maps"]
         for _ in 0..<12 where !row.isHittable || row.frame.minY < 80 { scrollViews.firstMatch.swipeDown() }
         for _ in 0..<8 {
-            if element.isHittable && row.frame.contains(element.frame) { return }
+            // 맨 끝 썸네일은 줄 테두리에 딱 붙으므로 소수점 오차를 1pt 허용한다.
+            if element.isHittable && row.frame.insetBy(dx: -1, dy: -1).contains(element.frame) { return }
             if element.frame.minX < row.frame.minX { row.swipeRight() }
             else { row.swipeLeft() }
         }

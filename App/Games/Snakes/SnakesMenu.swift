@@ -58,7 +58,7 @@ struct SnakesMenu: View {
     }
 
     private var computerCard: some View {
-        ModeCard(icon: "cpu", title: "컴퓨터 대전", subtitle: "컴퓨터 1–3명, 맵을 골라 겨룬다",
+        ModeCard(icon: "cpu", title: "컴퓨터 대전", subtitle: "컴퓨터 1–3명과 겨룬다",
                  identifier: "menu.snakes.bot", expanded: expanded) {
             withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { expanded.toggle() }
         } accessory: {
