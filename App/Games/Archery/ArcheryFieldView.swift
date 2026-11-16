@@ -25,8 +25,8 @@ struct ArcheryFieldView: View {
         .onDisappear { updates?.cancel(); updates = nil; renderedFrames = 0 }
         .backgroundStyle(.clear)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(scene.venue.title) 사로와 과녁")
-        .accessibilityValue(scene.venue.rawValue)
+        .accessibilityLabel("\(scene.attachedVenue?.title ?? "준비 중") 사로와 과녁")
+        .accessibilityValue(scene.attachedVenue?.rawValue ?? "loading")
         .accessibilityIdentifier("archery.field")
         .accessibilityFocused($fieldFocused)
         .onChange(of: ready) { _, value in if value { fieldFocused = true } }

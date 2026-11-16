@@ -5,6 +5,10 @@ import GameCore
 /// 정적인 들판 위에 카메라·화살·바람 조형을 움직인다. 규칙의 mm를 1m 단위로 옮긴다.
 @MainActor
 final class ArcheryScene {
+    /// 실제로 붙인 자산의 이름에서 사로를 읽는다.
+    var attachedVenue: ArcheryVenue? {
+        ArcheryVenue.allCases.first { root.findEntity(named: $0.assetName) != nil }
+    }
     let venue: ArcheryVenue
     let root = Entity()
     private let metrics = ProcessInfo.processInfo.arguments.contains("-archeryMetrics") ? ArcherySceneMetrics() : nil
@@ -244,7 +248,6 @@ final class ArcheryScene {
         venueBackstop = range.findEntity(named: "venue_backstop")
         venueBackstop?.removeFromParent()
         venueBackstop?.position = .zero
-        range.name = "asset.range"
         root.addChild(range)
         buntings = (0..<2).compactMap { range.findEntity(named: "bunting.\($0)") }
         windsocks = (0..<6).compactMap { range.findEntity(named: "windsock.\($0)") }.map { ($0, $0.transform) }

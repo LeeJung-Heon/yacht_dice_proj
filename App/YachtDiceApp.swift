@@ -84,11 +84,7 @@ struct AppRootContent: View {
                 case .playingArchery(let match):
                     // 토너먼트 판의 "한 판 더"는 온라인 판처럼 메뉴로(토너먼트 화면으로) 간다.
                     ArcheryScreen(match: match, onReturn: { container.returnToMenu() }, onAgain: {
-                        switch match.mode {
-                        case .versusBot(let difficulty): container.startArcheryBot(difficulty)
-                        case .passAndPlay(let names): container.startArcheryLocal(names: names)
-                        default: container.returnToMenu()
-                        }
+                        container.archeryAgain()
                     }, tournament: tournamentContext(match.mode),
                                   tournamentMatchInProgress: container.tournamentMatchInProgress)
                         .environment(\.tournamentSpectators, container.tournament?.spectators)

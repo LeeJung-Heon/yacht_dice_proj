@@ -287,14 +287,16 @@ final class SnakesUITests: XCTestCase {
         // 온라인 대전 카드가 컴퓨터 대전 카드 아래에 있다(21b).
         XCTAssertTrue(app.buttons["menu.snakes.online"].exists)
         app.buttons["menu.snakes.bot"].tap()
-        XCTAssertTrue(app.buttons["snakes.menu.map.gym"].isSelected)
+        app.revealSnakesMap(app.buttons["menu.snakes.map.random"])
+        app.buttons["menu.snakes.map.random"].tap()
+        XCTAssertTrue(app.buttons["menu.snakes.map.random"].isSelected)
         app.revealMenuElement(app.buttons["snakes.menu.start"])
         app.buttons["snakes.menu.start"].tap()
-        XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "start:1:gym")
+        XCTAssertEqual(element(app, "snakes.fixture.choice").value as? String, "start:1:random")
         for map in ["gym", "ice", "pool", "workshop", "moon", "random"] {
-            app.revealMenuElement(app.buttons["snakes.menu.map.\(map)"])
-            app.buttons["snakes.menu.map.\(map)"].tap()
-            XCTAssertTrue(app.buttons["snakes.menu.map.\(map)"].isSelected)
+            app.revealSnakesMap(app.buttons["menu.snakes.map.\(map)"])
+            app.buttons["menu.snakes.map.\(map)"].tap()
+            XCTAssertTrue(app.buttons["menu.snakes.map.\(map)"].isSelected)
             app.revealMenuElement(app.buttons["snakes.menu.computers.3"])
             app.buttons["snakes.menu.computers.3"].tap()
             app.revealMenuElement(app.buttons["snakes.menu.start"])
@@ -356,8 +358,8 @@ final class SnakesUITests: XCTestCase {
         capture(menu,"menu-ax5-top")
         menu.revealMenuElement(menu.buttons["snakes.menu.computers.3"])
         menu.buttons["snakes.menu.computers.3"].tap()
-        let moon = menu.buttons["snakes.menu.map.moon"]
-        menu.revealMenuElement(moon)
+        let moon = menu.buttons["menu.snakes.map.moon"]
+        menu.revealSnakesMap(moon)
         XCTAssertTrue(moon.isHittable)
         moon.tap()
         menu.revealMenuElement(start)

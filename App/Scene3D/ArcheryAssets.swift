@@ -36,7 +36,11 @@ enum ArcheryAssets {
     }
 
     static func copy(_ name: String) -> Entity {
-        if let original = originals[name] { return original.clone(recursive: true) }
+        if let original = originals[name] {
+            let copy = original.clone(recursive: true)
+            copy.name = name
+            return copy
+        }
         preconditionFailure("미리 읽지 않은 활쏘기 모델이다: \(name)")
     }
 
