@@ -6,7 +6,7 @@ import Supabase
 protocol RoomBackend: AnyObject {
     func lobby(game: String, openSeat: Bool, noPassword: Bool, maxStake: Int?) async throws -> [LobbyRoom]
     /// `snakesMap`은 뱀주사위 방의 맵(`gym`…·`random`)이고 다른 게임은 nil이다.
-    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?, archeryVenue: String?) async throws -> UUID
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState
     func leaveRoom(_ id: UUID) async throws
     func roomState(_ id: UUID) async throws -> RoomState
@@ -98,13 +98,13 @@ final class RoomStore {
         }
     }
 
-    func create(game: GameID, title: String, stake: Int, capacity: Int = 2, password: String?, snakesMap: SnakesMapChoice? = nil) async throws {
+    func create(game: GameID, title: String, stake: Int, capacity: Int = 2, password: String?, snakesMap: SnakesMapChoice? = nil, archeryVenue: String? = nil) async throws {
         // 서버는 코드 포인트로 센다. 겹친 이모지처럼 한 글자로 보여도 길 수 있어 같은 방식으로 미리 막는다.
         guard (1...20).contains(title.trimmingCharacters(in: .whitespaces).unicodeScalars.count) else {
             throw SupabaseService.ServiceError.invalidTitle
         }
         let id = try await backend.createRoom(game: game.rawValue, title: title, stake: stake, capacity: capacity, password: password,
-                                              snakesMap: snakesMap?.wire)
+                                              snakesMap: snakesMap?.wire, archeryVenue: archeryVenue)
         room = try await backend.roomState(id)
     }
 
@@ -222,18 +222,19 @@ extension SupabaseService: RoomBackend {
     /// 앉는 RPC마다 싣는 게임별 규칙 버전. 서버가 좌석에 그 방 게임의 것을 적는다.
     private var rulesVersionsParameter: AnyJSON { .object(Self.rulesVersions.mapValues { .integer($0) }) }
 
-    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID {
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?, archeryVenue: String? = nil) async throws -> UUID {
         try await call("create_room", Self.createRoomParameters(game: game, title: title, stake: stake, capacity: capacity,
-                                                                password: password, snakesMap: snakesMap))
+                                                                password: password, snakesMap: snakesMap, archeryVenue: archeryVenue))
     }
 
     /// `create_room` 인자. 맵은 값이 있을 때만 싣는다(예전 서버와 다른 게임의 호출 모양을 그대로 둔다).
     static func createRoomParameters(game: String, title: String, stake: Int, capacity: Int, password: String?,
-                                     snakesMap: String?) -> [String: AnyJSON] {
+                                     snakesMap: String?, archeryVenue: String? = nil) -> [String: AnyJSON] {
         var params: [String: AnyJSON] = ["p_game": .string(game), "p_title": .string(title), "p_stake": .integer(stake),
                                          "p_capacity": .integer(capacity), "p_password": password.map { .string($0) } ?? .null,
                                          "p_rules_versions": .object(rulesVersions.mapValues { .integer($0) })]
         if let snakesMap { params["p_snakes_map"] = .string(snakesMap) }
+        if game == "archery", let archeryVenue { params["p_archery_venue"] = .string(archeryVenue) }
         return params
     }
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState {

@@ -349,9 +349,9 @@ final class AppContainer {
             // 고정 대기실의 3–4인 시작은 서버 없이 고정 판으로 열되, 실제 서버처럼 앱이 보낸 첫 로그를 쓴다(UI 시험).
             if fixtureRooms, row.seatCount > 2 { openFakeGroupMatch(scenario: "opening", roomID: row.roomId, startedLog: row.log) }
             else { _ = openSupabaseMatch(row) }
-        case .bot(let level)?:
+        case .bot(let level, let venue)?:
             roomGame = game
-            startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal)
+            startRoomBotGame(game, level: BotDifficulty(rawValue: level) ?? .normal, archeryVenue: venue)
         case .snakesBots(let computers, let map)?:
             roomGame = game
             startRoomSnakesBot(computers: computers, map: map)
@@ -492,13 +492,13 @@ final class AppContainer {
         launch(MatchRecord(mode: .versusBot(bots.first ?? .normal), participants: [.human(name: "나")] + bots.map { .bot($0) }, log: log))
     }
 
-    private func startRoomBotGame(_ game: GameID, level: BotDifficulty) {
+    private func startRoomBotGame(_ game: GameID, level: BotDifficulty, archeryVenue: String?) {
         switch game {
         case .yacht: startGame(mode: .versusBot(level))
         case .omok: startOmokBot(level)
         case .cuppong: startCupPongBot(level)
         case .alkkagi: startAlkkagiBot(level)
-        case .archery: startArcheryBot(level)
+        case .archery: startArcheryBot(level, venue: archeryVenue ?? "random")
         case .matgo: startMatgoBot(level)
         // 섯다 방의 사람 하나와 컴퓨터는 기기 안 판으로 연다(보상 없음).
         case .seotda: startRoomSeotdaBot(levels: [level])
@@ -1092,7 +1092,7 @@ final class AppContainer {
                                     var random = SystemRandomNumberGenerator()
                                     return ArcheryBot.move(for: state, level: .easy, using: &random)
                                 }, spectating: spectating, stake: stake, balances: balances)
-        match.archeryVenue = record.mode.isOnline ? nil : record.archeryVenue
+        match.archeryVenue = record.archeryVenue
         match.onFinished = { [weak self, weak match] in
             Task { await self?.records.reload() }
             if let match { Task { await self?.trackMoney(match) } }
@@ -1260,8 +1260,10 @@ final class AppContainer {
             if case .playingArchery(let match) = status, match.mode == .online(matchID: row.id.uuidString), match.isSpectating == spectating { return true }
             guard let participants = boardParticipants(row, localUid: localUid, spectating: spectating) else { return false }
             onlineError = nil
-            return launchArchery(MatchRecord(game: Archery.id, mode: .online(matchID: row.id.uuidString),
-                                             participants: participants, moveLog: row.log),
+            var record = MatchRecord(game: Archery.id, mode: .online(matchID: row.id.uuidString),
+                                     participants: participants, moveLog: row.log)
+            record.archeryVenue = row.archeryVenue
+            return launchArchery(record,
                                  transport: transport, spectating: spectating, stake: row.stake, balances: balances(for: row.id))
         case .alkkagi:
             if case .playingAlkkagi(let match) = status, match.mode == .online(matchID: row.id.uuidString), match.isSpectating == spectating { return true }

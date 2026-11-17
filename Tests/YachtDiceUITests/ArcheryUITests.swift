@@ -76,6 +76,19 @@ final class ArcheryUITests: XCTestCase {
         }
     }
 
+    @MainActor func test_온라인_양쪽과_관전에서_서버_사로를_연다() {
+        for scenario in ["mine", "guest", "spectator"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-noPush", "-noGameCenter", "-resetMatch", "-fakeOnlineClock", "archery",
+                                   "-fakeClockScenario", scenario, "-fakeArcheryVenue", "snow"]
+            app.launch()
+            XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 20))
+            XCTAssertEqual(app.otherElements["archery.field"].value as? String, "snow")
+            capture(app, "archery-online-\(scenario)")
+            app.terminate()
+        }
+    }
+
     @MainActor
     private func shoot(_ app: XCUIApplication) {
         let bow = app.descendants(matching: .any)["archery.bow"]

@@ -55,9 +55,9 @@ struct LobbyScreen: View {
                 .accessibilityHidden(showingCreate || passwordRoom != nil)
                 if showingCreate {
                     DimmedPopup(onDismiss: { showingCreate = false }) {
-                        CreateRoomSheet(game: game, available: balance, defaultTitle: defaultTitle, onCancel: { showingCreate = false }) { title, stake, capacity, password, snakesMap in
+                        CreateRoomSheet(game: game, available: balance, defaultTitle: defaultTitle, onCancel: { showingCreate = false }) { title, stake, capacity, password, snakesMap, archeryVenue in
                             do {
-                                try await rooms.create(game: game, title: title, stake: stake, capacity: capacity, password: password, snakesMap: snakesMap)
+                                try await rooms.create(game: game, title: title, stake: stake, capacity: capacity, password: password, snakesMap: snakesMap, archeryVenue: archeryVenue)
                                 showingCreate = false
                                 container.showRoom(game)
                                 return nil

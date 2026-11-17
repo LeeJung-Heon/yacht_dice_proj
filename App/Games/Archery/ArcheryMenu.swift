@@ -76,7 +76,7 @@ struct ArcheryMenu: View {
 
     private var venuePicker: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("로컬·컴퓨터 대전 사로 · 온라인·토너먼트는 자동 선택")
+            Text("온라인·토너먼트는 방에서 고른 사로")
                 .font(.caption).foregroundStyle(theme.ivory)
                 .fixedSize(horizontal: false, vertical: true)
             MenuMapPicker(keys: ["random"] + ArcheryVenue.allCases.map(\.rawValue),

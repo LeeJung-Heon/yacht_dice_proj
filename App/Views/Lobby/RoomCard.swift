@@ -27,6 +27,10 @@ struct RoomCard: View {
                 .font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
                 .lineLimit(2).multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if game == .archery {
+                Text(room.archeryVenue.flatMap(ArcheryVenue.init(rawValue:))?.title ?? "무작위")
+                    .font(.caption.weight(.semibold)).foregroundStyle(theme.inkSecondary)
+            }
             if game == .snakes {
                 Text(SnakesRoomMap.title(room.snakesMap)).font(.caption.weight(.semibold)).foregroundStyle(theme.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -58,6 +62,7 @@ struct RoomCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([room.title, "\(room.seated)/\(room.capacity)명", game == .seotda ? SeotdaStakeLabel.reading(room.stake) : game == .matgo ? MatgoStakeLabel.reading(room.stake) : "판돈 \(Won.text(room.stake))",
                              game == .snakes ? SnakesRoomMap.title(room.snakesMap) : nil,
+                             game == .archery ? (room.archeryVenue.flatMap(ArcheryVenue.init(rawValue:))?.title ?? "무작위") : nil,
                              tournament ? "토너먼트" : nil, room.locked ? "비밀번호 방" : nil,
                              room.tone == .full ? "꽉 찬 방" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)

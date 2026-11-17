@@ -48,9 +48,12 @@ struct MatchRow: Codable, Equatable, Sendable {
     var bracketGame: Int?
     /// 판돈. 맞고는 점당 금액이다. 판돈 없는 판은 nil.
     var stake: Int?
+    /// 서버에서 정한 사로다. 앱의 행 쓰기에는 싣지 않는다.
+    var archeryVenue: String?
 
     enum CodingKeys: String, CodingKey {
         case id, code, log, status, totals, game, opening, clock
+        case archeryVenue = "archery_venue"
         case endReason = "end_reason"
         case hostUid = "host_uid", guestUid = "guest_uid"
         case hostName = "host_name", guestName = "guest_name"
@@ -111,6 +114,7 @@ struct MatchRow: Codable, Equatable, Sendable {
         tournamentId = try c.decodeIfPresent(UUID.self, forKey: .tournamentId)
         bracketGame = try c.decodeIfPresent(Int.self, forKey: .bracketGame)
         stake = try c.decodeIfPresent(Int.self, forKey: .stake)
+        archeryVenue = try c.decodeIfPresent(String.self, forKey: .archeryVenue)
     }
 
     /// Supabase는 `2026-09-10T01:02:03.456789+00:00`처럼 소수 초까지 준다. 없는 형태도 받아 준다.

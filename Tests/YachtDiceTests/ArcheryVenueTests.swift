@@ -143,5 +143,23 @@ struct ArcheryVenueTests {
             #expect(ArcheryVenue.resolve(seed: try #require(match.state.seed), selected: match.archeryVenue) == .coast)
         }
     }
+    @MainActor @Test func 서버_사로는_온라인_양쪽과_관전에_적용된다() throws {
+        let host = UUID(), guest = UUID()
+        let log = MoveLog<Archery>(opening: .init(firstSeat: 0, seed: 19))
+        let row = MatchRow(id: UUID(), code: "000000", hostUid: host, guestUid: guest, hostName: "가", guestName: "나",
+                           log: try log.encoded(), eventCount: 0, status: "playing", totals: nil, turnSeat: 0, game: "archery")
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(row)) as? [String: Any])
+        json["archery_venue"] = "snow"
+        let selected = try JSONDecoder().decode(MatchRow.self, from: JSONSerialization.data(withJSONObject: json))
+        for (uid, spectating) in [(host,false),(guest,false),(UUID(),true)] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let container = AppContainer(store: MatchStore(directory: directory), arguments: ["-noGameCenter", "-noPush"])
+            defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
+            #expect(container.openFakeOnlineClock(row: selected, localUid: uid, spectating: spectating) != nil)
+            guard case .playingArchery(let match) = container.status else { Issue.record("온라인 판을 열지 못했다"); continue }
+            #expect(match.archeryVenue == "snow")
+            #expect(ArcheryVenue.resolve(seed: try #require(match.state.seed), selected: match.archeryVenue) == .snow)
+        }
+    }
 
 }

@@ -22,7 +22,7 @@ final class RecordingRoomBackend: RoomBackend {
         return lobbyResult
     }
     var createdMaps: [String?] = []
-    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID {
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?, archeryVenue: String? = nil) async throws -> UUID {
         createdMaps.append(snakesMap); return current.id
     }
     func joinRoom(_ id: UUID, password: String?) async throws -> RoomState { current }
@@ -81,6 +81,38 @@ struct RoomStoreTests {
     """#
 
     private func state() throws -> RoomState { try JSONDecoder().decode(RoomState.self, from: Data(Self.json.utf8)) }
+
+    @Test func 활쏘기_방의_사로와_구형_응답을_해독한다() throws {
+        #expect(try state().archeryVenue == nil)
+        let json = Self.json.replacingOccurrences(of: #""game":"yacht""#, with: #""game":"archery","archeryVenue":"snow""#)
+        #expect(try JSONDecoder().decode(RoomState.self, from: Data(json.utf8)).archeryVenue == "snow")
+        let lobby = #"{"id":"10000000-0000-4000-8000-000000000001","title":"사로","capacity":2,"seated":1,"stake":10000,"locked":false,"status":"waiting""#
+        #expect(try JSONDecoder().decode(LobbyRoom.self, from: Data((lobby + "}").utf8)).archeryVenue == nil)
+        #expect(try JSONDecoder().decode(LobbyRoom.self, from: Data((lobby + #","archeryVenue":"coast"}"#).utf8)).archeryVenue == "coast")
+        let params = SupabaseService.createRoomParameters(game: "archery", title: "사로", stake: 10000, capacity: 2,
+                                                        password: nil, snakesMap: nil, archeryVenue: "snow")
+        #expect(params["p_archery_venue"] == .string("snow"))
+    }
+
+    @Test func 컴퓨터_응답은_메뉴_선택보다_우선한다() async throws {
+        let previous = UserDefaults.standard.object(forKey: "archery.venue")
+        defer { UserDefaults.standard.set(previous, forKey: "archery.venue") }
+        UserDefaults.standard.set("forest", forKey: "archery.venue")
+        for venue in ["snow", "random", "null"] {
+            let json = Self.json.replacingOccurrences(of: #""game":"yacht""#, with: #""game":"archery""#)
+            let backend = RecordingRoomBackend(state: try JSONDecoder().decode(RoomState.self, from: Data(json.utf8)))
+            let value = venue == "null" ? "null" : "\"\(venue)\""
+            backend.startResult = try JSONDecoder().decode(RoomStartResponse.self,
+                from: Data("{\"kind\":\"bot\",\"level\":\"normal\",\"archeryVenue\":\(value)}".utf8))
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let container = AppContainer(store: MatchStore(directory: directory), arguments: ["-noPush", "-noGameCenter"], roomBackend: backend)
+            defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
+            await container.rooms.resume(backend.current.id)
+            try await container.startRoom()
+            guard case .playingArchery(let match) = container.status else { Issue.record("컴퓨터 판을 열지 못했다"); continue }
+            #expect(match.archeryVenue == (venue == "null" ? "random" : venue))
+        }
+    }
 
     @Test func 뱀주사위_기기_판_응답은_컴퓨터_수와_맵을_준다() throws {
         let one = try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"normal","map":"ice"}"#.utf8))
