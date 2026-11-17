@@ -784,7 +784,8 @@ final class LobbyUITests: XCTestCase {
             XCTAssertTrue(element(app, "room.title").exists)
             start.tap()
             XCTAssertTrue(confirm.waitForExistence(timeout: 5)); revealRoomItem(app, confirm); confirm.tap()
-            XCTAssertTrue(element(app, "archery.field").waitForExistence(timeout: 15), "확인 뒤 기존 시작 동작으로 이어지지 않았다")
+            // 선공과 씨앗이 정해지기 전에는 들판 대신 가위바위보가 열린다.
+            XCTAssertTrue(app.buttons["opening.hand.rock"].waitForExistence(timeout: 15), "확인 뒤 대진 판의 가위바위보가 열리지 않았다")
             app.terminate()
         }
     }

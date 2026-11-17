@@ -34,7 +34,7 @@ extension AppContainer {
         if game == .archery, let index = args.firstIndex(of: "-fakeArcheryVenue"), args.indices.contains(index + 1) {
             row.archeryVenue = args[index + 1]
         }
-        guard let transport = openFakeOnlineClock(row: row, localUid: host, spectating: scenario == "spectator") else { return }
+        guard let transport = openFakeOnlineClock(row: row, localUid: scenario == "guest" ? row.guestUid! : host, spectating: scenario == "spectator") else { return }
         #if DEBUG
         if game == .archery, scenario == "opponent", ProcessInfo.processInfo.arguments.contains("-archeryLoadIncoming") {
             Task {

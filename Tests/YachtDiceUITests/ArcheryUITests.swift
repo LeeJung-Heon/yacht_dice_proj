@@ -77,7 +77,7 @@ final class ArcheryUITests: XCTestCase {
     }
 
     @MainActor func test_온라인_양쪽과_관전에서_서버_사로를_연다() {
-        for scenario in ["mine", "opponent", "spectator"] {
+        for scenario in ["mine", "guest", "spectator"] {
             let app = XCUIApplication()
             app.launchArguments = ["-noPush", "-noGameCenter", "-resetMatch", "-fakeOnlineClock", "archery",
                                    "-fakeClockScenario", scenario, "-fakeArcheryVenue", "snow"]
