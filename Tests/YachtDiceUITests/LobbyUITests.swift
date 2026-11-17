@@ -45,6 +45,31 @@ final class LobbyUITests: XCTestCase {
     }
 
     @MainActor
+    func test_활쏘기_방_사로를_고르고_컴퓨터_판을_연다() {
+        let app = launch(["-fakeLobby", "-archery.venue", "forest"])
+        openLobby(app, game: "archery")
+        XCTAssertTrue(app.buttons["lobby.room.\(Self.roomIDs[0])"].label.contains("해 질 녘"))
+        capture(app, "archery-room-lobby")
+        app.buttons["lobby.create"].tap()
+        XCTAssertTrue(app.buttons["create.archeryVenue.forest"].isSelected)
+        app.buttons["create.archeryVenue.dusk"].tap()
+        capture(app, "archery-room-create")
+        let submit = app.buttons["create.submit"]
+        reveal(app, submit); submit.tap()
+        let venue = element(app, "room.archeryVenue")
+        XCTAssertTrue(venue.waitForExistence(timeout: 8))
+        XCTAssertEqual(venue.label, "해 질 녘")
+        capture(app, "archery-room-waiting")
+        app.buttons["room.seat.1.bot"].tap()
+        app.buttons["room.bot.normal"].tap()
+        app.buttons["room.start"].tap()
+        app.finishOpening(local: false)
+        XCTAssertTrue(app.otherElements["archery.field"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.otherElements["archery.field"].value as? String, "dusk")
+        capture(app, "archery-room-field")
+    }
+
+    @MainActor
     func test_돈이_모자라면_방_만들기에서_필요한_돈을_읽는다() {
         let app = launch(["-fakeLobby", "-fakeWalletBalance", "5000"])
         openLobby(app, game: "matgo")

@@ -38,6 +38,7 @@ struct LobbyRoom: Decodable, Identifiable, Equatable, Sendable {
     let status: String
     /// 뱀주사위 방의 맵(`gym`…·`random`). 다른 게임과 21b 전 서버는 싣지 않는다.
     var snakesMap: String? = nil
+    var archeryVenue: String? = nil
 
     var isFull: Bool { seated >= capacity || status == "playing" }
     /// 테두리 색: 꽉 찼거나 시작된 방, 비밀번호 방, 바로 들어갈 수 있는 방.
@@ -85,6 +86,7 @@ struct RoomState: Decodable, Equatable, Sendable {
     var currentTournament: UUID? = nil
     /// 뱀주사위 방의 맵(`gym`…·`random`).
     var snakesMap: String? = nil
+    var archeryVenue: String? = nil
 
     var isPlaying: Bool { status == "playing" }
     func seat(of uid: UUID?) -> RoomSeat? { seats.first { $0.uid == uid && uid != nil } }
@@ -106,6 +108,7 @@ struct RoomInvite: Decodable, Identifiable, Equatable, Sendable {
     let stake: Int
     /// 뱀주사위 방의 맵.
     var snakesMap: String? = nil
+    var archeryVenue: String? = nil
 }
 
 /// 초대 검색 결과(`search_accounts`).
@@ -125,13 +128,13 @@ enum RoomStartResponse: Decodable, Equatable, Sendable {
     case match(MatchRow)
     /// 서버가 대진을 뽑아 두 준결승을 연 토너먼트(`kind` "tournament").
     case tournament(TournamentState)
-    case bot(level: String)
+    case bot(level: String, archeryVenue: String? = nil)
     /// 3–4인 방에 사람이 하나뿐이면 컴퓨터 여럿과의 로컬 판이다(좌석 순서의 컴퓨터 단계).
     case bots(levels: [String])
     /// 뱀주사위 방에 사람이 하나뿐이면 서버가 정한 맵(무작위면 서버가 뽑았다)과 컴퓨터 수로 여는 기기 판이다.
     case snakesBots(computers: Int, map: Snakes.MapID)
 
-    private enum Keys: String, CodingKey { case kind, match, level, bots, tournament, map }
+    private enum Keys: String, CodingKey { case kind, match, level, bots, tournament, map, archeryVenue }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         let kind = try c.decode(String.self, forKey: .kind)
@@ -143,7 +146,7 @@ enum RoomStartResponse: Decodable, Equatable, Sendable {
             } else if let levels = try c.decodeIfPresent([String].self, forKey: .bots) {
                 self = .bots(levels: levels)
             } else {
-                self = .bot(level: try c.decode(String.self, forKey: .level))
+                self = .bot(level: try c.decode(String.self, forKey: .level), archeryVenue: try c.decodeIfPresent(String.self, forKey: .archeryVenue))
             }
         } else {
             self = .match(try c.decode(MatchRow.self, forKey: .match))

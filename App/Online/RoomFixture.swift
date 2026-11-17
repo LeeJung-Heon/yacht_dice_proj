@@ -116,7 +116,7 @@ final class FixtureRoomBackend: RoomBackend {
             s = RoomState(id: s.id, game: s.game, title: s.title, capacity: s.capacity, stake: s.stake, locked: s.locked, status: s.status,
                           hostUid: s.hostUid, currentMatch: s.currentMatch,
                           seats: s.seats.map { $0.uid == Self.other ? Self.updated($0, ready: true) : $0 }, currentTournament: s.currentTournament,
-                          snakesMap: s.snakesMap)
+                          snakesMap: s.snakesMap, archeryVenue: s.archeryVenue)
             state = s
         }
         return s
@@ -131,7 +131,7 @@ final class FixtureRoomBackend: RoomBackend {
         let s = try current()
         state = RoomState(id: s.id, game: s.game, title: s.title, capacity: s.capacity, stake: stake ?? s.stake, locked: s.locked,
                           status: status ?? s.status, hostUid: s.hostUid, currentMatch: nil, seats: seats ?? s.seats,
-                          currentTournament: tournament ?? s.currentTournament, snakesMap: s.snakesMap)
+                          currentTournament: tournament ?? s.currentTournament, snakesMap: s.snakesMap, archeryVenue: s.archeryVenue)
         return state!
     }
 
@@ -161,13 +161,14 @@ final class FixtureRoomBackend: RoomBackend {
         let stake = options.contains(raw) ? raw : options.last { $0 <= raw } ?? options[0]
         return LobbyRoom(id: room.id, title: room.title, capacity: supported ? room.capacity : 2,
                          seated: supported ? room.seated : 1, stake: stake,
-                         locked: room.locked, status: room.status, snakesMap: game == "snakes" ? maps[index % maps.count] : nil)
+                         locked: room.locked, status: room.status, snakesMap: game == "snakes" ? maps[index % maps.count] : nil,
+                         archeryVenue: game == "archery" ? ["dusk", "forest", "snow", "coast", "random"][index % 5] : nil)
     }
 
-    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?) async throws -> UUID {
+    func createRoom(game: String, title: String, stake: Int, capacity: Int, password: String?, snakesMap: String?, archeryVenue: String? = nil) async throws -> UUID {
         state = RoomState(id: Self.roomID, game: game, title: title, capacity: capacity, stake: stake, locked: password != nil,
                           status: "waiting", hostUid: Self.me, currentMatch: nil, seats: [Self.seat(0, me: true, ready: true)],
-                          snakesMap: snakesMap)
+                          snakesMap: snakesMap, archeryVenue: archeryVenue)
         return Self.roomID
     }
 
@@ -184,7 +185,7 @@ final class FixtureRoomBackend: RoomBackend {
             }
             state = RoomState(id: room.id, game: lobbyGame, title: room.title, capacity: room.capacity, stake: room.stake,
                               locked: room.locked, status: room.status, hostUid: Self.other, currentMatch: nil, seats: seats,
-                              snakesMap: room.snakesMap)
+                              snakesMap: room.snakesMap, archeryVenue: room.archeryVenue)
         } else {
             state = Self.makeState(hostIsMe: false, otherReady: false, stake: 100_000)
         }
@@ -252,7 +253,7 @@ final class FixtureRoomBackend: RoomBackend {
                                                   bot: $0.botLevel, dropped: false, rank: nil) }
             return .match(row)
         }
-        return .bot(level: s.seats.first(where: \.isBot)?.botLevel ?? "normal")
+        return .bot(level: s.seats.first(where: \.isBot)?.botLevel ?? "normal", archeryVenue: s.archeryVenue)
     }
 
     func finishBot(_ id: UUID) async throws {

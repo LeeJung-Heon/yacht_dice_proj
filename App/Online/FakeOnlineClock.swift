@@ -30,7 +30,11 @@ extension AppContainer {
         var row = MatchRow(id: UUID(), code: "000000", hostUid: host, guestUid: UUID(), hostName: "나", guestName: "상대",
                            log: log, eventCount: 0, status: "playing", totals: nil, turnSeat: actor, game: game.rawValue)
         row.stake = 100_000
-        guard let transport = openFakeOnlineClock(row: row, localUid: host) else { return }
+        let args = ProcessInfo.processInfo.arguments
+        if game == .archery, let index = args.firstIndex(of: "-fakeArcheryVenue"), args.indices.contains(index + 1) {
+            row.archeryVenue = args[index + 1]
+        }
+        guard let transport = openFakeOnlineClock(row: row, localUid: host, spectating: scenario == "spectator") else { return }
         #if DEBUG
         if game == .archery, scenario == "opponent", ProcessInfo.processInfo.arguments.contains("-archeryLoadIncoming") {
             Task {

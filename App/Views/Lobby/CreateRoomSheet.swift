@@ -7,13 +7,14 @@ struct CreateRoomSheet: View {
     let available: Int?
     let defaultTitle: String
     let onCancel: () -> Void
-    let onCreate: (_ title: String, _ stake: Int, _ capacity: Int, _ password: String?, _ snakesMap: SnakesMapChoice?) async -> String?
+    let onCreate: (_ title: String, _ stake: Int, _ capacity: Int, _ password: String?, _ snakesMap: SnakesMapChoice?, _ archeryVenue: String?) async -> String?
     @Environment(\.theme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var title = ""
     @State private var stake = 100_000
     @State private var capacity = 2
     @State private var snakesMap = SnakesMapChoice.map(.gym)
+    @State private var archeryVenue = UserDefaults.standard.string(forKey: "archery.venue") ?? "random"
     @State private var locked = false
     @State private var password = ""
     @State private var busy = false
@@ -47,6 +48,7 @@ struct CreateRoomSheet: View {
                     .accessibilityIdentifier("createRoom.shortfall")
             }
             if game == .snakes { field("맵") { mapPicker } }
+            if game == .archery { field("사로") { venuePicker } }
             field("인원 수") {
                 (dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                     ForEach(RoomCapacity.options(for: game), id: \.self) { count in
@@ -90,7 +92,7 @@ struct CreateRoomSheet: View {
                     busy = true
                     Task {
                         message = await onCreate(title.trimmingCharacters(in: .whitespaces), stake, capacity, locked ? password : nil,
-                                                 game == .snakes ? snakesMap : nil)
+                                                 game == .snakes ? snakesMap : nil, game == .archery ? archeryVenue : nil)
                         busy = false
                     }
                 } label: { Text("방 만들기").frame(maxWidth: .infinity).brassButton(prominent: true) }
@@ -111,6 +113,19 @@ struct CreateRoomSheet: View {
     }
 
     private let fieldMetrics = ConcentricCard(innerRadius: 12, inset: 10)
+
+    private var venuePicker: some View {
+        MenuMapPicker(keys: ["random"] + ArcheryVenue.allCases.map(\.rawValue),
+                      selection: $archeryVenue, identifier: "create.archeryVenues", itemPrefix: "create.archeryVenue",
+                      title: { ArcheryVenue(rawValue: $0)?.title ?? "무작위" }) { key in
+            if let url = Bundle.main.url(forResource: "\(key)-thumb", withExtension: "jpg"),
+               let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "shuffle").frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.leather)
+            }
+        }
+    }
 
     private var mapPicker: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {

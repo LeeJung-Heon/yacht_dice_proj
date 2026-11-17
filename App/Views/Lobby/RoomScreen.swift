@@ -203,6 +203,11 @@ struct RoomScreen: View {
                     }
                 }
             }
+            if game == .archery {
+                Text(room.archeryVenue.flatMap(ArcheryVenue.init(rawValue:))?.title ?? "무작위")
+                    .font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
+                    .accessibilityIdentifier("room.archeryVenue")
+            }
             if game == .snakes {
                 Text(SnakesRoomMap.title(room.snakesMap)).font(.subheadline.weight(.heavy)).foregroundStyle(theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
