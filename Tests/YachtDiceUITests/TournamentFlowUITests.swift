@@ -131,10 +131,36 @@ final class TournamentFlowUITests: XCTestCase {
         let ready = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: react)
         wait(for: [ready], timeout: 5)
         XCTAssertEqual(element(app, "tournament.band").label, "결승, 상금 20만 원")
+        XCTAssertTrue(element(app, "archery.field").waitForExistence(timeout: 10))
+        XCTAssertEqual(element(app, "archery.field").value as? String, "dusk")
         let leave = app.buttons["tournament.match.leave"]
         XCTAssertTrue(leave.isHittable)
         leave.tap()
         XCTAssertTrue(element(app, "room.title").waitForExistence(timeout: 8))
+    }
+
+    @MainActor func test_관전_로딩이_끝나도_반응_입력을_유지한다() {
+        for venue in ["dusk", "snow", "coast"] {
+            let app = launch("eliminated", extra: ["-archeryLoadDelay", "15000", "-fakeArcheryVenue", venue])
+            start(app)
+            XCTAssertTrue(app.buttons["tournament.watch"].waitForExistence(timeout: 15))
+            app.buttons["tournament.watch"].tap()
+            let cover = element(app, "archery.loading")
+            XCTAssertTrue(cover.waitForExistence(timeout: 8))
+            let react = app.buttons["spectator.react"]
+            XCTAssertTrue(react.isHittable)
+            react.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(cover.exists, "로딩 중 입력을 열어야 한다")
+            XCTAssertTrue(cover.waitForNonExistence(timeout: 20))
+            XCTAssertEqual(element(app, "archery.field").value as? String, venue)
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "로딩 완료 후에도 입력 초점을 유지해야 한다")
+            capture(app, "spectator-loading-ready-keyboard-\(venue)")
+            app.typeText("👏")
+            XCTAssertFalse(react.isEnabled)
+            capture(app, "spectator-field-ready-\(venue)")
+            app.terminate()
+        }
     }
 
     @MainActor func test_준결승을_이기고_기다리는_동안_대기실로_나갔다가_돌아온다() {

@@ -61,24 +61,9 @@ struct ArcheryScreen: View {
             if let tournament {
                 TournamentMatchHeader(context: tournament) { match.sendReaction($0) }
             }
-            header
-            seats.zIndex(1)
-            if match.outcome != nil && (phase == .aim || match.serverEnd != nil) {
-                ScrollView { resultCard.padding(.horizontal, 16).padding(.bottom, 16) }
-            } else {
-                if let scene { field(scene: scene) } else { Color.clear }
-                rounds.padding(.horizontal, 16).padding(.bottom, 8)
-            }
+            gameContent
         }
-        .allowsHitTesting(loading.ready || match.outcome != nil)
-        .accessibilityHidden(!loading.ready && match.outcome == nil)
         .background { FeltBackground() }
-        .overlay {
-            if match.outcome == nil {
-                ArcheryLoadingOverlay(loading: loading, venue: venue, reduced: reduceMotion,
-                                      leaving: showingTournamentLeave, leave: requestReturn)
-            }
-        }
         .preferredColorScheme(loading.visible && (venue == .snow || venue == .coast) ? .light : .dark)
         .preference(key: LightGameSurfacePreference.self, value: loading.visible && (venue == .snow || venue == .coast))
         .ignoresSafeArea(.keyboard)
@@ -89,8 +74,12 @@ struct ArcheryScreen: View {
         .tournamentMatchTypeSize(tournament)
         .tournamentLeaveConfirmation(isPresented: $showingTournamentLeave, onLeave: onReturn)
         .task(id: "\(match.log.needsOpening)-\(match.state.seed.map(String.init) ?? "opening")-\(loading.attempt)") {
-            guard scene == nil, match.outcome == nil else { return }
-            guard !match.log.needsOpening, match.state.seed != nil else { return }
+            guard match.outcome == nil else { return }
+            guard spectating || (!match.log.needsOpening && match.state.seed != nil) else { return }
+            let venue = venue
+            guard scene?.venue != venue else { return }
+            // 관전은 열기 전에도 들판을 보이며, 씨앗이 정해져 사로가 바뀌면 다시 준비한다.
+            scene = nil
             loading.begin()
             do {
                 #if DEBUG
@@ -138,6 +127,27 @@ struct ArcheryScreen: View {
                 aim.cancel(); scene?.showPrediction(nil)
                 match.publishLive(aim.live)
             } else { Task { await match.resync() } }
+        }
+    }
+
+    private var gameContent: some View {
+        VStack(spacing: 12) {
+            header
+            seats.zIndex(1)
+            if match.outcome != nil && (phase == .aim || match.serverEnd != nil) {
+                ScrollView { resultCard.padding(.horizontal, 16).padding(.bottom, 16) }
+            } else {
+                if let scene { field(scene: scene).id(ObjectIdentifier(scene)) } else { Color.clear }
+                rounds.padding(.horizontal, 16).padding(.bottom, 8)
+            }
+        }
+        .allowsHitTesting(loading.ready || match.outcome != nil)
+        .accessibilityHidden(!loading.ready && match.outcome == nil)
+        .overlay {
+            if match.outcome == nil {
+                ArcheryLoadingOverlay(loading: loading, venue: venue, reduced: reduceMotion,
+                                      leaving: showingTournamentLeave, modal: !spectating, leave: requestReturn)
+            }
         }
     }
 
