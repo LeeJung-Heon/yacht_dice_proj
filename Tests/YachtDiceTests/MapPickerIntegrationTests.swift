@@ -5,7 +5,7 @@ import GameCore
 
 @MainActor @Suite(.serialized)
 struct MapPickerIntegrationTests {
-    @Test func 보상_표와_방의_컴퓨터_경기도_메뉴_사로를_쓴다() async throws {
+    @Test func 보상_표는_메뉴_사로를_방의_컴퓨터_경기는_방_사로를_쓴다() async throws {
         let old = UserDefaults.standard.object(forKey: "archery.venue")
         defer { UserDefaults.standard.set(old, forKey: "archery.venue") }
         UserDefaults.standard.set("snow", forKey: "archery.venue")
@@ -22,7 +22,9 @@ struct MapPickerIntegrationTests {
         guard case .playingArchery(let menuMatch) = container.status else { Issue.record("메뉴 경기가 없다"); return }
         #expect(menuMatch.archeryVenue == "snow")
         container.returnToMenu()
-        try await container.rooms.create(game: .archery, title: "사로 검증", stake: 10000, password: nil)
+        // 대기실 컴퓨터 경기는 메뉴 저장값이 아니라 방에서 고른 사로를 쓴다.
+        UserDefaults.standard.set("forest", forKey: "archery.venue")
+        try await container.rooms.create(game: .archery, title: "사로 검증", stake: 10000, password: nil, archeryVenue: "snow")
         try await container.rooms.addBot(level: "easy")
         try await container.startRoom()
         guard case .playingArchery(let roomMatch) = container.status else { Issue.record("방 경기가 없다"); return }
