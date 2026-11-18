@@ -97,6 +97,7 @@ struct ArcheryLoadingOverlay: View {
     let venue: ArcheryVenue
     let reduced: Bool
     let leaving: Bool
+    var modal = true
     let leave: () -> Void
 
     var body: some View {
@@ -110,7 +111,7 @@ struct ArcheryLoadingOverlay: View {
                     ArcheryLoadingIndicator(accent: palette.accent, reduced: reduced)
                 }
                 .opacity(loading.opacity).transition(.identity).zIndex(1)
-                .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
+                .accessibilityElement(children: .contain).accessibilityAddTraits(modal ? .isModal : [])
                 .accessibilityHidden(leaving)
                 .accessibilityLabel("\(venue.title) 사로를 준비하고 있다")
                 .accessibilityIdentifier("archery.loading")

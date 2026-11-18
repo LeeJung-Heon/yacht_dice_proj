@@ -18,10 +18,16 @@ final class FixtureTournamentBackend: TournamentBackend {
     private var finalOpenedAt: ContinuousClock.Instant?
     private let game: String
     private var matchFailures: Int
+    private let archeryVenue: String?
 
     init(arguments: [String], game: String = "archery") {
         flow = Self.flow(in: arguments)
         self.game = game
+        if let index = arguments.firstIndex(of: "-fakeArcheryVenue"), arguments.indices.contains(index + 1) {
+            archeryVenue = arguments[index + 1]
+        } else {
+            archeryVenue = nil
+        }
         if let index = arguments.firstIndex(of: "-fakeTournamentMatchFailures"), arguments.indices.contains(index + 1) {
             matchFailures = Int(arguments[index + 1]) ?? 0
         } else {
@@ -134,8 +140,9 @@ final class FixtureTournamentBackend: TournamentBackend {
 
     func match(_ id: UUID) async throws -> MatchRow {
         if matchFailures > 0 { matchFailures -= 1; throw URLError(.notConnectedToInternet) }
-        guard let row = Self.row(id, flow: flow, game: game) else { throw SupabaseService.ServiceError.roomNotFound }
+        guard var row = Self.row(id, flow: flow, game: game) else { throw SupabaseService.ServiceError.roomNotFound }
         if flow == .spectatorChampion, id == Self.finalID, finalOpenedAt == nil { finalOpenedAt = .now }
+        if game == "archery" { row.archeryVenue = archeryVenue }
         return row
     }
 
