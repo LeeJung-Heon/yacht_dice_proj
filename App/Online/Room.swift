@@ -18,8 +18,8 @@ enum RoomCapacity {
         case .seotda: [2, 3, 4]
         // 뱀주사위 방은 21b에서 연다. 2–4인이다.
         case .snakes: [2, 3, 4]
-        // 사과 게임은 기기 안 전용이라 방을 열지 않는다.
-        case .apple: []
+        // 사과 게임 방은 2–4인이다(컴퓨터 좌석과 토너먼트는 없다).
+        case .apple: [2, 3, 4]
         }
     }
 

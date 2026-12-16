@@ -14,8 +14,6 @@ enum StakeRules {
         switch game {
         case .matgo: matgoPointValues
         case .seotda: seotdaStakes
-        // 사과 게임은 기기 안 전용이라 판돈이 없다.
-        case .apple: []
         default: stakes
         }
     }

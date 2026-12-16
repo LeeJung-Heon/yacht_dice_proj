@@ -301,6 +301,8 @@ final class SupabaseService {
         case Seotda.id: data = try JSONEncoder().encode(["rulesVersion": Seotda.rulesVersion])
         // 뱀주사위 방도 서버가 로그(맵·판)를 정한다.
         case Snakes.id: data = try JSONEncoder().encode(["rulesVersion": Snakes.rulesVersion])
+        // 사과 게임 방은 서버가 판을 만든다(서버는 이 로그를 쓰지 않는다).
+        case AppleGame.id: data = try JSONEncoder().encode(["rulesVersion": AppleGame.rulesVersion])
         default: throw ServiceError.unsupportedGame
         }
         return try JSONDecoder().decode(JSONValue.self, from: data)
@@ -311,7 +313,7 @@ final class SupabaseService {
     static var rulesVersions: [String: Int] {
         ["yacht": MatchLog.rulesVersion, Omok.id: Omok.rulesVersion, CupPong.id: CupPong.rulesVersion,
          Alkkagi.id: Alkkagi.rulesVersion, Archery.id: Archery.rulesVersion, Matgo.id: Matgo.rulesVersion, Seotda.id: Seotda.rulesVersion,
-         Snakes.id: Snakes.rulesVersion]
+         Snakes.id: Snakes.rulesVersion, AppleGame.id: AppleGame.rulesVersion]
     }
 
     struct JoinRoomParameters: Encodable {

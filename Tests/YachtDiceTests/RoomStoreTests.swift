@@ -123,8 +123,9 @@ struct RoomStoreTests {
         #expect(try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"hard"}"#.utf8)) == .bot(level: "hard"))
     }
 
-    @Test func 초대는_뱀주사위까지_받는다() {
-        #expect(SupabaseService.myInvitesParameters == ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true)])
+    @Test func 초대는_사과_게임까지_받는다() {
+        #expect(SupabaseService.myInvitesParameters
+            == ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true), "p_apple": .bool(true)])
     }
 
     @Test("푸시 토큰은 이 앱이 아는 게임 목록을 함께 올린다(그 게임을 모르는 앱에는 초대 푸시를 보내지 않는다)")
@@ -154,7 +155,7 @@ struct RoomStoreTests {
     @Test("고정 로비의 방 판돈은 게임마다 고를 수 있는 판돈 안에 있다(섯다에 50만 원 방이 없다)")
     func 고정_로비의_판돈은_게임의_판돈_안이다() async throws {
         let fixture = FixtureRoomBackend(arguments: ["-fakeRooms", "-fakeLobby"])
-        for game in GameID.online {
+        for game in GameID.allCases {
             let rooms = try await fixture.lobby(game: game.rawValue, openSeat: false, noPassword: false, maxStake: nil)
             #expect(!rooms.isEmpty && rooms.allSatisfy { StakeRules.options(for: game).contains($0.stake) }, "\(game)")
         }

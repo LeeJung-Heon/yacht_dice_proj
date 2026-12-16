@@ -24,7 +24,7 @@ extension AppContainer {
             case .seotda: return
             // 뱀주사위의 온라인 판은 21b에서 연다.
             case .snakes: return
-            // 사과 게임은 기기 안에서만 한다.
+            // 사과 게임 온라인 판은 판 기록이 아니라 서버 스냅샷으로 움직여 이 가짜 시계로 열지 않는다.
             case .apple: return
             }
         } catch { return }

@@ -22,6 +22,7 @@ struct MissionAwardsModifier: ViewModifier {
         case .playingSnakes(let match): (ObjectIdentifier(match), .snakes)
         case .playingSnakesOnline(let match): (ObjectIdentifier(match), .snakes)
         case .playingApple(let match): (ObjectIdentifier(match), .apple)
+        case .playingAppleOnline(let match): (ObjectIdentifier(match), .apple)
         default: nil
         }
     }

@@ -271,7 +271,8 @@ extension SupabaseService: RoomBackend {
     }
     /// 인자 없는 호출(예전 앱)에는 맞고 초대가 없다. 이 앱은 맞고를 알므로 함께 받는다.
     /// 이 앱이 아는 게임의 초대를 모두 받는다고 알린다(예전 앱은 뱀주사위·섯다·맞고 초대를 받지 않는다).
-    static let myInvitesParameters: [String: AnyJSON] = ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true)]
+    static let myInvitesParameters: [String: AnyJSON] = ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true),
+                                                         "p_apple": .bool(true)]
     func myInvites() async throws -> [RoomInvite] { try await call("my_invites", Self.myInvitesParameters) }
     func respond(_ invite: UUID, accept: Bool) async throws -> RoomState? {
         try await call("respond_invite", ["p_invite": .string(invite.uuidString), "p_accept": .bool(accept), "p_tournaments": .bool(true),
