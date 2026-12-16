@@ -10,22 +10,35 @@ private final class AppleTestClock {
     var date = Date(timeIntervalSince1970: 1_000_000)
 }
 
-/// 앱 컨테이너가 사과 컴퓨터 대전의 표를 받고, 끝난 판을 지갑에 알리는 흐름. 고정 지갑은 단계마다 5천·1만 5천·4만 원을 준다.
+/// 앱 컨테이너가 사과 컴퓨터 대전의 표를 받고, 끝난 판이 이룬 미션과 컴퓨터 보상을 청구하는 흐름.
+/// 고정 지갑은 단계마다 5천·1만 5천·4만 원을 주고, 미션은 기록하는 서버로 청구한다.
 @MainActor
-@Suite("사과 게임 컴퓨터 보상", .serialized)
+@Suite("사과 게임 컴퓨터 보상과 미션", .serialized)
 struct AppleRewardTests {
     private static let ticketKey = "wallet.botTicket"
     private let clock = AppleTestClock()
 
-    private func makeContainer() throws -> (AppContainer, URL) {
+    private func makeContainer() throws -> (AppContainer, URL, RecordingMissionBackend) {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "apple-reward-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let missions = RecordingMissionBackend()
         let container = AppContainer(store: MatchStore(directory: directory), arguments: ["-noGameCenter", "-noPush", "-fakeWallet"],
-                                     missionBackend: RecordingMissionBackend(),
+                                     missionBackend: missions,
                                      missionDefaults: UserDefaults(suiteName: "apple.reward.\(UUID().uuidString)")!)
         // 앞선 테스트가 남긴 표를 지워 이번 판의 표만 본다.
         container.wallet.defaults.removeObject(forKey: Self.ticketKey)
-        return (container, directory)
+        return (container, directory, missions)
+    }
+
+    /// 6×5 판에서 사과를 딱 `apples`개 지우는 수가 있는 씨앗과 그 수.
+    private func seed(clearing apples: Int) throws -> (UInt64, AppleGame.Rect) {
+        for seed in UInt64(0)..<500 {
+            let board = AppleGame.initial(seed: seed, columns: 6, rows: 5)
+            if let move = AppleGame.validMoves(in: board).first(where: { AppleGame.apples(in: $0, of: board).count == apples }) {
+                return (seed, move)
+            }
+        }
+        throw CancellationError()
     }
 
     /// 6×5 판. 컴퓨터의 수 사이 간격을 정한다(길면 컴퓨터가 두지 않는다).
@@ -60,12 +73,12 @@ struct AppleRewardTests {
 
     @Test("단독 1등으로 이긴 판은 그 판의 표로 단계 보상을 청구하고 결과가 읽을 보상을 남긴다")
     func 이긴_판() async throws {
-        let (container, directory) = try makeContainer()
+        let (container, directory, missions) = try makeContainer()
         defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
         let m = match([.hard, .hard])
         container.launchApple(m)
         await until { ticket(container) != nil }
-        #expect(ticket(container) != nil)
+        let used = try #require(ticket(container))
         #expect(m.play(try #require(AppleGame.validMoves(in: m.boards[0]).first)))
         timeUp(m)
         #expect(m.wonAlone)
@@ -73,11 +86,54 @@ struct AppleRewardTests {
         // 컴퓨터 둘이어도 금액은 단계(어려움)만 본다.
         #expect(container.wallet.lastReward?.paid == 40_000)
         #expect(ticket(container) == nil)
+        // 어려움 상대에게 단독 1등이라 어려움 미션을 그 판의 표로 청구한다(사과 수와 점수는 판정 함수 그대로다).
+        await container.missions.settle()
+        let want = MissionJudge.apple(bestClear: m.bestClear, scores: m.scores, seat: 0, rivals: [.hardComputer, .hardComputer])
+        #expect(want.contains("apple.hard") && !want.contains("apple.medium"))
+        #expect(Set(missions.calls.map(\.mission)) == want && missions.calls.allSatisfy { $0.ticket == used && $0.match == nil })
+    }
+
+    @Test("보통 컴퓨터를 이긴 판은 보상을 받지만 어려움 미션은 없다")
+    func 보통_상대에게_이긴_판() async throws {
+        let (container, directory, missions) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
+        let (seed, move) = try seed(clearing: 3)
+        let m = match([.normal], seed: seed)
+        container.launchApple(m)
+        await until { ticket(container) != nil }
+        #expect(m.play(move) && m.bestClear == 3)
+        timeUp(m)
+        await until { container.wallet.lastReward != nil }
+        #expect(m.wonAlone && container.wallet.lastReward?.paid == 15_000)
+        await container.missions.settle()
+        #expect(missions.calls.isEmpty)
+    }
+
+    @Test("한 번에 사과 4개를 지우면 져도 쉬움 미션을 청구하고 3개는 아니다")
+    func 한_번에_네_개() async throws {
+        let (container, directory, missions) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
+        let (seed, move) = try seed(clearing: 4)
+        // 컴퓨터가 먼저 많이 지워 나는 진다.
+        let m = match([.easy], seed: seed, delay: .milliseconds(1))
+        container.launchApple(m)
+        await until { ticket(container) != nil }
+        let used = try #require(ticket(container))
+        #expect(m.play(move) && m.bestClear == 4)
+        await until { m.scores[1] > 4 }
+        timeUp(m)
+        #expect(!m.wonAlone)
+        await container.missions.settle()
+        await until { !missions.calls.isEmpty }
+        #expect(missions.calls == [.init(mission: "apple.easy", ticket: used, match: nil)])
+        #expect(container.missions.recent.map(\.id) == ["apple.easy"])
+        await until { ticket(container) == nil }
+        #expect(container.wallet.lastReward == nil)
     }
 
     @Test("진 판은 청구하지 않고 표를 버린다")
     func 진_판() async throws {
-        let (container, directory) = try makeContainer()
+        let (container, directory, missions) = try makeContainer()
         defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
         let m = match([.easy], delay: .milliseconds(1))
         container.launchApple(m)
@@ -87,13 +143,15 @@ struct AppleRewardTests {
         #expect(!m.wonAlone)
         await until { ticket(container) == nil }
         #expect(ticket(container) == nil && container.wallet.lastReward == nil)
+        await container.missions.settle()
+        #expect(missions.calls.isEmpty)
     }
 
     @Test("0점 동점과 같은 점수의 공동 1등은 이긴 것이 아니라 청구하지 않는다")
     func 동점() async throws {
-        let (container, directory) = try makeContainer()
+        let (container, directory, missions) = try makeContainer()
         defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
-        let zero = match([.normal])
+        let zero = match([.hard])
         container.launchApple(zero)
         await until { ticket(container) != nil }
         timeUp(zero)
@@ -103,7 +161,7 @@ struct AppleRewardTests {
 
         // 수가 하나뿐인 판을 나와 컴퓨터가 모두 지워 2:2로 끝난다(더 지울 수 없음).
         container.wallet.defaults.removeObject(forKey: Self.ticketKey)
-        let tie = match([.normal, .easy], seed: oneMoveSeed(), columns: 2, rows: 1, delay: .milliseconds(1))
+        let tie = match([.hard, .hard], seed: oneMoveSeed(), columns: 2, rows: 1, delay: .milliseconds(1))
         container.launchApple(tie)
         await until { ticket(container) != nil }
         let move = try #require(AppleGame.validMoves(in: tie.boards[0]).first)
@@ -112,38 +170,50 @@ struct AppleRewardTests {
         #expect(tie.scores == [2, 2, 2] && !tie.wonAlone)
         await until { ticket(container) == nil }
         #expect(ticket(container) == nil && container.wallet.lastReward == nil)
+        // 어려움 상대와 공동 1등이라 어려움 미션도 없다.
+        await container.missions.settle()
+        #expect(missions.calls.isEmpty)
     }
 
     @Test("도중에 나간 판은 끝나지 않아 청구하지 않는다")
     func 나간_판() async throws {
-        let (container, directory) = try makeContainer()
+        let (container, directory, missions) = try makeContainer()
         defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
-        let m = match([.hard])
+        let (seed, move) = try seed(clearing: 4)
+        let m = match([.hard], seed: seed)
         container.launchApple(m)
         await until { ticket(container) != nil }
         let left = try #require(ticket(container))
-        #expect(m.play(try #require(AppleGame.validMoves(in: m.boards[0]).first)))
+        #expect(m.play(move) && m.bestClear == 4)
         container.returnToMenu()
         // 닫은 판은 시간이 지나도 끝나지 않는다.
         clock.date = clock.date.addingTimeInterval(m.seconds + 1)
         #expect(!m.play(AppleGame.Rect(AppleGame.Cell(column: 0, row: 0), AppleGame.Cell(column: 0, row: 0))))
         #expect(m.phase == .playing && !m.wonAlone)
         try await Task.sleep(for: .milliseconds(50))
-        // 청구하지 않은 표는 다음 컴퓨터 판이 덮는다.
+        // 청구하지 않은 표는 다음 컴퓨터 판이 덮는다. 끝나지 않은 판은 한 번에 4개를 지웠어도 미션이 없다.
         #expect(container.wallet.lastReward == nil && ticket(container) == left)
+        #expect(MissionReport.apple(m).isEmpty)
+        await container.missions.settle()
+        #expect(missions.calls.isEmpty)
     }
 
     @Test("혼자 하기는 표를 받지 않고 끝나도 청구하지 않는다")
     func 혼자_하기() async throws {
-        let (container, directory) = try makeContainer()
+        let (container, directory, missions) = try makeContainer()
         defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
-        let m = match([])
+        let (seed, move) = try seed(clearing: 4)
+        let m = match([], seed: seed)
         container.launchApple(m)
         #expect(m.onFinish == nil)
-        #expect(m.play(try #require(AppleGame.validMoves(in: m.boards[0]).first)))
+        #expect(m.play(move) && m.bestClear == 4)
         timeUp(m)
         try await Task.sleep(for: .milliseconds(50))
         #expect(ticket(container) == nil && container.wallet.computerTicket == nil && container.wallet.lastReward == nil)
+        // 표가 없어 미션도 없다(판정도 상대가 없는 판은 아무것도 주지 않는다).
+        #expect(MissionReport.apple(m).isEmpty)
+        await container.missions.settle()
+        #expect(missions.calls.isEmpty)
     }
 
     @Test("지갑 내역은 사과 게임의 컴퓨터 보상 줄과 미션 줄을 게임 이름과 단계로 읽는다")
@@ -161,7 +231,7 @@ struct AppleRewardTests {
 
     @Test("다시 하기는 새 판이라 표를 새로 받는다")
     func 다시_하기() async throws {
-        let (container, directory) = try makeContainer()
+        let (container, directory, _) = try makeContainer()
         defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
         let m = match([.normal])
         container.launchApple(m)

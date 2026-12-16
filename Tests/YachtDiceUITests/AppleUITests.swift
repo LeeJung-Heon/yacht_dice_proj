@@ -8,7 +8,7 @@ final class AppleUITests: XCTestCase {
 
     @MainActor func test_컴퓨터_둘과_끝까지_둔다() throws { try play(computers: 2) }
 
-    /// 고정 지갑으로 쉬움 컴퓨터 하나를 이기면 결과 화면에 컴퓨터 보상 줄이 보인다.
+    /// 고정 지갑으로 쉬움 컴퓨터 하나를 이기면 결과 화면에 컴퓨터 보상 줄이 보이고, 60점을 넘기면 미션 달성 알림과 결과 줄이 보인다.
     @MainActor func test_쉬움_컴퓨터를_이기면_보상을_보인다() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeWallet"]
@@ -33,10 +33,20 @@ final class AppleUITests: XCTestCase {
         let mine = app.descendants(matching: .any)["apple.result.row.0"].label
         let theirs = app.descendants(matching: .any)["apple.result.row.1"].label
         XCTAssertTrue(mine.hasPrefix("1등"), "\(mine) / \(theirs)")
+        let score = try XCTUnwrap(mine.split(separator: " ").last.flatMap { Int($0.dropLast()) }, mine)
+        let banner = app.descendants(matching: .any)["mission.award.apple.medium"]
+        if score >= 60 { XCTAssertTrue(banner.waitForExistence(timeout: 5), "60점 넘기기 알림이 뜨지 않았다") }
         let reward = app.descendants(matching: .any)["result.reward"]
         XCTAssertTrue(reward.waitForExistence(timeout: 5))
         XCTAssertTrue(reward.label.contains("5,000"), reward.label)
         capture(app, "apple-easy-win-result")
+        if score >= 60 {
+            XCTAssertTrue(banner.waitForNonExistence(timeout: 6))
+            let row = app.descendants(matching: .any)["result.mission.apple.medium"]
+            XCTAssertTrue(row.exists)
+            XCTAssertTrue(row.label.contains("60점 넘기기"), row.label)
+            capture(app, "apple-easy-win-result-mission")
+        }
     }
 
     @MainActor private func play(computers: Int?) throws {

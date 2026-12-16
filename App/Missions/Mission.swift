@@ -19,6 +19,7 @@ struct Mission: Identifiable, Equatable, Sendable {
     private static let lossAllowed: Set<String> = [
         "yacht.easy", "yacht.medium", "yacht.hard", "cuppong.easy", "cuppong.medium", "alkkagi.easy", "alkkagi.medium",
         "archery.easy", "archery.medium", "archery.hard", "matgo.easy", "snakes.easy", "snakes.medium",
+        "apple.easy", "apple.medium",
     ]
 
     /// 단계마다의 보상. 서버 `mission_catalog()`와 같은 값이다.
@@ -30,8 +31,8 @@ struct Mission: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// 미션 24개. 게임은 허브 순서, 단계는 쉬움·보통·어려움 순서다(서버 목록과 같은 순서). 온라인이 없는 사과 게임은 미션이 없다.
-    static let all: [Mission] = GameID.online.flatMap { game in
+    /// 미션 27개. 게임은 허브 순서, 단계는 쉬움·보통·어려움 순서다(서버 목록과 같은 순서). 사과 게임은 컴퓨터 대전의 표만 근거가 된다.
+    static let all: [Mission] = GameID.allCases.flatMap { game in
         MissionTier.allCases.map { tier in
             let text = text(game, tier)
             return Mission(id: MissionRules.id(game.rawValue, tier), game: game, tier: tier, reward: reward(tier),
@@ -68,8 +69,9 @@ struct Mission: Identifiable, Equatable, Sendable {
         case (.snakes, .easy): ("오르는 길 타기", "오르는 길을 한 번 탄다")
         case (.snakes, .medium): ("더블 두 번 연속", "더블을 두 번 잇달아 굴린다")
         case (.snakes, .hard): ("내려가는 길 없이 이기기", "내려가는 길을 한 번도 타지 않고 100칸에 닿아 이긴다")
-        // `all`이 온라인 게임만 돌아 부르지 않는다.
-        case (.apple, _): ("", "")
+        case (.apple, .easy): ("한 번에 사과 4개", "대전에서 한 번에 사과 4개 이상을 지운다")
+        case (.apple, .medium): ("60점 넘기기", "대전에서 내 점수가 60점 이상이다")
+        case (.apple, .hard): ("어려움 컴퓨터 꺾기", "어려움 상대에게 이긴다")
         }
     }
 }

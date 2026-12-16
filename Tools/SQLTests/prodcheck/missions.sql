@@ -1,9 +1,9 @@
 -- 오늘의 미션(20261118) 운영 확인. 읽기만 한다(계정을 만들지 않고 아무것도 쓰지 않는다).
 -- 1 anon은 새 RPC 셋을 부르지 못한다  2 authenticated는 부른다  3 안쪽 도우미 셋은 앱 역할(anon·authenticated)에 닫혀 있다
 -- 4 mission_claims의 RLS가 켜져 있고 / 정책이 없고 / 앱 역할에 표 권한이 없다  5 내역 종류 제약에 mission이 들어 있고 예전 값도 그대로다
--- 6 목록 줄 수 / 보상 합 / 단계별 보상  7 청구·오늘 목록 함수가 SECURITY DEFINER이고 search_path가 비어 있다
+-- 6 목록 줄 수 / 보상 합 / 단계별 보상(사과 게임 미션 20261122 뒤에는 27줄)  7 청구·오늘 목록 함수가 SECURITY DEFINER이고 search_path가 비어 있다
 -- 운영: supabase db query --linked -f Tools/SQLTests/prodcheck/missions.sql 2>&1 | grep -o "RESULT[^\"]*"
--- 기대: RESULT 1:f,f,f 2:t,t,t 3:f,f,f,f,f,f 4:t/0/f 5:t/t 6:24/600000/5000,20000,50000 7:t,t/t,t
+-- 기대: RESULT 1:f,f,f 2:t,t,t 3:f,f,f,f,f,f 4:t/0/f 5:t/t 6:27/675000/5000,20000,50000 7:t,t/t,t
 select 'RESULT'
   || ' 1:' || (select string_agg(case when has_function_privilege('anon', f, 'execute') then 't' else 'f' end, ',' order by n)
                  from unnest(array['public.mission_catalog()', 'public.claim_mission(text, uuid, uuid)', 'public.missions_today()']) with ordinality as x(f, n))
