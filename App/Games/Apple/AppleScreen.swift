@@ -88,7 +88,12 @@ struct AppleScreen: View {
                             .accessibilityHidden(!playing)
                     }
                 }
-                .overlay { stageNotice(cell: cell) }
+                .overlay {
+                    VStack(spacing: 12) {
+                        stageNotice(cell: cell)
+                        errorNotice
+                    }
+                }
                 .frame(maxHeight: .infinity)
                 footer(total: total, style: style, compact: compact)
                     .frame(width: width, height: footerHeight, alignment: sumAlignment)
@@ -156,6 +161,9 @@ struct AppleScreen: View {
         }
         .onChange(of: online?.corrections) {
             AccessibilityNotification.Announcement("서버 확인 후 내 점수 \(board.score)점").post()
+        }
+        .onChange(of: online?.lastError) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
         }
         .onDisappear { pick.reset() }
         .task(id: board.score) {
@@ -270,6 +278,31 @@ struct AppleScreen: View {
             }
         case .ready, .playing, .finished:
             EmptyView()
+        }
+    }
+
+    /// 서버에 보내지 못한 일(나가기 실패 등). 누르면 닫고, 다음에 받은 지우기 응답이나 나가기 성공에도 사라진다.
+    @ViewBuilder
+    private var errorNotice: some View {
+        if let online, let error = online.lastError {
+            Button { online.dismissError() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: large ? 26 : 20, weight: .bold))
+                        .foregroundStyle(AppleStyle.yellow.color)
+                    Text(error).font(font(17, upTo: 30))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Image(systemName: "xmark").font(.system(size: large ? 20 : 15, weight: .black))
+                }
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background { AppleStyle.plaque(AppleStyle.panel) }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .accessibilityLabel(error)
+            .accessibilityHint("누르면 닫는다")
+            .accessibilityIdentifier("apple.error")
         }
     }
 
@@ -441,8 +474,8 @@ struct AppleScreen: View {
         closeOutdatedLeave()
         guard leaveConfirm != nil, let online else { return }
         leaveConfirm = nil
-        sounds.play(.left)
-        Task { await online.leave() }
+        // 서버가 받아들인 뒤에만 소리를 끈다. 실패하면 판이 이어지므로 남은 시간·결과 소리가 그대로 나야 한다.
+        Task { if await online.leave() { sounds.play(.left) } }
     }
 
     private func leaveDialog(_ kind: LeaveKind, stake: Int, compact: Bool) -> some View {

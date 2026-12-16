@@ -236,6 +236,32 @@ struct AppleOnlineMatchTests {
         #expect(match.play(rect(0, 1)))
     }
 
+    @Test func 나가기가_실패하면_판이_이어지고_오류가_다음_성공까지_남는다() async {
+        let server = started()
+        let (match, transport) = await session(server)
+        defer { match.stop() }
+        await until { match.stage == .playing }
+        transport.failNextLeaves(1)
+        #expect(await match.leave() == false)
+        #expect(match.stage == .playing && match.result == nil && match.lastError == "나가지 못했다. 다시 해 주세요")
+        // 받은 지우기 응답이 오류를 지운다.
+        #expect(match.play(rect(0, 1)))
+        await until { match.pending.isEmpty }
+        #expect(match.lastError == nil)
+        // 사용자가 닫아도 지운다.
+        transport.failNextLeaves(1)
+        #expect(await match.leave() == false && match.lastError != nil)
+        match.dismissError()
+        #expect(match.lastError == nil)
+        // 나가기가 성공하면 지운다.
+        transport.failNextLeaves(1)
+        #expect(await match.leave() == false && match.lastError != nil)
+        #expect(await match.leave() == true)
+        #expect(match.lastError == nil && transport.leaveCount == 1)
+        await until { match.result != nil }
+        #expect(match.result?.reason == .iLeft)
+    }
+
     @Test func 시작_전에는_카운트다운이고_나가면_무효다() async throws {
         let server = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(30))
         let (match, transport) = await session(server)

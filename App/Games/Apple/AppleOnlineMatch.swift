@@ -36,6 +36,7 @@ final class AppleOnlineMatch: AppleMatchModel {
     private(set) var bestClear = 0
     /// 큐가 빈 뒤 서버 판으로 바꿔 내 점수가 달라진 횟수. 화면이 바뀔 때마다 VoiceOver로 한 번 알린다.
     private(set) var corrections = 0
+    /// 화면에 보일 마지막 오류. 다음에 받은 지우기 응답, 나가기 성공, 사용자가 닫으면 지운다.
     private(set) var lastError: String?
     /// 컨테이너가 지갑에서 읽어 넣는 내 돈. 정산을 읽기 전이면 nil이다.
     var money: MatchMoney?
@@ -186,19 +187,27 @@ final class AppleOnlineMatch: AppleMatchModel {
     }
 
     /// 나간다(`leave_match`). 시작 전이면 판이 무효가 되어 모두 돌려받고, 시작 뒤면 내 판돈을 잃는다. 판 화면에 남아 결과를 기다린다.
-    func leave() async {
-        guard !isFinished, !leaving else { return }
+    /// 서버가 받아들였으면 참이다. 실패하면 판이 이어지고 `lastError`를 남긴다.
+    @discardableResult
+    func leave() async -> Bool {
+        guard !isFinished, !leaving else { return false }
         leaving = true
+        // 같은 실패가 이어져도 화면이 새 오류로 알 수 있게 먼저 지운다.
+        lastError = nil
         do {
             try await transport.leaveMatch()
         } catch {
             leaving = false
             lastError = "나가지 못했다. 다시 해 주세요"
-            return
+            return false
         }
         await backend.left(match: matchID)
         refresh()
+        return true
     }
+
+    /// 화면에 보인 오류를 사용자가 닫았다.
+    func dismissError() { lastError = nil }
 
     // MARK: 수명
 
@@ -323,6 +332,7 @@ final class AppleOnlineMatch: AppleMatchModel {
                 let removed = pendingRemoved.isEmpty ? 0 : pendingRemoved.removeFirst()
                 if reply.applied == true { bestClear = max(bestClear, removed) }
                 failures = 0
+                lastError = nil
                 absorb(reply)
             } catch {
                 if Self.isPermanent(error) {

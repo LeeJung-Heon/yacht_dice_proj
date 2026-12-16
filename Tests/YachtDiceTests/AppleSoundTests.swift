@@ -94,6 +94,16 @@ struct AppleSoundTests {
         #expect(sounds.cues(for: .finished(.timeUp, myRank: 1, hasOpponents: true)).isEmpty)
     }
 
+    /// 화면은 서버가 나가기를 받아들인 뒤에만 `.left`를 보낸다. 실패해 판이 이어지면 소리도 이어진다.
+    @Test("나가기가 실패해 나가기 사건을 보내지 않은 판은 초침과 결과음이 그대로 난다")
+    func 나가기_실패() {
+        var sounds = AppleSounds()
+        #expect(sounds.cues(for: .started) == [.start])
+        #expect(sounds.cues(for: .remaining(4)) == [.tick])
+        #expect(sounds.cues(for: .remaining(3)) == [.tick3])
+        #expect(sounds.cues(for: .finished(.timeUp, myRank: 1, hasOpponents: true)) == [.timeUp, .win])
+    }
+
     @MainActor
     @Test("소리 설정을 끄면 어떤 소리도 재생하지 않는다")
     func 소리_설정() {
