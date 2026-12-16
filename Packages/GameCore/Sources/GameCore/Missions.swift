@@ -57,6 +57,10 @@ public enum MissionRules {
     public static let seotdaTtaengStep = 12
     /// 섯다 어려움: 한 손에서 딴 돈이 앤티의 몇 배인가.
     public static let seotdaPotAntes = 20
+    /// 사과 쉬움: 한 번에 지운 사과.
+    public static let appleAtOnce = 4
+    /// 사과 보통: 끝난 판의 내 점수.
+    public static let appleScore = 60
 
     /// 미션 id. `<게임>.<easy|medium|hard>` 꼴이고 서버 `mission_catalog()`의 id와 같다.
     public static func id(_ game: String, _ tier: MissionTier) -> String { "\(game).\(tier.rawValue)" }
@@ -213,6 +217,24 @@ public enum MissionJudge {
     private static func wonByLeaving(_ events: [Seotda.Event], wonAt index: Int) -> Bool {
         guard index >= 2, case .uncontested = events[index - 1], case .stoodUp = events[index - 2] else { return false }
         return true
+    }
+}
+
+extension MissionJudge {
+    // MARK: 사과 게임
+
+    /// 끝난 대전의 내 기록으로 판정한다. 쉬움은 내가 한 번에 지운 가장 많은 사과(`bestClear`), 보통은 내 점수이고 둘 다 져도 된다.
+    /// 어려움은 상대가 모두 어려움이고 내가 단독 1등인 판이다(공동 1등은 이긴 것이 아니다). 상대가 없는 판(혼자 하기)은 아무것도 없다.
+    public static func apple(bestClear: Int, scores: [Int], seat: Int, rivals: [MissionRival]) -> Set<String> {
+        guard !rivals.isEmpty, scores.indices.contains(seat) else { return [] }
+        var ids: Set<String> = []
+        if bestClear >= MissionRules.appleAtOnce { ids.insert(MissionRules.id(AppleGame.id, .easy)) }
+        if scores[seat] >= MissionRules.appleScore { ids.insert(MissionRules.id(AppleGame.id, .medium)) }
+        let others = scores.indices.filter { $0 != seat }.map { scores[$0] }
+        if allHard(rivals), !others.isEmpty, others.allSatisfy({ scores[seat] > $0 }) {
+            ids.insert(MissionRules.id(AppleGame.id, .hard))
+        }
+        return ids
     }
 }
 

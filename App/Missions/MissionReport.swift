@@ -102,6 +102,14 @@ enum MissionReport {
         return MissionJudge.yacht(state, seat: seat)
     }
 
+    /// 끝난 사과 대전의 내 기록(좌석 0)으로 판정한다. 끝나지 않은 판(나간 판)과 혼자 하는 판은 아무것도 없다.
+    @MainActor
+    static func apple(_ match: AppleLocalMatch) -> Set<String> {
+        guard case .finished = match.phase else { return [] }
+        let rivals = match.levels.compactMap { $0.flatMap { MissionRival(computerLevel: $0.rawValue) } }
+        return MissionJudge.apple(bestClear: match.bestClear, scores: match.scores, seat: 0, rivals: rivals)
+    }
+
     @MainActor
     static func finished(_ session: GameSession) -> Set<String> {
         yacht(mode: session.record.mode, participants: session.participants, state: session.visibleState, serverEnd: session.serverEnd)

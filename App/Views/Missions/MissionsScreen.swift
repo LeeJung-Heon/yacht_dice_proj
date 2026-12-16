@@ -15,7 +15,7 @@ struct MissionsScreen: View {
                 VStack(alignment: .leading, spacing: 16) {
                     summary
                     if !store.isAvailable { login }
-                    ForEach(GameID.online, id: \.self) { game in section(game) }
+                    ForEach(GameID.allCases, id: \.self) { game in section(game) }
                 }.padding(16)
             }
         }

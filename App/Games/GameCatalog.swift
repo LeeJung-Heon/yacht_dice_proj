@@ -41,7 +41,7 @@ enum GameID: String, CaseIterable, Sendable {
     /// 아홉 게임 모두 만들어졌으므로 타일은 항상 눌린다.
     var isAvailable: Bool { true }
 
-    /// 서버에 있는 게임인가. 거짓인 게임(사과 게임)은 온라인 대전·방·토너먼트·미션·판돈·전적에 나오지 않는다.
+    /// 서버에 있는 게임인가. 거짓인 게임(사과 게임)은 온라인 대전·방·토너먼트·판돈·전적에 나오지 않는다(미션은 컴퓨터 대전으로 이룬다).
     var isOnline: Bool { self != .apple }
 
     /// 서버에 있는 게임들. 서버와 맞물린 목록은 `allCases` 대신 이것을 쓴다.
