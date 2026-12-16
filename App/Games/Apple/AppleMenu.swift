@@ -28,10 +28,12 @@ struct AppleMenu: View {
                                  identifier: "apple.menu.solo") { onStart([]) } accessory: {
                             if let best {
                                 Text("최고 기록 \(best)점")
-                                    .font(.caption.weight(.semibold)).monospacedDigit()
+                                    .font(.subheadline.weight(.heavy)).monospacedDigit()
+                                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                                    .lineLimit(1).minimumScaleFactor(0.7)
                                     .foregroundStyle(theme.brass)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.leading, 50).padding(.top, 6)
+                                    .padding(.leading, 50).padding(.top, 5)
                                     .accessibilityIdentifier("apple.menu.best")
                             }
                         }

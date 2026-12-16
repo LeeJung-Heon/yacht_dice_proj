@@ -52,9 +52,6 @@ struct AppleOnlineResult: View {
             .accessibilityIdentifier("group.result.return")
             .accessibilityHint("결과를 닫고 판에서 나온다")
         }
-        .padding(18)
-        .frame(maxWidth: 348)
-        .background { AppleStyle.card().accessibilityIdentifier("group.result") }
     }
 
     private func font(_ size: CGFloat, upTo limit: CGFloat) -> Font {
