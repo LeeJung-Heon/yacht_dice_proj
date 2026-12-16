@@ -29,7 +29,6 @@ struct AppleMenu: View {
                             if let best {
                                 Text("최고 기록 \(best)점")
                                     .font(.subheadline.weight(.heavy)).monospacedDigit()
-                                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                                     .lineLimit(1).minimumScaleFactor(0.7)
                                     .foregroundStyle(theme.brass)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,7 +41,9 @@ struct AppleMenu: View {
                             ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다",
                                      identifier: "menu.apple.online", action: onOnline)
                         }
-                    }.padding(.horizontal, 16).padding(.bottom, 24)
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .padding(.horizontal, 16).padding(.bottom, 24)
                 }
             }
             .toolbar {
