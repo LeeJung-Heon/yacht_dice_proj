@@ -276,7 +276,7 @@ final class AppleOnlineMatch: AppleMatchModel {
         }
     }
 
-    // MARK: 서버와 맞추기
+    // MARK: 서버와 동기화
 
     /// 행 방송의 판 기록. 다른 좌석의 점수·신고·나감을 바꾸고, 시간·모두 막힘으로 끝났으면 순위를 읽는다.
     private func receive(_ update: RemoteUpdate) {
@@ -380,7 +380,7 @@ final class AppleOnlineMatch: AppleMatchModel {
         }
     }
 
-    /// 서버 시각으로 시작·끝·여유 시각이 지났는지 적고 다음 시각에 다시 잰다. 서버 시각을 맞추기 전에는 여유만 기기 시각으로 잰다.
+    /// 서버 시각으로 시작·끝·여유 시각이 지났는지 적고 다음 시각에 다시 잰다. 서버 시각을 동기화하기 전에는 여유만 기기 시각으로 잰다.
     private func scheduleTimers() {
         timerTask?.cancel()
         timerTask = nil
@@ -417,7 +417,7 @@ final class AppleOnlineMatch: AppleMatchModel {
         onFinished?()
     }
 
-    /// 서버 시각을 단조 시각으로 바꾼다. 서버 시각을 맞추기 전이면 기기 시각으로 어림한다.
+    /// 서버 시각을 단조 시각으로 바꾼다. 서버 시각을 동기화하기 전이면 기기 시각으로 어림한다.
     private func instant(for date: Date) -> ContinuousClock.Instant {
         clockSession.serverInstant(for: date) ?? .now + .seconds(date.timeIntervalSinceNow)
     }

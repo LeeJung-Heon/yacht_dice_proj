@@ -426,7 +426,7 @@ struct AppleOnlineMatchTests {
         #expect(mine.reactions?.badges[1]?.emoji == "😀")
     }
 
-    @Test func 시각을_맞추기_전과_복귀를_기다리는_동안에는_서버_시각을_바꾸지_않는다() async {
+    @Test func 시각을_동기화하기_전과_복귀를_기다리는_동안에는_서버_시각을_바꾸지_않는다() async {
         let (transport, _) = InMemoryTurnTransport.pair()
         let session = MatchClockSession(transport: transport, localSeat: 0, timing: .init(heartbeat: .seconds(60)))
         defer { session.stop() }

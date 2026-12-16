@@ -222,7 +222,7 @@ actor InMemoryAppleServer {
         endsAt = startsAt.addingTimeInterval(seconds)
     }
 
-    /// 그 좌석의 전송을 붙이고 지금 시계를 흘린다(앱의 첫 접속 응답처럼 서버 시각을 맞춘다).
+    /// 그 좌석의 전송을 붙이고 지금 시계를 흘린다(앱의 첫 접속 응답처럼 서버 시각을 동기화한다).
     func attach(_ transport: InMemoryTurnTransport, seat: Int) {
         transports[seat] = transport
         transport.emitClock(clockUpdate())
