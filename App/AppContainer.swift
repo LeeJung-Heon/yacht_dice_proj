@@ -940,7 +940,7 @@ final class AppContainer {
         match.bestRecord = appleBestScores.record(board.score, columns: board.columns, rows: board.rows, seconds: Int(match.seconds))
     }
 
-    /// 끝난 사과 컴퓨터 대전을 지갑에 알린다. 표 받기가 끝난 뒤, 컴퓨터 보상 청구가 표를 지우기 전에 그 판이 이룬 미션의 근거로 잡는다.
+    /// 끝난 사과 컴퓨터 대전을 지갑에 알린다. 표 요청이 끝난 뒤, 컴퓨터 보상 청구가 표를 지우기 전에 그 판이 이룬 미션의 근거로 잡는다.
     private func finishApple(_ match: AppleLocalMatch) async {
         await ticketTask?.value
         achieveComputerMissions(MissionReport.apple(match), game: AppleGame.id)
