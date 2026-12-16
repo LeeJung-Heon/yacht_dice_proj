@@ -12,6 +12,11 @@ struct AppleOnlineMatchTests {
     /// 몇 수를 지워도 둘 수가 남는 판.
     private let wide = AppleGame.State(columns: 10, rows: 1, cells: [3, 7, 1, 9, 4, 6, 2, 8, 5, 5])!
 
+    /// 2+3+5, 1+9, 4+6: 셋·둘·둘을 지우는 판.
+    private let triple = AppleGame.State(columns: 7, rows: 1, cells: [2, 3, 5, 1, 9, 4, 6])!
+    /// 1+2+3+4, 5+5: 넷·둘을 지우는 판.
+    private let four = AppleGame.State(columns: 6, rows: 1, cells: [1, 2, 3, 4, 5, 5])!
+
     private func rect(_ from: Int, _ to: Int) -> AppleGame.Rect { .init(.init(column: from, row: 0), .init(column: to, row: 0)) }
 
     private func started(_ board: AppleGame.State? = nil, seats: Int = 2, seconds: TimeInterval = 90) -> InMemoryAppleServer {
@@ -354,5 +359,91 @@ struct AppleOnlineMatchTests {
         #expect(instant.map { abs(($0 - ContinuousClock.now - .seconds(5)) / .seconds(1)) < 0.5 } == true)
         session.setOnScreen(false)
         #expect(session.serverInstant(for: target) == nil)
+    }
+
+    // MARK: 미션
+
+    @Test func 서버가_받아들인_지우기만_한_번에_지운_수로_센다() async {
+        let server = started(triple)
+        await server.rejectNext(1)
+        let (match, _) = await session(server)
+        defer { match.stop() }
+        await until { match.stage == .playing }
+        #expect(match.play(rect(0, 2)) && match.play(rect(3, 4)))
+        await until { match.pending.isEmpty }
+        // 거절된 셋은 세지 않고, 서버 판으로 돌아와 다시 나타난 셋을 다시 지워 받아들여지면 센다.
+        #expect(match.bestClear == 2 && match.board.cells.prefix(3) == [2, 3, 5])
+        #expect(match.play(rect(0, 2)))
+        await until { match.pending.isEmpty }
+        #expect(match.bestClear == 3)
+    }
+
+    @Test func 끝난_판에서_단독_1등이면_어려움까지_이루고_공동_1등은_어려움이_없다() async {
+        let server = started(four, seats: 3)
+        let names = ["나", "하늘", "바다"]
+        let (a, b) = InMemoryTurnTransport.pair()
+        let (c, _) = InMemoryTurnTransport.pair()
+        let (mine, _) = await session(server, seat: 0, transport: a, names: names)
+        let (other, _) = await session(server, seat: 1, transport: b, names: names)
+        let (third, _) = await session(server, seat: 2, transport: c, names: names)
+        defer { mine.stop(); other.stop(); third.stop() }
+        await until { [mine, other, third].allSatisfy { $0.stage == .playing } }
+        #expect(mine.play(rect(0, 3)) && other.play(rect(0, 3)) && third.play(rect(4, 5)))
+        await until { [mine, other, third].allSatisfy(\.pending.isEmpty) }
+        // 끝나기 전에는 아무것도 없다.
+        #expect(MissionReport.apple(mine).isEmpty)
+        await server.move(startsAt: Date().addingTimeInterval(-100), endsAt: Date().addingTimeInterval(-2))
+        await server.tick()
+        await until { [mine, other, third].allSatisfy { $0.result != nil } }
+        #expect(mine.result?.reason == .timeUp && mine.bestClear == 4 && third.bestClear == 2)
+        #expect(MissionReport.apple(mine) == ["apple.easy"] && MissionReport.apple(third).isEmpty)
+
+        let alone = started(four)
+        let (x, y) = InMemoryTurnTransport.pair()
+        let (winner, _) = await session(alone, seat: 0, transport: x)
+        let (loser, _) = await session(alone, seat: 1, transport: y)
+        defer { winner.stop(); loser.stop() }
+        await until { winner.stage == .playing && loser.stage == .playing }
+        #expect(winner.play(rect(0, 3)) && loser.play(rect(4, 5)))
+        await until { winner.pending.isEmpty && loser.pending.isEmpty }
+        await alone.move(startsAt: Date().addingTimeInterval(-100), endsAt: Date().addingTimeInterval(-2))
+        await alone.tick()
+        await until { winner.result != nil && loser.result != nil }
+        #expect(MissionReport.apple(winner) == ["apple.easy", "apple.hard"] && MissionReport.apple(loser).isEmpty)
+    }
+
+    @Test func 무효인_판과_내가_나간_판은_청구하지_않는다() async {
+        let early = InMemoryAppleServer(board: four, startsAt: Date().addingTimeInterval(30))
+        let (waiting, _) = await session(early)
+        defer { waiting.stop() }
+        await until { waiting.stage == .countdown }
+        await waiting.leave()
+        await until { waiting.result != nil }
+        #expect(waiting.result?.reason == .void && MissionReport.apple(waiting).isEmpty)
+
+        // 3인 판에서 넷을 지운 뒤 나가면 판은 이어지고 내 것은 청구하지 않는다.
+        let server = started(four, seats: 3)
+        let (mine, _) = await session(server, names: ["나", "하늘", "바다"])
+        defer { mine.stop() }
+        await until { mine.stage == .playing }
+        #expect(mine.play(rect(0, 3)))
+        await until { mine.pending.isEmpty }
+        await mine.leave()
+        await until { mine.result != nil }
+        #expect(mine.result?.reason == .iLeft && mine.bestClear == 4 && MissionReport.apple(mine).isEmpty)
+
+        // 2인 판에서 시작 뒤 나가면 판은 끝나지만 나간 쪽은 청구하지 않고 남은 쪽은 청구한다.
+        let pair = started(four)
+        let (a, b) = InMemoryTurnTransport.pair()
+        let (gone, _) = await session(pair, seat: 0, transport: a)
+        let (stayed, _) = await session(pair, seat: 1, transport: b)
+        defer { gone.stop(); stayed.stop() }
+        await until { gone.stage == .playing && stayed.stage == .playing }
+        #expect(gone.play(rect(0, 3)) && stayed.play(rect(0, 3)))
+        await until { gone.pending.isEmpty && stayed.pending.isEmpty }
+        await gone.leave()
+        await until { gone.result != nil && stayed.result != nil }
+        #expect(gone.result?.reason == .iLeft && MissionReport.apple(gone).isEmpty)
+        #expect(stayed.result?.reason == .opponentLeft && MissionReport.apple(stayed) == ["apple.easy"])
     }
 }

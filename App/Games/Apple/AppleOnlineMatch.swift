@@ -30,6 +30,8 @@ final class AppleOnlineMatch: AppleMatchModel {
     private(set) var revision = 0
     /// 서버 확인을 기다리는 지우기. 맨 앞은 보내는 중일 수 있다.
     private(set) var pending: [AppleGame.Rect] = []
+    /// 서버가 받아들인 지우기 가운데 한 번에 가장 많이 지운 사과 수. 미션 판정이 읽는다.
+    private(set) var bestClear = 0
     private(set) var lastError: String?
     /// 컨테이너가 지갑에서 읽어 넣는 내 돈. 정산을 읽기 전이면 nil이다.
     var money: MatchMoney?
@@ -57,6 +59,8 @@ final class AppleOnlineMatch: AppleMatchModel {
     @ObservationIgnored private var didFinish = false
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    /// `pending`과 같은 순서로, 그 지우기가 내 판에서 지운 사과 수.
+    @ObservationIgnored private var pendingRemoved: [Int] = []
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshAgain = false
     @ObservationIgnored private var sendTask: Task<Void, Never>?
@@ -160,8 +164,10 @@ final class AppleOnlineMatch: AppleMatchModel {
     func play(_ rect: AppleGame.Rect) -> Bool {
         guard stage == .playing, let snapshot, let end = clockSession.serverInstant(for: snapshot.endsAt), ContinuousClock.now < end,
               AppleGame.canApply(rect, to: board) else { return false }
+        let before = board.score
         board = AppleGame.apply(rect, to: board)
         pending.append(rect)
+        pendingRemoved.append(board.score - before)
         pump()
         return true
     }
@@ -298,18 +304,23 @@ final class AppleOnlineMatch: AppleMatchModel {
         while let rect = pending.first, !Task.isCancelled {
             guard !graceOver, snapshot?.status == .playing else {
                 pending.removeAll()
+                pendingRemoved.removeAll()
                 dropped = true
                 break
             }
             do {
                 let reply = try await backend.clear(match: matchID, rect: rect)
                 if !pending.isEmpty { pending.removeFirst() }
+                // 받아들인 지우기는 서버 판에서도 같은 사과를 지운다(앞의 거절로 사과가 더 남아 있었다면 합이 10을 넘어 거절된다).
+                let removed = pendingRemoved.isEmpty ? 0 : pendingRemoved.removeFirst()
+                if reply.applied == true { bestClear = max(bestClear, removed) }
                 failures = 0
                 absorb(reply)
             } catch {
                 if Self.isPermanent(error) {
                     lastError = Self.message(error)
                     pending.removeAll()
+                    pendingRemoved.removeAll()
                     dropped = true
                     break
                 }

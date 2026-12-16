@@ -1423,11 +1423,12 @@ final class AppContainer {
         match.start()
     }
 
-    /// 온라인 사과 판을 연다. 끝나거나 내가 시작 뒤에 나가면 지갑이 정산될 때까지 판 돈을 읽고, 정산된 돈만 결과에 넣는다
-    /// (그 전의 결과는 "결과를 확인하고 있다"다).
+    /// 온라인 사과 판을 연다. 끝나거나 내가 시작 뒤에 나가면 이룬 미션을 그 판을 근거로 청구하고, 지갑이 정산될 때까지 판 돈을 읽어
+    /// 정산된 돈만 결과에 넣는다(그 전의 결과는 "결과를 확인하고 있다"다).
     func launchAppleOnline(_ match: AppleOnlineMatch) {
         match.onFinished = { [weak self, weak match] in
             guard let self, let match else { return }
+            self.missions.achieve(MissionReport.apple(match), evidence: .match(match.matchID))
             Task {
                 await self.records.reload()
                 await self.wallet.track(match: match.matchID, outcome: .unfinished, serverEnded: true)

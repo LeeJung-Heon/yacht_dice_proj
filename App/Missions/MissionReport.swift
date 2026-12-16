@@ -110,6 +110,15 @@ enum MissionReport {
         return MissionJudge.apple(bestClear: match.bestClear, scores: match.scores, seat: 0, rivals: rivals)
     }
 
+    /// 끝난 온라인 사과 판의 내 기록으로 판정한다. 상대는 모두 사람이라 단독 1등이면 어려움도 이룬다. 무효인 판과 내가 나간 판은 아무것도 없다.
+    @MainActor
+    static func apple(_ match: AppleOnlineMatch) -> Set<String> {
+        guard let snapshot = match.snapshot, snapshot.status == .finished, let result = match.result,
+              result.reason != .void, result.reason != .iLeft else { return [] }
+        let rivals = Array(repeating: MissionRival.person, count: max(snapshot.scores.count - 1, 0))
+        return MissionJudge.apple(bestClear: match.bestClear, scores: snapshot.scores, seat: match.mySeat, rivals: rivals)
+    }
+
     @MainActor
     static func finished(_ session: GameSession) -> Set<String> {
         yacht(mode: session.record.mode, participants: session.participants, state: session.visibleState, serverEnd: session.serverEnd)

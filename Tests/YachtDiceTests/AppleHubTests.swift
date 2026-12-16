@@ -140,4 +140,45 @@ struct AppleHubTests {
         #expect(match.money?.state == .settled && match.result?.presentation.settled == true)
         #expect(match.result?.presentation.rows.map(\.money) == [100_000, -100_000])
     }
+
+    @Test("끝난 온라인 판에서 이룬 미션은 그 판을 근거로 청구하고, 무효인 판은 청구하지 않는다")
+    func 온라인_판의_미션을_청구한다() async throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "apple-hub-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let missions = RecordingMissionBackend()
+        let container = AppContainer(store: MatchStore(directory: directory), arguments: ["-noGameCenter", "-noPush"],
+                                     missionBackend: missions, missionDefaults: UserDefaults(suiteName: "apple.hub.\(UUID().uuidString)")!)
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
+        func open(_ server: InMemoryAppleServer) async -> AppleOnlineMatch {
+            let transport = InMemoryTurnTransport.pair().0
+            await server.attach(transport, seat: 0)
+            let match = AppleOnlineMatch(matchID: UUID(), mySeat: 0, names: ["나", "하늘"], stake: 10_000, transport: transport,
+                                         backend: await server.backend(seat: 0), clockTiming: .init(heartbeat: .seconds(60)),
+                                         pollInterval: .seconds(30), retryDelay: .milliseconds(10))
+            container.launchAppleOnline(match)
+            match.setOnScreen(true)
+            return match
+        }
+        // 1+2+3+4를 한 번에 지우고 단독 1등으로 끝낸다.
+        let board = AppleGame.State(columns: 6, rows: 1, cells: [1, 2, 3, 4, 5, 5])!
+        let server = InMemoryAppleServer(board: board, startsAt: Date().addingTimeInterval(-1))
+        let match = await open(server)
+        await until { match.stage == .playing }
+        #expect(match.play(.init(.init(column: 0, row: 0), .init(column: 3, row: 0))))
+        await until { match.pending.isEmpty }
+        await server.move(startsAt: Date().addingTimeInterval(-100), endsAt: Date().addingTimeInterval(-2))
+        await server.tick()
+        await until { missions.calls.count == 2 }
+        #expect(missions.calls == [.init(mission: "apple.easy", ticket: nil, match: match.matchID),
+                                   .init(mission: "apple.hard", ticket: nil, match: match.matchID)])
+
+        // 시작 전에 나가 무효가 된 판은 청구하지 않는다.
+        let early = InMemoryAppleServer(board: board, startsAt: Date().addingTimeInterval(30))
+        let void = await open(early)
+        await until { void.stage == .countdown }
+        await void.leave()
+        await until { void.result != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(void.result?.reason == .void && missions.calls.count == 2)
+    }
 }
