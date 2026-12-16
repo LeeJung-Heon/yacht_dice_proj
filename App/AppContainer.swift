@@ -897,12 +897,30 @@ final class AppContainer {
 
     // MARK: 사과 게임
 
-    /// 혼자(`computers`가 비었으면) 또는 컴퓨터 1–3명과 새 사과 게임을 바로 시작한다. 지갑 보상·미션·저장이 없어 다른 게임의 이어 할 판은 그대로 둔다.
+    /// 혼자(`computers`가 비었으면) 또는 컴퓨터 1–3명과 새 사과 게임을 바로 시작한다. 저장이 없다.
     func startApple(computers: [BotDifficulty]) {
+        launchApple(AppleLocalMatch(computers: computers))
+    }
+
+    /// 사과 판을 연다. 컴퓨터 대전은 다른 게임처럼 보상 표를 받고(컴퓨터는 모두 같은 단계라 첫 컴퓨터의 단계를 보내고 컴퓨터 수는
+    /// 금액에 들지 않는다), 판이 끝나면 단독 1등일 때만 청구한다. 혼자 하기는 표를 만들지 않아 다른 게임의 이어 할 판을 그대로 둔다.
+    func launchApple(_ match: AppleLocalMatch) {
         openGame()
-        let match = AppleLocalMatch(computers: computers)
+        if let level = match.levels.compactMap({ $0 }).first {
+            beginComputerTicket(game: AppleGame.id, level: level)
+            match.onFinish = { [weak self, weak match] in
+                guard let self, let match else { return }
+                Task { await self.finishApple(match) }
+            }
+        }
         status = .playingApple(match)
         match.start()
+    }
+
+    /// 끝난 사과 컴퓨터 대전을 지갑에 알린다. 표 받기가 끝난 뒤에 읽는다.
+    private func finishApple(_ match: AppleLocalMatch) async {
+        await ticketTask?.value
+        await wallet.finishComputerGame(won: match.wonAlone)
     }
 
     /// 결과의 "다시 하기": 같은 컴퓨터로 새 판을 연다.

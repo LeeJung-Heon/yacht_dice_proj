@@ -290,7 +290,13 @@ struct AppleScreen: View {
                 .font(.system(size: 80, weight: .heavy, design: .rounded))
                 .accessibilityLabel(scoreLabel(0))
                 .accessibilityIdentifier("apple.result.row.0")
-            if match.levels.count > 1 { opponents(result: true, compact: false) }
+            if match.levels.count > 1 {
+                opponents(result: true, compact: false)
+                // 다른 게임의 결과 카드와 같은 컴퓨터 보상·미션 달성 줄이다. 이 화면은 글자를 한 줄로 줄여 그리므로 여기서만 푼다.
+                MoneyResultView(mode: .versusBot(match.levels[1] ?? .normal))
+                    .lineLimit(nil)
+                    .minimumScaleFactor(1)
+            }
             layout {
                 Button(action: onReturn) {
                     Text("나가기").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)

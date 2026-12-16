@@ -8,6 +8,37 @@ final class AppleUITests: XCTestCase {
 
     @MainActor func test_컴퓨터_둘과_끝까지_둔다() throws { try play(computers: 2) }
 
+    /// 고정 지갑으로 쉬움 컴퓨터 하나를 이기면 결과 화면에 컴퓨터 보상 줄이 보인다.
+    @MainActor func test_쉬움_컴퓨터를_이기면_보상을_보인다() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter", "-fakeWallet"]
+        app.launch()
+        XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 10))
+        let tile = app.buttons["hub.apple"]
+        for _ in 0..<8 where !(tile.exists && tile.isHittable) { app.swipeUp() }
+        tile.tap()
+        XCTAssertTrue(app.buttons["menu.apple.bot"].waitForExistence(timeout: 5))
+        app.buttons["menu.apple.bot"].tap()
+        app.buttons["apple.menu.computers.1"].tap()
+        app.buttons["apple.menu.level.easy"].tap()
+        XCTAssertTrue(app.staticTexts["apple.timer"].waitForExistence(timeout: 5))
+
+        // 판이 끝날 때까지 합이 10인 가장 작은 사각형을 찾아 끌어 지운다.
+        let title = app.staticTexts["apple.result.title"]
+        while !title.exists, let (from, to) = try smallestRect(in: app) {
+            app.descendants(matching: .any)[from].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.descendants(matching: .any)[to].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        }
+        XCTAssertTrue(title.waitForExistence(timeout: 100))
+        let mine = app.descendants(matching: .any)["apple.result.row.0"].label
+        let theirs = app.descendants(matching: .any)["apple.result.row.1"].label
+        XCTAssertTrue(mine.hasPrefix("1등"), "\(mine) / \(theirs)")
+        let reward = app.descendants(matching: .any)["result.reward"]
+        XCTAssertTrue(reward.waitForExistence(timeout: 5))
+        XCTAssertTrue(reward.label.contains("5,000"), reward.label)
+        capture(app, "apple-easy-win-result")
+    }
+
     @MainActor private func play(computers: Int?) throws {
         let app = XCUIApplication()
         app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
@@ -81,6 +112,38 @@ final class AppleUITests: XCTestCase {
             }
         }
         return nil
+    }
+
+    /// 접근성 트리를 한 번 읽어 합이 10인 가장 작은 사각형의 두 모서리 칸 식별자를 찾는다. 칸이 보이지 않으면(판이 끝났으면) nil이다.
+    @MainActor private func smallestRect(in app: XCUIApplication) throws -> (String, String)? {
+        var values: [[Int]: Int] = [:]
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.identifier.hasPrefix("apple.cell.") {
+                let parts = node.identifier.split(separator: ".").compactMap { Int($0) }
+                let value = node.label.split(separator: ", ").last.flatMap { Int($0) } ?? 0
+                if parts.count == 2 { values[parts] = value }
+            }
+            node.children.forEach(walk)
+        }
+        walk(try app.snapshot())
+        guard let columns = values.keys.map({ $0[0] }).max().map({ $0 + 1 }),
+              let rows = values.keys.map({ $0[1] }).max().map({ $0 + 1 }) else { return nil }
+        var best: (area: Int, from: [Int], to: [Int])?
+        for top in 0..<rows {
+            for left in 0..<columns {
+                for bottom in top..<rows {
+                    for right in left..<columns {
+                        let area = (bottom - top + 1) * (right - left + 1)
+                        if let best, area >= best.area { break }
+                        var sum = 0
+                        for row in top...bottom { for column in left...right { sum += values[[column, row]] ?? 0 } }
+                        if sum > 10 { break }
+                        if sum == 10 { best = (area, [left, top], [right, bottom]) }
+                    }
+                }
+            }
+        }
+        return best.map { ("apple.cell.\($0.from[0]).\($0.from[1])", "apple.cell.\($0.to[0]).\($0.to[1])") }
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {

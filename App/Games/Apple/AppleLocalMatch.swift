@@ -35,6 +35,8 @@ final class AppleLocalMatch {
     private(set) var boards: [AppleGame.State]
     /// 끝나는 시각. 시작 전에는 nil이다.
     private(set) var endsAt: Date?
+    /// 판이 끝나면(시간이 다 됐거나 모두 더 둘 수 없으면) 한 번 부른다. 판을 닫아(`stop`) 도중에 나간 판은 부르지 않는다.
+    @ObservationIgnored var onFinish: (@MainActor () -> Void)?
 
     private let now: @MainActor () -> Date
     private let computerDelay: @MainActor (BotLevel) -> Duration
@@ -87,6 +89,12 @@ final class AppleLocalMatch {
                           isBot: levels[seat] != nil, isMe: seat == 0)
         }
         .sorted { ($0.rank ?? 0, $0.seat) < ($1.rank ?? 0, $1.seat) }
+    }
+
+    /// 끝난 컴퓨터 대전에서 내가 단독 1등인가. 공동 1등, 혼자 하는 판, 끝나지 않은 판(나간 판 포함)은 거짓이다.
+    var wonAlone: Bool {
+        guard case .finished = phase, let best = scores.dropFirst().max() else { return false }
+        return scores[0] > best
     }
 
     /// 1부터. 나보다 점수가 높은 좌석 수 + 1이라 동점은 같은 순위다(1·2·2·4).
@@ -173,5 +181,6 @@ final class AppleLocalMatch {
         endedAt = now()
         tasks.forEach { $0.cancel() }
         tasks = []
+        onFinish?()
     }
 }
