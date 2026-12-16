@@ -583,14 +583,10 @@ final class AppContainer {
     }
 
     /// 게임 메뉴의 "온라인"이 연다. 로그인과 닉네임은 로비가 묻는다.
-    func showLobby(_ game: GameID) {
-        status = .lobby(game)
-    }
+    func showLobby(_ game: GameID) { status = .lobby(game) }
 
     /// 방을 만들거나 들어가면 대기실로 간다.
-    func showRoom(_ game: GameID) {
-        status = .room(game)
-    }
+    func showRoom(_ game: GameID) { status = .room(game) }
 
     /// 허브에서 게임 하나를 고른다.
     func showMenu(_ game: GameID) {
