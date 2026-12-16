@@ -15,6 +15,7 @@ struct AppleScreen: View {
     @State private var pick = AppleCellPick()
     @State private var gain = 0
     @State private var entered = false
+    @State private var sounds = AppleSounds()
 
     private var board: AppleGame.State { match.boards[0] }
     private var large: Bool { typeSize.isAccessibilitySize }
@@ -72,6 +73,15 @@ struct AppleScreen: View {
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { entered = true } }
         // 게임이 끝나거나(다시 하기로 새 판이 열려도) 화면을 떠나면 보조 기술 선택을 푼다.
         .onChange(of: match.phase) { pick.reset() }
+        .onChange(of: match.phase, initial: true) {
+            switch match.phase {
+            case .ready: break
+            case .playing: sounds.play(.started)
+            case .finished(let ending):
+                sounds.play(.finished(ending == .timeUp ? .timeUp : .noMoves,
+                                      myRank: match.standings.first(where: \.isMe)?.rank, hasOpponents: match.levels.count > 1))
+            }
+        }
         .onDisappear { pick.reset() }
         .task(id: board.score) {
             guard gain > 0 else { return }
@@ -90,7 +100,10 @@ struct AppleScreen: View {
         let gap: CGFloat = large ? 6 : 12
         let scoreWidth = max(0, width - button - 2 * gap) / (large ? 2.38 : 2.25)
         return HStack(spacing: gap) {
-            Button(action: onReturn) {
+            Button {
+                sounds.play(.left)
+                onReturn()
+            } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 21, weight: .black))
                     .frame(width: button, height: button)
@@ -155,6 +168,9 @@ struct AppleScreen: View {
             }
         }
         .background { AppleStyle.plaque(urgent ? AppleStyle.warning : AppleStyle.panel, raised: !large) }
+        .onChange(of: seconds) {
+            if match.phase == .playing { sounds.play(.remaining(seconds)) }
+        }
     }
 
     /// 마지막 두 줄에서는 손가락이 가리지 않게 합을 반대쪽에 놓는다.
@@ -252,6 +268,7 @@ struct AppleScreen: View {
         guard match.play(rect) else { return nil }
         gain = board.score - before
         Haptics.shared.play(.success)
+        sounds.play(.cleared(gain))
         return gain
     }
 
