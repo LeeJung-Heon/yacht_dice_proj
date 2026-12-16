@@ -39,9 +39,6 @@ struct AppleOnlineResult: View {
             AppleResultScroll {
                 VStack(spacing: 7) {
                     ForEach(table.rows) { row in resultRow(row, table: table) }
-                    MissionResultAwards()
-                        .lineLimit(nil)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
             }
             Button(action: onReturn) {
@@ -168,13 +165,22 @@ struct AppleOnlineResult: View {
 /// 짧은 결과는 내용만큼만 높이를 쓰고 긴 결과는 버튼 위에서 스크롤한다.
 struct AppleResultScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    @Environment(\.missionResultAwards) private var awards
     @State private var height: CGFloat?
 
     var body: some View {
         ScrollView {
-            content()
-                .frame(maxWidth: .infinity)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            VStack(spacing: 7) {
+                content()
+                if !awards.isEmpty {
+                    MissionResultAwards()
+                        .lineLimit(nil)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                        .padding(.bottom, 4) // 카드 아랫면도 스크롤 영역에 들어가게 한다.
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: height)

@@ -527,9 +527,6 @@ struct AppleScreen: View {
                     } else if !solo {
                         opponents(local, result: true, compact: false)
                         if let reward { computerReward(reward, compact: compact, tight: tight) }
-                        MissionResultAwards()
-                            .lineLimit(nil)
-                            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     }
                 }
             }
