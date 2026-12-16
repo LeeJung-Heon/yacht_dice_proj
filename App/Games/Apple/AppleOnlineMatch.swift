@@ -397,7 +397,9 @@ final class AppleOnlineMatch: AppleMatchModel {
                 reportIfStuck()
             }
         }
-        if !graceOver, now >= grace { graceOver = true }
+        // 서버 시각을 동기화하기 전에 기기 시각으로 어림한 값이 고정되지 않게 부를 때마다 다시 잰다. 서버 시각으로 잰 뒤에는
+        // 시간이 뒤로 가지 않으므로 결과가 같다.
+        graceOver = now >= grace
         guard let next = marks.filter({ $0 > now }).min() else { return }
         timerTask = Task { [weak self] in
             try? await Task.sleep(until: next, clock: .continuous)

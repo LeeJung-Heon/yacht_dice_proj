@@ -262,6 +262,33 @@ struct AppleOnlineMatchTests {
         #expect(match.result?.reason == .iLeft)
     }
 
+    /// 첫 스냅샷이 서버 시각보다 먼저 오고 기기 시계가 서버보다 많이 빠르면, 기기 시각으로는 끝 시각 + 여유가 지난 것처럼 보인다.
+    /// 서버 시각이 오면 다시 재서 지우기를 서버에 보낸다.
+    @Test func 기기_시계가_빨라도_서버_시각이_오면_지우기를_보낸다() async {
+        // 기기 시각으로는 200초 전에 시작해 110초 전에 끝난 판이다. 서버 시각은 기기보다 150초 늦어 끝까지 40초 남았다.
+        let server = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(-200), seconds: 90)
+        let transport = InMemoryTurnTransport.pair().0
+        let match = AppleOnlineMatch(matchID: UUID(), mySeat: 0, names: ["나", "하늘"], stake: man, transport: transport,
+                                     backend: await server.backend(seat: 0), clockTiming: .init(heartbeat: .seconds(60)),
+                                     pollInterval: .seconds(30), retryDelay: .milliseconds(10))
+        defer { match.stop() }
+        match.start()
+        match.setOnScreen(true)
+        await until { match.snapshot != nil }
+        #expect(match.stage == .connecting)
+        let serverNow = Date().addingTimeInterval(-150)
+        let endsAt = await server.endsAt
+        let clock = MatchClock(phase: .play, actors: [], limitMs: 90_000, deadline: endsAt, misses: [0, 0], present: [true, true],
+                               seen: [serverNow, serverNow], awayUsedMs: [0, 0], awaySince: [nil, nil], started: true, end: nil)
+        transport.emitClock(ClockUpdate(clock: clock, status: "playing", winnerSeat: nil, serverNow: serverNow, eventCount: 0,
+                                        revision: serverNow, endReason: nil))
+        await until { match.stage == .playing }
+        #expect(match.stage == .playing && match.play(rect(0, 1)))
+        await until { match.pending.isEmpty }
+        let clears = await server.clears
+        #expect(clears.map(\.rect) == [rect(0, 1)])
+    }
+
     /// 서버는 나가기가 닿은 시각을 시작 시각과 비교하므로, 시작이 가까우면 무효 안내를 띄우지도 보내지도 않는다.
     @Test func 시작까지_여유보다_짧게_남으면_무효_나가기를_보내지_않는다() async {
         let soon = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(1.3))
