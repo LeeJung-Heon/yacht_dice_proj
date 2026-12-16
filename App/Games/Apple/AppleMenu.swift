@@ -25,7 +25,7 @@ struct AppleMenu: View {
                         Text(GameID.apple.title).font(.largeTitle.weight(.heavy)).foregroundStyle(theme.ivory)
                             .accessibilityAddTraits(.isHeader).padding(.vertical, 16)
                         ModeCard(icon: "person.fill", title: "혼자 하기", subtitle: "\(AppleGame.defaultSeconds)초 동안 많이 지운다",
-                                 identifier: "apple.menu.solo") { onStart([]) } accessory: {
+                                 identifier: "apple.menu.solo", minimumButtonHeight: 44) { onStart([]) } accessory: {
                             if let best {
                                 Text("최고 기록 \(best)점")
                                     .font(.subheadline.weight(.heavy)).monospacedDigit()
@@ -39,7 +39,7 @@ struct AppleMenu: View {
                         computerCard
                         if let onOnline {
                             ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다",
-                                     identifier: "menu.apple.online", action: onOnline)
+                                     identifier: "menu.apple.online", minimumButtonHeight: 44, action: onOnline)
                         }
                     }
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -61,7 +61,7 @@ struct AppleMenu: View {
 
     private var computerCard: some View {
         ModeCard(icon: "cpu", title: "컴퓨터 대전", subtitle: "컴퓨터 1–3명과 점수를 겨룬다",
-                 identifier: "menu.apple.bot", expanded: expanded) {
+                 identifier: "menu.apple.bot", expanded: expanded, minimumButtonHeight: 44) {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { expanded.toggle() }
         } accessory: {
             if expanded {

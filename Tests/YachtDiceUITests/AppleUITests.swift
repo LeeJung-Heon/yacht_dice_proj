@@ -66,6 +66,9 @@ final class AppleUITests: XCTestCase {
             app.buttons["apple.menu.level.normal"].tap()
         } else {
             XCTAssertTrue(app.buttons["apple.menu.solo"].waitForExistence(timeout: 5))
+            for id in ["apple.menu.solo", "menu.apple.bot", "menu.apple.online"] {
+                XCTAssertGreaterThanOrEqual(app.buttons[id].frame.height, 44, id)
+            }
             capture(app, "\(name)-menu")
             app.buttons["apple.menu.solo"].tap()
         }
