@@ -33,6 +33,12 @@ final class AppleUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["apple.score.\(seat)"].exists, "좌석 \(seat)")
         }
 
+        // 칸은 VoiceOver가 활성화할 수 있는 버튼이고 "행 열, 숫자"로 읽는다.
+        let corner = app.buttons["apple.cell.0.0"]
+        XCTAssertTrue(corner.exists)
+        XCTAssertTrue(corner.label.hasPrefix("1행 1열, "), corner.label)
+        XCTAssertFalse(corner.isSelected)
+
         // 이웃한 두 칸의 합이 10이면 끌어서 지운다. 놓으면 내 점수가 2 오른다.
         let score = app.staticTexts["apple.score.0"]
         for cleared in 1...4 {
@@ -59,7 +65,10 @@ final class AppleUITests: XCTestCase {
     @MainActor private func neighborPair(in app: XCUIApplication) throws -> (String, String)? {
         var values: [String: Int] = [:]
         func walk(_ node: XCUIElementSnapshot) {
-            if node.identifier.hasPrefix("apple.cell."), let value = Int(node.label) { values[node.identifier] = value }
+            // 레이블은 "3행 2열, 7"이고 빈 칸은 숫자가 없다.
+            if node.identifier.hasPrefix("apple.cell."), let value = node.label.split(separator: ", ").last.flatMap({ Int($0) }) {
+                values[node.identifier] = value
+            }
             node.children.forEach(walk)
         }
         walk(try app.snapshot())

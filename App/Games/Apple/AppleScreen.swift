@@ -11,6 +11,8 @@ struct AppleScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @State private var drag: AppleDrag?
+    /// 보조 기술로 칸을 활성화해 만드는 선택. 끌기와 따로 둔다.
+    @State private var pick = AppleCellPick()
     @State private var gain = 0
     @State private var entered = false
 
@@ -28,13 +30,16 @@ struct AppleScreen: View {
             let cell = min(width / CGFloat(max(1, board.columns)), max(0, room - 14) / CGFloat(max(1, board.rows)))
             let size = CGSize(width: cell * CGFloat(board.columns), height: cell * CGFloat(board.rows))
             let gap = max(0, (room - size.height) / 2)
-            let total = drag.map { AppleGame.sum(in: $0.rect, of: board) } ?? 0
+            // 끌기가 없으면 보조 기술로 잡아 둔 시작 칸을 같은 모양으로 보인다(스위치 제어는 화면을 보며 쓴다).
+            let selection = drag?.rect ?? pick.start.map { AppleGame.Rect($0, $0) }
+            let total = selection.map { AppleGame.sum(in: $0, of: board) } ?? 0
             let style = AppleStyle.Selection(sum: total)
 
             VStack(spacing: 0) {
                 header(width: width, compact: compact)
                     .frame(height: headerHeight)
-                AppleBoard(board: board, cell: cell, selection: drag?.rect, style: style)
+                AppleBoard(board: board, cell: cell, selection: selection, style: style, pickStart: pick.start,
+                           onActivate: activate)
                     .gesture(dragGesture(size: size))
                     .frame(maxHeight: .infinity)
                 footer(total: total, style: style, compact: compact)
@@ -65,6 +70,9 @@ struct AppleScreen: View {
             }
         }
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { entered = true } }
+        // 게임이 끝나거나(다시 하기로 새 판이 열려도) 화면을 떠나면 보조 기술 선택을 푼다.
+        .onChange(of: match.phase) { pick.reset() }
+        .onDisappear { pick.reset() }
         .task(id: board.score) {
             guard gain > 0 else { return }
             try? await Task.sleep(for: .milliseconds(720))
@@ -233,11 +241,39 @@ struct AppleScreen: View {
                 guard var selection = drag else { return }
                 drag = nil
                 selection.move(to: value.location)
-                let before = board.score
-                guard match.play(selection.rect) else { return }
-                gain = board.score - before
-                Haptics.shared.play(.success)
+                submit(selection.rect)
             }
+    }
+
+    /// 사각형을 내 수로 보낸다. 지웠으면 지운 개수를 돌려준다.
+    @discardableResult
+    private func submit(_ rect: AppleGame.Rect) -> Int? {
+        let before = board.score
+        guard match.play(rect) else { return nil }
+        gain = board.score - before
+        Haptics.shared.play(.success)
+        return gain
+    }
+
+    /// 보조 기술이 칸을 활성화했다. 첫 칸은 시작 칸, 두 번째 칸은 끝 칸이고 결과를 소리로 알린다.
+    private func activate(_ cell: AppleGame.Cell) {
+        let step = pick.activate(cell, columns: board.columns, rows: board.rows, playing: match.phase == .playing)
+        let message: String
+        switch step {
+        case .started(let start):
+            gain = 0
+            message = "시작 칸 \(start.row + 1)행 \(start.column + 1)열. 끝 칸을 선택한다"
+        case .cancelled:
+            message = "선택을 풀었다"
+        case .completed(let rect):
+            let sum = AppleGame.sum(in: rect, of: board)
+            if let removed = submit(rect) { message = "사과 \(removed)개를 지웠다. 점수 \(board.score)" }
+            else if sum != AppleGame.target { message = "합 \(sum). 선택을 풀었다" }
+            else { return }
+        case .ignored:
+            return
+        }
+        AccessibilityNotification.Announcement(message).post()
     }
 
     private func result(_ ending: AppleLocalMatch.Ending, compact: Bool) -> some View {
