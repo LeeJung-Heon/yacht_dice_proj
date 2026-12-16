@@ -11,7 +11,7 @@
 
 ## 1. 정한 것(최종)
 
-1. 방은 2–4인이고 판돈은 기본 판돈(1만·5만·10만·50만 원)이며 보유금 기준은 판돈 그대로다. `stake_allowed`·`stake_minimum`·`matches_stake_check`의 기본 분기가 이미 이 값이므로 이 함수들은 바꾸지 않는다. 토너먼트는 없다(`RoomCapacity.isTournament`는 사과 게임에 늘 거짓이다).
+1. 방은 2–4인이고 판돈은 기본 판돈(1만·5만·10만·50만 원)이며 보유금 기준은 판돈 그대로다. `stake_allowed`·`stake_minimum`의 기본 분기가 이미 이 값이므로 이 함수들은 바꾸지 않는다. `matches_stake_check`는 판돈 판에 가위바위보(`opening`)를 요구하므로 사과 판만 빼 준다(2.5). 토너먼트는 없다(`RoomCapacity.isTournament`는 사과 게임에 늘 거짓이다).
 2. 방의 컴퓨터 좌석은 두지 않는다. 서버가 컴퓨터를 실시간으로 움직일 장치가 없으므로 `add_room_bot`이 사과 방을 거절하고, 대기실 좌석 상자(`SeatCard`)는 사과 방에서 컴퓨터 버튼을 숨긴다. 기존 구조로 싸게 할 수 있는 방법은 7.4에 제안으로 적었지만 하지 않기로 했다(1.2).
 3. 판은 서버가 만든다. 시작할 때 `gen_random_bytes`로 1–9를 고르게 126개 뽑고(Swift `AppleGame.initial`과 같은 분포), 모든 좌석이 그 판에서 시작해 각자 자기 판을 지운다. 씨앗을 두지 않는 이유는 SQL에 SplitMix64가 없고 64비트 부호 없는 연산을 plpgsql로 옮길 이유가 없기 때문이다. 앱은 응답의 `board`(`AppleGame.State`의 Codable 모양)를 그대로 디코딩하므로 `State(columns:rows:cells:)`를 따로 부르지 않고, 이 디코딩이 크기·칸 값·점수 검사를 함께 한다.
 4. 가위바위보와 선공은 없다. 방장이 시작하면 서버가 시작 시각(`now() + 5초`)과 끝 시각(시작 + 90초)을 정해 `log.apple`에 적고, 앱은 서버 시각 기준으로 카운트다운한 뒤 시작한다. 서버 시각은 지금 온라인 시계처럼 `MatchClockSession`의 `ServerTime`(가장 짧은 왕복의 중간 시각을 단조 시계에 고정)으로 얻는다.
@@ -135,7 +135,9 @@ revoke all on table public.apple_boards from public, anon, authenticated;
 | `apple_seat` | `(p_match uuid) returns integer` | 로그인한 사람의 판 좌석. 판이 없거나 사과 판이 아니거나 앉지 않았으면 `not a participant` |
 | `apple_snapshot` | `(p_match uuid, p_seat integer) returns jsonb`, stable | 아래 스냅샷 |
 | `apple_tick` | `(p_match uuid, p_now timestamptz) returns void` | 판 행을 잠그고, 진행 중이며 `p_now ≥ endsAt + 1초`면 `apple_finish(..., 'time')`, 아니면 `deadline`을 뺀 시계로 `clock_step` tick(접속 끊김 판정)을 한 뒤 끝 시각을 되돌려 `clock_store` |
-| `apple_finish` | `(p_match uuid, p_ending text, p_now timestamptz) returns void` | 진행 중일 때만 `status = finished`, `ending` 기록, `clock.deadline = null`, `event_count + 1`. 2좌석은 점수가 높은 좌석을 `winner_seat`(동점 null)으로, 3–4좌석은 `group_ranking`의 순위를 `seats[].rank`에 적고 `winner_seat = (group_winners(m))[1]`로 둔다(`group_drop_row`의 "앱이 끝낸 판" 분기와 같은 규칙). `end_reason`은 null이다 |
+| `apple_store` | `(m public.matches) returns void` | `yacht.clock`을 켜고 판 행(`log`·`event_count`·`totals`·`status`·`winner_seat`·`seats`·`clock`·`end_reason`)을 한 번 쓴다 |
+| `apple_finished` | `(m public.matches, p_ending text) returns public.matches` | 쓰지 않고 행을 끝난 모양으로 바꾼다(아래 `apple_finish`의 규칙). `apple_done`·`apple_leave`가 신고·나감과 끝을 같은 쓰기에 담을 때 쓴다 |
+| `apple_finish` | `(p_match uuid, p_ending text) returns void` | 판 행을 잠그고 진행 중일 때만 `status = finished`, `ending` 기록, `clock.deadline = null`, `event_count + 1`. 2좌석은 점수가 높은 좌석을 `winner_seat`(동점 null)으로, 3–4좌석은 `group_ranking`의 순위를 `seats[].rank`에 적고 `winner_seat = (group_winners(m))[1]`로 둔다(`group_drop_row`의 "앱이 끝낸 판" 분기와 같은 규칙). `end_reason`은 null이다 |
 | `apple_leave` | `(p_match uuid, p_seat integer, p_now timestamptz) returns void` | 2.6의 나가기 |
 | `matches_guard_apple` | 트리거 | `authenticated`가 사과 판 행을 만들거나 `log`·`event_count`·`turn_seat`·`status`·`winner_seat`·`totals`·`game`을 바꾸면 `server owned match`(`matches_guard_snakes`와 같다) |
 
@@ -174,6 +176,7 @@ revoke all on table public.apple_boards from public, anon, authenticated;
 | `add_room_bot` | `20261102` | 사과 방이면 `bots not allowed` |
 | `my_invites` | `20261120` | 3인자 함수를 drop하고 `p_apple boolean default false`를 끝에 추가한 4인자로 다시 만들며 조건 `(coalesce(p_apple,false) or r.game <> 'apple')`을 추가한다. 예전 앱의 0–3인자 호출은 기본값으로 이 함수에 닿는다 |
 | `start_room` | `20261120` | 토너먼트 분기 바로 뒤(컴퓨터 판 분기 앞)에 `if r.game = 'apple' then return public.apple_start_room(r); end if;` |
+| `matches_stake_check` | `20261107` | 판돈 판의 `opening is null` 거절에서 사과 판을 뺀다(`new.opening is null and new.game <> 'apple'`). 사과 판 행은 서버만 만들므로 앱이 가위바위보 없는 판돈 판을 만들지는 못한다 |
 | `matches_stake_hold` | `20261114` | 제외 목록에 `apple`(2좌석 판돈도 `apple_start_room`이 묶는다) |
 | `clock_tick_as` | `20261114` | 뱀주사위 분기 뒤에 사과 분기: 진행 중이고 `log ? 'apple'`이면 `apple_tick` 뒤 같은 모양의 jsonb를 돌려준다 |
 | `leave_match` | `20261114` | `clock_tick_as` 뒤 뱀주사위 분기 옆에 `if m.game = 'apple' and m.log ? 'apple' then perform apple_leave(p_match, s, now()); return clock_tick_as(p_match, now()); end if;`, 그리고 `not a group match` 조건의 목록에 `apple` |
@@ -192,9 +195,10 @@ revoke all on table public.apple_boards from public, anon, authenticated;
 
 나가기(`leave_match` → `apple_leave`): 이미 나간 좌석이거나 끝난 판이면 그대로다.
 
-- `p_now < startsAt`: `log.apple.left[s] = true`, `clock.end = {"reason":"void","winner":null}`로 `clock_store_drops` → `status = abandoned` → 모두 환불.
-- 2좌석, 시작 뒤: `present[s] = false`, `clock.end = {"reason":"away","winner":1-s}`로 `clock_store` → `finished`, 남은 사람이 판돈을 받는다.
-- 3–4좌석, 시작 뒤: `snakes_forfeit(p_match, s)`로 판돈을 먼저 잃게 하고, `clock_drop(c, s, 'left', 1, p_now, false)`와 `left[s] = true`를 `clock_store_drops(p_match, c, [s])`로 쓴다. 사람이 하나 남으면 `last` 끝이고, 아니면 남은 좌석이 모두 신고했을 때 `apple_finish(..., 'done')`이다.
+- `p_now < startsAt`: `log.apple.left[s] = true`, `clock.end = {"reason":"void","winner":null}`, `status = abandoned`, `end_reason = void`를 판 행에 한 번 쓴다(`apple_store`) → 모두 환불.
+- 2좌석, 시작 뒤: `present[s] = false`, `clock.end = {"reason":"away","winner":1-s}`, `status = finished`, `winner_seat = 1-s`, `end_reason = away`를 한 번 쓴다 → 남은 사람이 판돈을 받는다.
+- 3–4좌석, 시작 뒤: `snakes_forfeit(p_match, s)`로 판돈을 먼저 잃게 하고(이 함수가 `seats`를 한 번 쓴다), `clock_drop(c, s, 'left', 1, p_now, false)`와 `left[s] = true`를 `group_drop_row`로 행에 담아 한 번 쓴다. 사람이 하나 남으면 `last` 끝이고, 남은 좌석이 모두 이미 신고했으면 같은 쓰기에서 `done`으로 끝낸다.
+- `event_count`는 사건마다 오르므로 신고·나감과 끝을 같은 쓰기에 담으면 2 오른다.
 
 정산: `matches_stake_settle`의 뱀주사위 분기를 같이 쓴다. `abandoned`는 `stake_release`·`refunded`, `finished`는 2좌석 `settle_pay(winner_seat)`(동점이면 null이라 환불), 3–4좌석 `settle_ranked`다.
 
@@ -380,7 +384,7 @@ revoke all on table public.apple_boards from public, anon, authenticated;
 ### 7.2 가장 큰 위험 셋
 
 1. 지울 때마다 판 행을 쓰고 방송한다. 네 명이 1초에 한 번씩 지우면 한 판에서 초당 네 번 행이 바뀌고 그때마다 네 기기로 방송이 가며, 같은 행을 잠그므로 지우기가 한 줄로 선다. Supabase Realtime의 초당 메시지 한도(요금제마다 다르다, 숫자는 확인하지 않았다)와 끝 직전의 응답 지연이 겹치면 마지막 지우기가 여유 1초를 넘겨 거절될 수 있다. 판 기록을 작게 둔 것(1.1)이 크기는 줄이지만 횟수는 줄이지 못하므로, 운영 확인 때 네 명 판의 지연을 재고 필요하면 점수 방송을 묶어 보내는 방식을 따로 설계한다.
-2. 공용 함수 열 개를 다시 정의한다(`start_room`, `leave_match`, `clock_tick_as`, `matches_stake_settle`, `match_money`, `create_room`, `room_take_seat`, `my_invites`, `add_room_bot`, `matches_stake_hold`). 기준 정의를 잘못 잡거나 커밋 전의 `20261121`·`20261122`가 바뀌어 같은 함수를 고치면 다른 게임의 분기가 사라진다. 기존 SQL 테스트 전체와 다른 게임의 운영 확인을 반영 전후에 돌리는 것으로 막는다.
+2. 공용 함수 열한 개를 다시 정의한다(`start_room`, `leave_match`, `clock_tick_as`, `matches_stake_settle`, `match_money`, `create_room`, `room_take_seat`, `my_invites`, `add_room_bot`, `matches_stake_hold`, `matches_stake_check`). 기준 정의를 잘못 잡거나 커밋 전의 `20261121`·`20261122`가 바뀌어 같은 함수를 고치면 다른 게임의 분기가 사라진다. 기존 SQL 테스트 전체와 다른 게임의 운영 확인을 반영 전후에 돌리는 것으로 막는다.
 3. 먼저 지우기와 서버 판이 어긋나면 사용자가 본 사과가 다시 나타나거나 점수가 내려간다. 끝 직전에 보낸 지우기가 여유 1초를 넘기거나 큐를 보내는 중 연결이 끊기면 결과 점수가 화면에서 본 점수보다 낮다. 결과는 서버 점수만 보이고, 서버 확인을 기다리는 동안의 표시(5절 6번)로 어긋남을 줄인다.
 
 그 밖의 위험: `AppleScreen`을 VoiceOver 워커와 동시에 고치면 충돌한다(6.5). 손님 앱이 준비 시간 5초 안에 판을 열지 못하면 늦게 시작한 만큼 손해다. 앱을 뒤로 보내면 `acceptsInput`이 거짓이 되어 돌아올 때까지 지우지 못한다(판에서 빠지지는 않는다).
