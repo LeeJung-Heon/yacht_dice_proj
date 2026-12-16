@@ -14,6 +14,8 @@ enum StakeRules {
         switch game {
         case .matgo: matgoPointValues
         case .seotda: seotdaStakes
+        // 사과 게임은 기기 안 전용이라 판돈이 없다.
+        case .apple: []
         default: stakes
         }
     }
@@ -21,7 +23,7 @@ enum StakeRules {
     /// 처음 고르는 판돈. 맞고·섯다는 앉을 수 있는(한 판 최대 금액이 쓸 수 있는 돈 안인) 가장 큰 값이고, 다른 게임은 쓸 수 있는 것 중
     /// 10만 원 이하에서 가장 큰 값이다. 고를 수 있는 값이 없으면 nil이다.
     static func defaultStake(for game: GameID, available: Int) -> Int? {
-        guard game == .matgo || game == .seotda else { return stakes.filter { $0 <= min(available, 100_000) }.last }
+        guard game == .matgo || game == .seotda else { return options(for: game).filter { $0 <= min(available, 100_000) }.last }
         return options(for: game).filter { minimumBalance(for: game, stake: $0) <= available }.last
     }
 

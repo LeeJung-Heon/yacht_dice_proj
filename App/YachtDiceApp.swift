@@ -79,6 +79,8 @@ struct AppRootContent: View {
                     SeotdaMenuScreen(container: container)
                 case .menu(.snakes):
                     SnakesMenuScreen(container: container)
+                case .menu(.apple):
+                    AppleMenu(onStart: { container.startApple(computers: $0) }, onBack: { container.returnToHub() })
                 case .tournament:
                     TournamentScreen(container: container)
                 case .playingArchery(let match):
@@ -106,6 +108,9 @@ struct AppRootContent: View {
                         .id(ObjectIdentifier(match))
                 case .playingSnakes(let match):
                     SnakesPlayScreen(match: match, container: container)
+                        .id(ObjectIdentifier(match))
+                case .playingApple(let match):
+                    AppleScreen(match: match, onAgain: { container.appleAgain() }, onReturn: { container.returnToMenu() })
                         .id(ObjectIdentifier(match))
                 case .playingSnakesOnline(let match):
                     SnakesOnlineScreen(match: match, onReturn: { container.returnToMenu() })

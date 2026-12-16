@@ -95,6 +95,8 @@ final class MissionStore {
         case .yacht, .matgo, .seotda: .seconds(61)
         case .omok: .seconds(21)
         case .cuppong, .alkkagi, .archery, .snakes: .seconds(31)
+        // 사과 게임은 미션이 없어 청구하지 않는다.
+        case .apple: .seconds(31)
         }
     }
 

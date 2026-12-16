@@ -1,0 +1,83 @@
+import XCTest
+
+/// 허브에서 사과 게임을 열어 혼자 하기와 컴퓨터 대전을 끝까지 두고, 다시 하기와 나가기를 누른다. 한 판이 90초라 오래 걸린다.
+final class AppleUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor func test_혼자_하기를_끝까지_둔다() throws { try play(computers: nil) }
+
+    @MainActor func test_컴퓨터_둘과_끝까지_둔다() throws { try play(computers: 2) }
+
+    @MainActor private func play(computers: Int?) throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetMatch", "-noPush", "-noGameCenter"]
+        app.launch()
+        XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 10))
+        let tile = app.buttons["hub.apple"]
+        for _ in 0..<8 where !(tile.exists && tile.isHittable) { app.swipeUp() }
+        tile.tap()
+        let name = computers.map { "apple-computers-\($0)" } ?? "apple-solo"
+        if let computers {
+            XCTAssertTrue(app.buttons["menu.apple.bot"].waitForExistence(timeout: 5))
+            app.buttons["menu.apple.bot"].tap()
+            app.buttons["apple.menu.computers.\(computers)"].tap()
+            capture(app, "\(name)-menu")
+            app.buttons["apple.menu.level.normal"].tap()
+        } else {
+            XCTAssertTrue(app.buttons["apple.menu.solo"].waitForExistence(timeout: 5))
+            capture(app, "\(name)-menu")
+            app.buttons["apple.menu.solo"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["apple.timer"].waitForExistence(timeout: 5))
+        for seat in 1..<((computers ?? 0) + 1) {
+            XCTAssertTrue(app.descendants(matching: .any)["apple.score.\(seat)"].exists, "좌석 \(seat)")
+        }
+
+        // 이웃한 두 칸의 합이 10이면 끌어서 지운다. 놓으면 내 점수가 2 오른다.
+        let score = app.staticTexts["apple.score.0"]
+        for cleared in 1...4 {
+            let (from, to) = try XCTUnwrap(neighborPair(in: app), "이웃한 합 10이 없다")
+            app.descendants(matching: .any)[from].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: app.descendants(matching: .any)[to].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+            XCTAssertTrue(score.wait(for: \.label, toEqual: "내 점수 \(cleared * 2)", timeout: 3), score.label)
+        }
+        capture(app, "\(name)-playing")
+
+        let title = app.staticTexts["apple.result.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 100))
+        capture(app, "\(name)-result")
+        XCTAssertTrue(app.descendants(matching: .any)["apple.result.row.0"].exists)
+
+        app.buttons["apple.again"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(score.label, "내 점수 0")
+        app.buttons["apple.exit"].tap()
+        XCTAssertTrue(app.buttons["apple.menu.solo"].waitForExistence(timeout: 5))
+    }
+
+    /// 접근성 트리를 한 번 읽어 가로나 세로로 이웃한 두 사과의 합이 10인 칸 식별자 쌍을 찾는다.
+    @MainActor private func neighborPair(in app: XCUIApplication) throws -> (String, String)? {
+        var values: [String: Int] = [:]
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.identifier.hasPrefix("apple.cell."), let value = Int(node.label) { values[node.identifier] = value }
+            node.children.forEach(walk)
+        }
+        walk(try app.snapshot())
+        for (id, value) in values {
+            let parts = id.split(separator: ".").compactMap { Int($0) }
+            guard parts.count == 2 else { continue }
+            for next in ["apple.cell.\(parts[0] + 1).\(parts[1])", "apple.cell.\(parts[0]).\(parts[1] + 1)"]
+            where values[next].map({ $0 + value == 10 }) == true {
+                return (id, next)
+            }
+        }
+        return nil
+    }
+
+    @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

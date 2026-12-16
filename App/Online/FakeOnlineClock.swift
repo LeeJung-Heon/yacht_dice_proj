@@ -24,6 +24,8 @@ extension AppContainer {
             case .seotda: return
             // 뱀주사위의 온라인 판은 21b에서 연다.
             case .snakes: return
+            // 사과 게임은 기기 안에서만 한다.
+            case .apple: return
             }
         } catch { return }
         let host = UUID()

@@ -32,6 +32,8 @@ final class AppContainer {
         case playingSeotda(SeotdaLocalMatch)
         /// 기기 안에서 도는 뱀주사위 컴퓨터 대전(2–4인).
         case playingSnakes(SnakesLocalMatch)
+        /// 기기 안에서 도는 사과 게임(혼자 또는 컴퓨터 1–3명). 온라인·방·보상이 없다.
+        case playingApple(AppleLocalMatch)
         /// 4인 토너먼트의 추첨·대진표·탈락·우승 화면. 대진 판은 위의 판 상태로 열리고 끝나면 여기로 돌아온다.
         case tournament(GameID)
         case failed(String)
@@ -207,7 +209,7 @@ final class AppContainer {
             }
             Task { [rooms] in await rooms.resume(FixtureRoomBackend.roomID) }
         }
-        if let raw = argument("-openCodeMenu"), let game = GameID(rawValue: raw) { status = .codeMenu(game) }
+        if let raw = argument("-openCodeMenu"), let game = GameID(rawValue: raw), game.isOnline { status = .codeMenu(game) }
         if fixtureMissionAward != nil { showFixtureMissionAward() }
     }
 
@@ -324,6 +326,7 @@ final class AppContainer {
         case .playingMatgo, .playingMatgoOnline: .matgo
         case .playingSeotda, .playingSeotdaOnline: .seotda
         case .playingSnakes, .playingSnakesOnline: .snakes
+        case .playingApple: .apple
         default: nil
         }
     }
@@ -504,6 +507,8 @@ final class AppContainer {
         case .seotda: startRoomSeotdaBot(levels: [level])
         // 뱀주사위 방은 21b에서 연다.
         case .snakes: break
+        // 사과 게임은 방이 없다.
+        case .apple: break
         }
     }
 
@@ -572,11 +577,17 @@ final class AppContainer {
         }
     }
 
-    /// 게임 메뉴의 "온라인"이 연다. 로그인과 닉네임은 로비가 묻는다.
-    func showLobby(_ game: GameID) { status = .lobby(game) }
+    /// 게임 메뉴의 "온라인"이 연다. 로그인과 닉네임은 로비가 묻는다. 온라인이 없는 게임(사과 게임)은 열지 않는다.
+    func showLobby(_ game: GameID) {
+        guard game.isOnline else { return }
+        status = .lobby(game)
+    }
 
-    /// 방을 만들거나 들어가면 대기실로 간다.
-    func showRoom(_ game: GameID) { status = .room(game) }
+    /// 방을 만들거나 들어가면 대기실로 간다. 온라인이 없는 게임은 열지 않는다.
+    func showRoom(_ game: GameID) {
+        guard game.isOnline else { return }
+        status = .room(game)
+    }
 
     /// 허브에서 게임 하나를 고른다.
     func showMenu(_ game: GameID) {
@@ -882,6 +893,22 @@ final class AppContainer {
         if instantComputer { match.rollDelay = 0...0 }
         status = .playingSnakes(match)
         match.start()
+    }
+
+    // MARK: 사과 게임
+
+    /// 혼자(`computers`가 비었으면) 또는 컴퓨터 1–3명과 새 사과 게임을 바로 시작한다. 지갑 보상·미션·저장이 없어 다른 게임의 이어 할 판은 그대로 둔다.
+    func startApple(computers: [BotDifficulty]) {
+        openGame()
+        let match = AppleLocalMatch(computers: computers)
+        status = .playingApple(match)
+        match.start()
+    }
+
+    /// 결과의 "다시 하기": 같은 컴퓨터로 새 판을 연다.
+    func appleAgain() {
+        guard case .playingApple(let match) = status else { return }
+        startApple(computers: match.levels.compactMap { $0 })
     }
 
     /// 맞고 컴퓨터 대전 새 판. 같은 기기에서 두 사람이 하는 모드는 없다(손패를 숨겨야 한다).
@@ -1484,6 +1511,7 @@ final class AppContainer {
         case .playingSeotdaOnline(let match): match.stop()
         case .playingSnakesOnline(let match): match.stop()
         case .playingSnakes(let match): match.stop()
+        case .playingApple(let match): match.stop()
         default: break
         }
     }

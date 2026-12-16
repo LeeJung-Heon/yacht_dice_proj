@@ -47,7 +47,7 @@ struct StakeRulesTests {
     func 판돈_글자() {
         #expect(StakeRules.label(for: .matgo, stake: 1_000) == "점당 1,000원 · 최대 10만 원")
         #expect(StakeRules.label(for: .seotda, stake: 10_000) == "판돈 1만 원 · 최대 50만 원")
-        for game in GameID.allCases where game != .matgo && game != .seotda {
+        for game in GameID.online where game != .matgo && game != .seotda {
             #expect(StakeRules.label(for: game, stake: 100_000) == "판돈 10만 원")
         }
         #expect(StakeRules.label(for: nil, stake: 50_000) == "판돈 5만 원")
@@ -64,7 +64,7 @@ struct StakeRulesTests {
 
     @Test("다른 게임은 지금의 판돈 선택지와 판돈만큼의 잔액이다")
     func 다른_게임() {
-        for game in GameID.allCases where game != .matgo && game != .seotda {
+        for game in GameID.online where game != .matgo && game != .seotda {
             #expect(StakeRules.options(for: game) == [10_000, 50_000, 100_000, 500_000])
             #expect(StakeRules.minimumBalance(for: game, stake: 50_000) == 50_000)
             #expect(StakeRules.maxHold(for: game, stake: 50_000) == nil)

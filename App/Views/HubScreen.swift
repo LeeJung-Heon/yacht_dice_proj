@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 게임 타일 여덟과 진행 중인 판·전적 카드를 보여준다.
+/// 게임 타일 아홉과 진행 중인 판·전적 카드를 보여준다.
 struct HubScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
