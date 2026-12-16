@@ -76,6 +76,14 @@ struct AppleSoundTests {
         #expect(sounds.cues(for: .finished(.noMoves, myRank: 1, hasOpponents: false)) == [.start, .noMoves])
     }
 
+    @Test("온라인 판에서 다른 사람이 모두 나가 끝나면 끝 소리 없이 이김 소리만 난다")
+    func 상대가_모두_나감() {
+        var sounds = AppleSounds()
+        #expect(sounds.cues(for: .started) == [.start])
+        #expect(sounds.cues(for: .finished(.othersLeft, myRank: 1, hasOpponents: true)) == [.win])
+        #expect(sounds.cues(for: .remaining(3)).isEmpty)
+    }
+
     @Test("나간 판에서는 뒤늦게 초침과 종료가 와도 소리가 나지 않는다")
     func 나가기() {
         var sounds = AppleSounds()

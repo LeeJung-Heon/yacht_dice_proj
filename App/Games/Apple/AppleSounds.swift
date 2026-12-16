@@ -2,6 +2,8 @@
 struct AppleSounds {
     enum Ending {
         case timeUp, noMoves
+        /// 온라인 판에서 다른 사람이 모두 나가 끝났다. 끝 소리 없이 이김 소리만 낸다.
+        case othersLeft
     }
 
     enum Event {
@@ -34,7 +36,11 @@ struct AppleSounds {
             // 처음부터 둘 수 없는 판은 화면이 열릴 때 이미 끝나 있다.
             var result: [AppleSound] = phase == .ready ? [.start] : []
             phase = .stopped
-            result.append(reason == .timeUp ? .timeUp : .noMoves)
+            switch reason {
+            case .timeUp: result.append(.timeUp)
+            case .noMoves: result.append(.noMoves)
+            case .othersLeft: break
+            }
             if hasOpponents, let myRank { result.append(myRank == 1 ? .win : .lose) }
             return result
         case .left:

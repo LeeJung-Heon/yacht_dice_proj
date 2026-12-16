@@ -2,8 +2,7 @@ import Foundation
 import Observation
 import GameCore
 
-/// 사과 게임 화면이 읽는 한 판. 온라인 판(`AppleOnlineMatch`)이 따르고, 기기 안 판(`AppleLocalMatch`)과 화면을 잇는 일은
-/// 화면을 함께 쓰게 할 때 한다.
+/// 사과 게임 화면(`AppleScreen`)이 읽는 한 판. 기기 안 판(`AppleLocalMatch`)과 온라인 판(`AppleOnlineMatch`)이 따른다.
 @MainActor
 protocol AppleMatchModel: AnyObject, Observable {
     /// 내 판. 온라인은 서버 확인 전에 먼저 지운 판이다.
@@ -35,6 +34,8 @@ struct AppleRival: Identifiable, Equatable, Sendable {
 }
 
 enum AppleStage: Equatable, Sendable {
+    /// 기기 안 판의 시작 전. 판은 보이지만 시간이 흐르지 않고 입력을 받지 않는다.
+    case ready
     /// 서버 시각을 맞추기 전이거나 앱 복귀 직후·나가는 중이라 입력을 잠갔다.
     case connecting
     /// 시작 전 카운트다운. 판을 가린다.
@@ -79,5 +80,23 @@ struct AppleResult: Equatable, Sendable {
             }
         }
         return presentation
+    }
+}
+
+extension AppleLocalMatch: AppleMatchModel {
+    var board: AppleGame.State { boards[0] }
+    var startsIn: TimeInterval? { nil }
+
+    var rivals: [AppleRival] {
+        levels.indices.dropFirst().map { AppleRival(seat: $0, name: names[$0], score: boards[$0].score, left: false, present: true) }
+    }
+
+    var stage: AppleStage {
+        switch phase {
+        case .ready: .ready
+        case .playing: .playing
+        case .finished(let ending):
+            .finished(AppleResult(reason: ending == .timeUp ? .timeUp : .noMoves, standings: standings, money: nil, isOnline: false))
+        }
     }
 }

@@ -1395,7 +1395,9 @@ final class AppContainer {
             if case .playingAppleOnline(let match) = status, match.matchID == row.id { return true }
             guard !spectating, let seat = row.seat(of: localUid) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
             onlineError = nil
-            launchAppleOnline(AppleOnlineMatch(matchID: row.id, mySeat: seat, names: row.seats(localUid: localUid).map { $0.name ?? "상대" },
+            let players = row.seats(localUid: localUid)
+            launchAppleOnline(AppleOnlineMatch(matchID: row.id, mySeat: seat, names: players.map { $0.name ?? "상대" },
+                                               uids: players.map { $0.id.flatMap(UUID.init(uuidString:)) },
                                                stake: row.stake ?? 0, transport: transport,
                                                backend: SupabaseAppleBackend(client: supabase.client)))
             return true

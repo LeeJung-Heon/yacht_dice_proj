@@ -16,6 +16,8 @@ final class AppleOnlineMatch: AppleMatchModel {
     let mySeat: Int
     /// 좌석 이름(닉네임). 2좌석은 방장 0·손님 1이다.
     let names: [String]
+    /// 좌석 계정. 상대의 신고·차단 메뉴가 쓰고, 모르면 비어 있다.
+    let uids: [UUID?]
     /// 판돈(사람마다 묶은 돈).
     let stake: Int
     /// 내 판. 서버 확인 전에 먼저 지운 판이고, 첫 스냅샷 전에는 0×0 빈 판이다.
@@ -32,6 +34,8 @@ final class AppleOnlineMatch: AppleMatchModel {
     private(set) var pending: [AppleGame.Rect] = []
     /// 서버가 받아들인 지우기 가운데 한 번에 가장 많이 지운 사과 수. 미션 판정이 읽는다.
     private(set) var bestClear = 0
+    /// 큐가 빈 뒤 서버 판으로 바꿔 내 점수가 달라진 횟수. 화면이 바뀔 때마다 VoiceOver로 한 번 알린다.
+    private(set) var corrections = 0
     private(set) var lastError: String?
     /// 컨테이너가 지갑에서 읽어 넣는 내 돈. 정산을 읽기 전이면 nil이다.
     var money: MatchMoney?
@@ -68,11 +72,13 @@ final class AppleOnlineMatch: AppleMatchModel {
     @ObservationIgnored private var timerTask: Task<Void, Never>?
 
     /// `retryDelay`는 통신 실패 뒤 다시 보내기까지의 첫 간격이고 실패가 이어지면 다섯 배까지 늘린다.
-    init(matchID: UUID, mySeat: Int, names: [String], stake: Int, transport: any TurnTransport, backend: any AppleBackend,
-         clockTiming: ClockTiming = .init(), pollInterval: Duration = .seconds(3), retryDelay: Duration = .milliseconds(300)) {
+    init(matchID: UUID, mySeat: Int, names: [String], uids: [UUID?] = [], stake: Int, transport: any TurnTransport,
+         backend: any AppleBackend, clockTiming: ClockTiming = .init(), pollInterval: Duration = .seconds(3),
+         retryDelay: Duration = .milliseconds(300)) {
         self.matchID = matchID
         self.mySeat = mySeat
         self.names = names
+        self.uids = uids
         self.stake = stake
         self.transport = transport
         self.backend = backend
@@ -287,7 +293,11 @@ final class AppleOnlineMatch: AppleMatchModel {
     /// 그 판에 둘 수가 없으면 신고한다. 받아들인 지우기는 그 뒤의 모든 스냅샷에 남으므로 상태 번호가 가장 큰 판이 맞는 판이다.
     private func settle() {
         guard pending.isEmpty, sendTask == nil, let snapshot else { return }
-        if board != snapshot.board { board = snapshot.board }
+        if board != snapshot.board {
+            // 첫 판을 받을 때(0×0 빈 판에서)는 고친 것이 아니다.
+            if !board.cells.isEmpty, board.score != snapshot.board.score { corrections += 1 }
+            board = snapshot.board
+        }
         reportIfStuck()
     }
 

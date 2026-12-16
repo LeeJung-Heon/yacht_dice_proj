@@ -361,6 +361,34 @@ struct AppleOnlineMatchTests {
         #expect(session.serverInstant(for: target) == nil)
     }
 
+    @Test func 서버_판으로_고쳐_점수가_바뀔_때만_고친_횟수를_센다() async {
+        let server = started(triple)
+        let (match, _) = await session(server)
+        defer { match.stop() }
+        await until { match.stage == .playing }
+        // 첫 판을 받은 것은 고친 것이 아니다.
+        #expect(match.corrections == 0)
+        #expect(match.play(rect(3, 4)))
+        await until { match.pending.isEmpty }
+        #expect(match.corrections == 0 && match.board.score == 2)
+        await server.rejectNext(1)
+        #expect(match.play(rect(0, 2)))
+        await until { match.pending.isEmpty }
+        #expect(match.corrections == 1 && match.board.score == 2)
+    }
+
+    @Test func 결과_머리는_끝난_이유이고_판돈을_돌려받은_동점은_그_이유를_쓴다() {
+        func result(_ reason: AppleResult.Reason, _ state: MatchMoney.State? = nil) -> AppleResult {
+            AppleResult(reason: reason, standings: [], money: state.map { MatchMoney(state: $0, stake: man, amount: 0, balanceAfter: nil) },
+                        isOnline: true)
+        }
+        #expect(AppleScreen.title(result(.timeUp)) == "시간 끝" && AppleScreen.title(result(.noMoves, .settled)) == "모두 막힘")
+        #expect(AppleScreen.title(result(.opponentLeft)) == "상대가 나갔다" && AppleScreen.title(result(.lastStanding)) == "상대가 모두 나갔다")
+        #expect(AppleScreen.title(result(.iLeft)) == "내가 나갔다")
+        #expect(AppleScreen.title(result(.timeUp, .refunded)) == "동점으로 판돈을 돌려받았다")
+        #expect(AppleScreen.title(result(.void, .refunded)) == "무효. 모두 판돈을 돌려받았다")
+    }
+
     // MARK: 미션
 
     @Test func 서버가_받아들인_지우기만_한_번에_지운_수로_센다() async {
