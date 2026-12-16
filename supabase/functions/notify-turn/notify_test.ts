@@ -169,6 +169,15 @@ Deno.test("뱀주사위 차례 알림과 초대는 뱀주사위 이름을 쓰고
   assertEquals(planInviteNotification(invite, "A", "snakes")?.body, "A 님이 뱀주사위 방에 초대했어요");
 });
 
+Deno.test("사과 게임은 턴이 없어 턴 알림을 보내지 않고, 초대는 사과 게임 이름으로 사과를 아는 기기에만 보낸다", () => {
+  const clear = hook("apple"); clear.old_record!.turn_seat = null; clear.record.turn_seat = null;
+  assertEquals(planNotification(clear), null);
+  const invite = { type: "INSERT", table: "room_invites", record: { id: "invite", to_uid: "to" }, old_record: null } as unknown as Webhook;
+  assertEquals(planInviteNotification(invite, "A", "apple")?.body, "A 님이 사과 게임 방에 초대했어요");
+  const tokens = [{ token: "old", games: null }, { token: "new", games: ["snakes", "apple"] }, { token: "noapple", games: ["snakes"] }];
+  assertEquals(invitableTokens(tokens, "apple"), ["old", "new"]);
+});
+
 Deno.test("초대 푸시는 그 게임을 모른다고 알린 기기에는 보내지 않고, 게임을 알리지 않은 옛 기기에는 보낸다", () => {
   const tokens = [{ token: "old", games: null }, { token: "new", games: ["yacht", "snakes"] }, { token: "nosnakes", games: ["yacht"] }];
   assertEquals(invitableTokens(tokens, "snakes"), ["old", "new"]);
