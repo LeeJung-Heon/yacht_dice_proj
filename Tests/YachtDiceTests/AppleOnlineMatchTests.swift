@@ -263,6 +263,11 @@ struct AppleOnlineMatchTests {
         mine.money = MatchMoney(state: .settled, stake: man, amount: -man, balanceAfter: nil)
         let rows = mine.result?.presentation.rows
         #expect(rows?.map(\.id) == [1, 0] && rows?.map(\.money) == [man, -man])
+        // 2인 판은 서버에 나감 표시가 없지만 결과에서는 나간 사람의 점수와 순위를 빼고 돈은 그대로 둔다.
+        theirs.money = MatchMoney(state: .settled, stake: man, amount: man, balanceAfter: nil)
+        let visible = theirs.result.map(AppleOnlineResult.table)
+        #expect(visible?.rows.map(\.dropped) == [false, true])
+        #expect(visible?.rows.map(\.score) == [0, nil] && visible?.rows.map(\.money) == [man, -man])
     }
 
     @Test func 세_좌석은_시작_뒤에_나가면_나만_빠지고_남은_사람은_이어_한다() async {

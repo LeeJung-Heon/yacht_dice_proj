@@ -26,7 +26,8 @@ final class AppleOnlineUITests: XCTestCase {
         XCTAssertFalse(app.buttons["apple.cell.0.0"].exists)
         XCTAssertTrue(app.buttons["apple.rival.1"].label.hasPrefix("하늘, 0점"), app.buttons["apple.rival.1"].label)
         XCTAssertTrue(app.buttons["apple.rival.2"].label.hasPrefix("바다, 0점"), app.buttons["apple.rival.2"].label)
-        XCTAssertTrue(app.buttons["reaction.button"].exists)
+        XCTAssertGreaterThanOrEqual(app.buttons["reaction.button"].frame.width, 44)
+        XCTAssertGreaterThanOrEqual(app.buttons["reaction.button"].frame.height, 44)
         capture(app, "apple-online-countdown")
 
         // 시작하면 칸이 보이고 먼저 지운 점수가 바로 오른다.
@@ -89,7 +90,8 @@ final class AppleOnlineUITests: XCTestCase {
         let mine = element(app, "group.result.row.0")
         let refunded = NSPredicate { _, _ in mine.label.hasSuffix("변동 없음") }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: refunded, evaluatedWith: nil)], timeout: 8), .completed, mine.label)
-        XCTAssertFalse(mine.label.contains("등"), mine.label)
+        XCTAssertEqual(mine.label, "나, 0점, 변동 없음")
+        XCTAssertEqual(element(app, "group.result.row.1").label, "하늘, 0점, 변동 없음")
         capture(app, "apple-online-void")
     }
 
@@ -109,7 +111,11 @@ final class AppleOnlineUITests: XCTestCase {
         let mine = element(app, "group.result.row.0")
         let lost = NSPredicate { _, _ in mine.label.hasSuffix("1만 원 잃음") }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: lost, evaluatedWith: nil)], timeout: 8), .completed, mine.label)
-        XCTAssertTrue(element(app, "group.result.row.1").label.hasSuffix("돈 없음"), element(app, "group.result.row.1").label)
+        XCTAssertTrue(element(app, "group.result").exists)
+        XCTAssertTrue(element(app, "group.result.title").exists)
+        XCTAssertEqual(mine.label, "나, 빠짐, 1만 원 잃음")
+        XCTAssertFalse(element(app, "group.result.row.1").exists)
+        XCTAssertFalse(element(app, "group.result.row.2").exists)
         capture(app, "apple-online-left")
     }
 

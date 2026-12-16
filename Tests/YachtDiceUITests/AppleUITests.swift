@@ -66,6 +66,10 @@ final class AppleUITests: XCTestCase {
             app.buttons["apple.menu.level.normal"].tap()
         } else {
             XCTAssertTrue(app.buttons["apple.menu.solo"].waitForExistence(timeout: 5))
+            for id in ["apple.menu.solo", "menu.apple.bot", "menu.apple.online"] {
+                // 화면 좌표로 바꾸면 44pt가 43.999999999999986pt로 읽히기도 한다.
+                XCTAssertGreaterThanOrEqual(app.buttons[id].frame.height + 0.000001, 44, id)
+            }
             capture(app, "\(name)-menu")
             app.buttons["apple.menu.solo"].tap()
         }

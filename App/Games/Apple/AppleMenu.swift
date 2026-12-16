@@ -25,22 +25,25 @@ struct AppleMenu: View {
                         Text(GameID.apple.title).font(.largeTitle.weight(.heavy)).foregroundStyle(theme.ivory)
                             .accessibilityAddTraits(.isHeader).padding(.vertical, 16)
                         ModeCard(icon: "person.fill", title: "혼자 하기", subtitle: "\(AppleGame.defaultSeconds)초 동안 많이 지운다",
-                                 identifier: "apple.menu.solo") { onStart([]) } accessory: {
+                                 identifier: "apple.menu.solo", minimumButtonHeight: 44) { onStart([]) } accessory: {
                             if let best {
                                 Text("최고 기록 \(best)점")
-                                    .font(.caption.weight(.semibold)).monospacedDigit()
+                                    .font(.subheadline.weight(.heavy)).monospacedDigit()
+                                    .lineLimit(1).minimumScaleFactor(0.7)
                                     .foregroundStyle(theme.brass)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.leading, 50).padding(.top, 6)
+                                    .padding(.leading, 50).padding(.top, 5)
                                     .accessibilityIdentifier("apple.menu.best")
                             }
                         }
                         computerCard
                         if let onOnline {
                             ModeCard(icon: "network", title: "온라인 대전", subtitle: "로비에서 방을 찾거나 만든다",
-                                     identifier: "menu.apple.online", action: onOnline)
+                                     identifier: "menu.apple.online", minimumButtonHeight: 44, action: onOnline)
                         }
-                    }.padding(.horizontal, 16).padding(.bottom, 24)
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .padding(.horizontal, 16).padding(.bottom, 24)
                 }
             }
             .toolbar {
@@ -58,7 +61,7 @@ struct AppleMenu: View {
 
     private var computerCard: some View {
         ModeCard(icon: "cpu", title: "컴퓨터 대전", subtitle: "컴퓨터 1–3명과 점수를 겨룬다",
-                 identifier: "menu.apple.bot", expanded: expanded) {
+                 identifier: "menu.apple.bot", expanded: expanded, minimumButtonHeight: 44) {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { expanded.toggle() }
         } accessory: {
             if expanded {

@@ -5,6 +5,7 @@ import UIKit
 /// 다시 누르거나 키보드 밖을 누르면 보내지 않고 닫힌다. 간격 안에는 흐리게 잠긴다.
 struct ReactionButton: View {
     let canSend: Bool
+    var hitSize: CGFloat = 32
     let send: (String) -> Void
     @Environment(\.theme) private var theme
     @State private var isTyping = false
@@ -24,6 +25,8 @@ struct ReactionButton: View {
                             .mask(alignment: .top) { Rectangle().frame(height: 10) }
                     }
                 }
+                .frame(width: hitSize, height: hitSize)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .opacity(canSend ? 1 : 0.4)

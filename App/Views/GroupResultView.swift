@@ -51,6 +51,25 @@ struct GroupResultPresentation: Equatable, Sendable {
         }
         return Self(rows: rows, settled: settled, showsRanks: standings.allSatisfy { $0.rank != nil })
     }
+
+    func moneyText(_ row: GroupResultRow) -> String {
+        if row.isBot { return "돈 없음" }
+        if !settled { return "금액 확인 중" }
+        guard let amount = row.money else { return "돈 없음" }
+        return "🪙 \(Won.signed(amount))"
+    }
+
+    func rowLabel(_ row: GroupResultRow, includeRank: Bool = true) -> String {
+        var parts = showsRanks && includeRank ? ["\(row.rank)등", row.name] : [row.name]
+        if row.dropped { parts.append("빠짐") }
+        else if let score = row.score { parts.append("\(score)점") }
+        if row.isBot { parts.append("돈 없음") }
+        else if !settled { parts.append("금액 확인 중") }
+        else if let money = row.money {
+            parts.append(money == 0 ? "변동 없음" : "\(Won.text(money)) \(money > 0 ? "받음" : "잃음")")
+        } else { parts.append("돈 없음") }
+        return parts.joined(separator: ", ")
+    }
 }
 
 /// 서버가 준 순서·순위·금액만 표시한다. 컴퓨터 순위와 사람의 돈 순위를 다시 계산하지 않는다.
@@ -137,7 +156,7 @@ struct GroupResultView: View {
         .background(winner ? LobbyPalette.fieldDeep : LobbyPalette.card, in: RoundedRectangle(cornerRadius: 26))
         .opacity(row.dropped ? 0.5 : 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rowLabel(row))
+        .accessibilityLabel(presentation.rowLabel(row))
         .accessibilityIdentifier("group.result.row.\(row.id)")
     }
 
@@ -153,30 +172,11 @@ struct GroupResultView: View {
     }
 
     private func money(_ row: GroupResultRow) -> some View {
-        Text(moneyText(row))
+        Text(presentation.moneyText(row))
             .font(.caption2.weight(.bold))
             .monospacedDigit()
             .foregroundStyle(!row.isBot && presentation.settled && (row.money ?? 0) > 0 ? theme.brass : theme.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func moneyText(_ row: GroupResultRow) -> String {
-        if row.isBot { return "돈 없음" }
-        if !presentation.settled { return "금액 확인 중" }
-        guard let amount = row.money else { return "돈 없음" }
-        return "🪙 \(Won.signed(amount))"
-    }
-
-    private func rowLabel(_ row: GroupResultRow) -> String {
-        var parts = presentation.showsRanks ? ["\(row.rank)등", row.name] : [row.name]
-        if row.dropped { parts.append("빠짐") }
-        else if let score = row.score { parts.append("\(score)점") }
-        if row.isBot { parts.append("돈 없음") }
-        else if !presentation.settled { parts.append("금액 확인 중") }
-        else if let money = row.money {
-            parts.append(money == 0 ? "변동 없음" : "\(Won.text(money)) \(money > 0 ? "받음" : "잃음")")
-        } else { parts.append("돈 없음") }
-        return parts.joined(separator: ", ")
     }
 }
 

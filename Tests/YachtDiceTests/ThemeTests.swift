@@ -14,6 +14,9 @@ struct ThemeTests {
             #expect(contrastRatio(selection.tone, selection.wash) >= 3)
         }
         #expect(contrastRatio(AppleStyle.panel, AppleStyle.number) >= 4.5)
+        #expect(contrastRatio(AppleStyle.secondary, AppleStyle.number) >= 4.5)
+        #expect(contrastRatio(AppleStyle.panel, AppleStyle.yellow) >= 4.5)
+        #expect(contrastRatio(AppleStyle.crownInk, AppleStyle.gold) >= 4.5)
         #expect(contrastRatio(AppleStyle.ink, AppleStyle.score) >= 3)
         #expect(contrastRatio(AppleStyle.ink, AppleStyle.warning) >= 3)
         #expect(contrastRatio(AppleStyle.yellow, AppleStyle.warning) >= 3)

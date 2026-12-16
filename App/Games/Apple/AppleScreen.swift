@@ -9,6 +9,9 @@ struct AppleScreen: View {
     /// 기기 안 판의 "다시 하기". 온라인 결과는 "대기실로" 하나다.
     private let onAgain: (() -> Void)?
 
+    @Environment(WalletStore.self) private var wallet: WalletStore?
+    @Environment(\.missionResultAwards) private var awards
+    @Environment(\.missionBannerBottom) private var bannerBottom
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -17,11 +20,11 @@ struct AppleScreen: View {
     @State private var pick = AppleCellPick()
     @State private var gain = 0
     @State private var entered = false
+    /// 시작 시각을 확인하기 전에 스냅샷이 먼저 와도 사과를 미리 보여 주지 않는다.
+    @State private var revealed = false
     @State private var sounds = AppleSounds()
     /// 띄운 나가기 확인. 시작 전(무효)인지 시작 뒤(판돈을 잃음)인지 띄운 때의 것을 둔다.
     @State private var leaveConfirm: LeaveKind?
-    /// 신고·차단 메뉴를 연 상대 좌석.
-    @State private var safetySeat: Int?
 
     private enum LeaveKind { case beforeStart, afterStart }
 
@@ -42,13 +45,15 @@ struct AppleScreen: View {
     private var board: AppleGame.State { match.board }
     private var playing: Bool { match.stage == .playing }
     private var large: Bool { typeSize.isAccessibilitySize }
-    /// 판을 그리지 않는다: 카운트다운과 첫 판을 받기 전.
-    private var boardHidden: Bool { match.stage == .countdown || board.cells.isEmpty }
+    private var boardHidden: Bool {
+        board.cells.isEmpty || match.stage == .countdown || (match.stage == .connecting && !revealed) || result?.reason == .void
+    }
     private var result: AppleResult? {
         if case .finished(let result) = match.stage { result } else { nil }
     }
 
     var body: some View {
+        let showingDialog = result != nil || leaveConfirm != nil
         GeometryReader { proxy in
             let compact = proxy.size.height < 700
             let width = max(0, proxy.size.width - (compact ? 22 : 26))
@@ -56,8 +61,10 @@ struct AppleScreen: View {
             let footerHeight: CGFloat = compact && !large ? 52 : 64
             // 점수와 시간, 하단 여백을 먼저 확보한다. 인원과 선택 상태가 바뀌어도 판은 움직이지 않는다.
             let room = proxy.size.height - headerHeight - footerHeight
-            let cell = min(width / CGFloat(max(1, board.columns)), max(0, room - 14) / CGFloat(max(1, board.rows)))
-            let size = CGSize(width: cell * CGFloat(board.columns), height: cell * CGFloat(board.rows))
+            let columns = board.cells.isEmpty ? AppleGame.defaultColumns : board.columns
+            let rows = board.cells.isEmpty ? AppleGame.defaultRows : board.rows
+            let cell = min(width / CGFloat(columns), max(0, room - 14) / CGFloat(rows))
+            let size = CGSize(width: cell * CGFloat(columns), height: cell * CGFloat(rows))
             let gap = max(0, (room - size.height) / 2)
             // 끌기가 없으면 보조 기술로 잡아 둔 시작 칸을 같은 모양으로 보인다(스위치 제어는 화면을 보며 쓴다).
             let selection = drag?.rect ?? pick.start.map { AppleGame.Rect($0, $0) }
@@ -72,7 +79,7 @@ struct AppleScreen: View {
                 // 카운트다운과 첫 판을 받기 전에는 칸을 만들지 않고 같은 크기의 빈 곳에 상태 표시만 둔다.
                 ZStack {
                     if boardHidden {
-                        Color.clear.frame(width: size.width, height: size.height)
+                        AppleStyle.cover(columns: columns, rows: rows, cell: cell)
                     } else {
                         AppleBoard(board: board, cell: cell, selection: selection, style: style, pickStart: pick.start,
                                    onActivate: activate)
@@ -80,8 +87,8 @@ struct AppleScreen: View {
                             .allowsHitTesting(playing)
                             .accessibilityHidden(!playing)
                     }
-                    stageNotice
                 }
+                .overlay { stageNotice(cell: cell) }
                 .frame(maxHeight: .infinity)
                 footer(total: total, style: style, compact: compact)
                     .frame(width: width, height: footerHeight, alignment: sumAlignment)
@@ -97,17 +104,36 @@ struct AppleScreen: View {
             .accessibilityHidden(locked || leaveConfirm != nil)
             .overlay {
                 if let result {
-                    if let local { localResult(result, match: local, compact: compact) } else { onlineResult(result) }
+                    Group {
+                        if let local {
+                            localResult(result, match: local, compact: compact)
+                        } else {
+                            AppleOnlineResult(result: result, uids: online?.uids ?? [], compact: compact, onReturn: onReturn)
+                        }
+                    }
+                    .padding(18)
+                    .frame(maxWidth: 348)
+                    .background { AppleStyle.card() }
+                    .padding(.horizontal, 24)
+                    .padding(.top, bannerBottom > 0 ? bannerBottom + 14 : 10)
+                    .padding(.bottom, 10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(AppleStyle.veil.ignoresSafeArea())
                 } else if let leaveConfirm, let online {
-                    leaveDialog(leaveConfirm, stake: online.stake)
+                    leaveDialog(leaveConfirm, stake: online.stake, compact: compact)
                 }
             }
         }
         .foregroundStyle(AppleStyle.ink.color)
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .preference(key: LightGameSurfacePreference.self, value: true)
-        .overlay { if let reactions = online?.reactions { ReactionOverlay(board: reactions) } }
+        .preference(key: LightGameSurfacePreference.self, value: !showingDialog)
+        .overlay {
+            // 직전에 받은 이모지가 나가기 안내나 정산 금액을 가리지 않게 한다.
+            if !showingDialog, let reactions = online?.reactions {
+                ReactionOverlay(board: reactions)
+            }
+        }
         .overlay {
             if !entered && !reduceMotion {
                 Theme.felt.table.ignoresSafeArea().allowsHitTesting(false)
@@ -115,13 +141,19 @@ struct AppleScreen: View {
         }
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { entered = true } }
         // 게임이 끝나거나(다시 하기로 새 판이 열려도) 입력이 잠기거나 화면을 떠나면 보조 기술 선택을 푼다.
-        .onChange(of: match.stage) { pick.reset() }
+        .onChange(of: match.stage) { old, new in
+            pick.reset()
+            if old == .countdown && new == .playing { AccessibilityNotification.Announcement("시작한다").post() }
+        }
         .onChange(of: match.stage, initial: true) {
             closeOutdatedLeave()
             switch match.stage {
-            case .playing: sounds.play(.started)
+            case .playing:
+                revealed = true
+                sounds.play(.started)
+            case .waiting: revealed = true
             case .finished(let result): playFinished(result)
-            case .ready, .connecting, .countdown, .waiting: break
+            case .ready, .connecting, .countdown: break
             }
         }
         .onChange(of: online?.corrections) {
@@ -179,9 +211,8 @@ struct AppleScreen: View {
 
     private func clock(remaining: TimeInterval, compact: Bool, height: CGFloat) -> some View {
         let seconds = Int(remaining.rounded(.up))
-        let urgent = seconds <= 10
-        // 온라인 판은 서버 시각을 받기 전(첫 판도 받기 전)에는 남은 시간을 모른다.
-        let unknown = board.cells.isEmpty
+        let unknown = match.stage == .connecting
+        let urgent = !unknown && seconds <= 10
         return HStack(spacing: large ? 4 : 9) {
             Image(systemName: urgent ? "exclamationmark.triangle.fill" : "stopwatch")
                 .font(.system(size: compact || large ? 22 : 25, weight: .bold))
@@ -192,10 +223,10 @@ struct AppleScreen: View {
                 .accessibilityIdentifier("apple.timer")
         }
         .padding(.horizontal, 8)
-        .padding(.bottom, large ? 0 : 7)
+        .padding(.bottom, large || unknown ? 0 : 7)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .overlay(alignment: .bottom) {
-            if !large {
+            if !large && !unknown {
                 GeometryReader { proxy in
                     let width = proxy.size.width * 0.68
                     let fraction = min(1, remaining / max(1, match.seconds))
@@ -217,38 +248,41 @@ struct AppleScreen: View {
         }
     }
 
-    /// 판 위의 온라인 상태 표시: 카운트다운의 큰 사과, 연결 중, 기다리는 중.
     @ViewBuilder
-    private var stageNotice: some View {
+    private func stageNotice(cell: CGFloat) -> some View {
         switch match.stage {
         case .countdown:
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                let count = Int((match.startsIn ?? 0).rounded(.up))
-                AppleStyle.fruit.scaledToFit().frame(width: 180)
-                    .overlay {
-                        Text("\(max(1, count))").font(.system(size: 88, weight: .heavy, design: .rounded)).offset(y: 14)
-                    }
+                let count = max(1, Int((match.startsIn ?? 0).rounded(.up)))
+                AppleStyle.countdown(count, cell: cell)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(max(1, count))초 뒤 시작한다")
+                    .accessibilityLabel("\(count)초 뒤 시작한다")
                     .accessibilityIdentifier("apple.countdown")
             }
         case .connecting:
-            notice("연결 중", symbol: "wifi", label: "연결 중이다. 입력이 잠겼다", id: "apple.connecting")
+            notice("연결 중", label: "연결 중이다. 입력이 잠겼다", id: "apple.connecting") {
+                AppleStyle.connection(reduceMotion: reduceMotion)
+            }
         case .waiting:
-            notice(match.remaining > 0 ? "기다리는 중" : "결과를 기다리는 중", symbol: "hourglass",
-                   label: match.remaining > 0 ? "더 지울 수 없다. 상대를 기다리는 중이다" : "결과를 기다리는 중이다", id: "apple.waiting")
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                let blocked = match.remaining > 0
+                notice(blocked ? "기다리는 중" : "결과를 기다리는 중",
+                       label: blocked ? "더 지울 수 없다. 상대를 기다리는 중이다" : "결과를 기다리는 중이다",
+                       id: "apple.waiting") { AppleStyle.hourglass }
+            }
         case .ready, .playing, .finished:
             EmptyView()
         }
     }
 
-    private func notice(_ title: String, symbol: String, label: String, id: String) -> some View {
+    private func notice(_ title: String, label: String, id: String, @ViewBuilder icon: () -> some View) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 22, weight: .bold))
-            Text(title).font(font(22, upTo: 40))
+            icon().frame(width: large ? 36 : 23, height: large ? 36 : 23)
+                .foregroundStyle(AppleStyle.yellow.color)
+            Text(title).font(font(21, upTo: 36))
         }
-        .padding(.horizontal, 20).frame(minHeight: 56)
-        .background(AppleStyle.panel.color, in: Capsule())
+        .padding(.horizontal, 22).padding(.vertical, 14)
+        .background { AppleStyle.plaque(AppleStyle.panel) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
@@ -280,8 +314,10 @@ struct AppleScreen: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(drag == nil ? "\(gain)점 추가" : "합 \(total)")
             .accessibilityIdentifier("apple.sum")
-        } else if let online {
-            rivalBar(online, compact: compact)
+        } else if let online, let reactions = online.reactions {
+            AppleRivalBar(rivals: online.rivals, uids: online.uids,
+                          reactions: TableReactions(board: reactions, send: online.sendReaction),
+                          connecting: match.stage == .connecting, compact: compact)
         } else if let local, local.levels.count > 1 {
             opponents(local, result: false, compact: compact)
         } else {
@@ -303,7 +339,7 @@ struct AppleScreen: View {
                         .frame(width: badge, height: badge)
                         .background(AppleStyle.number.color, in: Circle())
                     Text("\(scores[seat])")
-                        .font(font(compact ? 19 : 21, upTo: 40))
+                        .font(font(compact ? 19 : 21, upTo: result ? 32 : 40))
                         .monospacedDigit()
                 }
                 .padding(.leading, large ? 5 : 7)
@@ -322,45 +358,6 @@ struct AppleScreen: View {
         guard case .finished = local.phase, local.levels.count > 1,
               let rank = local.standings.first(where: { $0.seat == seat })?.rank else { return label }
         return "\(rank)등, \(label)"
-    }
-
-    /// 온라인 상대 줄. 상대마다 이름과 점수(나갔으면 "나감")를 버튼 하나로 두고 누르면 신고·차단을 연다. 오른쪽 끝은 이모지 버튼이다.
-    private func rivalBar(_ online: AppleOnlineMatch, compact: Bool) -> some View {
-        HStack(spacing: 8) {
-            ForEach(online.rivals) { rival in
-                let badge = online.reactions?.badge(for: rival.seat)?.emoji
-                Button { safetySeat = rival.seat } label: {
-                    VStack(spacing: 0) {
-                        Text(rival.left ? "나감" : "\(rival.score)")
-                            .font(font(compact ? 17 : 19, upTo: 34)).monospacedDigit()
-                        Text(rival.name).font(.system(size: compact ? 11 : 12, weight: .bold, design: .rounded))
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(AppleStyle.panel.color, in: Capsule())
-                    .opacity(rival.left || !rival.present ? 0.55 : 1)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(rivalLabel(rival, badge: badge))
-                .accessibilityIdentifier("apple.rival.\(rival.seat)")
-                .reactionBadge(badge, seat: rival.seat)
-                .safetyMenu(uid: online.uids.indices.contains(rival.seat) ? online.uids[rival.seat] : nil,
-                            isPresented: Binding(get: { safetySeat == rival.seat }, set: { if !$0 { safetySeat = nil } }))
-            }
-            if let reactions = online.reactions {
-                ReactionButton(canSend: reactions.canSend && match.stage != .connecting) { _ = online.sendReaction($0) }
-                    .frame(width: 44, height: 44)
-            }
-        }
-    }
-
-    private func rivalLabel(_ rival: AppleRival, badge: String?) -> String {
-        var parts = [rival.name, rival.left ? "나감" : "\(rival.score)점"]
-        if !rival.left, !rival.present { parts.append("연결 끊김") }
-        if let badge { parts.append("반응 \(badge)") }
-        parts.append("신고·차단")
-        return parts.joined(separator: ", ")
     }
 
     private func dragGesture(size: CGSize) -> some Gesture {
@@ -450,41 +447,42 @@ struct AppleScreen: View {
         Task { await online.leave() }
     }
 
-    private func leaveDialog(_ kind: LeaveKind, stake: Int) -> some View {
-        ZStack {
+    private func leaveDialog(_ kind: LeaveKind, stake: Int, compact: Bool) -> some View {
+        let before = kind == .beforeStart
+        let amount = stake.formatted(.number.locale(Locale(identifier: "ko_KR")))
+        let height: CGFloat = large ? (compact ? 68 : 78) : 56
+        return ZStack {
             AppleStyle.veil.ignoresSafeArea().onTapGesture { leaveConfirm = nil }.accessibilityHidden(true)
-            VStack(spacing: 14) {
-                Group {
-                    if kind == .beforeStart {
-                        Text("판 무효").font(font(28, upTo: 53))
-                        Text("모두 판돈을 돌려받는다").font(font(17, upTo: 34))
-                    } else {
-                        Text("−\(stake.formatted())원").font(font(32, upTo: 53)).foregroundStyle(AppleStyle.yellow.color)
-                        Text("판돈을 잃는다").font(font(17, upTo: 34))
-                    }
+            VStack(spacing: 18) {
+                VStack(spacing: 6) {
+                    Text(before ? "판 무효" : "−\(amount)원")
+                        .font(font(31, upTo: 42)).foregroundStyle(AppleStyle.yellow.color)
+                        .monospacedDigit()
+                    Text(before ? "모두 판돈을 돌려받는다" : "판돈을 잃는다")
+                        .font(font(18, upTo: 30))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .lineLimit(nil)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(kind == .beforeStart ? "판 무효. 모두 판돈을 돌려받는다" : "잃을 판돈 \(stake.formatted())원. 판돈을 잃는다")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(before ? "판 무효. 모두 판돈을 돌려받는다" : "잃을 판돈 \(amount)원. 판돈을 잃는다")
                 .accessibilityIdentifier("apple.leave.notice")
-                Button(action: confirmLeave) {
-                    Text("나가기").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)
-                        .background(AppleStyle.primary.color, in: RoundedRectangle(cornerRadius: 20))
+                VStack(spacing: 10) {
+                    Button(action: confirmLeave) {
+                        AppleStyle.action("나가기", primary: true, height: height)
+                    }
+                    .accessibilityIdentifier("apple.leave.confirm")
+                    Button { leaveConfirm = nil } label: {
+                        AppleStyle.action("계속", primary: false, height: height)
+                    }
+                    .accessibilityIdentifier("apple.leave.continue")
                 }
-                .accessibilityIdentifier("apple.leave.confirm")
-                Button { leaveConfirm = nil } label: {
-                    Text("계속").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)
-                        .background(AppleStyle.secondary.color, in: RoundedRectangle(cornerRadius: 20))
-                }
-                .accessibilityIdentifier("apple.leave.continue")
+                .buttonStyle(.plain)
+                .font(font(19, upTo: 42))
             }
-            .buttonStyle(.plain)
-            .font(font(19, upTo: 53))
-            .padding(20)
+            .padding(18)
             .frame(maxWidth: 348)
-            .background(AppleStyle.panel.color, in: RoundedRectangle(cornerRadius: 38))
+            .background { AppleStyle.card() }
             .padding(.horizontal, 24)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { leaveConfirm = nil }
@@ -507,89 +505,118 @@ struct AppleScreen: View {
 
     private func localResult(_ result: AppleResult, match local: AppleLocalMatch, compact: Bool) -> some View {
         let timeUp = result.reason == .timeUp
-        let layout = large ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        return VStack(spacing: 8) {
-            AppleStyle.basket.scaledToFit().frame(height: compact && large ? 72 : 105)
-                .accessibilityHidden(true)
-            Text(timeUp ? "최종 점수" : "더 지울 수 없다")
-                .font(font(21, upTo: 43))
-                .accessibilityLabel(timeUp ? "시간이 다 됐다. 최종 점수" : "더 지울 수 없다. 최종 점수")
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("apple.result.title")
-            Text("\(board.score)")
-                .font(.system(size: 80, weight: .heavy, design: .rounded))
-                .accessibilityLabel(scoreLabel(local, seat: 0))
-                .accessibilityIdentifier("apple.result.row.0")
-            if local.levels.count == 1, let record = local.bestRecord {
-                Text(record.isNew ? "새 기록 · 최고 \(record.score)점" : "최고 기록 \(record.score)점")
-                    .font(font(17, upTo: 34))
-                    .foregroundStyle((record.isNew ? AppleStyle.yellow : AppleStyle.ink).color)
-                    .accessibilityLabel(record.isNew ? "새 기록, 최고 기록 \(record.score)점" : "최고 기록 \(record.score)점")
-                    .accessibilityIdentifier("apple.result.best")
-            }
-            if local.levels.count > 1 {
-                opponents(local, result: true, compact: false)
-                // 다른 게임의 결과 카드와 같은 컴퓨터 보상·미션 달성 줄이다. 이 화면은 글자를 한 줄로 줄여 그리므로 여기서만 푼다.
-                MoneyResultView(mode: .versusBot(local.levels[1] ?? .normal))
-                    .lineLimit(nil)
-                    .minimumScaleFactor(1)
+        let solo = local.levels.count == 1
+        let reward = local.wonAlone ? wallet?.lastReward : nil
+        let largeAward = large && !awards.isEmpty
+        let tight = compact && largeAward
+        let hideBasket = (compact && large && reward != nil) || (!awards.isEmpty && (compact || large))
+        let layout = large && !tight ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        let buttonHeight: CGFloat = tight ? 58 : large ? (compact ? 68 : 78) : 56
+        return VStack(spacing: largeAward ? 10 : large ? 16 : 24) {
+            AppleResultScroll {
+                VStack(spacing: largeAward ? 4 : compact && large ? 6 : 8) {
+                    if !hideBasket {
+                        AppleStyle.basket.scaledToFit()
+                            .frame(height: !awards.isEmpty ? 72 : compact ? (large ? 64 : 76) : 105)
+                            .accessibilityHidden(true)
+                    }
+                    Text(timeUp ? "최종 점수" : "더 지울 수 없다")
+                        .font(font(21, upTo: tight ? 30 : 40))
+                        .accessibilityLabel(timeUp ? "시간이 다 됐다. 최종 점수" : "더 지울 수 없다. 최종 점수")
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("apple.result.title")
+                    Text("\(board.score)")
+                        .font(.system(size: largeAward ? (compact ? 55 : 65) : 80, weight: .heavy, design: .rounded))
+                        .accessibilityLabel(scoreLabel(local, seat: 0))
+                        .accessibilityIdentifier("apple.result.row.0")
+                    if solo, let record = local.bestRecord {
+                        bestRecord(record)
+                    } else if !solo {
+                        opponents(local, result: true, compact: false)
+                        if let reward { computerReward(reward, compact: compact, tight: largeAward) }
+                    }
+                }
             }
             layout {
                 Button(action: onReturn) {
-                    Text("나가기").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)
-                        .background(AppleStyle.secondary.color, in: RoundedRectangle(cornerRadius: 20))
+                    AppleStyle.action("나가기", primary: false, height: buttonHeight)
                 }
                 .accessibilityIdentifier("apple.leave")
                 Button { onAgain?() } label: {
-                    Text("다시 하기").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)
-                        .background(AppleStyle.primary.color, in: RoundedRectangle(cornerRadius: 20))
+                    AppleStyle.action("다시 하기", primary: true, height: buttonHeight)
                 }
                 .accessibilityIdentifier("apple.again")
             }
             .buttonStyle(.plain)
-            .font(font(19, upTo: 53))
-            .padding(.top, large ? 8 : 16)
+            .font(font(19, upTo: tight ? 28 : 42))
         }
-        .padding(18)
-        .frame(maxWidth: 348)
-        .background(AppleStyle.panel.color, in: RoundedRectangle(cornerRadius: 38))
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppleStyle.veil.ignoresSafeArea())
     }
 
-    /// 온라인 결과: 끝난 이유를 머리에 두고 순위·점수·돈(정산 전에는 "금액 확인 중")은 공통 결과 표를, 버튼은 "대기실로" 하나를 쓴다.
-    private func onlineResult(_ result: AppleResult) -> some View {
-        VStack(spacing: 4) {
-            AppleStyle.basket.scaledToFit().frame(height: large ? 56 : 80)
-                .accessibilityHidden(true)
-            Text(Self.title(result))
-                .font(font(21, upTo: 43))
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("apple.result.title")
-            GroupResultView(presentation: result.presentation, onReturn: onReturn)
-                .clipShape(RoundedRectangle(cornerRadius: 28))
+    private func bestRecord(_ record: AppleBestRecord) -> some View {
+        HStack(spacing: 8) {
+            AppleStyle.trophy.scaledToFit()
+                .padding(record.isNew ? 4 : 0)
+                .frame(width: large ? 36 : 29, height: large ? 36 : 29)
+                .background { if record.isNew { Circle().fill(AppleStyle.panel.color) } }
+            Text(record.isNew ? "새 기록 · 최고 \(record.score)점" : "최고 기록 \(record.score)점")
+                .font(font(20, upTo: record.isNew ? 25 : 28)).monospacedDigit()
         }
-        .padding(14)
-        .frame(maxWidth: 380, maxHeight: 640)
-        .background(AppleStyle.panel.color, in: RoundedRectangle(cornerRadius: 38))
-        .padding(.horizontal, 16).padding(.vertical, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppleStyle.veil.ignoresSafeArea())
+        .padding(.horizontal, record.isNew ? 12 : 0)
+        .padding(.vertical, record.isNew ? 7 : 0)
+        .foregroundStyle((record.isNew ? AppleStyle.panel : AppleStyle.number).color)
+        .background { if record.isNew { Capsule().fill(AppleStyle.yellow.color) } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(record.isNew ? "새 기록, 최고 기록 \(record.score)점" : "최고 기록 \(record.score)점")
+        .accessibilityIdentifier("apple.result.best")
+    }
+
+    private func computerReward(_ reward: BotReward, compact: Bool, tight: Bool) -> some View {
+        let paid = reward.paid > 0
+        let today = Won.text(reward.today)
+        let cap = Won.text(reward.cap)
+        let limit = "오늘 받을 수 있는 보상을 다 받았다"
+        let reset = "내일 0시에 다시 채워진다"
+        return VStack(spacing: tight ? 4 : 6) {
+            if paid {
+                Text(Won.signed(reward.paid))
+                    .font(font(22, upTo: tight ? 28 : 36))
+                    .foregroundStyle(AppleStyle.yellow.color)
+            } else {
+                Text(limit).font(font(16, upTo: compact ? 27 : 30))
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(AppleStyle.ink.color)
+            }
+            Text("오늘 받은 보상\(large ? "\n" : " ")\(today) / \(cap)")
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            ProgressView(value: Double(min(reward.today, reward.cap)), total: Double(max(reward.cap, 1)))
+                .tint(AppleStyle.yellow.color)
+                .background(AppleStyle.track.color, in: Capsule())
+            if !paid { Text(reset) }
+        }
+        .multilineTextAlignment(.center)
+        .font(font(14, upTo: tight ? 20 : compact ? 22 : 24)).monospacedDigit()
+        .foregroundStyle(AppleStyle.number.color)
+        .padding(.top, tight ? 0 : 5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(paid ? "\(Won.text(reward.paid)) 받음. 오늘 받은 보상 \(today), 상한 \(cap)" : "\(limit). \(reset)")
+        .accessibilityIdentifier("result.reward")
     }
 
     /// 온라인 결과의 끝난 이유. 2인 동점처럼 판돈을 돌려받은 판은 그 이유를 쓴다.
     static func title(_ result: AppleResult) -> String {
         if result.reason != .void, result.money?.state == .refunded { return "동점으로 판돈을 돌려받았다" }
-        return switch result.reason {
+        if result.reason == .void { return "무효. 모두 판돈을 돌려받았다" }
+        return headline(result.reason)
+    }
+
+    static func headline(_ reason: AppleResult.Reason) -> String {
+        switch reason {
         case .timeUp: "시간 끝"
         case .noMoves: "모두 막힘"
         case .opponentLeft: "상대가 나갔다"
         case .lastStanding: "상대가 모두 나갔다"
         case .iLeft: "내가 나갔다"
-        case .void: "무효. 모두 판돈을 돌려받았다"
+        case .void: "무효"
         }
     }
 }
