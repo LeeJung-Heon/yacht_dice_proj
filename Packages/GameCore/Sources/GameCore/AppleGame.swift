@@ -9,10 +9,10 @@ public enum AppleGame {
     /// 선택한 사과의 합이 이 값과 같아야 지운다.
     public static let target = 10
     /// 기본 판 크기(가로 × 세로). 디자인 검증 뒤 바뀔 수 있어 이곳에만 둔다.
-    public static let defaultColumns = 10
-    public static let defaultRows = 16
+    public static let defaultColumns = 9
+    public static let defaultRows = 14
     /// 기본 제한 시간(초).
-    public static let defaultSeconds = 120
+    public static let defaultSeconds = 90
 
     /// 판의 칸. 열은 왼쪽부터, 행은 위부터 0이다.
     public struct Cell: Codable, Hashable, Sendable {

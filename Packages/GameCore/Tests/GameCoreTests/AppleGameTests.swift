@@ -16,14 +16,14 @@ struct AppleGameBoardTests {
     @Test("상수는 정해 둔 값이다")
     func 상수() {
         #expect(AppleGame.id == "apple" && AppleGame.rulesVersion == 1 && AppleGame.target == 10)
-        #expect(AppleGame.defaultColumns == 10 && AppleGame.defaultRows == 16 && AppleGame.defaultSeconds == 120)
+        #expect(AppleGame.defaultColumns == 9 && AppleGame.defaultRows == 14 && AppleGame.defaultSeconds == 90)
     }
 
-    @Test("같은 씨앗·같은 크기면 늘 같은 판이고 기본 크기는 10×16이다")
+    @Test("같은 씨앗·같은 크기면 늘 같은 판이고 기본 크기는 9×14다")
     func 같은_씨앗_같은_판() {
         let a = AppleGame.initial(seed: 42)
         #expect(a == AppleGame.initial(seed: 42))
-        #expect(a.columns == 10 && a.rows == 16 && a.cells.count == 160 && a.score == 0)
+        #expect(a.columns == 9 && a.rows == 14 && a.cells.count == 126 && a.score == 0)
     }
 
     @Test("다른 씨앗은 다른 판이다")

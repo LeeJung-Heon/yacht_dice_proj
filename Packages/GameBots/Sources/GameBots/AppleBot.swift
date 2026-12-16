@@ -16,9 +16,9 @@ public enum AppleBot {
 
     static func tuning(_ level: BotLevel) -> Tuning {
         switch level {
-        case .easy: Tuning(think: 5_800...8_200, pick: .most, target: 50)
-        case .normal: Tuning(think: 3_100...4_400, pick: .any, target: 75)
-        case .hard: Tuning(think: 2_000...2_900, pick: .fewest, target: 100)
+        case .easy: Tuning(think: 5_800...8_200, pick: .most, target: 38)
+        case .normal: Tuning(think: 3_100...4_400, pick: .any, target: 56)
+        case .hard: Tuning(think: 2_000...2_900, pick: .fewest, target: 74)
         }
     }
 
