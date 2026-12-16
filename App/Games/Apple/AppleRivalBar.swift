@@ -48,13 +48,15 @@ struct AppleRivalBar: View {
 
     private func nameplate(_ rival: AppleRival, uid: UUID?, badge: String?, width: CGFloat?) -> some View {
         let height: CGFloat = split ? (large ? 59 : 47) : (large ? 56 : compact ? 44 : 48)
-        let avatarSize: CGFloat = duel ? 28 : split ? 18 : 22
+        // 긴 이름 옆의 좁은 칸에도 반응과 세 자리 점수가 함께 들어가야 한다.
+        let narrowBadge = badge != nil && (width ?? .infinity) < 90
+        let avatarSize: CGFloat = duel ? 28 : narrowBadge ? 16 : split ? 18 : 22
         let avatar = AppleSeatAvatar(seat: rival.seat, name: rival.name, uid: uid, size: avatarSize)
             .overlay {
                 if !rival.left && !rival.present { AppleStyle.disconnected }
             }
         let score = Text(rival.left ? "나감" : "\(rival.score)")
-            .font(.system(size: scoreSize(left: rival.left), weight: .heavy, design: .rounded))
+            .font(.system(size: scoreSize(left: rival.left, narrow: narrowBadge), weight: .heavy, design: .rounded))
             .monospacedDigit()
         return Group {
             if duel {
@@ -66,13 +68,13 @@ struct AppleRivalBar: View {
                 .padding(.leading, 12).padding(.trailing, 24)
             } else {
                 VStack(spacing: split ? -1 : 0) {
-                    // 배지가 명패 안쪽으로 22pt 들어온다. 점수 줄의 중심을 왼쪽으로 7pt 옮긴다.
-                    HStack(spacing: split || large ? 3 : 5) {
+                    // 배지가 명패 안쪽으로 22pt 들어온다. 보통 칸은 점수 줄을 왼쪽으로 7pt 옮긴다.
+                    HStack(spacing: narrowBadge ? 2 : split || large ? 3 : 5) {
                         avatar
                         score
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.leading, badge == nil ? 4 : 8)
+                    .padding(.leading, badge == nil ? 4 : narrowBadge ? 3 : 8)
                     .padding(.trailing, badge == nil ? 4 : 22)
                     nickname(rival.name).padding(.horizontal, split ? 6 : 8)
                 }
@@ -85,10 +87,10 @@ struct AppleRivalBar: View {
         .reactionBadge(badge, seat: rival.seat, lift: compact ? 6 : 10)
     }
 
-    private func scoreSize(left: Bool) -> CGFloat {
+    private func scoreSize(left: Bool, narrow: Bool) -> CGFloat {
         if left { return large ? 21 : 16 }
         if duel { return large ? 32 : 24 }
-        if split { return large ? 22 : 18 }
+        if split || narrow { return large ? 22 : 18 }
         return large ? 27 : 21
     }
 
