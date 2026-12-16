@@ -11,6 +11,9 @@ import GameCore
 final class AppleOnlineMatch: AppleMatchModel {
     /// 서버가 끝 시각 뒤에도 지우기를 받는 여유(초).
     static let grace: TimeInterval = 1
+    /// 시작 전 나가기(무효)를 보내려면 시작까지 남아 있어야 하는 시간(초). 서버는 요청이 닿은 시각을 시작 시각과 비교하므로,
+    /// 이보다 가까우면 시작 뒤로 닿아 판돈을 잃을 수 있다.
+    static let voidLeaveMargin: TimeInterval = 1.5
 
     let matchID: UUID
     let mySeat: Int
@@ -165,6 +168,9 @@ final class AppleOnlineMatch: AppleMatchModel {
     }
 
     var isFinished: Bool { result != nil }
+
+    /// 지금 나가면 무효가 될 만큼 시작까지 여유가 남은 카운트다운인가. 화면은 이때만 무효 안내를 띄우고 보낸다.
+    var canLeaveBeforeStart: Bool { stage == .countdown && (startsIn ?? 0) >= Self.voidLeaveMargin }
 
     /// 내 수. 입력을 받는 동안(시작 뒤·끝 시각 전, 접속 중, 신고·나가기 전) 성립하면 내 판에서 먼저 지우고 큐에 넣는다.
     @discardableResult

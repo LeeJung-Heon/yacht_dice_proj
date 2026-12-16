@@ -262,6 +262,26 @@ struct AppleOnlineMatchTests {
         #expect(match.result?.reason == .iLeft)
     }
 
+    /// 서버는 나가기가 닿은 시각을 시작 시각과 비교하므로, 시작이 가까우면 무효 안내를 띄우지도 보내지도 않는다.
+    @Test func 시작까지_여유보다_짧게_남으면_무효_나가기를_보내지_않는다() async {
+        let soon = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(1.3))
+        let (near, _) = await session(soon)
+        defer { near.stop() }
+        await until { near.stage != .connecting }
+        #expect(near.stage == .countdown && (near.startsIn ?? 0) < AppleOnlineMatch.voidLeaveMargin)
+        #expect(!near.canLeaveBeforeStart)
+        let later = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(30))
+        let (far, _) = await session(later)
+        defer { far.stop() }
+        await until { far.stage == .countdown }
+        #expect(far.canLeaveBeforeStart)
+        // 시작 뒤에는 무효 나가기가 아니다.
+        let (playing, _) = await session(started())
+        defer { playing.stop() }
+        await until { playing.stage == .playing }
+        #expect(!playing.canLeaveBeforeStart)
+    }
+
     @Test func 시작_전에는_카운트다운이고_나가면_무효다() async throws {
         let server = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(30))
         let (match, transport) = await session(server)

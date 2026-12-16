@@ -165,6 +165,12 @@ struct AppleScreen: View {
         .onChange(of: online?.lastError) { _, error in
             if let error { AccessibilityNotification.Announcement(error).post() }
         }
+        // 무효 안내는 시작까지 여유가 남은 동안만 둔다. 상태가 바뀌지 않아도 여유에 닿으면 닫는다.
+        .task(id: leaveConfirm) {
+            guard leaveConfirm == .beforeStart, let wait = online?.startsIn else { return }
+            try? await Task.sleep(for: .seconds(max(0, wait - AppleOnlineMatch.voidLeaveMargin)))
+            if !Task.isCancelled { closeOutdatedLeave() }
+        }
         .onDisappear { pick.reset() }
         .task(id: board.score) {
             guard gain > 0 else { return }
@@ -446,7 +452,8 @@ struct AppleScreen: View {
     // MARK: 나가기
 
     /// "…" 버튼. 기기 안 판과 끝난 온라인 판은 바로 나간다. 온라인 판은 나가기 확인을 띄우고, 연결 중이면 판돈을 정할 수 없으므로
-    /// 판에서 나가지 않고 화면만 닫는다(대기실의 "판으로"로 돌아온다).
+    /// 판에서 나가지 않고 화면만 닫는다(대기실의 "판으로"로 돌아온다). 시작 직전(`AppleOnlineMatch.voidLeaveMargin` 안)에는
+    /// 무효 안내를 띄우지 않고, 시작한 뒤 다시 누르면 손실 확인이 뜬다.
     private func exit() {
         guard let online, !online.isFinished else {
             sounds.play(.left)
@@ -454,17 +461,17 @@ struct AppleScreen: View {
             return
         }
         switch match.stage {
-        case .countdown: leaveConfirm = .beforeStart
+        case .countdown: if online.canLeaveBeforeStart { leaveConfirm = .beforeStart }
         case .playing, .waiting: leaveConfirm = .afterStart
         case .ready, .connecting, .finished: onReturn()
         }
     }
 
-    /// 띄운 확인이 지금 상태와 맞지 않으면 닫는다: 무효 안내를 띄운 채 시작 시각이 지났거나, 연결이 끊겼거나, 판이 끝났다.
+    /// 띄운 확인이 지금 상태와 맞지 않으면 닫는다: 무효 안내를 띄운 채 시작이 가까워졌거나 지났거나, 연결이 끊겼거나, 판이 끝났다.
     private func closeOutdatedLeave() {
         guard let leaveConfirm else { return }
         switch (leaveConfirm, match.stage) {
-        case (.beforeStart, .countdown), (.afterStart, .playing), (.afterStart, .waiting): break
+        case (.beforeStart, .countdown) where online?.canLeaveBeforeStart == true, (.afterStart, .playing), (.afterStart, .waiting): break
         default: self.leaveConfirm = nil
         }
     }
