@@ -74,7 +74,7 @@ struct AppleRivalBar: View {
                     .frame(maxWidth: .infinity)
                     .padding(.leading, badge == nil ? 4 : 8)
                     .padding(.trailing, badge == nil ? 4 : 22)
-                    nickname(rival.name).padding(.horizontal, 4)
+                    nickname(rival.name).padding(.horizontal, split ? 6 : 8)
                 }
             }
         }
