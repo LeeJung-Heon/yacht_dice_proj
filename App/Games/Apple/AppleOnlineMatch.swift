@@ -11,6 +11,9 @@ import GameCore
 final class AppleOnlineMatch: AppleMatchModel {
     /// 서버가 끝 시각 뒤에도 지우기를 받는 여유(초).
     static let grace: TimeInterval = 1
+    /// 시작 전 나가기(무효)를 보내려면 시작까지 남아 있어야 하는 시간(초). 서버는 요청이 닿은 시각을 시작 시각과 비교하므로,
+    /// 이보다 가까우면 시작 뒤로 닿아 판돈을 잃을 수 있다.
+    static let voidLeaveMargin: TimeInterval = 1.5
 
     let matchID: UUID
     let mySeat: Int
@@ -36,6 +39,7 @@ final class AppleOnlineMatch: AppleMatchModel {
     private(set) var bestClear = 0
     /// 큐가 빈 뒤 서버 판으로 바꿔 내 점수가 달라진 횟수. 화면이 바뀔 때마다 VoiceOver로 한 번 알린다.
     private(set) var corrections = 0
+    /// 화면에 보일 마지막 오류. 다음에 받은 지우기 응답, 나가기 성공, 사용자가 닫으면 지운다.
     private(set) var lastError: String?
     /// 컨테이너가 지갑에서 읽어 넣는 내 돈. 정산을 읽기 전이면 nil이다.
     var money: MatchMoney?
@@ -144,7 +148,7 @@ final class AppleOnlineMatch: AppleMatchModel {
         } else if snapshot.status == .abandoned || snapshot.ending == .void {
             reason = .void
         } else if snapshot.ending == .away {
-            // 2인 판의 나가기는 판 기록의 `left`를 바꾸지 않으므로 순위로 누가 남았는지 안다.
+            // 2인 판의 나가기는 순위(남은 좌석 1·나간 좌석 2)로 누가 남았는지 안다.
             reason = snapshot.ranks?[safe: mySeat] == 1 ? .opponentLeft : .iLeft
         } else if iLeft {
             reason = .iLeft
@@ -164,6 +168,9 @@ final class AppleOnlineMatch: AppleMatchModel {
     }
 
     var isFinished: Bool { result != nil }
+
+    /// 지금 나가면 무효가 될 만큼 시작까지 여유가 남은 카운트다운인가. 화면은 이때만 무효 안내를 띄우고 보낸다.
+    var canLeaveBeforeStart: Bool { stage == .countdown && (startsIn ?? 0) >= Self.voidLeaveMargin }
 
     /// 내 수. 입력을 받는 동안(시작 뒤·끝 시각 전, 접속 중, 신고·나가기 전) 성립하면 내 판에서 먼저 지우고 큐에 넣는다.
     @discardableResult
@@ -186,19 +193,27 @@ final class AppleOnlineMatch: AppleMatchModel {
     }
 
     /// 나간다(`leave_match`). 시작 전이면 판이 무효가 되어 모두 돌려받고, 시작 뒤면 내 판돈을 잃는다. 판 화면에 남아 결과를 기다린다.
-    func leave() async {
-        guard !isFinished, !leaving else { return }
+    /// 서버가 받아들였으면 참이다. 실패하면 판이 이어지고 `lastError`를 남긴다.
+    @discardableResult
+    func leave() async -> Bool {
+        guard !isFinished, !leaving else { return false }
         leaving = true
+        // 같은 실패가 이어져도 화면이 새 오류로 알 수 있게 먼저 지운다.
+        lastError = nil
         do {
             try await transport.leaveMatch()
         } catch {
             leaving = false
             lastError = "나가지 못했다. 다시 해 주세요"
-            return
+            return false
         }
         await backend.left(match: matchID)
         refresh()
+        return true
     }
+
+    /// 화면에 보인 오류를 사용자가 닫았다.
+    func dismissError() { lastError = nil }
 
     // MARK: 수명
 
@@ -261,7 +276,7 @@ final class AppleOnlineMatch: AppleMatchModel {
         }
     }
 
-    // MARK: 서버와 맞추기
+    // MARK: 서버와 동기화
 
     /// 행 방송의 판 기록. 다른 좌석의 점수·신고·나감을 바꾸고, 시간·모두 막힘으로 끝났으면 순위를 읽는다.
     private func receive(_ update: RemoteUpdate) {
@@ -323,6 +338,7 @@ final class AppleOnlineMatch: AppleMatchModel {
                 let removed = pendingRemoved.isEmpty ? 0 : pendingRemoved.removeFirst()
                 if reply.applied == true { bestClear = max(bestClear, removed) }
                 failures = 0
+                lastError = nil
                 absorb(reply)
             } catch {
                 if Self.isPermanent(error) {
@@ -364,7 +380,7 @@ final class AppleOnlineMatch: AppleMatchModel {
         }
     }
 
-    /// 서버 시각으로 시작·끝·여유 시각이 지났는지 적고 다음 시각에 다시 잰다. 서버 시각을 맞추기 전에는 여유만 기기 시각으로 잰다.
+    /// 서버 시각으로 시작·끝·여유 시각이 지났는지 적고 다음 시각에 다시 잰다. 서버 시각을 동기화하기 전에는 여유만 기기 시각으로 잰다.
     private func scheduleTimers() {
         timerTask?.cancel()
         timerTask = nil
@@ -381,7 +397,9 @@ final class AppleOnlineMatch: AppleMatchModel {
                 reportIfStuck()
             }
         }
-        if !graceOver, now >= grace { graceOver = true }
+        // 서버 시각을 동기화하기 전에 기기 시각으로 어림한 값이 고정되지 않게 부를 때마다 다시 잰다. 서버 시각으로 잰 뒤에는
+        // 시간이 뒤로 가지 않으므로 결과가 같다.
+        graceOver = now >= grace
         guard let next = marks.filter({ $0 > now }).min() else { return }
         timerTask = Task { [weak self] in
             try? await Task.sleep(until: next, clock: .continuous)
@@ -399,7 +417,7 @@ final class AppleOnlineMatch: AppleMatchModel {
         onFinished?()
     }
 
-    /// 서버 시각을 단조 시각으로 바꾼다. 서버 시각을 맞추기 전이면 기기 시각으로 어림한다.
+    /// 서버 시각을 단조 시각으로 바꾼다. 서버 시각을 동기화하기 전이면 기기 시각으로 어림한다.
     private func instant(for date: Date) -> ContinuousClock.Instant {
         clockSession.serverInstant(for: date) ?? .now + .seconds(date.timeIntervalSinceNow)
     }

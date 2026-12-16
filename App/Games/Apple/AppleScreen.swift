@@ -14,7 +14,9 @@ struct AppleScreen: View {
     @Environment(\.missionBannerBottom) private var bannerBottom
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    /// 끌고 있는 선택. 끌기가 끝나면 지우고, 끝을 받지 못하는 취소(앱이 뒤로 가거나 상태가 바뀜)에도 지운다.
     @State private var drag: AppleDrag?
     /// 보조 기술로 칸을 활성화해 만드는 선택. 끌기와 따로 둔다.
     @State private var pick = AppleCellPick()
@@ -88,7 +90,12 @@ struct AppleScreen: View {
                             .accessibilityHidden(!playing)
                     }
                 }
-                .overlay { stageNotice(cell: cell) }
+                .overlay {
+                    VStack(spacing: 12) {
+                        stageNotice(cell: cell)
+                        errorNotice
+                    }
+                }
                 .frame(maxHeight: .infinity)
                 footer(total: total, style: style, compact: compact)
                     .frame(width: width, height: footerHeight, alignment: sumAlignment)
@@ -140,8 +147,9 @@ struct AppleScreen: View {
             }
         }
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { entered = true } }
-        // 게임이 끝나거나(다시 하기로 새 판이 열려도) 입력이 잠기거나 화면을 떠나면 보조 기술 선택을 푼다.
+        // 게임이 끝나거나(다시 하기로 새 판이 열려도) 입력이 잠기거나 화면을 떠나면 끌던 선택과 보조 기술 선택을 푼다.
         .onChange(of: match.stage, initial: true) { old, new in
+            drag = nil
             pick.reset()
             if old == .countdown && new == .playing { AccessibilityNotification.Announcement("시작한다").post() }
             closeOutdatedLeave()
@@ -156,6 +164,19 @@ struct AppleScreen: View {
         }
         .onChange(of: online?.corrections) {
             AccessibilityNotification.Announcement("서버 확인 후 내 점수 \(board.score)점").post()
+        }
+        .onChange(of: online?.lastError) { _, error in
+            if let error { AccessibilityNotification.Announcement(error).post() }
+        }
+        // 무효 안내는 시작까지 여유가 남은 동안만 둔다. 상태가 바뀌지 않아도 여유에 닿으면 닫는다.
+        .task(id: leaveConfirm) {
+            guard leaveConfirm == .beforeStart, let wait = online?.startsIn else { return }
+            try? await Task.sleep(for: .seconds(max(0, wait - AppleOnlineMatch.voidLeaveMargin)))
+            if !Task.isCancelled { closeOutdatedLeave() }
+        }
+        // 끌던 중에 앱이 뒤로 가면 끌기의 끝이 오지 않으므로 선택을 버린다(다음 끌기가 이전 시작 칸에서 이어지지 않게 한다).
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { drag = nil }
         }
         .onDisappear { pick.reset() }
         .task(id: board.score) {
@@ -270,6 +291,31 @@ struct AppleScreen: View {
             }
         case .ready, .playing, .finished:
             EmptyView()
+        }
+    }
+
+    /// 서버에 보내지 못한 일(나가기 실패 등). 누르면 닫고, 다음에 받은 지우기 응답이나 나가기 성공에도 사라진다.
+    @ViewBuilder
+    private var errorNotice: some View {
+        if let online, let error = online.lastError {
+            Button { online.dismissError() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: large ? 26 : 20, weight: .bold))
+                        .foregroundStyle(AppleStyle.yellow.color)
+                    Text(error).font(font(17, upTo: 30))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Image(systemName: "xmark").font(.system(size: large ? 20 : 15, weight: .black))
+                }
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background { AppleStyle.plaque(AppleStyle.panel) }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .accessibilityLabel(error)
+            .accessibilityHint("누르면 닫는다")
+            .accessibilityIdentifier("apple.error")
         }
     }
 
@@ -413,7 +459,8 @@ struct AppleScreen: View {
     // MARK: 나가기
 
     /// "…" 버튼. 기기 안 판과 끝난 온라인 판은 바로 나간다. 온라인 판은 나가기 확인을 띄우고, 연결 중이면 판돈을 정할 수 없으므로
-    /// 판에서 나가지 않고 화면만 닫는다(대기실의 "판으로"로 돌아온다).
+    /// 판에서 나가지 않고 화면만 닫는다(대기실의 "판으로"로 돌아온다). 시작 직전(`AppleOnlineMatch.voidLeaveMargin` 안)에는
+    /// 무효 안내를 띄우지 않고, 시작한 뒤 다시 누르면 손실 확인이 뜬다.
     private func exit() {
         guard let online, !online.isFinished else {
             sounds.play(.left)
@@ -421,17 +468,17 @@ struct AppleScreen: View {
             return
         }
         switch match.stage {
-        case .countdown: leaveConfirm = .beforeStart
+        case .countdown: if online.canLeaveBeforeStart { leaveConfirm = .beforeStart }
         case .playing, .waiting: leaveConfirm = .afterStart
         case .ready, .connecting, .finished: onReturn()
         }
     }
 
-    /// 띄운 확인이 지금 상태와 맞지 않으면 닫는다: 무효 안내를 띄운 채 시작 시각이 지났거나, 연결이 끊겼거나, 판이 끝났다.
+    /// 띄운 확인이 지금 상태와 맞지 않으면 닫는다: 무효 안내를 띄운 채 시작이 가까워졌거나 지났거나, 연결이 끊겼거나, 판이 끝났다.
     private func closeOutdatedLeave() {
         guard let leaveConfirm else { return }
         switch (leaveConfirm, match.stage) {
-        case (.beforeStart, .countdown), (.afterStart, .playing), (.afterStart, .waiting): break
+        case (.beforeStart, .countdown) where online?.canLeaveBeforeStart == true, (.afterStart, .playing), (.afterStart, .waiting): break
         default: self.leaveConfirm = nil
         }
     }
@@ -441,8 +488,8 @@ struct AppleScreen: View {
         closeOutdatedLeave()
         guard leaveConfirm != nil, let online else { return }
         leaveConfirm = nil
-        sounds.play(.left)
-        Task { await online.leave() }
+        // 서버가 받아들인 뒤에만 소리를 끈다. 실패하면 판이 이어지므로 남은 시간·결과 소리가 그대로 나야 한다.
+        Task { if await online.leave() { sounds.play(.left) } }
     }
 
     private func leaveDialog(_ kind: LeaveKind, stake: Int, compact: Bool) -> some View {

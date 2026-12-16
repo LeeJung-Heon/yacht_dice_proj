@@ -222,7 +222,7 @@ actor InMemoryAppleServer {
         endsAt = startsAt.addingTimeInterval(seconds)
     }
 
-    /// 그 좌석의 전송을 붙이고 지금 시계를 흘린다(앱의 첫 접속 응답처럼 서버 시각을 맞춘다).
+    /// 그 좌석의 전송을 붙이고 지금 시계를 흘린다(앱의 첫 접속 응답처럼 서버 시각을 동기화한다).
     func attach(_ transport: InMemoryTurnTransport, seat: Int) {
         transports[seat] = transport
         transport.emitClock(clockUpdate())
@@ -315,7 +315,8 @@ actor InMemoryAppleServer {
             clockEnd = .void
             status = .abandoned
         } else if seats == 2 {
-            // 2좌석은 남은 사람이 곧바로 이긴다. 판 기록의 `left`는 바꾸지 않는다.
+            // 2좌석은 남은 사람이 곧바로 이긴다. 운영 서버처럼 판 기록의 `left`도 쓴다.
+            left[seat] = true
             present[seat] = false
             clockEnd = .away
             clockWinner = 1 - seat

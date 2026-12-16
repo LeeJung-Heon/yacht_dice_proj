@@ -158,14 +158,14 @@ def test_최소_진행_시간은_컴퓨터_보상과_같다():
         assert err(me, f"select public.claim_bot_reward('{ok}');") == 'OK', game
 
 
-def test_사과_미션은_사과_컴퓨터_표로만_받고_내역에_게임과_단계가_남는다():
+def test_사과_미션은_사과_컴퓨터_표로_받고_내역에_게임과_단계가_남는다():
     me = account_user('사과임')
     t = ticket(me, 'apple')
     paid = [claim(me, f'apple.{tier}', t=t)['paid'] for tier in ('easy', 'medium', 'hard')]
     assert paid == [5000, 20000, 50000], paid
     assert [(e['game'], e['level'], e['amount']) for e in entries(me)] == \
         [('apple', 'easy', 5000), ('apple', 'medium', 20000), ('apple', 'hard', 50000)]
-    # 다른 게임의 표, 사과 표로 다른 게임 미션, 판 근거(사과 게임 판은 서버에 없다)는 거절한다.
+    # 다른 게임의 표, 사과 표로 다른 게임 미션, 없는 판 근거는 거절한다(사과 온라인 판 근거는 test_apple_settle.py가 본다).
     you = account_user('사과남임')
     assert 'invalid evidence' in refuse(you, 'apple.easy', t=ticket(you, 'omok'))
     assert 'invalid evidence' in refuse(you, 'omok.easy', t=ticket(you, 'apple'))

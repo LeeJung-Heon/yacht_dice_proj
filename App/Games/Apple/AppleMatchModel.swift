@@ -11,7 +11,7 @@ protocol AppleMatchModel: AnyObject, Observable {
     var seconds: TimeInterval { get }
     /// 남은 초. 시작 전에는 제한 시간 그대로이고, 끝나면 끝난 때로 멈춘다. 화면은 `TimelineView` 안에서 읽는다.
     var remaining: TimeInterval { get }
-    /// 시작까지 남은 초(온라인 카운트다운). 기기 안 판, 시작한 판, 서버 시각을 맞추기 전은 nil이다. `TimelineView` 안에서 읽는다.
+    /// 시작까지 남은 초(온라인 카운트다운). 기기 안 판, 시작한 판, 서버 시각을 동기화하기 전은 nil이다. `TimelineView` 안에서 읽는다.
     var startsIn: TimeInterval? { get }
     /// 나를 뺀 좌석의 이름·점수·나감·접속.
     var rivals: [AppleRival] { get }
@@ -36,7 +36,7 @@ struct AppleRival: Identifiable, Equatable, Sendable {
 enum AppleStage: Equatable, Sendable {
     /// 기기 안 판의 시작 전. 판은 보이지만 시간이 흐르지 않고 입력을 받지 않는다.
     case ready
-    /// 서버 시각을 맞추기 전이거나 앱 복귀 직후·나가는 중이라 입력을 잠갔다.
+    /// 서버 시각을 동기화하기 전이거나 앱 복귀 직후·나가는 중이라 입력을 잠갔다.
     case connecting
     /// 시작 전 카운트다운. 판을 가린다.
     case countdown

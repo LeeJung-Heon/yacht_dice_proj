@@ -414,6 +414,7 @@ def test_2좌석에서_시작_뒤에_나가면_남은_사람이_곧바로_이긴
     assert m["log"]["apple"]["left"] == [False, True]
     snap = snapshot(host, mid)
     assert snap["ending"] == "away" and snap["ranks"] == [1, 2] and snap["scores"] == [0, STEPS[0]["removed"]]
+    assert snap["left"] == [False, True]
     assert settlement(mid) == "settled" and entries(mid) == [(host, MAN), (guest, -MAN)]
     assert row("rooms", f"id = '{rid}'")["status"] == "waiting"
     # 끝난 판에서 다시 나가도 그대로다.

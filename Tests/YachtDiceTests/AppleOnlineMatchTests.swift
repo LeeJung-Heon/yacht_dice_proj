@@ -236,6 +236,79 @@ struct AppleOnlineMatchTests {
         #expect(match.play(rect(0, 1)))
     }
 
+    @Test func 나가기가_실패하면_판이_이어지고_오류가_다음_성공까지_남는다() async {
+        let server = started()
+        let (match, transport) = await session(server)
+        defer { match.stop() }
+        await until { match.stage == .playing }
+        transport.failNextLeaves(1)
+        #expect(await match.leave() == false)
+        #expect(match.stage == .playing && match.result == nil && match.lastError == "나가지 못했다. 다시 해 주세요")
+        // 받은 지우기 응답이 오류를 지운다.
+        #expect(match.play(rect(0, 1)))
+        await until { match.pending.isEmpty }
+        #expect(match.lastError == nil)
+        // 사용자가 닫아도 지운다.
+        transport.failNextLeaves(1)
+        #expect(await match.leave() == false && match.lastError != nil)
+        match.dismissError()
+        #expect(match.lastError == nil)
+        // 나가기가 성공하면 지운다.
+        transport.failNextLeaves(1)
+        #expect(await match.leave() == false && match.lastError != nil)
+        #expect(await match.leave() == true)
+        #expect(match.lastError == nil && transport.leaveCount == 1)
+        await until { match.result != nil }
+        #expect(match.result?.reason == .iLeft)
+    }
+
+    /// 첫 스냅샷이 서버 시각보다 먼저 오고 기기 시계가 서버보다 많이 빠르면, 기기 시각으로는 끝 시각 + 여유가 지난 것처럼 보인다.
+    /// 서버 시각이 오면 다시 재서 지우기를 서버에 보낸다.
+    @Test func 기기_시계가_빨라도_서버_시각이_오면_지우기를_보낸다() async {
+        // 기기 시각으로는 200초 전에 시작해 110초 전에 끝난 판이다. 서버 시각은 기기보다 150초 늦어 끝까지 40초 남았다.
+        let server = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(-200), seconds: 90)
+        let transport = InMemoryTurnTransport.pair().0
+        let match = AppleOnlineMatch(matchID: UUID(), mySeat: 0, names: ["나", "하늘"], stake: man, transport: transport,
+                                     backend: await server.backend(seat: 0), clockTiming: .init(heartbeat: .seconds(60)),
+                                     pollInterval: .seconds(30), retryDelay: .milliseconds(10))
+        defer { match.stop() }
+        match.start()
+        match.setOnScreen(true)
+        await until { match.snapshot != nil }
+        #expect(match.stage == .connecting)
+        let serverNow = Date().addingTimeInterval(-150)
+        let endsAt = await server.endsAt
+        let clock = MatchClock(phase: .play, actors: [], limitMs: 90_000, deadline: endsAt, misses: [0, 0], present: [true, true],
+                               seen: [serverNow, serverNow], awayUsedMs: [0, 0], awaySince: [nil, nil], started: true, end: nil)
+        transport.emitClock(ClockUpdate(clock: clock, status: "playing", winnerSeat: nil, serverNow: serverNow, eventCount: 0,
+                                        revision: serverNow, endReason: nil))
+        await until { match.stage == .playing }
+        #expect(match.stage == .playing && match.play(rect(0, 1)))
+        await until { match.pending.isEmpty }
+        let clears = await server.clears
+        #expect(clears.map(\.rect) == [rect(0, 1)])
+    }
+
+    /// 서버는 나가기가 닿은 시각을 시작 시각과 비교하므로, 시작이 가까우면 무효 안내를 띄우지도 보내지도 않는다.
+    @Test func 시작까지_여유보다_짧게_남으면_무효_나가기를_보내지_않는다() async {
+        let soon = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(1.3))
+        let (near, _) = await session(soon)
+        defer { near.stop() }
+        await until { near.stage != .connecting }
+        #expect(near.stage == .countdown && (near.startsIn ?? 0) < AppleOnlineMatch.voidLeaveMargin)
+        #expect(!near.canLeaveBeforeStart)
+        let later = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(30))
+        let (far, _) = await session(later)
+        defer { far.stop() }
+        await until { far.stage == .countdown }
+        #expect(far.canLeaveBeforeStart)
+        // 시작 뒤에는 무효 나가기가 아니다.
+        let (playing, _) = await session(started())
+        defer { playing.stop() }
+        await until { playing.stage == .playing }
+        #expect(!playing.canLeaveBeforeStart)
+    }
+
     @Test func 시작_전에는_카운트다운이고_나가면_무효다() async throws {
         let server = InMemoryAppleServer(board: wide, startsAt: Date().addingTimeInterval(30))
         let (match, transport) = await session(server)
@@ -260,10 +333,14 @@ struct AppleOnlineMatchTests {
         await mine.leave()
         await until { mine.result != nil && theirs.result != nil }
         #expect(transport.leaveCount == 1 && mine.result?.reason == .iLeft && theirs.result?.reason == .opponentLeft)
+        // 운영 서버(`apple_leave`)처럼 2인 판도 나간 좌석의 `left`를 쓴다.
+        #expect(theirs.snapshot?.left == [true, false] && theirs.rivals.first?.left == true)
         mine.money = MatchMoney(state: .settled, stake: man, amount: -man, balanceAfter: nil)
         let rows = mine.result?.presentation.rows
         #expect(rows?.map(\.id) == [1, 0] && rows?.map(\.money) == [man, -man])
-        // 2인 판은 서버에 나감 표시가 없지만 결과에서는 나간 사람의 점수와 순위를 빼고 돈은 그대로 둔다.
+        let own = mine.result.map(AppleOnlineResult.table)
+        #expect(own?.rows.map(\.id) == [0] && own?.rows.map(\.score) == [nil] && own?.rows.map(\.money) == [-man])
+        // 결과에서는 나간 사람의 점수와 순위를 빼고 돈은 그대로 둔다.
         theirs.money = MatchMoney(state: .settled, stake: man, amount: man, balanceAfter: nil)
         let visible = theirs.result.map(AppleOnlineResult.table)
         #expect(visible?.rows.map(\.dropped) == [false, true])
@@ -349,7 +426,7 @@ struct AppleOnlineMatchTests {
         #expect(mine.reactions?.badges[1]?.emoji == "😀")
     }
 
-    @Test func 시각을_맞추기_전과_복귀를_기다리는_동안에는_서버_시각을_바꾸지_않는다() async {
+    @Test func 시각을_동기화하기_전과_복귀를_기다리는_동안에는_서버_시각을_바꾸지_않는다() async {
         let (transport, _) = InMemoryTurnTransport.pair()
         let session = MatchClockSession(transport: transport, localSeat: 0, timing: .init(heartbeat: .seconds(60)))
         defer { session.stop() }

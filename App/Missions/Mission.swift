@@ -31,7 +31,7 @@ struct Mission: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// 미션 27개. 게임은 허브 순서, 단계는 쉬움·보통·어려움 순서다(서버 목록과 같은 순서). 사과 게임은 컴퓨터 대전의 표만 근거가 된다.
+    /// 미션 27개. 게임은 허브 순서, 단계는 쉬움·보통·어려움 순서다(서버 목록과 같은 순서). 사과 게임은 컴퓨터 대전의 표와 온라인 판이 근거가 된다.
     static let all: [Mission] = GameID.allCases.flatMap { game in
         MissionTier.allCases.map { tier in
             let text = text(game, tier)

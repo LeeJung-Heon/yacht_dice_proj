@@ -119,6 +119,29 @@ final class AppleOnlineUITests: XCTestCase {
         capture(app, "apple-online-left")
     }
 
+    @MainActor func test_나가기가_실패하면_오류를_보이고_판이_이어진다() {
+        let app = launch(["-fakeAppleStartsIn", "1", "-fakeAppleLeaveFails"])
+        XCTAssertTrue(app.buttons["apple.cell.0.0"].waitForExistence(timeout: 10))
+        app.buttons["apple.exit"].tap()
+        XCTAssertTrue(app.buttons["apple.leave.confirm"].waitForExistence(timeout: 3))
+        app.buttons["apple.leave.confirm"].tap()
+        let error = app.buttons["apple.error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertEqual(error.label, "나가지 못했다. 다시 해 주세요")
+        XCTAssertFalse(app.staticTexts["apple.result.title"].exists)
+        XCTAssertFalse(element(app, "apple.waiting").exists)
+        XCTAssertTrue(app.buttons["apple.cell.0.0"].exists)
+        capture(app, "apple-online-leave-failed")
+        // 누르면 닫히고, 다시 나가면 이번에는 나간다.
+        error.tap()
+        XCTAssertTrue(error.waitForNonExistence(timeout: 3))
+        app.buttons["apple.exit"].tap()
+        app.buttons["apple.leave.confirm"].tap()
+        let title = app.staticTexts["apple.result.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "내가 나갔다")
+    }
+
     /// 접근성 트리를 한 번 읽어 가로나 세로로 이웃한 두 사과의 합이 10인 칸 식별자 쌍을 찾는다.
     @MainActor private func neighborPair(in app: XCUIApplication) throws -> (String, String)? {
         var values: [String: Int] = [:]

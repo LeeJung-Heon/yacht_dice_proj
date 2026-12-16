@@ -196,7 +196,7 @@ revoke all on table public.apple_boards from public, anon, authenticated;
 나가기(`leave_match` → `apple_leave`): 이미 나간 좌석이거나 끝난 판이면 그대로다.
 
 - `p_now < startsAt`: `log.apple.left[s] = true`, `clock.end = {"reason":"void","winner":null}`, `status = abandoned`, `end_reason = void`를 판 행에 한 번 쓴다(`apple_store`) → 모두 환불.
-- 2좌석, 시작 뒤: `present[s] = false`, `clock.end = {"reason":"away","winner":1-s}`, `status = finished`, `winner_seat = 1-s`, `end_reason = away`를 한 번 쓴다 → 남은 사람이 판돈을 받는다.
+- 2좌석, 시작 뒤: `log.apple.left[s] = true`, `present[s] = false`, `clock.end = {"reason":"away","winner":1-s}`, `status = finished`, `winner_seat = 1-s`, `end_reason = away`를 한 번 쓴다 → 남은 사람이 판돈을 받는다.
 - 3–4좌석, 시작 뒤: `snakes_forfeit(p_match, s)`로 판돈을 먼저 잃게 하고(이 함수가 `seats`를 한 번 쓴다), `clock_drop(c, s, 'left', 1, p_now, false)`와 `left[s] = true`를 `group_drop_row`로 행에 담아 한 번 쓴다. 사람이 하나 남으면 `last` 끝이고, 남은 좌석이 모두 이미 신고했으면 같은 쓰기에서 `done`으로 끝낸다.
 - `event_count`는 사건마다 오르므로 신고·나감과 끝을 같은 쓰기에 담으면 2 오른다.
 

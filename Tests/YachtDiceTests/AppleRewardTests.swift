@@ -71,6 +71,22 @@ struct AppleRewardTests {
 
     private func ticket(_ container: AppContainer) -> UUID? { container.wallet.computerTicket(game: AppleGame.id) }
 
+    @Test("컴퓨터 대전은 보상 표가 한 장이라 다른 게임의 이어 할 판을 지우고, 표가 없는 혼자 하기는 남긴다")
+    func 컴퓨터_대전은_이어_할_판을_지운다() throws {
+        let (container, directory, _) = try makeContainer()
+        defer { container.returnToHub(); try? FileManager.default.removeItem(at: directory) }
+        let store = MatchStore(directory: directory)
+        try store.save(MatchRecord(game: Omok.id, mode: .versusBot(.easy), participants: [.human(name: "나"), .bot(.easy)],
+                                   moveLog: Data(#"{"rulesVersion":2,"moves":[]}"#.utf8)))
+        container.showMenu(.apple)
+        #expect(container.savedRecord != nil)
+        container.launchApple(match([]))
+        #expect(container.savedRecord != nil && store.load() != nil)
+        container.returnToMenu()
+        container.launchApple(match([.easy]))
+        #expect(container.savedRecord == nil && store.load() == nil)
+    }
+
     @Test("단독 1등으로 이긴 판은 그 판의 표로 단계 보상을 청구하고 결과가 읽을 보상을 남긴다")
     func 이긴_판() async throws {
         let (container, directory, missions) = try makeContainer()

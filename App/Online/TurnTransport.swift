@@ -118,9 +118,20 @@ final class InMemoryTurnTransport: TurnTransport, @unchecked Sendable {
     private var presenceReports: [Bool] = []
     private var ticks = 0
     private var leaves = 0
-    /// 토너먼트 대진 판을 스스로 나간 횟수(`leave_match`).
+    private var leaveFailures = 0
+    /// 토너먼트 대진 판을 스스로 나간 횟수(`leave_match`). 실패시킨 요청은 세지 않는다.
     var leaveCount: Int { lock.withLock { leaves } }
-    func leaveMatch() async throws { lock.withLock { leaves += 1 } }
+    /// 다음 `leaveMatch` `count`번을 통신 실패로 만든다.
+    func failNextLeaves(_ count: Int) { lock.withLock { leaveFailures = count } }
+    func leaveMatch() async throws {
+        try lock.withLock {
+            if leaveFailures > 0 {
+                leaveFailures -= 1
+                throw URLError(.notConnectedToInternet)
+            }
+            leaves += 1
+        }
+    }
     private var closed = false
     var reportedPresence: [Bool] { lock.withLock { presenceReports } }
     var tickCount: Int { lock.withLock { ticks } }
