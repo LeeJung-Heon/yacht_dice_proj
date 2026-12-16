@@ -112,13 +112,7 @@ struct AppleScreen: View {
                     }
                     .padding(18)
                     .frame(maxWidth: 348)
-                    .background {
-                        if result.isOnline {
-                            AppleStyle.card().accessibilityIdentifier("group.result")
-                        } else {
-                            AppleStyle.card()
-                        }
-                    }
+                    .background { AppleStyle.card() }
                     .padding(.horizontal, 24)
                     .padding(.top, bannerBottom > 0 ? bannerBottom + 14 : 10)
                     .padding(.bottom, 10)

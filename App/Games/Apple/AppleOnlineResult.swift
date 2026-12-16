@@ -52,6 +52,8 @@ struct AppleOnlineResult: View {
             .accessibilityIdentifier("group.result.return")
             .accessibilityHint("결과를 닫고 판에서 나온다")
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("group.result")
     }
 
     private func font(_ size: CGFloat, upTo limit: CGFloat) -> Font {
@@ -78,6 +80,7 @@ struct AppleOnlineResult: View {
             }
         }
         .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("group.result.title")
     }

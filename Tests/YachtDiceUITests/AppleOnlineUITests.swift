@@ -111,6 +111,8 @@ final class AppleOnlineUITests: XCTestCase {
         let mine = element(app, "group.result.row.0")
         let lost = NSPredicate { _, _ in mine.label.hasSuffix("1만 원 잃음") }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: lost, evaluatedWith: nil)], timeout: 8), .completed, mine.label)
+        XCTAssertTrue(element(app, "group.result").exists)
+        XCTAssertTrue(element(app, "group.result.title").exists)
         XCTAssertEqual(mine.label, "나, 빠짐, 1만 원 잃음")
         XCTAssertFalse(element(app, "group.result.row.1").exists)
         XCTAssertFalse(element(app, "group.result.row.2").exists)
