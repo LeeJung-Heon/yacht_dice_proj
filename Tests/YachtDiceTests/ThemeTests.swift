@@ -3,6 +3,27 @@ import Testing
 
 @Suite("테마 대비")
 struct ThemeTests {
+    @Test("사과 게임의 점수, 시간, 합과 결과 버튼이 바탕과 구분된다")
+    func 사과_대비() {
+        for surface in [AppleStyle.panel, AppleStyle.secondary, AppleStyle.primary] {
+            #expect(contrastRatio(AppleStyle.ink, surface) >= 4.5)
+        }
+        for sum in [6, 10, 15] {
+            let selection = AppleStyle.Selection(sum: sum)
+            #expect(contrastRatio(AppleStyle.ink, selection.tone) >= 4.5)
+            #expect(contrastRatio(selection.tone, selection.wash) >= 3)
+        }
+        #expect(contrastRatio(AppleStyle.panel, AppleStyle.number) >= 4.5)
+        #expect(contrastRatio(AppleStyle.secondary, AppleStyle.number) >= 4.5)
+        #expect(contrastRatio(AppleStyle.panel, AppleStyle.yellow) >= 4.5)
+        #expect(contrastRatio(AppleStyle.crownInk, AppleStyle.gold) >= 4.5)
+        #expect(contrastRatio(AppleStyle.ink, AppleStyle.score) >= 3)
+        #expect(contrastRatio(AppleStyle.ink, AppleStyle.warning) >= 3)
+        #expect(contrastRatio(AppleStyle.yellow, AppleStyle.warning) >= 3)
+        #expect(contrastRatio(AppleStyle.progress, AppleStyle.track) >= 3)
+        #expect(contrastRatio(AppleStyle.yellow, AppleStyle.urgentTrack) >= 3)
+    }
+
     @Test("활쏘기는 승인된 살구색 강조색을 쓴다")
     func 활쏘기_색() {
         #expect(GameAccent.of(.archery).fill == RGB(hex: 0xF79F79))

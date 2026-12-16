@@ -42,7 +42,7 @@ protocol MissionBackend: AnyObject {
 @MainActor
 @Observable
 final class MissionStore {
-    /// 미션 24개(게임은 허브 순서, 단계는 쉬움·보통·어려움).
+    /// 미션 27개(게임은 허브 순서, 단계는 쉬움·보통·어려움).
     let missions = Mission.all
     /// 방금 받은 보상(받은 순서). 화면이 "미션 달성 +금액"을 띄우고 `dismissRecent`·`clearRecent`로 치운다.
     private(set) var recent: [MissionAward] = []
@@ -94,7 +94,7 @@ final class MissionStore {
         switch game {
         case .yacht, .matgo, .seotda: .seconds(61)
         case .omok: .seconds(21)
-        case .cuppong, .alkkagi, .archery, .snakes: .seconds(31)
+        case .cuppong, .alkkagi, .archery, .snakes, .apple: .seconds(31)
         }
     }
 

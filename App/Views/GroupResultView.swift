@@ -18,13 +18,14 @@ struct GroupResultPresentation: Equatable, Sendable {
     /// 무효인 판은 점수와 돈만 보이고 순위는 붙이지 않는다.
     var showsRanks: Bool = true
 
-    /// 내 돈은 지갑 응답을 그대로 쓰고, 다른 사람은 그 판의 판돈과 사람 순위로 표시한다.
+    /// 내 돈은 지갑 응답을 그대로 쓰고, 다른 사람은 그 판의 판돈과 사람 순위로 표시한다. 1등들은 서버 `settle_ranked`처럼
+    /// 사람 판돈의 합(도중에 나간 사람 것 포함)을 똑같이 나누고, 나누어떨어지지 않는 원은 좌석 순서대로 1원씩 더 받는다.
     static func standings(_ standings: [GroupStanding], avatarStyles: [Int: Int] = [:], money: MatchMoney?,
                           isOnline: Bool) -> Self {
         let people = standings.filter { !$0.isBot }
         let eligible = people.filter { !$0.dropped && $0.rank != nil }
         let bestRank = eligible.compactMap(\.rank).min()
-        let winners = eligible.filter { $0.rank == bestRank }
+        let winners = eligible.filter { $0.rank == bestRank }.map(\.seat).sorted()
         let settled = !isOnline || money.map { $0.state != .pending } == true
         let rows = standings.map { row in
             let amount: Int?
@@ -35,8 +36,9 @@ struct GroupResultPresentation: Equatable, Sendable {
                     amount = money.amount
                 } else if money.state == .refunded || money.state == .disputed {
                     amount = 0
-                } else if winners.contains(where: { $0.seat == row.seat }) {
-                    amount = money.stake * max(people.count - 1, 0) / max(winners.count, 1)
+                } else if let order = winners.firstIndex(of: row.seat) {
+                    let pot = money.stake * people.count
+                    amount = pot / winners.count + (order < pot % winners.count ? 1 : 0) - money.stake
                 } else {
                     amount = -money.stake
                 }
@@ -48,6 +50,25 @@ struct GroupResultPresentation: Equatable, Sendable {
                                   rank: row.rank ?? 1, dropped: row.dropped, money: amount)
         }
         return Self(rows: rows, settled: settled, showsRanks: standings.allSatisfy { $0.rank != nil })
+    }
+
+    func moneyText(_ row: GroupResultRow) -> String {
+        if row.isBot { return "돈 없음" }
+        if !settled { return "금액 확인 중" }
+        guard let amount = row.money else { return "돈 없음" }
+        return "🪙 \(Won.signed(amount))"
+    }
+
+    func rowLabel(_ row: GroupResultRow, includeRank: Bool = true) -> String {
+        var parts = showsRanks && includeRank ? ["\(row.rank)등", row.name] : [row.name]
+        if row.dropped { parts.append("빠짐") }
+        else if let score = row.score { parts.append("\(score)점") }
+        if row.isBot { parts.append("돈 없음") }
+        else if !settled { parts.append("금액 확인 중") }
+        else if let money = row.money {
+            parts.append(money == 0 ? "변동 없음" : "\(Won.text(money)) \(money > 0 ? "받음" : "잃음")")
+        } else { parts.append("돈 없음") }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -135,7 +156,7 @@ struct GroupResultView: View {
         .background(winner ? LobbyPalette.fieldDeep : LobbyPalette.card, in: RoundedRectangle(cornerRadius: 26))
         .opacity(row.dropped ? 0.5 : 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rowLabel(row))
+        .accessibilityLabel(presentation.rowLabel(row))
         .accessibilityIdentifier("group.result.row.\(row.id)")
     }
 
@@ -151,30 +172,11 @@ struct GroupResultView: View {
     }
 
     private func money(_ row: GroupResultRow) -> some View {
-        Text(moneyText(row))
+        Text(presentation.moneyText(row))
             .font(.caption2.weight(.bold))
             .monospacedDigit()
             .foregroundStyle(!row.isBot && presentation.settled && (row.money ?? 0) > 0 ? theme.brass : theme.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func moneyText(_ row: GroupResultRow) -> String {
-        if row.isBot { return "돈 없음" }
-        if !presentation.settled { return "금액 확인 중" }
-        guard let amount = row.money else { return "돈 없음" }
-        return "🪙 \(Won.signed(amount))"
-    }
-
-    private func rowLabel(_ row: GroupResultRow) -> String {
-        var parts = presentation.showsRanks ? ["\(row.rank)등", row.name] : [row.name]
-        if row.dropped { parts.append("빠짐") }
-        else if let score = row.score { parts.append("\(score)점") }
-        if row.isBot { parts.append("돈 없음") }
-        else if !presentation.settled { parts.append("금액 확인 중") }
-        else if let money = row.money {
-            parts.append(money == 0 ? "변동 없음" : "\(Won.text(money)) \(money > 0 ? "받음" : "잃음")")
-        } else { parts.append("돈 없음") }
-        return parts.joined(separator: ", ")
     }
 }
 

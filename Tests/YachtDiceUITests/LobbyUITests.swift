@@ -159,6 +159,40 @@ final class LobbyUITests: XCTestCase {
     }
 
     @MainActor
+    func test_사과_방은_맵과_사로가_없고_대기실에_컴퓨터_버튼이_없다() {
+        let app = launch(["-fakeLobby"])
+        let tile = app.buttons["hub.apple"]
+        XCTAssertTrue(app.buttons["hub.yacht"].waitForExistence(timeout: 10))
+        for _ in 0..<8 where !(tile.exists && tile.isHittable) { app.swipeUp() }
+        tile.tap()
+        let online = app.buttons["menu.apple.online"]
+        XCTAssertTrue(online.waitForExistence(timeout: 5))
+        reveal(app, online); online.tap()
+        XCTAssertTrue(element(app, "lobby.heading").waitForExistence(timeout: 8))
+        capture(app, "apple-online-lobby")
+        app.buttons["lobby.create"].tap()
+        let three = app.buttons["create.capacity.3"]
+        XCTAssertTrue(three.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["create.capacity.2"].exists && app.buttons["create.capacity.4"].exists)
+        XCTAssertFalse(app.buttons["create.snakesMap.gym"].exists)
+        XCTAssertFalse(app.buttons["create.archeryVenue.forest"].exists)
+        three.tap()
+        capture(app, "apple-online-create")
+        let submit = app.buttons["create.submit"]
+        reveal(app, submit); submit.tap()
+        XCTAssertTrue(element(app, "room.count").waitForExistence(timeout: 8))
+        XCTAssertEqual(element(app, "room.count").label, "1/3명")
+        XCTAssertFalse(element(app, "room.tournament").exists)
+        XCTAssertFalse(element(app, "room.snakesMap").exists)
+        XCTAssertFalse(element(app, "room.archeryVenue").exists)
+        for index in 1..<3 {
+            XCTAssertTrue(app.buttons["room.seat.\(index).invite"].exists)
+            XCTAssertFalse(app.buttons["room.seat.\(index).bot"].exists)
+        }
+        capture(app, "apple-online-room")
+    }
+
+    @MainActor
     func test_뱀주사위_초대는_맵_이름과_무작위를_읽는다() {
         for large in [false, true] {
             for (scene, title) in [("invite", "얼음 골짜기"), ("invite-random", "무작위")] {

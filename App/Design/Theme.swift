@@ -76,6 +76,9 @@ struct GameAccent: Sendable {
         // 뱀주사위는 구름 정글짐 받침의 세이지색을 쓴다.
         case .snakes:
             GameAccent(fill: RGB(hex: 0x9CB58A), ink: RGB(hex: 0x26331C), deep: RGB(hex: 0x5E7F4A))
+        // 사과 게임은 시안이 제안한 사과 빨강을 쓴다.
+        case .apple:
+            GameAccent(fill: RGB(hex: 0xFF6856), ink: RGB(hex: 0x351410), deep: RGB(hex: 0x8B1D24))
         }
     }
 }

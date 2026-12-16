@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 게임 타일 여덟과 진행 중인 판·전적 카드를 보여준다.
+/// 게임 타일 아홉과 진행 중인 판·전적 카드를 보여준다.
 struct HubScreen: View {
     let container: AppContainer
     private let theme = Theme.felt
@@ -135,8 +135,13 @@ struct HubScreen: View {
 
     /// 타일 왼쪽 위 모서리를 차지하므로 밑층·면·빛줄 모두 타일과 동심인 반지름을 쓴다.
     private func gameBadge(_ game: GameID) -> some View {
-        Image(systemName: game.filledIcon)
-            .font(.system(size: 28, weight: .heavy))
+        Group {
+            if game == .apple {
+                AppleStyle.badge.frame(width: 28, height: 28)
+            } else {
+                Image(systemName: game.filledIcon).font(.system(size: 28, weight: .heavy))
+            }
+        }
             .foregroundStyle(GameAccent.of(game).ink.color)
             .frame(width: 48, height: 48)
             .background {

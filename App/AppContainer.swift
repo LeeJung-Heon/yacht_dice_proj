@@ -32,6 +32,10 @@ final class AppContainer {
         case playingSeotda(SeotdaLocalMatch)
         /// 기기 안에서 도는 뱀주사위 컴퓨터 대전(2–4인).
         case playingSnakes(SnakesLocalMatch)
+        /// 기기 안에서 도는 사과 게임(혼자 또는 컴퓨터 1–3명).
+        case playingApple(AppleLocalMatch)
+        /// 서버가 판을 쥐는 온라인 사과 게임(2–4좌석, 모두 같은 판을 동시에 푼다).
+        case playingAppleOnline(AppleOnlineMatch)
         /// 4인 토너먼트의 추첨·대진표·탈락·우승 화면. 대진 판은 위의 판 상태로 열리고 끝나면 여기로 돌아온다.
         case tournament(GameID)
         case failed(String)
@@ -179,6 +183,7 @@ final class AppContainer {
             case .playingMatgoOnline(let match): return match.matchID
             case .playingSeotdaOnline(let match): return match.matchID
             case .playingSnakesOnline(let match): return match.matchID
+            case .playingAppleOnline(let match): return match.matchID
             default: return nil
             }
             guard case .online(let id) = mode else { return nil }
@@ -199,6 +204,7 @@ final class AppContainer {
         if arguments.contains("-fakeMatgoOnline") { openFakeMatgoOnline() }
         if arguments.contains("-fakeSeotdaOnline") { openFakeSeotdaOnline() }
         if arguments.contains("-fakeSnakesOnline") { openFakeSnakesOnline() }
+        if arguments.contains("-fakeAppleOnline") { openFakeAppleOnline(arguments: arguments) }
         if let scenario = argument("-fakeGroupMatch") { openFakeGroupMatch(scenario: scenario) }
         if arguments.contains("-fakeRoom") {
             // 작은 화면 시험에서 같은 고정 방의 허브 복귀 카드도 확인한다.
@@ -324,6 +330,7 @@ final class AppContainer {
         case .playingMatgo, .playingMatgoOnline: .matgo
         case .playingSeotda, .playingSeotdaOnline: .seotda
         case .playingSnakes, .playingSnakesOnline: .snakes
+        case .playingApple, .playingAppleOnline: .apple
         default: nil
         }
     }
@@ -504,6 +511,8 @@ final class AppContainer {
         case .seotda: startRoomSeotdaBot(levels: [level])
         // 뱀주사위 방은 21b에서 연다.
         case .snakes: break
+        // 사과 게임 방에는 컴퓨터 좌석이 없다.
+        case .apple: break
         }
     }
 
@@ -568,6 +577,7 @@ final class AppContainer {
         case .playingMatgoOnline(let match): return !match.isFinished
         case .playingSeotdaOnline(let match): return !match.isFinished
         case .playingSnakesOnline(let match): return !match.isFinished
+        case .playingAppleOnline(let match): return !match.isFinished
         default: return false
         }
     }
@@ -608,6 +618,7 @@ final class AppContainer {
         if case .playingMatgoOnline(let match) = status, match.matchID == id { return }
         if case .playingSeotdaOnline(let match) = status, match.matchID == id { return }
         if case .playingSnakesOnline(let match) = status, match.matchID == id { return }
+        if case .playingAppleOnline(let match) = status, match.matchID == id { return }
         if supabase.uid == nil { await supabase.restoreSession() }
         guard let row = try? await supabase.fetchMatch(id: id) else {
             onlineError = "매치를 읽지 못했다"
@@ -882,6 +893,63 @@ final class AppContainer {
         if instantComputer { match.rollDelay = 0...0 }
         status = .playingSnakes(match)
         match.start()
+    }
+
+    // MARK: 사과 게임
+
+    /// 사과 게임 혼자 하기 최고 기록(기기에만 둔다).
+    @ObservationIgnored let appleBestScores = AppleBestScores(defaults: .standard)
+
+    /// 메뉴가 보이는 기본 판·기본 제한 시간의 혼자 하기 최고 기록. 없으면 nil이다.
+    var appleSoloBest: Int? {
+        appleBestScores.best(columns: AppleGame.defaultColumns, rows: AppleGame.defaultRows, seconds: AppleGame.defaultSeconds)
+    }
+
+    /// 혼자(`computers`가 비었으면) 또는 컴퓨터 1–3명과 새 사과 게임을 바로 시작한다. 이어 하기 저장은 없다.
+    func startApple(computers: [BotDifficulty]) {
+        launchApple(AppleLocalMatch(computers: computers))
+    }
+
+    /// 사과 판을 연다. 컴퓨터 대전은 다른 게임처럼 보상 표를 받고(컴퓨터는 모두 같은 단계라 첫 컴퓨터의 단계를 보내고 컴퓨터 수는
+    /// 금액에 들지 않는다), 판이 끝나면 단독 1등일 때만 청구한다. 표는 한 장뿐이라 다른 게임의 이어 할 판을 지운다. 혼자 하기는 표를
+    /// 만들지 않아 다른 게임의 이어 할 판을 그대로 두고, 끝난 판의 점수를 최고 기록에 남긴다.
+    func launchApple(_ match: AppleLocalMatch) {
+        openGame()
+        if let level = match.levels.compactMap({ $0 }).first {
+            try? store.clear()
+            savedRecord = nil
+            beginComputerTicket(game: AppleGame.id, level: level)
+            match.onFinish = { [weak self, weak match] in
+                guard let self, let match else { return }
+                Task { await self.finishApple(match) }
+            }
+        } else {
+            match.onFinish = { [weak self, weak match] in
+                guard let self, let match else { return }
+                self.recordAppleBest(match)
+            }
+        }
+        status = .playingApple(match)
+        match.start()
+    }
+
+    /// 끝난 혼자 하기 판의 점수를 그 판 크기·제한 시간의 최고 기록과 비교해 저장하고, 결과 화면이 읽을 기록을 판에 남긴다.
+    private func recordAppleBest(_ match: AppleLocalMatch) {
+        let board = match.boards[0]
+        match.bestRecord = appleBestScores.record(board.score, columns: board.columns, rows: board.rows, seconds: Int(match.seconds))
+    }
+
+    /// 끝난 사과 컴퓨터 대전을 지갑에 알린다. 표 요청이 끝난 뒤, 컴퓨터 보상 청구가 표를 지우기 전에 그 판이 이룬 미션의 근거로 잡는다.
+    private func finishApple(_ match: AppleLocalMatch) async {
+        await ticketTask?.value
+        achieveComputerMissions(MissionReport.apple(match), game: AppleGame.id)
+        await wallet.finishComputerGame(won: match.wonAlone)
+    }
+
+    /// 결과의 "다시 하기": 같은 컴퓨터로 새 판을 연다.
+    func appleAgain() {
+        guard case .playingApple(let match) = status else { return }
+        startApple(computers: match.levels.compactMap { $0 })
     }
 
     /// 맞고 컴퓨터 대전 새 판. 같은 기기에서 두 사람이 하는 모드는 없다(손패를 숨겨야 한다).
@@ -1322,6 +1390,16 @@ final class AppContainer {
                                                  groupOpening: row.seatCount > 2 ? row.opening : nil, openingTiming: openingTiming,
                                                  balances: balances(for: row.id)))
             return true
+        case .apple:
+            if case .playingAppleOnline(let match) = status, match.matchID == row.id { return true }
+            guard !spectating, let seat = row.seat(of: localUid) else { onlineError = "이 매치에 내 자리가 없습니다"; return false }
+            onlineError = nil
+            let players = row.seats(localUid: localUid)
+            launchAppleOnline(AppleOnlineMatch(matchID: row.id, mySeat: seat, names: players.map { $0.name ?? "상대" },
+                                               uids: players.map { $0.id.flatMap(UUID.init(uuidString:)) },
+                                               stake: row.stake ?? 0, transport: transport,
+                                               backend: SupabaseAppleBackend(client: supabase.client)))
+            return true
         default:
             onlineError = "아직 지원하지 않는 게임이다: \(row.game)"
             return false
@@ -1343,6 +1421,23 @@ final class AppContainer {
         }
         openGame()
         status = .playingSnakesOnline(match)
+        match.start()
+    }
+
+    /// 온라인 사과 판을 연다. 끝나거나 내가 시작 뒤에 나가면 이룬 미션을 그 판을 근거로 청구하고, 지갑이 정산될 때까지 판 돈을 읽어
+    /// 정산된 돈만 결과에 넣는다(그 전의 결과는 "결과를 확인하고 있다"다).
+    func launchAppleOnline(_ match: AppleOnlineMatch) {
+        match.onFinished = { [weak self, weak match] in
+            guard let self, let match else { return }
+            self.missions.achieve(MissionReport.apple(match), evidence: .match(match.matchID))
+            Task {
+                await self.records.reload()
+                await self.wallet.track(match: match.matchID, outcome: .unfinished, serverEnded: true)
+                if let money = self.wallet.money(for: match.matchID), money.state != .pending { match.money = money }
+            }
+        }
+        openGame()
+        status = .playingAppleOnline(match)
         match.start()
     }
 
@@ -1484,6 +1579,8 @@ final class AppContainer {
         case .playingSeotdaOnline(let match): match.stop()
         case .playingSnakesOnline(let match): match.stop()
         case .playingSnakes(let match): match.stop()
+        case .playingApple(let match): match.stop()
+        case .playingAppleOnline(let match): match.stop()
         default: break
         }
     }

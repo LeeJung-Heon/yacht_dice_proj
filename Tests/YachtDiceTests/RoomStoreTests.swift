@@ -123,8 +123,9 @@ struct RoomStoreTests {
         #expect(try JSONDecoder().decode(RoomStartResponse.self, from: Data(#"{"kind":"bot","level":"hard"}"#.utf8)) == .bot(level: "hard"))
     }
 
-    @Test func 초대는_뱀주사위까지_받는다() {
-        #expect(SupabaseService.myInvitesParameters == ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true)])
+    @Test func 초대는_사과_게임까지_받는다() {
+        #expect(SupabaseService.myInvitesParameters
+            == ["p_matgo": .bool(true), "p_seotda": .bool(true), "p_snakes": .bool(true), "p_apple": .bool(true)])
     }
 
     @Test("푸시 토큰은 이 앱이 아는 게임 목록을 함께 올린다(그 게임을 모르는 앱에는 초대 푸시를 보내지 않는다)")

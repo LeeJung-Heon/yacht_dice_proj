@@ -46,20 +46,20 @@ final class MissionsUITests: XCTestCase {
         let app = launch(["-fakeWallet", "-fakeMissions"])
         let card = app.buttons["hub.missions"]
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        XCTAssertEqual(card.label, "오늘의 미션, 24개 중 5개 받음")
-        XCTAssertTrue((card.value as? String ?? "").contains("5/24"))
-        XCTAssertTrue((card.value as? String ?? "").contains("56만 원"))
+        XCTAssertEqual(card.label, "오늘의 미션, 27개 중 5개 받음")
+        XCTAssertTrue((card.value as? String ?? "").contains("5/27"))
+        XCTAssertTrue((card.value as? String ?? "").contains("63만 5천 원"))
         let attendance = element(app, "hub.attendance")
         let attendanceHeight = max(attendance.frame.height, app.buttons["hub.attendance.claim"].frame.height) + 28
         XCTAssertLessThanOrEqual(card.frame.height, attendanceHeight + 1)
     }
 
-    @MainActor func test_목록은_24개_상태와_보상을_보이고_게임_메뉴로_간다() {
+    @MainActor func test_목록은_27개_상태와_보상을_보이고_게임_메뉴로_간다() {
         let app = launch(["-fakeWallet", "-fakeMissions"])
         let card = app.buttons["hub.missions"]
         XCTAssertTrue(card.waitForExistence(timeout: 10)); card.tap()
         XCTAssertTrue(element(app, "missions.screen").waitForExistence(timeout: 5))
-        let games = ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo", "seotda", "snakes"]
+        let games = ["yacht", "omok", "cuppong", "alkkagi", "archery", "matgo", "seotda", "snakes", "apple"]
         var seen = Set<String>()
         for game in games {
             for (tier, money) in [("easy", "5,000원"), ("medium", "2만 원"), ("hard", "5만 원")] {
@@ -72,10 +72,10 @@ final class MissionsUITests: XCTestCase {
                 if id == "mission.yacht.hard" { XCTAssertEqual(row.value as? String, "받지 않음") }
             }
         }
-        XCTAssertEqual(seen.count, 24)
-        let header = app.buttons["missions.game.snakes"]
+        XCTAssertEqual(seen.count, 27)
+        let header = app.buttons["missions.game.apple"]
         reveal(header, in: app); header.tap()
-        XCTAssertTrue(app.buttons["menu.snakes.bot"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["menu.apple.bot"].waitForExistence(timeout: 5))
     }
 
     @MainActor func test_로그인_전에도_목록을_보고_로그인으로_간다() {
@@ -152,7 +152,7 @@ final class MissionsUITests: XCTestCase {
         let missions = app.buttons["wallet.missions"]
         XCTAssertTrue(missions.waitForExistence(timeout: 5))
         XCTAssertTrue(missions.label.contains("4만 원"))
-        XCTAssertTrue(missions.label.contains("5/24")); missions.tap()
+        XCTAssertTrue(missions.label.contains("5/27")); missions.tap()
         XCTAssertTrue(element(app, "missions.screen").waitForExistence(timeout: 5))
     }
 

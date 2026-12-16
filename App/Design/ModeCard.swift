@@ -13,6 +13,7 @@ struct ModeCard<Accessory: View>: View {
     var identifier: String? = nil
     var expanded = false
     var prominent = false
+    var minimumButtonHeight: CGFloat? = nil
     let action: () -> Void
     @ViewBuilder var accessory: () -> Accessory
 
@@ -35,6 +36,7 @@ struct ModeCard<Accessory: View>: View {
                         .foregroundStyle(prominent ? theme.brassInk : theme.inkSecondary)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
+                .frame(minHeight: minimumButtonHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -51,7 +53,9 @@ struct ModeCard<Accessory: View>: View {
 }
 
 extension ModeCard where Accessory == EmptyView {
-    init(icon: String, title: String, subtitle: String, identifier: String? = nil, prominent: Bool = false, action: @escaping () -> Void) {
-        self.init(icon: icon, title: title, subtitle: subtitle, identifier: identifier, expanded: false, prominent: prominent, action: action) { EmptyView() }
+    init(icon: String, title: String, subtitle: String, identifier: String? = nil, prominent: Bool = false,
+         minimumButtonHeight: CGFloat? = nil, action: @escaping () -> Void) {
+        self.init(icon: icon, title: title, subtitle: subtitle, identifier: identifier, expanded: false, prominent: prominent,
+                  minimumButtonHeight: minimumButtonHeight, action: action) { EmptyView() }
     }
 }

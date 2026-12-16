@@ -109,7 +109,8 @@ struct SeatCard: View {
                     .background(LobbyPalette.field, in: RoundedRectangle(cornerRadius: cardMetrics.innerRadius)) }
                     .buttonStyle(.plain).accessibilityIdentifier("room.seat.\(index).invite")
                     .accessibilityLabel("\(index + 1)번 자리 초대").accessibilityHint("닉네임을 찾아 이 방으로 초대한다")
-                if iAmHost {
+                // 사과 게임 방에는 컴퓨터 좌석이 없다(서버가 실시간으로 지울 수 없다).
+                if iAmHost && game != .apple {
                     if game == .snakes {
                         Button { onAddBot(.normal) } label: { botLabel }
                             .buttonStyle(.plain).accessibilityIdentifier("room.seat.\(index).bot")

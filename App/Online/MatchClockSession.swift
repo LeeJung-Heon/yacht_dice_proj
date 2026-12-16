@@ -149,6 +149,11 @@ final class MatchClockSession {
         reschedule()
         onClock?()
     }
+    /// 서버 시각을 이 기기의 단조 시각으로 바꾼다. 서버 시각을 동기화하기 전이거나 복귀 뒤 새 시계를 기다리는 동안 nil이다.
+    func serverInstant(for date: Date) -> ContinuousClock.Instant? {
+        guard !awaitingResumeClock, serverTime.isSynchronized else { return nil }
+        return serverTime.instant(for: date)
+    }
     /// 3–4좌석 판의 여럿 가위바위보 마감. 서버 시각을 맞춘 뒤에만 있다.
     func openingDeadline() -> ContinuousClock.Instant? {
         guard serverEnd == nil, !awaitingResumeClock, serverTime.isSynchronized, let clock, clock.phase == .opening,

@@ -2,10 +2,11 @@
 import json, os, threading, uuid
 from harness import (account_user, as_user, claims, err, join, new_user, open_room, row, run_tests, sql)
 
-GAMES = ['yacht', 'omok', 'cuppong', 'alkkagi', 'archery', 'matgo', 'seotda', 'snakes']
+GAMES = ['yacht', 'omok', 'cuppong', 'alkkagi', 'archery', 'matgo', 'seotda', 'snakes', 'apple']
 REWARD = {'easy': 5000, 'medium': 20000, 'hard': 50000}
-# claim_bot_reward(20261112)와 같은 게임별 최소 진행 시간(초).
-MIN_SECONDS = {'yacht': 60, 'omok': 20, 'cuppong': 30, 'alkkagi': 30, 'archery': 30, 'matgo': 60, 'seotda': 60, 'snakes': 30}
+# claim_bot_reward(20261112)와 같은 게임별 최소 진행 시간(초). 사과 게임(20261121)은 기본 분기의 30초다.
+MIN_SECONDS = {'yacht': 60, 'omok': 20, 'cuppong': 30, 'alkkagi': 30, 'archery': 30, 'matgo': 60, 'seotda': 60, 'snakes': 30,
+               'apple': 30}
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -65,17 +66,19 @@ def omok_match(game='omok'):
     return mid, host, guest
 
 
-def test_목록은_24줄이고_보상은_단계마다_정해져_있다():
+def test_목록은_27줄이고_보상은_단계마다_정해져_있다():
     me = account_user('목록임')
     catalog = json.loads(as_user(me, 'select public.mission_catalog();'))
-    assert len(catalog) == 24, len(catalog)
+    assert len(catalog) == 27, len(catalog)
+    # 게임은 허브 순서, 단계는 쉬움·보통·어려움 순서다(앱의 Mission.all과 같은 순서).
+    assert [x['id'] for x in catalog] == [f'{g}.{t}' for g in GAMES for t in REWARD], catalog
     assert all(set(x) == {'id', 'game', 'tier', 'reward'} for x in catalog), catalog
     assert {x['id'] for x in catalog} == {f'{g}.{t}' for g in GAMES for t in REWARD}
     assert all(x['id'] == f"{x['game']}.{x['tier']}" and x['reward'] == REWARD[x['tier']] for x in catalog), catalog
-    assert sum(x['reward'] for x in catalog) == 600000
+    assert sum(x['reward'] for x in catalog) == 675000
     # 로그인하지 않은(익명 로그인) 앱도 목록은 읽는다.
     anon = new_user(anonymous=True)
-    assert len(json.loads(as_user(anon, 'select public.mission_catalog();', anonymous=True))) == 24
+    assert len(json.loads(as_user(anon, 'select public.mission_catalog();', anonymous=True))) == 27
 
 
 def test_표를_근거로_보상을_받고_지갑과_내역에_남는다():
@@ -124,14 +127,14 @@ def test_한_표로_그_게임의_미션_셋을_모두_받는다():
     assert status(me)['balance'] == 1075000
 
 
-def test_여덟_게임의_미션을_모두_받으면_60만_원이다():
+def test_아홉_게임의_미션을_모두_받으면_67만_5천_원이다():
     me = account_user('전부임')
     for game in GAMES:
         t = ticket(me, game)
         for tier in REWARD:
             assert claim(me, f'{game}.{tier}', t=t)['paid'] == REWARD[tier]
-    assert status(me)['balance'] == 1600000
-    assert len(today(me)['done']) == 24
+    assert status(me)['balance'] == 1675000
+    assert len(today(me)['done']) == 27
 
 
 def test_다른_게임_표와_남의_표와_없는_표와_24시간_지난_표는_거절한다():
@@ -153,6 +156,21 @@ def test_최소_진행_시간은_컴퓨터_보상과_같다():
         ok = ticket(me, game, ago_seconds=seconds + 1)
         assert claim(me, f'{game}.easy', t=ok)['paid'] == 5000, game
         assert err(me, f"select public.claim_bot_reward('{ok}');") == 'OK', game
+
+
+def test_사과_미션은_사과_컴퓨터_표로_받고_내역에_게임과_단계가_남는다():
+    me = account_user('사과임')
+    t = ticket(me, 'apple')
+    paid = [claim(me, f'apple.{tier}', t=t)['paid'] for tier in ('easy', 'medium', 'hard')]
+    assert paid == [5000, 20000, 50000], paid
+    assert [(e['game'], e['level'], e['amount']) for e in entries(me)] == \
+        [('apple', 'easy', 5000), ('apple', 'medium', 20000), ('apple', 'hard', 50000)]
+    # 다른 게임의 표, 사과 표로 다른 게임 미션, 없는 판 근거는 거절한다(사과 온라인 판 근거는 test_apple_settle.py가 본다).
+    you = account_user('사과남임')
+    assert 'invalid evidence' in refuse(you, 'apple.easy', t=ticket(you, 'omok'))
+    assert 'invalid evidence' in refuse(you, 'omok.easy', t=ticket(you, 'apple'))
+    assert 'invalid evidence' in refuse(you, 'apple.easy', m=uuid.uuid4())
+    assert today(you)['done'] == []
 
 
 def test_컴퓨터_보상을_이미_청구한_표도_받는다():

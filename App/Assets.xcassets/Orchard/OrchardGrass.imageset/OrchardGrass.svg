@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="402" height="134" viewBox="0 0 402 134">
+  <defs>
+    <g id="sprig">
+      <path fill="#57962f" d="M47 65Q14 66 0 32Q35 25 47 65Zm0-1Q35 23 60 0Q77 39 47 64Z"/>
+      <path fill="#79b839" d="M47 65Q28 42 13 41Q37 48 47 65ZM60 0Q48 23 47 64Q35 23 60 0Z"/>
+      <path fill="#2e803e" d="M45 63Q50 28 85 27Q83 59 45 63Z"/>
+    </g>
+    <g id="bloom">
+      <g fill="#fffce5">
+        <circle cx="0" cy="-5" r="4.4"/>
+        <circle cx="5" cy="-1" r="4.4"/>
+        <circle cx="-5" cy="-1" r="4.4"/>
+        <circle cx="3.3" cy="4.8" r="4.4"/>
+        <circle cx="-3.3" cy="4.8" r="4.4"/>
+      </g>
+      <circle fill="#f5aa27" r="3.4"/>
+    </g>
+  </defs>
+  <path fill="#bde674" d="M0 42Q45 65 108 50C213 24 302 85 402 33V134H0Z"/>
+  <path fill="#9fd155" d="M0 44C84 67 167 96 243 72Q331 39 402 60V134H0Z"/>
+  <path fill="#89c449" d="M0 81Q72 53 153 86Q292 122 402 63V134H0Z"/>
+  <use xlink:href="#sprig" transform="translate(-29 18.2059) scale(1.2706)"/>
+  <use xlink:href="#sprig" transform="translate(57.6538 73) scale(0.7846)"/>
+  <g transform="translate(402 0)scale(-1 1)">
+    <use xlink:href="#sprig" transform="translate(-26 21.0294) scale(1.3529)"/>
+    <use xlink:href="#sprig" transform="translate(72 79.7941) scale(0.9294)"/>
+  </g>
+  <path fill="#63aa43" d="M0 82Q29 67 55 93Q77 90 84 112Q116 90 139 127Q196 113 244 131Q264 112 285 121Q304 91 335 102Q358 64 405 89V136H0Z"/>
+  <g fill="#2f793a">
+    <path d="M0 134V94Q39 84 62 134Z"/>
+    <path d="M349 134Q360 93 402 95V134Z"/>
+  </g>
+  <use xlink:href="#bloom" transform="translate(44 76) scale(1.5)"/>
+  <use xlink:href="#bloom" transform="translate(83 113) scale(1)"/>
+  <use xlink:href="#bloom" transform="translate(347 97) scale(1.5)"/>
+  <use xlink:href="#bloom" transform="translate(382 71) scale(0.8)"/>
+  <g fill="#ffdf58">
+    <circle cx="112" cy="75" r="4"/>
+    <circle cx="285" cy="96" r="5"/>
+    <circle cx="73" cy="54" r="2.5"/>
+    <circle cx="323" cy="41" r="3.5"/>
+  </g>
+</svg>
