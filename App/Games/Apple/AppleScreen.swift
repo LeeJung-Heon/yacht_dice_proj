@@ -42,7 +42,7 @@ struct AppleScreen: View {
     private var board: AppleGame.State { match.board }
     private var playing: Bool { match.stage == .playing }
     private var large: Bool { typeSize.isAccessibilitySize }
-    /// 판을 가린다: 카운트다운과 첫 판을 받기 전.
+    /// 판을 그리지 않는다: 카운트다운과 첫 판을 받기 전.
     private var boardHidden: Bool { match.stage == .countdown || board.cells.isEmpty }
     private var result: AppleResult? {
         if case .finished(let result) = match.stage { result } else { nil }
@@ -69,14 +69,20 @@ struct AppleScreen: View {
             VStack(spacing: 0) {
                 header(width: width, compact: compact)
                     .frame(height: headerHeight)
-                AppleBoard(board: board, cell: cell, selection: selection, style: style, pickStart: pick.start,
-                           onActivate: activate)
-                    .gesture(dragGesture(size: size))
-                    .opacity(boardHidden ? 0 : 1)
-                    .allowsHitTesting(playing)
-                    .accessibilityHidden(!playing)
-                    .overlay { stageNotice }
-                    .frame(maxHeight: .infinity)
+                // 카운트다운과 첫 판을 받기 전에는 칸을 만들지 않고 같은 크기의 빈 곳에 상태 표시만 둔다.
+                ZStack {
+                    if boardHidden {
+                        Color.clear.frame(width: size.width, height: size.height)
+                    } else {
+                        AppleBoard(board: board, cell: cell, selection: selection, style: style, pickStart: pick.start,
+                                   onActivate: activate)
+                            .gesture(dragGesture(size: size))
+                            .allowsHitTesting(playing)
+                            .accessibilityHidden(!playing)
+                    }
+                    stageNotice
+                }
+                .frame(maxHeight: .infinity)
                 footer(total: total, style: style, compact: compact)
                     .frame(width: width, height: footerHeight, alignment: sumAlignment)
                     .opacity(local == nil || playing ? 1 : 0)
