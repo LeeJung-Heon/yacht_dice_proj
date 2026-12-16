@@ -96,6 +96,18 @@ enum AppleStyle {
         }
     }
 
+    static func card() -> some View {
+        RoundedRectangle(cornerRadius: 38).fill(panel.color)
+            .shadow(color: RGB(hex: 0x0C150C).color.opacity(0.2), radius: 19, y: 12)
+    }
+
+    static func action(_ title: String, primary prominent: Bool, height: CGFloat) -> some View {
+        Text(title)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background((prominent ? primary : secondary).color, in: RoundedRectangle(cornerRadius: 20))
+            .contentShape(Rectangle())
+    }
+
     static func landscape(sky: CGFloat, grass: CGFloat) -> some View {
         VStack(spacing: 0) {
             Image(.orchardSky).resizable().frame(height: sky)

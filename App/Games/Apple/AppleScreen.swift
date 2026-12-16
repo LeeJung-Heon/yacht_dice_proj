@@ -102,14 +102,14 @@ struct AppleScreen: View {
                 if let result {
                     if let local { localResult(result, match: local, compact: compact) } else { onlineResult(result) }
                 } else if let leaveConfirm, let online {
-                    leaveDialog(leaveConfirm, stake: online.stake)
+                    leaveDialog(leaveConfirm, stake: online.stake, compact: compact)
                 }
             }
         }
         .foregroundStyle(AppleStyle.ink.color)
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .preference(key: LightGameSurfacePreference.self, value: true)
+        .preference(key: LightGameSurfacePreference.self, value: result == nil && leaveConfirm == nil)
         .overlay { if let reactions = online?.reactions { ReactionOverlay(board: reactions) } }
         .overlay {
             if !entered && !reduceMotion {
@@ -424,41 +424,42 @@ struct AppleScreen: View {
         Task { await online.leave() }
     }
 
-    private func leaveDialog(_ kind: LeaveKind, stake: Int) -> some View {
-        ZStack {
+    private func leaveDialog(_ kind: LeaveKind, stake: Int, compact: Bool) -> some View {
+        let before = kind == .beforeStart
+        let amount = stake.formatted(.number.locale(Locale(identifier: "ko_KR")))
+        let height: CGFloat = large ? (compact ? 68 : 78) : 56
+        return ZStack {
             AppleStyle.veil.ignoresSafeArea().onTapGesture { leaveConfirm = nil }.accessibilityHidden(true)
-            VStack(spacing: 14) {
-                Group {
-                    if kind == .beforeStart {
-                        Text("판 무효").font(font(28, upTo: 53))
-                        Text("모두 판돈을 돌려받는다").font(font(17, upTo: 34))
-                    } else {
-                        Text("−\(stake.formatted())원").font(font(32, upTo: 53)).foregroundStyle(AppleStyle.yellow.color)
-                        Text("판돈을 잃는다").font(font(17, upTo: 34))
-                    }
+            VStack(spacing: 18) {
+                VStack(spacing: 6) {
+                    Text(before ? "판 무효" : "−\(amount)원")
+                        .font(font(31, upTo: 42)).foregroundStyle(AppleStyle.yellow.color)
+                        .monospacedDigit()
+                    Text(before ? "모두 판돈을 돌려받는다" : "판돈을 잃는다")
+                        .font(font(18, upTo: 30))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .lineLimit(nil)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(kind == .beforeStart ? "판 무효. 모두 판돈을 돌려받는다" : "잃을 판돈 \(stake.formatted())원. 판돈을 잃는다")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(before ? "판 무효. 모두 판돈을 돌려받는다" : "잃을 판돈 \(amount)원. 판돈을 잃는다")
                 .accessibilityIdentifier("apple.leave.notice")
-                Button(action: confirmLeave) {
-                    Text("나가기").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)
-                        .background(AppleStyle.primary.color, in: RoundedRectangle(cornerRadius: 20))
+                VStack(spacing: 10) {
+                    Button(action: confirmLeave) {
+                        AppleStyle.action("나가기", primary: true, height: height)
+                    }
+                    .accessibilityIdentifier("apple.leave.confirm")
+                    Button { leaveConfirm = nil } label: {
+                        AppleStyle.action("계속", primary: false, height: height)
+                    }
+                    .accessibilityIdentifier("apple.leave.continue")
                 }
-                .accessibilityIdentifier("apple.leave.confirm")
-                Button { leaveConfirm = nil } label: {
-                    Text("계속").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)
-                        .background(AppleStyle.secondary.color, in: RoundedRectangle(cornerRadius: 20))
-                }
-                .accessibilityIdentifier("apple.leave.continue")
+                .buttonStyle(.plain)
+                .font(font(19, upTo: 42))
             }
-            .buttonStyle(.plain)
-            .font(font(19, upTo: 53))
-            .padding(20)
+            .padding(18)
             .frame(maxWidth: 348)
-            .background(AppleStyle.panel.color, in: RoundedRectangle(cornerRadius: 38))
+            .background { AppleStyle.card() }
             .padding(.horizontal, 24)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { leaveConfirm = nil }
