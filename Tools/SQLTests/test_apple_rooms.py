@@ -237,7 +237,7 @@ def test_사람_둘은_2좌석_행이고_좌석마다_같은_판과_턴_없는_�
     assert len(cells) == 126 and set(cells) <= set(range(1, 10)) and cells == cells1
 
 
-def test_방장이_1번_자리인_2좌석_방도_판_좌석은_방장_0_손님_1이다():
+def test_방장이_방_좌석_1번인_2좌석_방도_판_좌석은_방장_0_손님_1이다():
     a, b, c = account_user("처음방장"), account_user("이은방장"), account_user("새손님")
     rid = make(a, 10000)
     assert join(b, rid) == "OK"
@@ -288,7 +288,7 @@ def test_사람_셋_넷은_N좌석_행이고_방_좌석이_판_좌석이다():
         assert all(wallet(u) == (900000, 100000) for u in users)
 
 
-def test_빈_자리나_준비하지_않은_손님이_있으면_시작하지_않는다():
+def test_빈_좌석이나_준비하지_않은_손님이_있으면_시작하지_않는다():
     host = account_user("방장")
     rid = make(host, capacity=3)
     guest = account_user("손님")

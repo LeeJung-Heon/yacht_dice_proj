@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import GameCore
 
-/// 서버 사과 판정(plpgsql `apple_apply`)이 지우기마다 같은 답을 내는지 맞춰 볼 기준 벡터를 만든다. 저장소의
+/// 서버 사과 판정(plpgsql `apple_apply`)이 지우기마다 같은 결과를 내는지 확인할 기준 벡터를 만든다. 저장소의
 /// `Tools/SQLTests/apple_vectors.json`과 같아야 통과하고, `APPLE_WRITE_VECTORS=1`이면 파일을 다시 쓴다.
 @Suite("사과 게임 기준 벡터")
 struct AppleVectorTests {
@@ -57,7 +57,7 @@ struct AppleVectorTests {
             && 0 <= rect.minRow && rect.minRow <= rect.maxRow && rect.maxRow < state.rows
     }
 
-    /// 수 하나를 빈 행·열 쪽으로 넓힌다. 넓힌 줄이 모두 빈 칸이라 합은 그대로 10이다.
+    /// 수 하나를 빈 행·열 방향으로 넓힌다. 넓힌 줄이 모두 빈 칸이라 합은 그대로 10이다.
     static func loosen(_ rect: AppleGame.Rect, _ state: AppleGame.State, _ coin: inout UInt64) -> AppleGame.Rect {
         var r = rect
         func empty(_ candidate: AppleGame.Rect) -> Bool {

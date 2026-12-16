@@ -1,6 +1,6 @@
 -- 사과 게임 온라인 서버 판정. Swift 엔진(Packages/GameCore의 AppleGame)의 지우기 판정을 그대로 옮긴 함수 둘이다.
--- 판은 행 우선 칸 배열(0은 빈 칸, 1–9는 사과)의 jsonb이고, 두 엔진이 같은 답을 내는지는 Tools/SQLTests/apple_vectors.json
--- (Swift가 만든 기준 벡터)의 걸음마다 맞춘다. 판은 시작할 때 서버가 gen_random_bytes로 만들고 씨앗을 두지 않는다.
+-- 판은 행 우선 칸 배열(0은 빈 칸, 1–9는 사과)의 jsonb이고, 두 엔진이 같은 결과를 내는지는 Tools/SQLTests/apple_vectors.json
+-- (Swift가 만든 기준 벡터)의 걸음마다 확인한다. 판은 시작할 때 서버가 gen_random_bytes로 만들고 씨앗을 두지 않는다.
 -- 테이블과 기존 함수는 건드리지 않으며, 두 함수 모두 서버 안에서만 쓴다.
 -- 설계: docs/superpowers/specs/2026-12-17-apple-online-design.md 2.4.
 

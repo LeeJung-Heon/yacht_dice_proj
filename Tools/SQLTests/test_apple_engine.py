@@ -1,4 +1,4 @@
-"""사과 게임 서버 판정(apple_apply)이 Swift 엔진과 걸음마다 같은 답을 내는지 기준 벡터(apple_vectors.json)로 맞추고,
+"""사과 게임 서버 판정(apple_apply)이 Swift 엔진과 걸음마다 같은 결과를 내는지 기준 벡터(apple_vectors.json)로 확인하고,
 서버가 만드는 판(apple_cells)의 크기·값·분포와 테스트용 고정 판을 본다."""
 
 import json
