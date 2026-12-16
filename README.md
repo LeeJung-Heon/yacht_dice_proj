@@ -2,7 +2,7 @@
 
 닌텐도 『세계의 게임 대전 51』의 Yacht Dice를 레퍼런스로 삼은 iOS 네이티브 야추 다이스 게임에서 출발했다. 지금은 요트 다이스·오목·컵퐁·알까기·활쏘기 다섯 게임을 세로 화면에서 즐기는 게임 허브다. 요트는 혼자 연습·컴퓨터 대전(3단계)·같은 기기 2인을, 나머지는 컴퓨터 대전(3단계)·같은 기기 2인을 지원한다. 새 2인 경기는 가위바위보에서 이긴 사람이 먼저·나중을 고른다. 이전 3–4인 요트 저장 판은 그대로 끝까지 이어하고, 완주 뒤 새 게임은 앞의 두 사람으로 시작한다.
 
-Supabase 방 코드 온라인 대전, 게임 중 이모지 반응, 선택적인 Game Center 로그인·전적·리더보드를 공통으로 쓴다. **P14 활쏘기는 앱 구현과 로컬 검증을 마쳤으며, 운영 DB 마이그레이션과 `wins.archery` 리더보드 생성·운영 E2E는 Claude의 후속 작업으로 남아 있다.**
+Supabase 방 코드 온라인 대전, 게임 중 이모지 반응, 선택적인 Game Center 로그인·전적·리더보드를 공통으로 쓴다.
 
 > 빠른 이동: [구조](#구조) · [온라인 대전 서버 설계](#온라인-대전) · [TestFlight 공개 베타](https://testflight.apple.com/join/RzDa5YCf)
 
@@ -70,7 +70,7 @@ P14도 같은 iPhone 17 Pro 시뮬레이터의 Release 빌드에서 5초 대기 
 
 2026-10-27 조준 변경은 당김을 유지한 상태로 같은 방법으로 재었다. 1R 무풍 14.13%, 2R 17.78%, 3R 14.94%, AX5의3R 18.49%, 동작 줄이기의2R 14.43%로 모두 기준 23.20% 이하였다. 시간에 따라 움직이는 조준점만 별도 뷰에서 갱신하고 명패·3D 들판의 반복 갱신을 줄였다. 캡처·원시 CPU 표본과 검증 과정은 작업 worktree의 `.superpowers/archery-aim/verification.md`에 남긴다.
 
-P14 최종 검증은 앱 단위 300개와 UI 27개, GameCore 73개, GameBots 19개가 모두 통과했다. 운영 Supabase 등에 접속하는 테스트 15개는 별도 실행 조건이 없어 건너뛰었고, 운영 활성화 후 Claude가 규칙 호환성 E2E를 실행한다.
+P14 최종 검증은 앱 단위 300개와 UI 27개, GameCore 73개, GameBots 19개가 모두 통과했다.
 
 ### 3D 에셋은 전부 코드다
 
@@ -124,7 +124,7 @@ P14 최종 검증은 앱 단위 300개와 UI 27개, GameCore 73개, GameBots 19�
 4. Xcode 상단의 실행 대상을 그 아이폰으로 바꾸고 `YachtDice` 스킴을 Run(⌘R)하면 빌드·서명·설치가 한 번에 되며, 처음 한 번은 아이폰의 설정 → 일반 → VPN 및 기기 관리에서 내 Apple ID 개발자 앱을 신뢰해야 아이콘을 눌러 열 수 있다.
 5. 한 번 설치한 뒤에는 케이블 없이도 같은 Wi-Fi에서 Run할 수 있고(기기 창에서 "Connect via network"), 7일이 지나 앱이 열리지 않으면 Xcode에서 다시 Run하면 된다.
 
-온라인 대전을 실기기 두 대로 해 보려면 각 기기에 위 절차로 설치하고(한 Apple ID의 개인 팀으로 두 기기 모두 가능) 한쪽이 방을 만들어 코드를 알려 주면 되며, Game Center 엔타이틀먼트(`com.apple.developer.game-center`)는 `project.yml`에 이미 걸려 있고 앱 ID의 Game Center 기능과 App Store Connect의 리더보드 `wins.yacht`·`wins.omok`·`wins.cuppong`·`wins.alkkagi`도 만들어 둔 상태라, 유료 팀으로 서명하면 로그인과 승수 제출이 그대로 된다. 다섯 번째 게임의 `wins.archery` 리더보드는 Claude가 별도로 생성한 뒤 활성화한다.
+온라인 대전을 실기기 두 대로 해 보려면 각 기기에 위 절차로 설치하고(한 Apple ID의 개인 팀으로 두 기기 모두 가능) 한쪽이 방을 만들어 코드를 알려 주면 되며, Game Center 엔타이틀먼트(`com.apple.developer.game-center`)는 `project.yml`에 이미 걸려 있고 앱 ID의 Game Center 기능과 App Store Connect의 리더보드 `wins.yacht`·`wins.omok`·`wins.cuppong`·`wins.alkkagi`도 만들어 둔 상태라, 유료 팀으로 서명하면 로그인과 승수 제출이 그대로 된다.
 
 ## TestFlight로 배포하기
 
