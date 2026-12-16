@@ -619,3 +619,60 @@ struct SnakesMissionTrackerTests {
         #expect(fed15 == ["snakes.medium"])
     }
 }
+
+@Suite("사과 게임 미션")
+struct AppleMissionTests {
+    private func judge(best: Int = 0, scores: [Int], rivals: [MissionRival]) -> Set<String> {
+        MissionJudge.apple(bestClear: best, scores: scores, seat: 0, rivals: rivals)
+    }
+
+    @Test("쉬움은 한 번에 사과 4개부터이고 3개는 아니다(져도 된다)")
+    func 한_번에_네_개() {
+        #expect(judge(best: 3, scores: [10, 50], rivals: [.easyComputer]).isEmpty)
+        #expect(judge(best: 4, scores: [10, 50], rivals: [.easyComputer]) == ["apple.easy"])
+        #expect(judge(best: 7, scores: [10, 50], rivals: [.hardComputer]) == ["apple.easy"])
+    }
+
+    @Test("보통은 내 점수 60점부터이고 59점은 아니다(져도 된다)")
+    func 육십_점() {
+        #expect(judge(scores: [59, 80], rivals: [.normalComputer]).isEmpty)
+        #expect(judge(scores: [60, 80], rivals: [.normalComputer]) == ["apple.medium"])
+        #expect(judge(scores: [61, 61], rivals: [.easyComputer]) == ["apple.medium"])
+    }
+
+    @Test("어려움은 어려움 상대에게 단독 1등일 때만이고 공동 1등과 2등은 아니다")
+    func 어려움_상대() {
+        #expect(judge(scores: [30, 29], rivals: [.hardComputer]) == ["apple.hard"])
+        #expect(judge(scores: [30, 30], rivals: [.hardComputer]).isEmpty)
+        #expect(judge(scores: [29, 30], rivals: [.hardComputer]).isEmpty)
+        #expect(judge(scores: [0, 0], rivals: [.hardComputer]).isEmpty)
+        // 여럿이면 모두를 넘어야 하고, 하나라도 같으면 공동 1등이다.
+        #expect(judge(scores: [40, 39, 12, 5], rivals: [.hardComputer, .hardComputer, .hardComputer]) == ["apple.hard"])
+        #expect(judge(scores: [40, 12, 40], rivals: [.hardComputer, .hardComputer]).isEmpty)
+        #expect(judge(scores: [40, 41, 12], rivals: [.hardComputer, .hardComputer]).isEmpty)
+        // 온라인 사람은 어려움 상대다.
+        #expect(judge(scores: [30, 20], rivals: [.person]) == ["apple.hard"])
+    }
+
+    @Test("보통 상대에게 이긴 판과 어려움이 아닌 상대가 섞인 판은 어려움이 아니다")
+    func 보통_상대() {
+        #expect(judge(scores: [30, 10], rivals: [.normalComputer]).isEmpty)
+        #expect(judge(scores: [30, 10], rivals: [.easyComputer]).isEmpty)
+        #expect(judge(scores: [30, 10, 10], rivals: [.hardComputer, .normalComputer]).isEmpty)
+    }
+
+    @Test("셋을 한 판에 모두 이루고, 상대가 없는 판(혼자 하기)은 아무것도 없다")
+    func 모두와_혼자() {
+        #expect(judge(best: 5, scores: [75, 74], rivals: [.hardComputer]) == ["apple.easy", "apple.medium", "apple.hard"])
+        #expect(judge(best: 9, scores: [90], rivals: []).isEmpty)
+        #expect(judge(best: 9, scores: [90, 10], rivals: []).isEmpty)
+    }
+
+    @Test("내 좌석이 점수 밖이면 아무것도 없고 다른 좌석으로도 판정한다")
+    func 좌석() {
+        #expect(MissionJudge.apple(bestClear: 9, scores: [90, 10], seat: 2, rivals: [.hardComputer]).isEmpty)
+        #expect(MissionJudge.apple(bestClear: 9, scores: [90, 10], seat: -1, rivals: [.hardComputer]).isEmpty)
+        #expect(MissionJudge.apple(bestClear: 4, scores: [60, 10], seat: 1, rivals: [.hardComputer]) == ["apple.easy"])
+        #expect(MissionJudge.apple(bestClear: 0, scores: [10, 60], seat: 1, rivals: [.hardComputer]) == ["apple.medium", "apple.hard"])
+    }
+}

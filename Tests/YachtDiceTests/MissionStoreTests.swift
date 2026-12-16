@@ -61,18 +61,25 @@ struct MissionStoreTests {
         #expect(MissionStore.day(of: Self.noon.addingTimeInterval(12 * 3600)) == "2026-11-11")
     }
 
-    @Test("목록은 게임 여덟에 세 단계씩 스물넷이고 이름은 설계 표 그대로다")
+    @Test("목록은 게임 아홉에 세 단계씩 스물일곱이고 이름은 설계 표 그대로다")
     func 목록() {
         let store = store(RecordingMissionBackend())
-        #expect(store.missions.count == 24 && store.totalCount == 24 && store.doneCount == 0)
-        #expect(Set(store.missions.map(\.id)).count == 24)
+        #expect(store.missions.count == 27 && store.totalCount == 27 && store.doneCount == 0)
+        #expect(Set(store.missions.map(\.id)).count == 27)
         #expect(store.missions.map(\.id).prefix(4) == ["yacht.easy", "yacht.medium", "yacht.hard", "omok.easy"])
         #expect(store.missions(for: .omok).map(\.title) == ["오목 이기기", "보통 컴퓨터 꺾기", "어려움 컴퓨터 꺾기"])
         #expect(store.missions(for: .snakes).map(\.tier) == [.easy, .medium, .hard])
         #expect(store.missions(for: .matgo).map(\.reward) == [5_000, 20_000, 50_000])
         #expect(Mission.find("seotda.hard")?.title == "큰 판 따기" && Mission.find("yacht.hard")?.title == "200점 넘기기")
         #expect(Mission.find("cuppong.easy")?.allowsLoss == true && Mission.find("cuppong.hard")?.allowsLoss == false)
-        #expect(store.missions.map(\.reward).reduce(0, +) == 600_000)
+        #expect(store.missions.map(\.reward).reduce(0, +) == 675_000)
+        // 사과 게임은 허브 순서대로 맨 뒤에 있고, 쉬움·보통은 져도 되고 어려움은 이겨야 한다.
+        let apple = store.missions(for: .apple)
+        #expect(apple.map(\.id) == ["apple.easy", "apple.medium", "apple.hard"] && store.missions.suffix(3) == apple[...])
+        #expect(apple.map(\.title) == ["한 번에 사과 4개", "60점 넘기기", "어려움 컴퓨터 꺾기"])
+        #expect(apple.map(\.detail) == ["대전에서 한 번에 사과 4개 이상을 지운다", "대전에서 내 점수가 60점 이상이다", "어려움 상대에게 이긴다"])
+        #expect(apple.map(\.reward) == [5_000, 20_000, 50_000] && apple.map(\.allowsLoss) == [true, true, false])
+        #expect(MissionStore.minimumWait(.apple) == .seconds(31))
     }
 
     @Test("로그인한 계정이면 오늘 받은 미션을 읽는다")
@@ -93,7 +100,7 @@ struct MissionStoreTests {
         await store.refresh()
         store.achieve(["omok.easy"], evidence: .ticket(ticket))
         await store.settle()
-        #expect(!store.isAvailable && store.missions.count == 24 && store.done.isEmpty && store.recent.isEmpty)
+        #expect(!store.isAvailable && store.missions.count == 27 && store.done.isEmpty && store.recent.isEmpty)
         #expect(backend.todayCalls == 0 && backend.calls.isEmpty)
     }
 

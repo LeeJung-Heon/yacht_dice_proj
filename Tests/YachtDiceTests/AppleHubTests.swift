@@ -12,12 +12,12 @@ struct AppleHubTests {
         #expect(GameID.apple.rawValue == AppleGame.id && GameID.apple.title == "사과 게임")
     }
 
-    @Test("온라인·방·토너먼트·미션·판돈 목록에는 사과 게임이 없다")
+    @Test("온라인·방·토너먼트·판돈 목록에는 사과 게임이 없고 미션 목록에는 있다")
     func 서버와_맞물린_목록에서_빠진다() throws {
         #expect(GameID.online == GameID.allCases.filter { $0 != .apple })
         #expect(RoomCapacity.options(for: .apple).isEmpty)
         for capacity in 2...4 { #expect(!RoomCapacity.isTournament(game: .apple, capacity: capacity)) }
-        #expect(Mission.all.count == 24 && !Mission.all.contains { $0.game == .apple })
+        #expect(Mission.all.count == 27 && Mission.all.suffix(3).map(\.id) == ["apple.easy", "apple.medium", "apple.hard"])
         #expect(StakeRules.options(for: .apple).isEmpty)
         #expect(StakeRules.defaultStake(for: .apple, available: 900_000) == nil)
         // 서버에 보내는 규칙 버전과 첫 로그에도 없다.

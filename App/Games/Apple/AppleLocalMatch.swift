@@ -35,6 +35,8 @@ final class AppleLocalMatch {
     private(set) var boards: [AppleGame.State]
     /// 끝나는 시각. 시작 전에는 nil이다.
     private(set) var endsAt: Date?
+    /// 내가 한 번에 지운 가장 많은 사과 수. 미션 판정이 읽는다.
+    private(set) var bestClear = 0
     /// 판이 끝나면(시간이 다 됐거나 모두 더 둘 수 없으면) 한 번 부른다. 판을 닫아(`stop`) 도중에 나간 판은 부르지 않는다.
     @ObservationIgnored var onFinish: (@MainActor () -> Void)?
 
@@ -137,7 +139,9 @@ final class AppleLocalMatch {
     @discardableResult
     func play(_ rect: AppleGame.Rect) -> Bool {
         guard accepting(), AppleGame.canApply(rect, to: boards[0]) else { return false }
+        let before = boards[0].score
         boards[0] = AppleGame.apply(rect, to: boards[0])
+        bestClear = max(bestClear, boards[0].score - before)
         changed(seat: 0)
         return true
     }

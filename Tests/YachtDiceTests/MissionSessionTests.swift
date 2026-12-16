@@ -306,7 +306,7 @@ struct MissionContainerTests {
         let container = AppContainer(store: store, arguments: ["-noGameCenter", "-fakeMissions", "-fakeMissionAward", "omok.hard"],
                                      missionDefaults: defaults())
         container.fixtureAwardDelay = .milliseconds(50)
-        #expect(container.missions.isAvailable && container.missions.missions.count == 24)
+        #expect(container.missions.isAvailable && container.missions.missions.count == 27)
         await container.missions.refresh()
         #expect(container.missions.done == Set(FixtureMissionBackend.presetDone) && container.missions.doneCount == 5)
         container.showFixtureMissionAward()
@@ -322,7 +322,7 @@ struct MissionContainerTests {
         let container = AppContainer(store: store, arguments: ["-noGameCenter", "-fakeMissions", "-fakeMissionsSignedOut"],
                                      missionDefaults: defaults())
         await container.missions.refresh()
-        #expect(!container.missions.isAvailable && container.missions.missions.count == 24 && container.missions.done.isEmpty)
+        #expect(!container.missions.isAvailable && container.missions.missions.count == 27 && container.missions.done.isEmpty)
         container.missions.achieve(["omok.easy"], evidence: .match(UUID()))
         await container.missions.settle()
         #expect(container.missions.recent.isEmpty)
