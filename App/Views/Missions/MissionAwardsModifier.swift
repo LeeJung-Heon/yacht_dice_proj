@@ -4,6 +4,7 @@ import SwiftUI
 struct MissionAwardsModifier: ViewModifier {
     let container: AppContainer
     @State private var awards: [MissionAward] = []
+    @State private var bannerBottom: CGFloat = 0
     @State private var currentMatch: ObjectIdentifier?
     @State private var matchBeganAt = Date()
 
@@ -32,11 +33,15 @@ struct MissionAwardsModifier: ViewModifier {
             .environment(container)
             .environment(store)
             .environment(\.missionResultAwards, awards)
+            .environment(\.missionBannerBottom, store.recent.isEmpty ? 0 : bannerBottom)
             // 위치를 움직이지 않아 동작 줄이기에서도 판 조작을 방해하지 않는다.
             .overlay(alignment: .top) {
                 if let award = store.recent.first {
                     MissionAwardBanner(award: award) { store.dismissRecent(award.id) }
+                        .dynamicTypeSize(...(scope?.game == .apple ? DynamicTypeSize.accessibility2 : .accessibility5))
                         .padding(.horizontal, 16).padding(.top, 6)
+                        // 안전 영역 위부터 카드 아랫면(4pt)까지의 높이를 결과 화면에 알린다.
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height + 4 } action: { bannerBottom = $0 }
                         .id(award.id)
                         .task(id: award) {
                             AccessibilityNotification.Announcement("미션 달성, \(award.mission?.title ?? ""), \(Won.text(award.reward))").post()
@@ -100,6 +105,8 @@ private struct MissionResultAwardsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry var missionBannerBottom: CGFloat = 0
+
     var missionResultAwards: [MissionAward] {
         get { self[MissionResultAwardsKey.self] }
         set { self[MissionResultAwardsKey.self] = newValue }
