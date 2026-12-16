@@ -14,7 +14,9 @@ struct AppleScreen: View {
     @Environment(\.missionBannerBottom) private var bannerBottom
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    /// 끌고 있는 선택. 끌기가 끝나면 지우고, 끝을 받지 못하는 취소(앱이 뒤로 가거나 상태가 바뀜)에도 지운다.
     @State private var drag: AppleDrag?
     /// 보조 기술로 칸을 활성화해 만드는 선택. 끌기와 따로 둔다.
     @State private var pick = AppleCellPick()
@@ -145,8 +147,9 @@ struct AppleScreen: View {
             }
         }
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { entered = true } }
-        // 게임이 끝나거나(다시 하기로 새 판이 열려도) 입력이 잠기거나 화면을 떠나면 보조 기술 선택을 푼다.
+        // 게임이 끝나거나(다시 하기로 새 판이 열려도) 입력이 잠기거나 화면을 떠나면 끌던 선택과 보조 기술 선택을 푼다.
         .onChange(of: match.stage, initial: true) { old, new in
+            drag = nil
             pick.reset()
             if old == .countdown && new == .playing { AccessibilityNotification.Announcement("시작한다").post() }
             closeOutdatedLeave()
@@ -170,6 +173,10 @@ struct AppleScreen: View {
             guard leaveConfirm == .beforeStart, let wait = online?.startsIn else { return }
             try? await Task.sleep(for: .seconds(max(0, wait - AppleOnlineMatch.voidLeaveMargin)))
             if !Task.isCancelled { closeOutdatedLeave() }
+        }
+        // 끌던 중에 앱이 뒤로 가면 끌기의 끝이 오지 않으므로 선택을 버린다(다음 끌기가 이전 시작 칸에서 이어지지 않게 한다).
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { drag = nil }
         }
         .onDisappear { pick.reset() }
         .task(id: board.score) {
