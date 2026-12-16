@@ -23,6 +23,14 @@ enum AppleStyle {
     static let urgentTrack = RGB(hex: 0x671125)
     static let progress = RGB(hex: 0xC0EF72)
 
+    static var disconnected: some View {
+        Image(systemName: "wifi.slash")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(yellow.color)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(track.color, in: Circle())
+    }
+
     /// 선택한 영역과 합 표시를 같은 색으로 묶고 합 옆에 기호도 붙인다.
     struct Selection {
         let tone: RGB

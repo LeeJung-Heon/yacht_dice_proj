@@ -20,8 +20,6 @@ struct AppleScreen: View {
     @State private var sounds = AppleSounds()
     /// 띄운 나가기 확인. 시작 전(무효)인지 시작 뒤(판돈을 잃음)인지 띄운 때의 것을 둔다.
     @State private var leaveConfirm: LeaveKind?
-    /// 신고·차단 메뉴를 연 상대 좌석.
-    @State private var safetySeat: Int?
 
     private enum LeaveKind { case beforeStart, afterStart }
 
@@ -280,8 +278,10 @@ struct AppleScreen: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(drag == nil ? "\(gain)점 추가" : "합 \(total)")
             .accessibilityIdentifier("apple.sum")
-        } else if let online {
-            rivalBar(online, compact: compact)
+        } else if let online, let reactions = online.reactions {
+            AppleRivalBar(rivals: online.rivals, uids: online.uids,
+                          reactions: TableReactions(board: reactions, send: online.sendReaction),
+                          connecting: match.stage == .connecting, compact: compact)
         } else if let local, local.levels.count > 1 {
             opponents(local, result: false, compact: compact)
         } else {
@@ -322,45 +322,6 @@ struct AppleScreen: View {
         guard case .finished = local.phase, local.levels.count > 1,
               let rank = local.standings.first(where: { $0.seat == seat })?.rank else { return label }
         return "\(rank)등, \(label)"
-    }
-
-    /// 온라인 상대 줄. 상대마다 이름과 점수(나갔으면 "나감")를 버튼 하나로 두고 누르면 신고·차단을 연다. 오른쪽 끝은 이모지 버튼이다.
-    private func rivalBar(_ online: AppleOnlineMatch, compact: Bool) -> some View {
-        HStack(spacing: 8) {
-            ForEach(online.rivals) { rival in
-                let badge = online.reactions?.badge(for: rival.seat)?.emoji
-                Button { safetySeat = rival.seat } label: {
-                    VStack(spacing: 0) {
-                        Text(rival.left ? "나감" : "\(rival.score)")
-                            .font(font(compact ? 17 : 19, upTo: 34)).monospacedDigit()
-                        Text(rival.name).font(.system(size: compact ? 11 : 12, weight: .bold, design: .rounded))
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(AppleStyle.panel.color, in: Capsule())
-                    .opacity(rival.left || !rival.present ? 0.55 : 1)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(rivalLabel(rival, badge: badge))
-                .accessibilityIdentifier("apple.rival.\(rival.seat)")
-                .reactionBadge(badge, seat: rival.seat)
-                .safetyMenu(uid: online.uids.indices.contains(rival.seat) ? online.uids[rival.seat] : nil,
-                            isPresented: Binding(get: { safetySeat == rival.seat }, set: { if !$0 { safetySeat = nil } }))
-            }
-            if let reactions = online.reactions {
-                ReactionButton(canSend: reactions.canSend && match.stage != .connecting) { _ = online.sendReaction($0) }
-                    .frame(width: 44, height: 44)
-            }
-        }
-    }
-
-    private func rivalLabel(_ rival: AppleRival, badge: String?) -> String {
-        var parts = [rival.name, rival.left ? "나감" : "\(rival.score)점"]
-        if !rival.left, !rival.present { parts.append("연결 끊김") }
-        if let badge { parts.append("반응 \(badge)") }
-        parts.append("신고·차단")
-        return parts.joined(separator: ", ")
     }
 
     private func dragGesture(size: CGSize) -> some Gesture {
