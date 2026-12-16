@@ -53,6 +53,7 @@ struct AppleScreen: View {
     }
 
     var body: some View {
+        let showingDialog = result != nil || leaveConfirm != nil
         GeometryReader { proxy in
             let compact = proxy.size.height < 700
             let width = max(0, proxy.size.width - (compact ? 22 : 26))
@@ -126,8 +127,13 @@ struct AppleScreen: View {
         .foregroundStyle(AppleStyle.ink.color)
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-        .preference(key: LightGameSurfacePreference.self, value: result == nil && leaveConfirm == nil)
-        .overlay { if let reactions = online?.reactions { ReactionOverlay(board: reactions) } }
+        .preference(key: LightGameSurfacePreference.self, value: !showingDialog)
+        .overlay {
+            // 직전에 받은 이모지가 나가기 안내나 정산 금액을 가리지 않게 한다.
+            if !showingDialog, let reactions = online?.reactions {
+                ReactionOverlay(board: reactions)
+            }
+        }
         .overlay {
             if !entered && !reduceMotion {
                 Theme.felt.table.ignoresSafeArea().allowsHitTesting(false)
