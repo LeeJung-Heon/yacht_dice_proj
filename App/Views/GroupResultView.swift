@@ -18,13 +18,14 @@ struct GroupResultPresentation: Equatable, Sendable {
     /// 무효인 판은 점수와 돈만 보이고 순위는 붙이지 않는다.
     var showsRanks: Bool = true
 
-    /// 내 돈은 지갑 응답을 그대로 쓰고, 다른 사람은 그 판의 판돈과 사람 순위로 표시한다.
+    /// 내 돈은 지갑 응답을 그대로 쓰고, 다른 사람은 그 판의 판돈과 사람 순위로 표시한다. 1등들은 서버 `settle_ranked`처럼
+    /// 사람 판돈의 합(도중에 나간 사람 것 포함)을 똑같이 나누고, 나누어떨어지지 않는 원은 좌석 순서대로 1원씩 더 받는다.
     static func standings(_ standings: [GroupStanding], avatarStyles: [Int: Int] = [:], money: MatchMoney?,
                           isOnline: Bool) -> Self {
         let people = standings.filter { !$0.isBot }
         let eligible = people.filter { !$0.dropped && $0.rank != nil }
         let bestRank = eligible.compactMap(\.rank).min()
-        let winners = eligible.filter { $0.rank == bestRank }
+        let winners = eligible.filter { $0.rank == bestRank }.map(\.seat).sorted()
         let settled = !isOnline || money.map { $0.state != .pending } == true
         let rows = standings.map { row in
             let amount: Int?
@@ -35,8 +36,9 @@ struct GroupResultPresentation: Equatable, Sendable {
                     amount = money.amount
                 } else if money.state == .refunded || money.state == .disputed {
                     amount = 0
-                } else if winners.contains(where: { $0.seat == row.seat }) {
-                    amount = money.stake * max(people.count - 1, 0) / max(winners.count, 1)
+                } else if let order = winners.firstIndex(of: row.seat) {
+                    let pot = money.stake * people.count
+                    amount = pot / winners.count + (order < pot % winners.count ? 1 : 0) - money.stake
                 } else {
                     amount = -money.stake
                 }
