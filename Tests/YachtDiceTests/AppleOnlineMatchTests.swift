@@ -333,10 +333,14 @@ struct AppleOnlineMatchTests {
         await mine.leave()
         await until { mine.result != nil && theirs.result != nil }
         #expect(transport.leaveCount == 1 && mine.result?.reason == .iLeft && theirs.result?.reason == .opponentLeft)
+        // 운영 서버(`apple_leave`)처럼 2인 판도 나간 좌석의 `left`를 쓴다.
+        #expect(theirs.snapshot?.left == [true, false] && theirs.rivals.first?.left == true)
         mine.money = MatchMoney(state: .settled, stake: man, amount: -man, balanceAfter: nil)
         let rows = mine.result?.presentation.rows
         #expect(rows?.map(\.id) == [1, 0] && rows?.map(\.money) == [man, -man])
-        // 2인 판은 서버에 나감 표시가 없지만 결과에서는 나간 사람의 점수와 순위를 빼고 돈은 그대로 둔다.
+        let own = mine.result.map(AppleOnlineResult.table)
+        #expect(own?.rows.map(\.id) == [0] && own?.rows.map(\.score) == [nil] && own?.rows.map(\.money) == [-man])
+        // 결과에서는 나간 사람의 점수와 순위를 빼고 돈은 그대로 둔다.
         theirs.money = MatchMoney(state: .settled, stake: man, amount: man, balanceAfter: nil)
         let visible = theirs.result.map(AppleOnlineResult.table)
         #expect(visible?.rows.map(\.dropped) == [false, true])

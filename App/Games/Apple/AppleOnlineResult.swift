@@ -18,7 +18,7 @@ struct AppleOnlineResult: View {
         }
         if result.reason == .void || result.reason == .iLeft { table.showsRanks = false }
         table.rows = table.rows.map { row in
-            // 2인 판은 나가도 서버가 나감 표시를 남기지 않는다. 반대로 무효는 나갔어도 모두 0점이다.
+            // 2인 판에서 상대가 나갔으면 나만 남는다. 반대로 무효는 나갔어도 모두 0점이다.
             let dropped = switch result.reason {
             case .void: false
             case .iLeft: true

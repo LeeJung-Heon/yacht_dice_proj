@@ -148,7 +148,7 @@ final class AppleOnlineMatch: AppleMatchModel {
         } else if snapshot.status == .abandoned || snapshot.ending == .void {
             reason = .void
         } else if snapshot.ending == .away {
-            // 2인 판의 나가기는 판 기록의 `left`를 바꾸지 않으므로 순위로 누가 남았는지 안다.
+            // 2인 판의 나가기는 순위(남은 좌석 1·나간 좌석 2)로 누가 남았는지 안다.
             reason = snapshot.ranks?[safe: mySeat] == 1 ? .opponentLeft : .iLeft
         } else if iLeft {
             reason = .iLeft

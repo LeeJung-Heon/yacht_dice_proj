@@ -157,7 +157,7 @@ struct InMemoryAppleServerTests {
         let server = InMemoryAppleServer(board: board, startsAt: Date().addingTimeInterval(-1))
         await server.leave(seat: 0)
         let snapshot = await server.snapshot(seat: 1)
-        #expect(snapshot.status == .finished && snapshot.ending == .away && snapshot.ranks == [2, 1] && snapshot.left == [false, false])
+        #expect(snapshot.status == .finished && snapshot.ending == .away && snapshot.ranks == [2, 1] && snapshot.left == [true, false])
     }
 
     @Test func 세_좌석은_나간_사람이_아래에_서고_하나_남으면_last로_끝난다() async throws {

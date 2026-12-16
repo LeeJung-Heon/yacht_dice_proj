@@ -315,7 +315,8 @@ actor InMemoryAppleServer {
             clockEnd = .void
             status = .abandoned
         } else if seats == 2 {
-            // 2좌석은 남은 사람이 곧바로 이긴다. 판 기록의 `left`는 바꾸지 않는다.
+            // 2좌석은 남은 사람이 곧바로 이긴다. 운영 서버처럼 판 기록의 `left`도 쓴다.
+            left[seat] = true
             present[seat] = false
             clockEnd = .away
             clockWinner = 1 - seat
