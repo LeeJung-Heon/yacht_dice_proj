@@ -915,11 +915,13 @@ final class AppContainer {
     }
 
     /// 사과 판을 연다. 컴퓨터 대전은 다른 게임처럼 보상 표를 받고(컴퓨터는 모두 같은 단계라 첫 컴퓨터의 단계를 보내고 컴퓨터 수는
-    /// 금액에 들지 않는다), 판이 끝나면 단독 1등일 때만 청구한다. 혼자 하기는 표를 만들지 않아 다른 게임의 이어 할 판을 그대로 두고,
-    /// 끝난 판의 점수를 최고 기록에 남긴다.
+    /// 금액에 들지 않는다), 판이 끝나면 단독 1등일 때만 청구한다. 표는 한 장뿐이라 다른 게임의 이어 할 판을 지운다. 혼자 하기는 표를
+    /// 만들지 않아 다른 게임의 이어 할 판을 그대로 두고, 끝난 판의 점수를 최고 기록에 남긴다.
     func launchApple(_ match: AppleLocalMatch) {
         openGame()
         if let level = match.levels.compactMap({ $0 }).first {
+            try? store.clear()
+            savedRecord = nil
             beginComputerTicket(game: AppleGame.id, level: level)
             match.onFinish = { [weak self, weak match] in
                 guard let self, let match else { return }
