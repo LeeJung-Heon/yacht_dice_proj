@@ -147,6 +147,7 @@ private struct ReactionFadeView: View {
 private struct ReactionBadge: ViewModifier {
     let emoji: String?
     let seat: Int
+    let lift: CGFloat
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -157,7 +158,7 @@ private struct ReactionBadge: ViewModifier {
                     Text(emoji).font(.system(size: 16))
                         .frame(width: 28, height: 28)
                         .background(Circle().fill(theme.paper).shadow(color: .black.opacity(0.35), radius: 3, y: 1))
-                        .offset(x: 6, y: -10)
+                        .offset(x: 6, y: -lift)
                         .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
                         .allowsHitTesting(false)
                         .accessibilityIdentifier("reaction.badge.\(seat)")
@@ -170,7 +171,7 @@ private struct ReactionBadge: ViewModifier {
 
 extension View {
     /// 명패에 그 좌석의 마지막 반응을 배지로 붙인다. nil이면 아무것도 그리지 않는다.
-    func reactionBadge(_ emoji: String?, seat: Int) -> some View {
-        modifier(ReactionBadge(emoji: emoji, seat: seat))
+    func reactionBadge(_ emoji: String?, seat: Int, lift: CGFloat = 10) -> some View {
+        modifier(ReactionBadge(emoji: emoji, seat: seat, lift: lift))
     }
 }
