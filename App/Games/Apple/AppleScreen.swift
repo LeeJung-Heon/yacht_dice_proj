@@ -501,13 +501,14 @@ struct AppleScreen: View {
         let timeUp = result.reason == .timeUp
         let solo = local.levels.count == 1
         let reward = local.wonAlone ? wallet?.lastReward : nil
-        let tight = compact && large && !awards.isEmpty
+        let largeAward = large && !awards.isEmpty
+        let tight = compact && largeAward
         let hideBasket = (compact && large && reward != nil) || (!awards.isEmpty && (compact || large))
         let layout = large && !tight ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         let buttonHeight: CGFloat = tight ? 58 : large ? (compact ? 68 : 78) : 56
-        return VStack(spacing: tight ? 10 : large ? 16 : 24) {
+        return VStack(spacing: largeAward ? 10 : large ? 16 : 24) {
             AppleResultScroll {
-                VStack(spacing: tight ? 4 : compact && large ? 6 : 8) {
+                VStack(spacing: largeAward ? 4 : compact && large ? 6 : 8) {
                     if !hideBasket {
                         AppleStyle.basket.scaledToFit()
                             .frame(height: !awards.isEmpty ? 72 : compact ? (large ? 64 : 76) : 105)
@@ -519,14 +520,14 @@ struct AppleScreen: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("apple.result.title")
                     Text("\(board.score)")
-                        .font(.system(size: tight ? 55 : 80, weight: .heavy, design: .rounded))
+                        .font(.system(size: largeAward ? (compact ? 55 : 65) : 80, weight: .heavy, design: .rounded))
                         .accessibilityLabel(scoreLabel(local, seat: 0))
                         .accessibilityIdentifier("apple.result.row.0")
                     if solo, let record = local.bestRecord {
                         bestRecord(record)
                     } else if !solo {
                         opponents(local, result: true, compact: false)
-                        if let reward { computerReward(reward, compact: compact, tight: tight) }
+                        if let reward { computerReward(reward, compact: compact, tight: largeAward) }
                     }
                 }
             }
