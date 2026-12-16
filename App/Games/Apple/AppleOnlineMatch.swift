@@ -313,8 +313,6 @@ final class AppleOnlineMatch: AppleMatchModel {
         var dropped = false
         while let rect = pending.first, !Task.isCancelled {
             guard !graceOver, snapshot?.status == .playing else {
-                pending.removeAll()
-                pendingRemoved.removeAll()
                 dropped = true
                 break
             }
@@ -329,8 +327,6 @@ final class AppleOnlineMatch: AppleMatchModel {
             } catch {
                 if Self.isPermanent(error) {
                     lastError = Self.message(error)
-                    pending.removeAll()
-                    pendingRemoved.removeAll()
                     dropped = true
                     break
                 }
@@ -339,7 +335,11 @@ final class AppleOnlineMatch: AppleMatchModel {
             }
         }
         sendTask = nil
-        if dropped { refresh() }
+        if dropped {
+            pending.removeAll()
+            pendingRemoved.removeAll()
+            refresh()
+        }
         settle()
     }
 

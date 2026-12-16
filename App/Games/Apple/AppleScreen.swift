@@ -141,13 +141,11 @@ struct AppleScreen: View {
         }
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { entered = true } }
         // 게임이 끝나거나(다시 하기로 새 판이 열려도) 입력이 잠기거나 화면을 떠나면 보조 기술 선택을 푼다.
-        .onChange(of: match.stage) { old, new in
+        .onChange(of: match.stage, initial: true) { old, new in
             pick.reset()
             if old == .countdown && new == .playing { AccessibilityNotification.Announcement("시작한다").post() }
-        }
-        .onChange(of: match.stage, initial: true) {
             closeOutdatedLeave()
-            switch match.stage {
+            switch new {
             case .playing:
                 revealed = true
                 sounds.play(.started)
@@ -495,9 +493,10 @@ struct AppleScreen: View {
     /// 내가 나간 판과 무효인 판은 소리가 없다.
     private func playFinished(_ result: AppleResult) {
         let myRank = result.standings.first(where: \.isMe)?.rank
+        let hasOpponents = result.standings.count > 1
         switch result.reason {
-        case .timeUp: sounds.play(.finished(.timeUp, myRank: myRank, hasOpponents: result.standings.count > 1))
-        case .noMoves: sounds.play(.finished(.noMoves, myRank: myRank, hasOpponents: result.standings.count > 1))
+        case .timeUp: sounds.play(.finished(.timeUp, myRank: myRank, hasOpponents: hasOpponents))
+        case .noMoves: sounds.play(.finished(.noMoves, myRank: myRank, hasOpponents: hasOpponents))
         case .lastStanding, .opponentLeft: sounds.play(.finished(.othersLeft, myRank: myRank, hasOpponents: true))
         case .iLeft, .void: sounds.play(.left)
         }
@@ -604,8 +603,8 @@ struct AppleScreen: View {
 
     /// 온라인 결과의 끝난 이유. 2인 동점처럼 판돈을 돌려받은 판은 그 이유를 쓴다.
     static func title(_ result: AppleResult) -> String {
-        if result.reason != .void, result.money?.state == .refunded { return "동점으로 판돈을 돌려받았다" }
         if result.reason == .void { return "무효. 모두 판돈을 돌려받았다" }
+        if result.money?.state == .refunded { return "동점으로 판돈을 돌려받았다" }
         return headline(result.reason)
     }
 

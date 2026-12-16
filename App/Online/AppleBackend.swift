@@ -404,8 +404,14 @@ actor InMemoryAppleServer {
             clock.dropped = left
             clock.bots = Array(repeating: false, count: seats)
         }
-        let winner = clockEnd == nil ? ranks.flatMap { ranks in ranks.filter { $0 == 1 }.count == 1 ? ranks.firstIndex(of: 1) : nil }
-            : clockWinner
+        let winner: Int?
+        if clockEnd != nil {
+            winner = clockWinner
+        } else if let ranks, ranks.filter({ $0 == 1 }).count == 1 {
+            winner = ranks.firstIndex(of: 1)
+        } else {
+            winner = nil
+        }
         return ClockUpdate(clock: clock, status: status.rawValue, winnerSeat: winner, serverNow: now, eventCount: revision,
                            revision: now, endReason: clockEnd)
     }
