@@ -94,12 +94,27 @@ final class AppleUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 100))
         capture(app, "\(name)-result")
         XCTAssertTrue(app.descendants(matching: .any)["apple.result.row.0"].exists)
+        // 혼자 하기는 끝난 판의 최고 기록(새 기록이면 그 사실)을 보이고 읽는다. 컴퓨터 대전은 기록하지 않는다.
+        let best = app.descendants(matching: .any)["apple.result.best"]
+        if computers == nil {
+            XCTAssertTrue(best.exists)
+            XCTAssertTrue(best.label.hasPrefix("새 기록, 최고 기록 ") || best.label.hasPrefix("최고 기록 "), best.label)
+        } else {
+            XCTAssertFalse(best.exists)
+        }
 
         app.buttons["apple.again"].tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         XCTAssertEqual(score.label, "내 점수 0")
         app.buttons["apple.exit"].tap()
         XCTAssertTrue(app.buttons["apple.menu.solo"].waitForExistence(timeout: 5))
+        if computers == nil {
+            // 다시 하기로 연 판은 도중에 나가 기록하지 않았고, 메뉴는 앞 판까지의 최고 기록을 한 줄로 보인다.
+            let line = app.staticTexts["apple.menu.best"]
+            XCTAssertTrue(line.exists)
+            XCTAssertTrue(line.label.hasPrefix("최고 기록 "), line.label)
+            capture(app, "\(name)-menu-best")
+        }
     }
 
     /// 접근성 트리를 한 번 읽어 가로나 세로로 이웃한 두 사과의 합이 10인 칸 식별자 쌍을 찾는다.

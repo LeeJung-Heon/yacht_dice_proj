@@ -39,6 +39,8 @@ final class AppleLocalMatch {
     private(set) var bestClear = 0
     /// 판이 끝나면(시간이 다 됐거나 모두 더 둘 수 없으면) 한 번 부른다. 판을 닫아(`stop`) 도중에 나간 판은 부르지 않는다.
     @ObservationIgnored var onFinish: (@MainActor () -> Void)?
+    /// 끝난 혼자 하기 판의 최고 기록. `AppContainer`가 끝날 때 채우고 결과 화면이 읽는다. 컴퓨터 대전과 0점 첫 판은 nil이다.
+    var bestRecord: AppleBestRecord?
 
     private let now: @MainActor () -> Date
     private let computerDelay: @MainActor (BotLevel) -> Duration

@@ -6,6 +6,8 @@ import YachtBot
 struct AppleMenu: View {
     let onStart: (_ computers: [BotDifficulty]) -> Void
     let onBack: () -> Void
+    /// 혼자 하기 최고 기록(기본 판). 없으면 보이지 않는다.
+    var best: Int? = nil
     @State private var computers = 1
     @State private var expanded = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -21,7 +23,16 @@ struct AppleMenu: View {
                         Text(GameID.apple.title).font(.largeTitle.weight(.heavy)).foregroundStyle(theme.ivory)
                             .accessibilityAddTraits(.isHeader).padding(.vertical, 16)
                         ModeCard(icon: "person.fill", title: "혼자 하기", subtitle: "\(AppleGame.defaultSeconds)초 동안 많이 지운다",
-                                 identifier: "apple.menu.solo") { onStart([]) }
+                                 identifier: "apple.menu.solo") { onStart([]) } accessory: {
+                            if let best {
+                                Text("최고 기록 \(best)점")
+                                    .font(.caption.weight(.semibold)).monospacedDigit()
+                                    .foregroundStyle(theme.brass)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.leading, 50).padding(.top, 6)
+                                    .accessibilityIdentifier("apple.menu.best")
+                            }
+                        }
                         computerCard
                     }.padding(.horizontal, 16).padding(.bottom, 24)
                 }

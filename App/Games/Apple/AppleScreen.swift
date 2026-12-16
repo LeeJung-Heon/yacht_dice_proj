@@ -307,6 +307,13 @@ struct AppleScreen: View {
                 .font(.system(size: 80, weight: .heavy, design: .rounded))
                 .accessibilityLabel(scoreLabel(0))
                 .accessibilityIdentifier("apple.result.row.0")
+            if match.levels.count == 1, let record = match.bestRecord {
+                Text(record.isNew ? "새 기록 · 최고 \(record.score)점" : "최고 기록 \(record.score)점")
+                    .font(font(17, upTo: 34))
+                    .foregroundStyle((record.isNew ? AppleStyle.yellow : AppleStyle.ink).color)
+                    .accessibilityLabel(record.isNew ? "새 기록, 최고 기록 \(record.score)점" : "최고 기록 \(record.score)점")
+                    .accessibilityIdentifier("apple.result.best")
+            }
             if match.levels.count > 1 {
                 opponents(result: true, compact: false)
                 // 다른 게임의 결과 카드와 같은 컴퓨터 보상·미션 달성 줄이다. 이 화면은 글자를 한 줄로 줄여 그리므로 여기서만 푼다.

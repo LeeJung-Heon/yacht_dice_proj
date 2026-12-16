@@ -80,7 +80,8 @@ struct AppRootContent: View {
                 case .menu(.snakes):
                     SnakesMenuScreen(container: container)
                 case .menu(.apple):
-                    AppleMenu(onStart: { container.startApple(computers: $0) }, onBack: { container.returnToHub() })
+                    AppleMenu(onStart: { container.startApple(computers: $0) }, onBack: { container.returnToHub() },
+                              best: container.appleSoloBest)
                 case .tournament:
                     TournamentScreen(container: container)
                 case .playingArchery(let match):

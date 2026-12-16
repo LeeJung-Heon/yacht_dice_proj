@@ -205,7 +205,6 @@ struct AppleRewardTests {
         let (seed, move) = try seed(clearing: 4)
         let m = match([], seed: seed)
         container.launchApple(m)
-        #expect(m.onFinish == nil)
         #expect(m.play(move) && m.bestClear == 4)
         timeUp(m)
         try await Task.sleep(for: .milliseconds(50))

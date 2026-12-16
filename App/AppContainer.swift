@@ -897,13 +897,22 @@ final class AppContainer {
 
     // MARK: 사과 게임
 
-    /// 혼자(`computers`가 비었으면) 또는 컴퓨터 1–3명과 새 사과 게임을 바로 시작한다. 저장이 없다.
+    /// 사과 게임 혼자 하기 최고 기록(기기에만 둔다).
+    @ObservationIgnored let appleBestScores = AppleBestScores(defaults: .standard)
+
+    /// 메뉴가 보이는 기본 판·기본 제한 시간의 혼자 하기 최고 기록. 없으면 nil이다.
+    var appleSoloBest: Int? {
+        appleBestScores.best(columns: AppleGame.defaultColumns, rows: AppleGame.defaultRows, seconds: AppleGame.defaultSeconds)
+    }
+
+    /// 혼자(`computers`가 비었으면) 또는 컴퓨터 1–3명과 새 사과 게임을 바로 시작한다. 이어 하기 저장은 없다.
     func startApple(computers: [BotDifficulty]) {
         launchApple(AppleLocalMatch(computers: computers))
     }
 
     /// 사과 판을 연다. 컴퓨터 대전은 다른 게임처럼 보상 표를 받고(컴퓨터는 모두 같은 단계라 첫 컴퓨터의 단계를 보내고 컴퓨터 수는
-    /// 금액에 들지 않는다), 판이 끝나면 단독 1등일 때만 청구한다. 혼자 하기는 표를 만들지 않아 다른 게임의 이어 할 판을 그대로 둔다.
+    /// 금액에 들지 않는다), 판이 끝나면 단독 1등일 때만 청구한다. 혼자 하기는 표를 만들지 않아 다른 게임의 이어 할 판을 그대로 두고,
+    /// 끝난 판의 점수를 최고 기록에 남긴다.
     func launchApple(_ match: AppleLocalMatch) {
         openGame()
         if let level = match.levels.compactMap({ $0 }).first {
@@ -912,9 +921,20 @@ final class AppContainer {
                 guard let self, let match else { return }
                 Task { await self.finishApple(match) }
             }
+        } else {
+            match.onFinish = { [weak self, weak match] in
+                guard let self, let match else { return }
+                self.recordAppleBest(match)
+            }
         }
         status = .playingApple(match)
         match.start()
+    }
+
+    /// 끝난 혼자 하기 판의 점수를 그 판 크기·제한 시간의 최고 기록과 비교해 저장하고, 결과 화면이 읽을 기록을 판에 남긴다.
+    private func recordAppleBest(_ match: AppleLocalMatch) {
+        let board = match.boards[0]
+        match.bestRecord = appleBestScores.record(board.score, columns: board.columns, rows: board.rows, seconds: Int(match.seconds))
     }
 
     /// 끝난 사과 컴퓨터 대전을 지갑에 알린다. 표 받기가 끝난 뒤, 컴퓨터 보상 청구가 표를 지우기 전에 그 판이 이룬 미션의 근거로 잡는다.
