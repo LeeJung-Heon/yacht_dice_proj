@@ -100,7 +100,14 @@ struct AppleScreen: View {
             .accessibilityHidden(locked || leaveConfirm != nil)
             .overlay {
                 if let result {
-                    if let local { localResult(result, match: local, compact: compact) } else { onlineResult(result) }
+                    if let local {
+                        localResult(result, match: local, compact: compact)
+                    } else {
+                        AppleOnlineResult(result: result, uids: online?.uids ?? [], compact: compact, onReturn: onReturn)
+                            .padding(.horizontal, 24).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(AppleStyle.veil.ignoresSafeArea())
+                    }
                 } else if let leaveConfirm, let online {
                     leaveDialog(leaveConfirm, stake: online.stake, compact: compact)
                 }
@@ -533,38 +540,21 @@ struct AppleScreen: View {
         .background(AppleStyle.veil.ignoresSafeArea())
     }
 
-    /// 온라인 결과: 끝난 이유를 머리에 두고 순위·점수·돈(정산 전에는 "금액 확인 중")은 공통 결과 표를, 버튼은 "대기실로" 하나를 쓴다.
-    private func onlineResult(_ result: AppleResult) -> some View {
-        VStack(spacing: 4) {
-            AppleStyle.basket.scaledToFit().frame(height: large ? 56 : 80)
-                .accessibilityHidden(true)
-            Text(Self.title(result))
-                .font(font(21, upTo: 43))
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("apple.result.title")
-            GroupResultView(presentation: result.presentation, onReturn: onReturn)
-                .clipShape(RoundedRectangle(cornerRadius: 28))
-        }
-        .padding(14)
-        .frame(maxWidth: 380, maxHeight: 640)
-        .background(AppleStyle.panel.color, in: RoundedRectangle(cornerRadius: 38))
-        .padding(.horizontal, 16).padding(.vertical, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppleStyle.veil.ignoresSafeArea())
-    }
-
     /// 온라인 결과의 끝난 이유. 2인 동점처럼 판돈을 돌려받은 판은 그 이유를 쓴다.
     static func title(_ result: AppleResult) -> String {
         if result.reason != .void, result.money?.state == .refunded { return "동점으로 판돈을 돌려받았다" }
-        return switch result.reason {
+        if result.reason == .void { return "무효. 모두 판돈을 돌려받았다" }
+        return headline(result.reason)
+    }
+
+    static func headline(_ reason: AppleResult.Reason) -> String {
+        switch reason {
         case .timeUp: "시간 끝"
         case .noMoves: "모두 막힘"
         case .opponentLeft: "상대가 나갔다"
         case .lastStanding: "상대가 모두 나갔다"
         case .iLeft: "내가 나갔다"
-        case .void: "무효. 모두 판돈을 돌려받았다"
+        case .void: "무효"
         }
     }
 }
