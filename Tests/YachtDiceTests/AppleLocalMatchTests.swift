@@ -169,6 +169,23 @@ struct AppleLocalMatchTests {
         #expect(empty.phase == .finished(.noMoves) && !empty.play(AppleGame.Rect(.init(column: 0, row: 0), .init(column: 0, row: 0))))
     }
 
+    @Test("화면 모델로 읽으면 시작 전은 ready, 진행 중은 playing, 끝은 순위를 실은 로컬 결과이고 상대는 컴퓨터 좌석이다")
+    func 화면_모델() async throws {
+        let m = match([.normal, .hard], seed: oneMoveSeed(), columns: 2, rows: 1, seconds: 120)
+        let model: any AppleMatchModel = m
+        #expect(model.stage == .ready && model.startsIn == nil && model.board == m.boards[0])
+        #expect(model.rivals.map(\.seat) == [1, 2] && model.rivals.map(\.name) == ["컴퓨터 1", "컴퓨터 2"])
+        #expect(model.rivals.allSatisfy { !$0.left && $0.present && $0.score == 0 })
+        m.start()
+        defer { m.stop() }
+        #expect(model.stage == .playing)
+        #expect(model.play(try firstMove(m)))
+        await until { m.phase != .playing }
+        guard case .finished(let result) = model.stage else { Issue.record("끝나지 않았다: \(model.stage)"); return }
+        #expect(result.reason == .noMoves && !result.isOnline && result.money == nil && result.standings == m.standings)
+        #expect(result.presentation.settled && result.presentation.rows.allSatisfy { $0.money == nil })
+    }
+
     @Test("순위는 점수 순이고 동점은 같은 순위(1·2·2·4)이며 결과 줄은 순위·좌석 순이다")
     func 순위() {
         #expect(AppleLocalMatch.ranks([5, 3, 3, 1]) == [1, 2, 2, 4])

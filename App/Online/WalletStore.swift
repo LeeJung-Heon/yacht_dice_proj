@@ -278,12 +278,14 @@ extension SupabaseService: WalletBackend {
 }
 
 /// UI 시험의 고정 지갑. `-fakeWallet`은 잔액 32만 원·출석 전, `-fakeWalletClaimed`는 출석 후,
-/// `-fakeWalletCap`은 오늘 컴퓨터 보상이 다 찬 지갑, `-fakeMatchMoney <win|loss|pending|refunded>`는 판돈 판 결과를 준다.
+/// `-fakeWalletCap`은 오늘 컴퓨터 보상이 다 찬 지갑, `-fakeMatchMoney <win|loss|pending|refunded|late>`는 판돈 판 결과를 준다
+/// (`late`는 첫 조회만 정산 대기이고 그다음부터 `win`이다).
 /// `-fakeWalletBalance <원>`은 잔액을 바꾼다(맞고·섯다는 앉는 기준이 한 판 최대 금액이라 32만 원으로는 고를 판돈이 적다).
 @MainActor
 final class FixtureWalletBackend: WalletBackend {
     private var status: WalletStatus
     private let money: String?
+    private var moneyReads = 0
     private var tickets: [UUID: String] = [:]
     /// 이번 실행에서 받은 미션 보상 내역(고정 내역 열한 줄 뒤에 붙는다).
     private var credited: [WalletEntry] = []
@@ -350,8 +352,10 @@ final class FixtureWalletBackend: WalletBackend {
     func reportMatchResult(match: UUID, finished: Bool, winner: Int?) async throws {}
 
     func matchMoney(match: UUID) async throws -> MatchMoney? {
-        switch money {
-        case "win": MatchMoney(state: .settled, stake: 100_000, amount: 100_000, balanceAfter: 420_000)
+        moneyReads += 1
+        return switch money {
+        case "late" where moneyReads == 1: MatchMoney(state: .pending, stake: 100_000, amount: 0, balanceAfter: nil)
+        case "win", "late": MatchMoney(state: .settled, stake: 100_000, amount: 100_000, balanceAfter: 420_000)
         case "loss": MatchMoney(state: .settled, stake: 100_000, amount: -100_000, balanceAfter: 220_000)
         case "pending": MatchMoney(state: .pending, stake: 100_000, amount: 0, balanceAfter: nil)
         case "refunded": MatchMoney(state: .refunded, stake: 100_000, amount: 0, balanceAfter: 320_000)

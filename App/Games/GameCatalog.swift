@@ -1,7 +1,6 @@
 import Foundation
 
-/// 허브에 보이는 게임 아홉. rawValue는 서버 `matches.game`과 같다. 사과 게임(rawValue는 `AppleGame.id`)은 기기 안에서만 하므로
-/// 서버에 없고, 서버로 게임 id를 보내는 곳은 `isOnline`인 게임만 다룬다.
+/// 허브에 보이는 게임 아홉. rawValue는 서버 `matches.game`과 같고(사과 게임은 `AppleGame.id`), 아홉 모두 온라인 대전이 있다.
 enum GameID: String, CaseIterable, Sendable {
     case yacht, omok, cuppong, alkkagi, archery, matgo, seotda, snakes, apple
 
@@ -40,10 +39,4 @@ enum GameID: String, CaseIterable, Sendable {
     }
     /// 아홉 게임 모두 만들어졌으므로 타일은 항상 눌린다.
     var isAvailable: Bool { true }
-
-    /// 서버에 있는 게임인가. 거짓인 게임(사과 게임)은 온라인 대전·방·토너먼트·판돈·전적에 나오지 않는다(미션은 컴퓨터 대전으로 이룬다).
-    var isOnline: Bool { self != .apple }
-
-    /// 서버에 있는 게임들. 서버와 맞물린 목록은 `allCases` 대신 이것을 쓴다.
-    static var online: [GameID] { allCases.filter(\.isOnline) }
 }

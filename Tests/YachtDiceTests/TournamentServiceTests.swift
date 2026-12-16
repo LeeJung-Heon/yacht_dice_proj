@@ -73,7 +73,7 @@ struct TournamentServiceTests {
     @Test func 방을_만들고_앉을_때_게임별_규칙_버전을_알린다() async throws {
         let expected: [String: Int] = ["yacht": MatchLog.rulesVersion, Omok.id: Omok.rulesVersion, CupPong.id: CupPong.rulesVersion,
                                        Alkkagi.id: Alkkagi.rulesVersion, Archery.id: Archery.rulesVersion, Matgo.id: Matgo.rulesVersion,
-                                       Seotda.id: Seotda.rulesVersion, Snakes.id: Snakes.rulesVersion]
+                                       Seotda.id: Seotda.rulesVersion, Snakes.id: Snakes.rulesVersion, AppleGame.id: AppleGame.rulesVersion]
         let service = service()
         TournamentHTTP.state.reset(Data("\"\(UUID().uuidString)\"".utf8))
         _ = try await service.createRoom(game: Archery.id, title: "넷이서", stake: 10_000, capacity: 4, password: nil, snakesMap: nil)
