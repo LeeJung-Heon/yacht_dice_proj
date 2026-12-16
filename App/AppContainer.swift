@@ -204,6 +204,7 @@ final class AppContainer {
         if arguments.contains("-fakeMatgoOnline") { openFakeMatgoOnline() }
         if arguments.contains("-fakeSeotdaOnline") { openFakeSeotdaOnline() }
         if arguments.contains("-fakeSnakesOnline") { openFakeSnakesOnline() }
+        if arguments.contains("-fakeAppleOnline") { openFakeAppleOnline(arguments: arguments) }
         if let scenario = argument("-fakeGroupMatch") { openFakeGroupMatch(scenario: scenario) }
         if arguments.contains("-fakeRoom") {
             // 작은 화면 시험에서 같은 고정 방의 허브 복귀 카드도 확인한다.

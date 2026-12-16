@@ -181,4 +181,28 @@ struct AppleHubTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(void.result?.reason == .void && missions.calls.count == 2)
     }
+
+    @Test("가짜 온라인 판의 내 돈은 서버 정산과 같다: 단독·공동 1등, 짐, 모두 동점 환불, 무효, 먼저 나감")
+    func 가짜_판의_돈() {
+        let board = AppleGame.State(columns: 2, rows: 1, cells: [1, 9])!
+        func snapshot(_ scores: [Int], ranks: [Int]?, left: [Bool]? = nil, status: AppleSnapshot.Status = .finished,
+                      ending: AppleSnapshot.Ending? = .time) -> AppleSnapshot {
+            AppleSnapshot(seat: 0, revision: 1, status: status, board: board, scores: scores, done: scores.map { _ in false },
+                          left: left ?? scores.map { _ in false }, startsAt: Date(), endsAt: Date().addingTimeInterval(90),
+                          ending: ending, ranks: ranks)
+        }
+        func amount(_ s: AppleSnapshot, seat: Int) -> Int { AppContainer.fixtureMoney(s, seat: seat, stake: 10_000).amount }
+        let alone = snapshot([9, 5, 3], ranks: [1, 2, 3])
+        #expect(amount(alone, seat: 0) == 20_000 && amount(alone, seat: 1) == -10_000)
+        // 4만 원을 셋이 나누면 좌석 0이 1원 더 받는다.
+        let three = snapshot([6, 6, 6, 1], ranks: [1, 1, 1, 4])
+        #expect((0..<4).map { amount(three, seat: $0) } == [3_334, 3_333, 3_333, -10_000])
+        let tie = AppContainer.fixtureMoney(snapshot([4, 4], ranks: [1, 1]), seat: 0, stake: 10_000)
+        #expect(tie.state == .refunded && tie.amount == 0)
+        let void = AppContainer.fixtureMoney(snapshot([0, 0], ranks: nil, left: [true, false], status: .abandoned, ending: .void), seat: 1,
+                                             stake: 10_000)
+        #expect(void.state == .refunded && void.amount == 0)
+        // 3인 판에서 먼저 나가 순위가 없는 동안에도 내 판돈은 잃는다.
+        #expect(amount(snapshot([4, 2, 1], ranks: nil, left: [true, false, false], status: .playing, ending: nil), seat: 0) == -10_000)
+    }
 }
