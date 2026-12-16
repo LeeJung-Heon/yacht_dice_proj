@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="112" height="84" viewBox="0 0 112 84">
+  <defs>
+    <g id="fruit">
+      <path d="M25 16Q26 7 20 3" fill="none" stroke="#684125" stroke-width="3.3" stroke-linecap="round"/>
+      <path d="M25 10Q27 .8 39 2.5Q37 12 25 10Z" fill="#236037"/>
+      <path d="M25 10Q27 .8 39 2.5Q32 3.5 25 10Z" fill="#429948"/>
+      <path fill="#a41329" d="M24 12.5C16 8 5 11 4 23C3 36 12 47 20.8 44.6Q24 43.4 27.2 44.6C36 47 45 36 44 23C43 11 32 8 24 12.5Z"/>
+      <path fill="#cc1c30" d="M24 12.5C16 8 5 11 4 23C3.5 33 11 43.5 20 41Q24 39.6 28 41C35 43 43 35 43.5 24C43 12 33 8 24 12.5Z"/>
+      <path fill="#ef4f49" d="M5.5 23C7 11 15 10.4 23.7 13.6C31 10.5 37 12 39.6 16.1Q32 12 24 16.5C17 13.9 10.2 14.3 5.5 23Z"/>
+      <path fill="#ffb99b" d="M9.1 22.8C8.3 20.3 10.5 16.4 13.6 16C16.2 15.6 15.8 18 14.5 18.9Q12.2 20.3 11.2 22.6Q10.3 24 9.1 22.8Z"/>
+    </g>
+  </defs>
+  <path d="M23 49C26 -7 86 -7 89 49" fill="none" stroke="#894622" stroke-width="7" stroke-linecap="round"/>
+  <path d="M23 48C26 -8 86 -8 89 48" fill="none" stroke="#f1b34e" stroke-width="3" stroke-linecap="round"/>
+  <path fill="#774125" d="M9 40h94l-10 32q-2 6-9 6H27q-7 0-9-6Z"/>
+  <g transform="rotate(-16 32 35)">
+    <use xlink:href="#fruit" transform="translate(10 9) scale(0.9583)"/>
+  </g>
+  <g transform="rotate(18 81 36)">
+    <use xlink:href="#fruit" transform="translate(56 8) scale(1)"/>
+  </g>
+  <use xlink:href="#fruit" transform="translate(34 3) scale(0.9375)"/>
+  <path fill="#e4943b" d="M13 43h86l-8 27q-2 5-8 5H29q-7 0-9-6Z"/>
+  <path fill="#a55824" d="M24 46h6l6 29h-5Zm18 0h6l2 29h-5Zm40 0h6l-7 29h-5Zm-18 0h6l-3 29h-5Z"/>
+  <path fill="#ffca60" d="M16 56h80l-1 5H17Z"/>
+  <rect x="6" y="38" width="100" height="11" rx="5" fill="#b7652c"/>
+  <rect x="6" y="37" width="100" height="8" rx="4" fill="#ffcc68"/>
+  <rect x="12" y="38" width="37" height="2.5" rx="1" fill="#ffeaad"/>
+</svg>

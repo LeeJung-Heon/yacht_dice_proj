@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="402" height="176" viewBox="0 0 402 176">
+  <defs>
+    <g id="tree">
+      <path d="M40 97Q44 78 36 57M40 87 57 58" fill="none" stroke="#916230" stroke-width="7" stroke-linecap="round"/>
+      <path d="M38 2Q63 2 66 30C84 49 74 75 57 75C43 84 29 80 23 75C-6 77-4 41 9 30Q13 2 38 2" fill="#519334"/>
+      <path d="M38 2Q63 2 66 30C71 61 52 51 45 62C30 69 4 64 4 41Q7 32 9 30Q13 2 38 2" fill="#80bc3a"/>
+      <path fill="#a5d447" d="M13 28Q19 0 43 8Q57 16 44 24Q37 23 30 32Q10 43 13 28"/>
+      <g fill="#e85434">
+        <circle cx="22" cy="31" r="4.6"/>
+        <circle cx="55" cy="28" r="5"/>
+        <circle cx="42" cy="53" r="4.5"/>
+      </g>
+    </g>
+    <g id="bloom">
+      <g fill="#fffce5">
+        <circle cx="0" cy="-5" r="4.4"/>
+        <circle cx="5" cy="-1" r="4.4"/>
+        <circle cx="-5" cy="-1" r="4.4"/>
+        <circle cx="3.3" cy="4.8" r="4.4"/>
+        <circle cx="-3.3" cy="4.8" r="4.4"/>
+      </g>
+      <circle fill="#f5aa27" r="3.4"/>
+    </g>
+    <linearGradient id="day" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ceeeb8"/>
+      <stop offset=".76" stop-color="#fff6bc"/>
+    </linearGradient>
+  </defs>
+  <rect width="402" height="176" fill="url(#day)"/>
+  <circle cx="315" cy="94" r="62" fill="#ffef9c"/>
+  <circle cx="315" cy="94" r="52" fill="#ffdd71"/>
+  <path fill="#fffde2" d="M-8 74V47Q6 22 27 52Q44 44 53 61Q75 58 84 74Zm349 13q4-17 21-17 14-33 37-11 9-5 19-4v32Z"/>
+  <path fill="#b9db6e" d="M0 107Q35 84 130 123T320 115Q358 98 402 108V176H0Z"/>
+  <path fill="#95c54a" d="M0 100C91 100 130 186 266 133Q355 100 402 131V176H0Z"/>
+  <path fill="#b7de60" d="M0 125Q38 108 104 131C208 167 257 125 402 146V176H0Z"/>
+  <use xlink:href="#tree" transform="translate(-19.8529 83) scale(0.8039)"/>
+  <use xlink:href="#tree" transform="translate(360 89.5385) scale(0.7051)"/>
+  <path fill="#d2f398" d="M0 161Q82 131 195 146T402 147V176H0Z"/>
+  <use xlink:href="#bloom" transform="translate(40 156) scale(0.6)"/>
+  <use xlink:href="#bloom" transform="translate(68 146) scale(0.4)"/>
+  <use xlink:href="#bloom" transform="translate(324.5 158.5) scale(0.55)"/>
+  <use xlink:href="#bloom" transform="translate(347.5 161.5) scale(0.35)"/>
+</svg>

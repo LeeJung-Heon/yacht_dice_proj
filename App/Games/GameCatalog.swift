@@ -22,7 +22,7 @@ enum GameID: String, CaseIterable, Sendable {
         }
     }
     var icon: String {
-        switch self { case .yacht: "dice"; case .omok: "circle.grid.3x3"; case .cuppong: "cup.and.saucer"; case .alkkagi: "circle.circle"; case .archery: "scope"; case .matgo: "rectangle.portrait.on.rectangle.portrait"; case .seotda: "rectangle.on.rectangle"; case .snakes: "stairs"; case .apple: "square.grid.3x3" }
+        switch self { case .yacht: "dice"; case .omok: "circle.grid.3x3"; case .cuppong: "cup.and.saucer"; case .alkkagi: "circle.circle"; case .archery: "scope"; case .matgo: "rectangle.portrait.on.rectangle.portrait"; case .seotda: "rectangle.on.rectangle"; case .snakes: "stairs"; case .apple: "10.circle" }
     }
     var filledIcon: String {
         switch self {
@@ -34,8 +34,8 @@ enum GameID: String, CaseIterable, Sendable {
         case .matgo: "rectangle.portrait.on.rectangle.portrait.fill"
         case .seotda: "rectangle.fill.on.rectangle.fill"
         case .snakes: "stairs"
-        // 임시 아이콘이다(디자인 아이콘으로 바꾼다).
-        case .apple: "square.grid.3x3.fill"
+        // 시스템 심벌만 받는 곳에 쓴다. 허브에서는 사과에 10을 새긴 배지를 그린다.
+        case .apple: "10.circle.fill"
         }
     }
     /// 아홉 게임 모두 만들어졌으므로 타일은 항상 눌린다.

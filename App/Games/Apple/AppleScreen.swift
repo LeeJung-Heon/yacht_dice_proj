@@ -1,157 +1,281 @@
 import SwiftUI
 import GameCore
 
-/// 사과 게임의 꾸미지 않은 최소 화면. 내 판의 숫자 격자를 끌어 사각형을 선택하고, 놓을 때 합이 10이면 지운다.
-/// 위에는 남은 시간과 내 점수, 컴퓨터가 있으면 그 점수를 보이고, 끝나면 순위와 다시 하기·나가기를 띄운다.
+/// 모두 같은 판을 따로 푼다. 내 판만 그리고 상대는 아래쪽에 번호와 점수만 보인다.
 struct AppleScreen: View {
     let match: AppleLocalMatch
     let onAgain: () -> Void
     let onReturn: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @State private var drag: AppleDrag?
-    private let theme = Theme.felt.accented(for: .apple)
+    @State private var gain = 0
+    @State private var entered = false
 
     private var board: AppleGame.State { match.boards[0] }
-    private var selected: AppleGame.Rect? { drag?.rect }
+    private var large: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        VStack(spacing: 12) {
-            header
-            if match.levels.count > 1 { opponents }
-            grid
-            sum
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .foregroundStyle(theme.ink)
-        .background(theme.table.ignoresSafeArea())
-        .overlay {
-            if case .finished(let ending) = match.phase { result(ending) }
-        }
-        .environment(\.theme, theme)
-        .preferredColorScheme(.dark)
-    }
-
-    private var header: some View {
-        HStack {
-            Button(action: onReturn) { Image(systemName: "chevron.left").font(.title3.weight(.bold)) }
-                .accessibilityLabel("나가기").accessibilityIdentifier("apple.exit")
-            Spacer()
-            // 남은 시간은 끝나는 시각에서 계산하므로 화면은 주기적으로 다시 읽기만 한다.
-            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                Text("\(Int(match.remaining.rounded(.up)))초")
-                    .font(.title2.weight(.heavy)).monospacedDigit()
-                    .accessibilityIdentifier("apple.timer")
-            }
-            Spacer()
-            Text("\(match.scores[0])점")
-                .font(.title3.weight(.heavy)).monospacedDigit()
-                .accessibilityLabel("내 점수 \(match.scores[0])")
-                .accessibilityIdentifier("apple.score.0")
-        }
-    }
-
-    private var opponents: some View {
-        HStack(spacing: 8) {
-            ForEach(1..<match.levels.count, id: \.self) { seat in
-                VStack(spacing: 2) {
-                    Text(match.names[seat]).font(.caption.weight(.bold)).foregroundStyle(theme.inkSecondary)
-                    Text("\(match.scores[seat])").font(.headline.weight(.heavy)).monospacedDigit()
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(theme.paper, in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(match.names[seat]) \(match.scores[seat])점")
-                .accessibilityIdentifier("apple.score.\(seat)")
-            }
-        }
-    }
-
-    private var grid: some View {
         GeometryReader { proxy in
+            let compact = proxy.size.height < 700
+            let width = max(0, proxy.size.width - (compact ? 22 : 26))
+            let headerHeight: CGFloat = compact && !large ? 64 : 80
+            let footerHeight: CGFloat = compact && !large ? 52 : 64
+            // 점수와 시간, 하단 여백을 먼저 확보한다. 인원과 선택 상태가 바뀌어도 판은 움직이지 않는다.
+            let room = proxy.size.height - headerHeight - footerHeight
+            let cell = min(width / CGFloat(max(1, board.columns)), max(0, room - 14) / CGFloat(max(1, board.rows)))
+            let size = CGSize(width: cell * CGFloat(board.columns), height: cell * CGFloat(board.rows))
+            let gap = max(0, (room - size.height) / 2)
+            let total = drag.map { AppleGame.sum(in: $0.rect, of: board) } ?? 0
+            let style = AppleStyle.Selection(sum: total)
+
             VStack(spacing: 0) {
-                ForEach(0..<board.rows, id: \.self) { row in
-                    HStack(spacing: 0) {
-                        ForEach(0..<board.columns, id: \.self) { column in cell(column: column, row: row) }
-                    }
+                header(width: width, compact: compact)
+                    .frame(height: headerHeight)
+                AppleBoard(board: board, cell: cell, selection: drag?.rect, style: style)
+                    .gesture(dragGesture(size: size))
+                    .frame(maxHeight: .infinity)
+                footer(total: total, style: style, compact: compact)
+                    .frame(width: width, height: footerHeight, alignment: sumAlignment)
+                    .opacity(match.phase == .playing ? 1 : 0)
+            }
+            .frame(maxWidth: .infinity)
+            .background {
+                AppleStyle.landscape(sky: proxy.safeAreaInsets.top + headerHeight + gap,
+                                     grass: proxy.safeAreaInsets.bottom + footerHeight + gap)
+                    .ignoresSafeArea()
+            }
+            .allowsHitTesting(match.phase == .playing)
+            .accessibilityHidden(match.phase != .playing)
+            .overlay {
+                if case .finished(let ending) = match.phase {
+                    result(ending, compact: compact)
                 }
             }
-            .contentShape(Rectangle())
-            .gesture(dragGesture(size: proxy.size))
         }
-        .aspectRatio(CGFloat(max(board.columns, 1)) / CGFloat(max(board.rows, 1)), contentMode: .fit)
-    }
-
-    private func cell(column: Int, row: Int) -> some View {
-        let value = board.cells[row * board.columns + column]
-        let picked = selected.map { (($0.minColumn)...($0.maxColumn)).contains(column) && (($0.minRow)...($0.maxRow)).contains(row) } ?? false
-        return ZStack {
-            if picked { theme.raised }
-            if value > 0 {
-                Circle().fill(theme.brass).padding(2)
-                Text("\(value)").font(.headline.weight(.heavy)).foregroundStyle(theme.brassInk)
+        .foregroundStyle(AppleStyle.ink.color)
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .preference(key: LightGameSurfacePreference.self, value: true)
+        .overlay {
+            if !entered && !reduceMotion {
+                Theme.felt.table.ignoresSafeArea().allowsHitTesting(false)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(value > 0 ? "\(value)" : "빈 칸")
-        .accessibilityIdentifier("apple.cell.\(column).\(row)")
+        .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { entered = true } }
+        .task(id: board.score) {
+            guard gain > 0 else { return }
+            try? await Task.sleep(for: .milliseconds(720))
+            if !Task.isCancelled { gain = 0 }
+        }
     }
 
-    private var sum: some View {
-        let total = selected.map { AppleGame.sum(in: $0, of: board) } ?? 0
-        return Text("합 \(total)")
-            .font(.title3.weight(.heavy)).monospacedDigit()
-            .foregroundStyle(total == AppleGame.target ? theme.success : theme.ink)
+    private func font(_ size: CGFloat, upTo limit: CGFloat) -> Font {
+        .system(size: min(size * scale, limit), weight: .heavy, design: .rounded)
+    }
+
+    private func header(width: CGFloat, compact: Bool) -> some View {
+        let button: CGFloat = compact || large ? 46 : 50
+        let height: CGFloat = large ? 64 : compact ? 50 : 60
+        let gap: CGFloat = large ? 6 : 12
+        let scoreWidth = max(0, width - button - 2 * gap) / (large ? 2.38 : 2.25)
+        return HStack(spacing: gap) {
+            Button(action: onReturn) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 21, weight: .black))
+                    .frame(width: button, height: button)
+                    .background { AppleStyle.plaque(AppleStyle.panel) }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("나가기")
+            .accessibilityIdentifier("apple.exit")
+
+            HStack(spacing: large ? 4 : 9) {
+                AppleStyle.trophy.scaledToFit().frame(width: large ? 31 : compact ? 34 : 38)
+                    .accessibilityHidden(true)
+                Text("\(board.score)")
+                    .accessibilityLabel("내 점수 \(board.score)")
+                    .accessibilityIdentifier("apple.score.0")
+            }
+            .padding(.horizontal, 6)
+            .frame(width: scoreWidth, height: height)
+            .background { AppleStyle.plaque(AppleStyle.score, raised: !large) }
+
+            // 시간은 경기의 종료 시각으로 계산한다. 시계만 주기적으로 다시 그린다.
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                clock(remaining: match.remaining, compact: compact, height: height)
+            }
+        }
+        .font(font(compact ? 29 : 34, upTo: 53))
+        .monospacedDigit()
+        .frame(width: width)
+    }
+
+    private func clock(remaining: TimeInterval, compact: Bool, height: CGFloat) -> some View {
+        let seconds = Int(remaining.rounded(.up))
+        let urgent = seconds <= 10
+        return HStack(spacing: large ? 4 : 9) {
+            Image(systemName: urgent ? "exclamationmark.triangle.fill" : "stopwatch")
+                .font(.system(size: compact || large ? 22 : 25, weight: .bold))
+                .foregroundStyle((urgent ? AppleStyle.yellow : AppleStyle.ink).color)
+                .accessibilityHidden(true)
+            Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
+                .accessibilityLabel("남은 시간 \(seconds)초")
+                .accessibilityIdentifier("apple.timer")
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, large ? 0 : 7)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+        .overlay(alignment: .bottom) {
+            if !large {
+                GeometryReader { proxy in
+                    let width = proxy.size.width * 0.68
+                    let fraction = min(1, remaining / max(1, match.seconds))
+                    Capsule().fill((urgent ? AppleStyle.urgentTrack : AppleStyle.track).color)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill((urgent ? AppleStyle.yellow : AppleStyle.progress).color)
+                                .frame(width: width * fraction)
+                        }
+                        .frame(width: width).frame(maxWidth: .infinity)
+                }
+                .frame(height: compact ? 4 : 5)
+                .padding(.bottom, compact ? 4 : 6)
+                .accessibilityHidden(true)
+            }
+        }
+        .background { AppleStyle.plaque(urgent ? AppleStyle.warning : AppleStyle.panel, raised: !large) }
+    }
+
+    /// 마지막 두 줄에서는 손가락이 가리지 않게 합을 반대쪽에 놓는다.
+    private var sumAlignment: Alignment {
+        guard let drag, drag.current.row >= board.rows - 2 else { return .center }
+        return drag.current.column < board.columns / 2 ? .trailing : .leading
+    }
+
+    @ViewBuilder
+    private func footer(total: Int, style: AppleStyle.Selection, compact: Bool) -> some View {
+        if drag != nil || gain > 0 {
+            HStack(spacing: 10) {
+                if drag != nil {
+                    Text("합").font(font(18, upTo: 40))
+                    Text("\(total)")
+                    Image(systemName: style.symbol)
+                        .font(.system(size: large ? 26 : 20, weight: .black))
+                } else {
+                    Text("+\(gain)")
+                }
+            }
+            .font(font(compact ? 25 : 28, upTo: 40))
+            .padding(.horizontal, 18)
+            .frame(minWidth: compact ? 116 : 128, minHeight: compact && !large ? 38 : 50)
+            .background((drag == nil ? AppleStyle.panel : style.tone).color, in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(drag == nil ? "\(gain)점 추가" : "합 \(total)")
             .accessibilityIdentifier("apple.sum")
+        } else if match.levels.count > 1 {
+            opponents(result: false, compact: compact)
+        } else {
+            AppleStyle.basket.scaledToFit()
+                .frame(height: compact ? 44 : 78)
+                .accessibilityHidden(true)
+        }
     }
 
-    /// 처음 닿은 칸에서 시작해 끄는 동안 사각형을 넓히고, 놓으면 판 세션에 넘긴다. 합이 10이 아니면 판 세션이 받지 않는다.
+    private func opponents(result: Bool, compact: Bool) -> some View {
+        let badge: CGFloat = large ? (result ? 27 : 32) : 24
+        let scores = match.scores
+        return HStack(spacing: result ? 5 : 8) {
+            ForEach(1..<scores.count, id: \.self) { seat in
+                HStack(spacing: large ? 4 : 7) {
+                    Text("\(seat + 1)")
+                        .font(.system(size: badge * 0.64, weight: .heavy, design: .rounded))
+                        .foregroundStyle(AppleStyle.panel.color)
+                        .frame(width: badge, height: badge)
+                        .background(AppleStyle.number.color, in: Circle())
+                    Text("\(scores[seat])")
+                        .font(font(compact ? 19 : 21, upTo: 40))
+                        .monospacedDigit()
+                }
+                .padding(.leading, large ? 5 : 7)
+                .padding(.trailing, large ? 7 : 12)
+                .frame(minWidth: 78, minHeight: large ? 50 : compact ? 34 : 38)
+                .background((result ? AppleStyle.secondary : AppleStyle.panel).color, in: Capsule())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(scoreLabel(seat))
+                .accessibilityIdentifier(result ? "apple.result.row.\(seat)" : "apple.score.\(seat)")
+            }
+        }
+    }
+
+    private func scoreLabel(_ seat: Int) -> String {
+        let label = "\(match.names[seat]) \(match.boards[seat].score)점"
+        guard case .finished = match.phase, match.levels.count > 1,
+              let rank = match.standings.first(where: { $0.seat == seat })?.rank else { return label }
+        return "\(rank)등, \(label)"
+    }
+
     private func dragGesture(size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard match.phase == .playing else { drag = nil; return }
-                if drag == nil {
-                    drag = AppleDrag(size: size, columns: board.columns, rows: board.rows, start: value.startLocation)
+                guard match.phase == .playing,
+                      var next = drag ?? AppleDrag(size: size, columns: board.columns,
+                                                  rows: board.rows, start: value.startLocation) else { return }
+                next.move(to: value.location)
+                if next != drag {
+                    gain = 0
+                    drag = next
                 }
-                drag?.move(to: value.location)
             }
-            .onEnded { _ in
-                if let rect = selected { match.play(rect) }
+            .onEnded { value in
+                guard var selection = drag else { return }
                 drag = nil
+                selection.move(to: value.location)
+                let before = board.score
+                guard match.play(selection.rect) else { return }
+                gain = board.score - before
+                Haptics.shared.play(.success)
             }
     }
 
-    private func result(_ ending: AppleLocalMatch.Ending) -> some View {
-        let ranked = match.levels.count > 1
-        return VStack(spacing: 12) {
-            Text(ending == .timeUp ? "시간이 다 됐다" : "더 지울 수 없다")
-                .font(.title2.weight(.heavy))
+    private func result(_ ending: AppleLocalMatch.Ending, compact: Bool) -> some View {
+        let layout = large ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return VStack(spacing: 8) {
+            AppleStyle.basket.scaledToFit().frame(height: compact && large ? 72 : 105)
+                .accessibilityHidden(true)
+            Text(ending == .timeUp ? "최종 점수" : "더 지울 수 없다")
+                .font(font(21, upTo: 43))
+                .accessibilityLabel(ending == .timeUp ? "시간이 다 됐다. 최종 점수" : "더 지울 수 없다. 최종 점수")
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("apple.result.title")
-            ForEach(match.standings, id: \.seat) { standing in
-                HStack {
-                    if ranked { Text("\(standing.rank ?? 1)등").frame(width: 44, alignment: .leading) }
-                    Text(standing.name)
-                    Spacer()
-                    Text("\(standing.total)점").monospacedDigit()
+            Text("\(board.score)")
+                .font(.system(size: 80, weight: .heavy, design: .rounded))
+                .accessibilityLabel(scoreLabel(0))
+                .accessibilityIdentifier("apple.result.row.0")
+            if match.levels.count > 1 { opponents(result: true, compact: false) }
+            layout {
+                Button(action: onReturn) {
+                    Text("나가기").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)
+                        .background(AppleStyle.secondary.color, in: RoundedRectangle(cornerRadius: 20))
                 }
-                .font(.headline.weight(standing.isMe ? .heavy : .regular))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("apple.result.row.\(standing.seat)")
+                .accessibilityIdentifier("apple.leave")
+                Button(action: onAgain) {
+                    Text("다시 하기").frame(maxWidth: .infinity, minHeight: large ? 78 : 56)
+                        .background(AppleStyle.primary.color, in: RoundedRectangle(cornerRadius: 20))
+                }
+                .accessibilityIdentifier("apple.again")
             }
-            HStack(spacing: 8) {
-                Button(action: onAgain) { Text("다시 하기").frame(maxWidth: .infinity).brassButton(prominent: true, compact: true) }
-                    .buttonStyle(.plain).accessibilityIdentifier("apple.again")
-                Button(action: onReturn) { Text("나가기").frame(maxWidth: .infinity).brassButton(prominent: false, compact: true) }
-                    .buttonStyle(.plain).accessibilityIdentifier("apple.leave")
-            }
+            .buttonStyle(.plain)
+            .font(font(19, upTo: 53))
+            .padding(.top, large ? 8 : 16)
         }
-        .padding(20)
-        .frame(maxWidth: 420)
-        .background(theme.paper, in: RoundedRectangle(cornerRadius: 24))
-        .padding(24)
+        .padding(18)
+        .frame(maxWidth: 348)
+        .background(AppleStyle.panel.color, in: RoundedRectangle(cornerRadius: 38))
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.opacity(0.5).ignoresSafeArea())
+        .background(AppleStyle.veil.ignoresSafeArea())
     }
 }

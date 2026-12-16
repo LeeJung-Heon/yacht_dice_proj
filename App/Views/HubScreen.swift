@@ -135,8 +135,13 @@ struct HubScreen: View {
 
     /// 타일 왼쪽 위 모서리를 차지하므로 밑층·면·빛줄 모두 타일과 동심인 반지름을 쓴다.
     private func gameBadge(_ game: GameID) -> some View {
-        Image(systemName: game.filledIcon)
-            .font(.system(size: 28, weight: .heavy))
+        Group {
+            if game == .apple {
+                AppleStyle.badge.frame(width: 28, height: 28)
+            } else {
+                Image(systemName: game.filledIcon).font(.system(size: 28, weight: .heavy))
+            }
+        }
             .foregroundStyle(GameAccent.of(game).ink.color)
             .frame(width: 48, height: 48)
             .background {
