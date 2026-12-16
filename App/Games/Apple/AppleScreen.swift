@@ -11,6 +11,7 @@ struct AppleScreen: View {
 
     @Environment(WalletStore.self) private var wallet: WalletStore?
     @Environment(\.missionResultAwards) private var awards
+    @Environment(\.missionBannerBottom) private var bannerBottom
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -118,7 +119,9 @@ struct AppleScreen: View {
                             AppleStyle.card()
                         }
                     }
-                    .padding(.horizontal, 24).padding(.vertical, 10)
+                    .padding(.horizontal, 24)
+                    .padding(.top, bannerBottom > 0 ? bannerBottom + 14 : 10)
+                    .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(AppleStyle.veil.ignoresSafeArea())
                 } else if let leaveConfirm, let online {
