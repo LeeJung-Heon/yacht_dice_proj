@@ -17,6 +17,8 @@ struct AppleScreen: View {
     @State private var pick = AppleCellPick()
     @State private var gain = 0
     @State private var entered = false
+    /// 시작 시각을 확인하기 전에 스냅샷이 먼저 와도 사과를 미리 보여 주지 않는다.
+    @State private var revealed = false
     @State private var sounds = AppleSounds()
     /// 띄운 나가기 확인. 시작 전(무효)인지 시작 뒤(판돈을 잃음)인지 띄운 때의 것을 둔다.
     @State private var leaveConfirm: LeaveKind?
@@ -40,8 +42,9 @@ struct AppleScreen: View {
     private var board: AppleGame.State { match.board }
     private var playing: Bool { match.stage == .playing }
     private var large: Bool { typeSize.isAccessibilitySize }
-    /// 판을 그리지 않는다: 카운트다운과 첫 판을 받기 전.
-    private var boardHidden: Bool { match.stage == .countdown || board.cells.isEmpty }
+    private var boardHidden: Bool {
+        board.cells.isEmpty || match.stage == .countdown || (match.stage == .connecting && !revealed) || result?.reason == .void
+    }
     private var result: AppleResult? {
         if case .finished(let result) = match.stage { result } else { nil }
     }
@@ -54,8 +57,10 @@ struct AppleScreen: View {
             let footerHeight: CGFloat = compact && !large ? 52 : 64
             // 점수와 시간, 하단 여백을 먼저 확보한다. 인원과 선택 상태가 바뀌어도 판은 움직이지 않는다.
             let room = proxy.size.height - headerHeight - footerHeight
-            let cell = min(width / CGFloat(max(1, board.columns)), max(0, room - 14) / CGFloat(max(1, board.rows)))
-            let size = CGSize(width: cell * CGFloat(board.columns), height: cell * CGFloat(board.rows))
+            let columns = board.cells.isEmpty ? AppleGame.defaultColumns : board.columns
+            let rows = board.cells.isEmpty ? AppleGame.defaultRows : board.rows
+            let cell = min(width / CGFloat(columns), max(0, room - 14) / CGFloat(rows))
+            let size = CGSize(width: cell * CGFloat(columns), height: cell * CGFloat(rows))
             let gap = max(0, (room - size.height) / 2)
             // 끌기가 없으면 보조 기술로 잡아 둔 시작 칸을 같은 모양으로 보인다(스위치 제어는 화면을 보며 쓴다).
             let selection = drag?.rect ?? pick.start.map { AppleGame.Rect($0, $0) }
@@ -70,7 +75,7 @@ struct AppleScreen: View {
                 // 카운트다운과 첫 판을 받기 전에는 칸을 만들지 않고 같은 크기의 빈 곳에 상태 표시만 둔다.
                 ZStack {
                     if boardHidden {
-                        Color.clear.frame(width: size.width, height: size.height)
+                        AppleStyle.cover(columns: columns, rows: rows, cell: cell)
                     } else {
                         AppleBoard(board: board, cell: cell, selection: selection, style: style, pickStart: pick.start,
                                    onActivate: activate)
@@ -78,8 +83,8 @@ struct AppleScreen: View {
                             .allowsHitTesting(playing)
                             .accessibilityHidden(!playing)
                     }
-                    stageNotice
                 }
+                .overlay { stageNotice(cell: cell) }
                 .frame(maxHeight: .infinity)
                 footer(total: total, style: style, compact: compact)
                     .frame(width: width, height: footerHeight, alignment: sumAlignment)
@@ -113,13 +118,19 @@ struct AppleScreen: View {
         }
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { entered = true } }
         // 게임이 끝나거나(다시 하기로 새 판이 열려도) 입력이 잠기거나 화면을 떠나면 보조 기술 선택을 푼다.
-        .onChange(of: match.stage) { pick.reset() }
+        .onChange(of: match.stage) { old, new in
+            pick.reset()
+            if old == .countdown && new == .playing { AccessibilityNotification.Announcement("시작한다").post() }
+        }
         .onChange(of: match.stage, initial: true) {
             closeOutdatedLeave()
             switch match.stage {
-            case .playing: sounds.play(.started)
+            case .playing:
+                revealed = true
+                sounds.play(.started)
+            case .waiting: revealed = true
             case .finished(let result): playFinished(result)
-            case .ready, .connecting, .countdown, .waiting: break
+            case .ready, .connecting, .countdown: break
             }
         }
         .onChange(of: online?.corrections) {
@@ -177,9 +188,8 @@ struct AppleScreen: View {
 
     private func clock(remaining: TimeInterval, compact: Bool, height: CGFloat) -> some View {
         let seconds = Int(remaining.rounded(.up))
-        let urgent = seconds <= 10
-        // 온라인 판은 서버 시각을 받기 전(첫 판도 받기 전)에는 남은 시간을 모른다.
-        let unknown = board.cells.isEmpty
+        let unknown = match.stage == .connecting
+        let urgent = !unknown && seconds <= 10
         return HStack(spacing: large ? 4 : 9) {
             Image(systemName: urgent ? "exclamationmark.triangle.fill" : "stopwatch")
                 .font(.system(size: compact || large ? 22 : 25, weight: .bold))
@@ -190,10 +200,10 @@ struct AppleScreen: View {
                 .accessibilityIdentifier("apple.timer")
         }
         .padding(.horizontal, 8)
-        .padding(.bottom, large ? 0 : 7)
+        .padding(.bottom, large || unknown ? 0 : 7)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .overlay(alignment: .bottom) {
-            if !large {
+            if !large && !unknown {
                 GeometryReader { proxy in
                     let width = proxy.size.width * 0.68
                     let fraction = min(1, remaining / max(1, match.seconds))
@@ -215,38 +225,41 @@ struct AppleScreen: View {
         }
     }
 
-    /// 판 위의 온라인 상태 표시: 카운트다운의 큰 사과, 연결 중, 기다리는 중.
     @ViewBuilder
-    private var stageNotice: some View {
+    private func stageNotice(cell: CGFloat) -> some View {
         switch match.stage {
         case .countdown:
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                let count = Int((match.startsIn ?? 0).rounded(.up))
-                AppleStyle.fruit.scaledToFit().frame(width: 180)
-                    .overlay {
-                        Text("\(max(1, count))").font(.system(size: 88, weight: .heavy, design: .rounded)).offset(y: 14)
-                    }
+                let count = max(1, Int((match.startsIn ?? 0).rounded(.up)))
+                AppleStyle.countdown(count, cell: cell)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(max(1, count))초 뒤 시작한다")
+                    .accessibilityLabel("\(count)초 뒤 시작한다")
                     .accessibilityIdentifier("apple.countdown")
             }
         case .connecting:
-            notice("연결 중", symbol: "wifi", label: "연결 중이다. 입력이 잠겼다", id: "apple.connecting")
+            notice("연결 중", label: "연결 중이다. 입력이 잠겼다", id: "apple.connecting") {
+                AppleStyle.connection(reduceMotion: reduceMotion)
+            }
         case .waiting:
-            notice(match.remaining > 0 ? "기다리는 중" : "결과를 기다리는 중", symbol: "hourglass",
-                   label: match.remaining > 0 ? "더 지울 수 없다. 상대를 기다리는 중이다" : "결과를 기다리는 중이다", id: "apple.waiting")
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                let blocked = match.remaining > 0
+                notice(blocked ? "기다리는 중" : "결과를 기다리는 중",
+                       label: blocked ? "더 지울 수 없다. 상대를 기다리는 중이다" : "결과를 기다리는 중이다",
+                       id: "apple.waiting") { AppleStyle.hourglass }
+            }
         case .ready, .playing, .finished:
             EmptyView()
         }
     }
 
-    private func notice(_ title: String, symbol: String, label: String, id: String) -> some View {
+    private func notice(_ title: String, label: String, id: String, @ViewBuilder icon: () -> some View) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 22, weight: .bold))
-            Text(title).font(font(22, upTo: 40))
+            icon().frame(width: large ? 36 : 23, height: large ? 36 : 23)
+                .foregroundStyle(AppleStyle.yellow.color)
+            Text(title).font(font(21, upTo: 36))
         }
-        .padding(.horizontal, 20).frame(minHeight: 56)
-        .background(AppleStyle.panel.color, in: Capsule())
+        .padding(.horizontal, 22).padding(.vertical, 14)
+        .background { AppleStyle.plaque(AppleStyle.panel) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
